@@ -159,6 +159,11 @@ void superlu_free_tracked_allocations(PyObject *tracker);
     SuperLUStat_t *h, int *i
 #define gssv_ARGS_REF a,b,c,d,e,f,g,h,i
 
+#define gscon_ARGS                                               \
+    char *a, SuperMatrix *b, SuperMatrix *c,                 \
+    double d, double *e, SuperLUStat_t *f, int *g 
+#define gscon_ARGS_REF a,b,c,d,e,f,g
+
 #define Create_Dense_Matrix_ARGS                               \
     SuperMatrix *a, int b, int c, void *d, int e,              \
     Stype_t f, Dtype_t g, Mtype_t h
@@ -184,6 +189,7 @@ TYPE_GENERIC_FUNC(gstrf, void);
 TYPE_GENERIC_FUNC(gsitrf, void);
 TYPE_GENERIC_FUNC(gstrs, void);
 TYPE_GENERIC_FUNC(gssv, void);
+TYPE_GENERIC_FUNC(gscon, void);
 TYPE_GENERIC_FUNC(Create_Dense_Matrix, void);
 TYPE_GENERIC_FUNC(Create_CompRow_Matrix, void);
 TYPE_GENERIC_FUNC(Create_CompCol_Matrix, void);
