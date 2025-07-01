@@ -17,6 +17,7 @@
 #endif
 
 #include "slu_zdefs.h"
+#include "numpy/npy_math.h"
 #include "numpy/ndarrayobject.h"
 #include "slu_util.h"
 #include "slu_dcomplex.h"
