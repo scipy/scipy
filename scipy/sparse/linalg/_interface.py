@@ -1248,7 +1248,7 @@ class IdentityOperator(LinearOperator):
 
 
 @xp_capabilities()
-def aslinearoperator(A):
+def aslinearoperator(A) -> LinearOperator:
     """Return `A` as a `LinearOperator`.
 
     See the `LinearOperator` documentation for additional information.
@@ -1263,7 +1263,12 @@ def aslinearoperator(A):
         - `scipy.sparse` array
           (e.g. `~scipy.sparse.csr_array`, `~scipy.sparse.lil_array`, etc.)
         - `LinearOperator`
-        - An object with ``.shape`` and ``.matvec`` attributes
+        - An object with attributes:
+
+          - ``shape``
+          - ``matvec`` and/or ``matmat``
+          - ``rmatvec`` and/or ``rmatmat`` (optional)
+          - ``dtype`` (optional)
 
     Returns
     -------
@@ -1300,19 +1305,19 @@ def aslinearoperator(A):
         A = np.atleast_2d(np.asarray(A))
         return MatrixLinearOperator(A)
 
-    if hasattr(A, "shape") and hasattr(A, "matvec"):
-        rmatvec = None
-        rmatmat = None
-        dtype = None
+    if hasattr(A, "shape") and (hasattr(A, 'matvec') or hasattr(A, 'matmat')):
+        matvec  = getattr(A, 'matvec',  None)
+        rmatvec = getattr(A, 'rmatvec', None)
+        matmat  = getattr(A, 'matmat',  None)
+        rmatmat = getattr(A, 'rmatmat', None)
+        dtype   = getattr(A, 'dtype',   None)
 
-        if hasattr(A, "rmatvec"):
-            rmatvec = A.rmatvec
-        if hasattr(A, "rmatmat"):
-            rmatmat = A.rmatmat
-        if hasattr(A, "dtype"):
-            dtype = A.dtype
-        return LinearOperator(
-            A.shape, A.matvec, rmatvec=rmatvec, rmatmat=rmatmat, dtype=dtype
+        return _CustomLinearOperator(
+            shape=A.shape, matvec=matvec, matmat=matmat,
+            rmatvec=rmatvec, rmatmat=rmatmat, dtype=dtype,
         )
 
-    raise TypeError("type not understood")
+    raise TypeError(
+        f"type not understood: {type(A)}. "
+        "Object must have `shape` and `matvec` and/or `matmat` attributes."
+    )
