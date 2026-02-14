@@ -1223,7 +1223,7 @@ def test_sparse_matmat_exception():
     xp_assert_equal((A @ B).toarray(), np.eye(2))
     xp_assert_equal((B @ A).toarray(), np.eye(2))
     # ill-defined matmat via default fallback to matvec
-    A = interface.LinearOperator((2, 2), matvec=lambda x: x)
+    A = interface.LinearOperator((2, 2), matvec=lambda x: x, rmatvec=lambda x: x)
     msg = "Try wrapping the matrix with `aslinearoperator` first."
     with assert_raises(TypeError, match=msg):
         A @ B
