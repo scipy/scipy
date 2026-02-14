@@ -653,55 +653,25 @@ class TestAsLinearOperator:
 
         class _Base:
             args = ()
-            _has_matvec = False
-            _has_rmatvec = False
-            _has_matmat = False
-            _has_rmatmat = False
 
             def __init__(self, dtype):
-                super().__init__(
-                    dtype=dtype,
-                    shape=original.shape,
-                    xp=xp,
-                )
+                self.dtype = np.dtype(dtype)
+                self.shape = original.shape
 
-        class _HasAdjoint(_Base):
-            def _adjoint(self):
-                shape = self.shape[1], self.shape[0]
-                matvec = partial(rmv) if self._has_rmatvec else None
-                rmatvec = partial(mv) if self._has_matvec else None
-                matmat = partial(rmm) if self._has_rmatmat else None
-                rmatmat = partial(mm) if self._has_matmat else None
-                return interface.LinearOperator(matvec=matvec,
-                                                rmatvec=rmatvec,
-                                                matmat=matmat,
-                                                rmatmat=rmatmat,
-                                                dtype=dtype,
-                                                shape=shape,
-                                                xp=xp,)
-
-        class Matvec(_Base, interface.LinearOperator):
-            _has_matvec = True
-
-            def _matvec(self, x):
+        class Matvec(_Base):
+            def matvec(self, x):
                 return mv(x)
 
-        class Rmatvec(_Base, interface.LinearOperator):
-            _has_rmatvec = True
-
-            def _rmatvec(self, x):
+        class Rmatvec(_Base):
+            def rmatvec(self, x):
                 return rmv(x)
 
-        class Matmat(_Base, interface.LinearOperator):
-            _has_matmat = True
-
-            def _matmat(self, x):
+        class Matmat(_Base):
+            def matmat(self, x):
                 return mm(x)
 
-        class Rmatmat(_Base, interface.LinearOperator):
-            _has_rmatmat = True
-
-            def _rmatmat(self, x):
+        class Rmatmat(_Base):
+            def rmatmat(self, x):
                 return rmm(x)
 
         class MatvecMatmat(Matvec, Matmat):
@@ -712,36 +682,29 @@ class TestAsLinearOperator:
 
         class Aslinearoperator:
             def __init__(self, linop):
-                self.linop = linop
+                self.linop = interface.aslinearoperator(linop)
 
             def __aslinearoperator__(self):
                 return self.linop
 
+        def add_duck_cases():
+            for Mat in [Matvec, Matmat, MatvecMatmat]:
+                M = Mat(dtype)
+                cases.append((M, original, False))
+                cases.append((Aslinearoperator(M), original, False))
+                for Rmat in [Rmatvec, Rmatmat, RmatvecRmatmat]:
+                    class MatRmat(Mat, Rmat):
+                        pass
+                    M = MatRmat(dtype)
+                    cases.append((M, original, True))
+                    cases.append((Aslinearoperator(M), original, True))
+
         if xp:
             cases.append((original, original, True))
-        else:
-            cases.append((matrix(original, dtype=dtype), original, True))
-            cases.append((np.array(original, dtype=dtype), original, True))
-            cases.append((sparse.csr_array(original, dtype=dtype), original, True))
+            cases.append((interface.MatrixLinearOperator(original), original, True))
 
-        for Mat in [Matvec, Matmat, MatvecMatmat]:
-            M = Mat(dtype)
-            cases.append((M, original, False))
-            cases.append((Aslinearoperator(M), original, False))
-            for Rmat in [Rmatvec, Rmatmat, RmatvecRmatmat]:
-                class MatRmat(Mat, Rmat):
-                    pass
-                M = MatRmat(dtype)
-                cases.append((M, original, True))
-                cases.append((Aslinearoperator(M), original, True))
+            add_duck_cases()
 
-                class MatRmatAdjoint(MatRmat, _HasAdjoint):
-                    pass
-                M = MatRmatAdjoint(dtype)
-                cases.append((M, original, True))
-                cases.append((Aslinearoperator(M), original, True))
-
-        if xp:
             cases.append((interface.aslinearoperator(original.T).T, original, True))
             cases.append((
                 interface.aslinearoperator(original.T).H,
@@ -753,6 +716,15 @@ class TestAsLinearOperator:
                 xp.conj(original),
                 True,
             ))
+
+            return cases
+
+        cases.append((matrix(original, dtype=dtype), original, True))
+        cases.append((np.array(original, dtype=dtype), original, True))
+        cases.append((sparse.csr_array(original, dtype=dtype), original, True))
+        cases.append((interface.MatrixLinearOperator(original), original, True))
+
+        add_duck_cases()
 
         return cases
 
