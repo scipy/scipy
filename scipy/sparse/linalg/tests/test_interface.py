@@ -1293,9 +1293,10 @@ def test_batch(left, operator_definition, batch_A, batch_x, dtype, xp):
             xp=xp,
         )
     elif operator_definition == "__init__matmat":
-        # A = interface.LinearOperator(shape=A_.shape, dtype=A_.dtype,
-        #                              matmat=lambda X: matmat(A_, X))
-        pytest.skip("should work but doesn't - see gh-24510")
+        A = interface.LinearOperator(shape=A_.shape, dtype=A_.dtype,
+                                     matmat=lambda X: matmat(A_, X),
+                                     rmatmat=lambda X: matmat(xp.conj(A_.mT), X),
+                                     xp=xp)
     elif operator_definition == "subclass_matvec":
         class MyLinearOperator(interface.LinearOperator):
             def _matvec(self, x):
@@ -1416,3 +1417,23 @@ def test_matmat_only_dtype_inference(xp):
     x = xp.asarray([1.0, 2.0])
     xp_assert_close(op.matvec(x), A @ x)
     xp_assert_close(op @ x, A @ x)
+
+
+@pytest.mark.skip_xp_backends("dask.array", reason="https://github.com/dask/dask/issues/11711")
+@pytest.mark.parametrize("forward", ["matvec", "matmat"])
+def test_rmatmat_only(forward, xp):
+    A = xp.asarray([[1 + 1j, 2], [3j, 4], [5, 6 - 2j]])
+    AH = xp.conj(A.T)
+    kwargs = ({"matvec": lambda x: A @ x} if forward == "matvec"
+              else {"matmat": lambda X: A @ X})
+    op = interface.LinearOperator(A.shape, rmatmat=lambda Y: AH @ Y,
+                                  dtype=A.dtype, xp=xp, **kwargs)
+    y = xp.asarray([1, 2j, 3], dtype=A.dtype)
+    Y = xp.stack([y, 2 * y], axis=-1)
+    xp_assert_close(op.rmatvec(y), AH @ y)
+    xp_assert_close(op.H @ y, AH @ y)
+    xp_assert_close(op.T @ y, A.T @ y)
+    xp_assert_close(op.H @ Y, AH @ Y)
+    xp_assert_close(op.T @ Y, A.T @ Y)
+    x = xp.asarray([1, 2j], dtype=A.dtype)
+    xp_assert_close(op.H.H @ x, A @ x)

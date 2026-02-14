@@ -945,10 +945,12 @@ class _CustomLinearOperator(LinearOperator):
             return super()._matvec(x)
 
     def _rmatvec(self, x):
-        func = self.__rmatvec_impl
-        if func is None:
+        if self.__rmatvec_impl is not None:
+            return self.__rmatvec_impl(x)
+        elif self.__rmatmat_impl is not None:
+            return super()._rmatvec(x)
+        else:
             raise NotImplementedError("rmatvec is not defined")
-        return self.__rmatvec_impl(x)
 
     def _rmatmat(self, X):
         if self.__rmatmat_impl is not None:
