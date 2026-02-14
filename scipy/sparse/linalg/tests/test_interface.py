@@ -1393,3 +1393,26 @@ def test_batch(left, operator_definition, batch_A, batch_x, dtype, xp):
         # c. with matrix (or batch of matrices)
         xp_assert_close(xp.conj(x_mat.mT) @ A, xp.conj(x_mat.mT) @ A_)
         xp_assert_close(A.rdot(xp.conj(x_mat.mT)), xp.conj(x_mat.mT) @ A_)
+
+
+def test_neither_matvec_nor_matmat():
+    with pytest.raises(ValueError, match="At least one of matvec and matmat"):
+        interface.LinearOperator((2, 2), dtype=np.float64)
+
+
+@pytest.mark.skip_xp_backends(np_only=True,
+                              reason="dtype probe relies on mixed-kind promotion")
+def test_matmat_only_dtype_inference(xp):
+    A = xp.asarray([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    seen = []
+
+    def matmat(X):
+        seen.append(X.shape)
+        return A @ X
+
+    op = interface.LinearOperator(A.shape, matmat=matmat, xp=xp)
+    assert seen == [(2, 1)]  # dtype probe goes through `matmat` with 2-D input
+    assert op.dtype == xp.float64
+    x = xp.asarray([1.0, 2.0])
+    xp_assert_close(op.matvec(x), A @ x)
+    xp_assert_close(op @ x, A @ x)

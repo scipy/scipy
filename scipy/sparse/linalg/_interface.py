@@ -106,15 +106,17 @@ class LinearOperator:
     shape : tuple
         Matrix dimensions ``(..., M, N)``,
         where ``...`` represents any additional batch dimensions.
-    matvec : callable f(v)
+    matvec : callable f(v), optional
         Applies ``A`` to ``v``, where ``v`` is a dense vector
         with shape ``(..., N)``.
+        At least one of `matvec` and `matmat` must be provided.
     rmatvec : callable f(v)
         Applies ``A^H`` to ``v``, where ``A^H`` is the conjugate transpose of ``A``,
         and ``v`` is a dense vector of shape ``(..., M)``.
-    matmat : callable f(V)
+    matmat : callable f(V), optional
         Returns ``A @ V``, where ``V`` is a dense matrix
         with dimensions ``(..., N, K)``.
+        At least one of `matvec` and `matmat` must be provided.
     rmatmat : callable f(V)
         Returns ``A^H @ V``, where ``A^H`` is the conjugate transpose of ``A``,
         and where ``V`` is a dense matrix with dimensions ``(..., M, K)``.
@@ -910,14 +912,16 @@ class _CustomLinearOperator(LinearOperator):
     def __init__(
         self,
         shape,
-        matvec,
+        matvec=None,
         rmatvec=None,
         matmat=None,
         dtype=None,
         rmatmat=None,
         xp=None,
     ):
-        super().__init__(dtype, shape, xp)
+        if matvec is None and matmat is None:
+            raise ValueError("At least one of matvec and matmat must be provided.")
+        super().__init__(dtype=dtype, shape=shape, xp=xp)
 
         self.args = ()
 
@@ -935,7 +939,10 @@ class _CustomLinearOperator(LinearOperator):
             return super()._matmat(X)
 
     def _matvec(self, x):
-        return self.__matvec_impl(x)
+        if self.__matvec_impl is not None:
+            return self.__matvec_impl(x)
+        else:
+            return super()._matvec(x)
 
     def _rmatvec(self, x):
         func = self.__rmatvec_impl
