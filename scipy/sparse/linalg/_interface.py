@@ -919,8 +919,7 @@ class _CustomLinearOperator(LinearOperator):
     ):
         if matvec is None and matmat is None:
             raise ValueError("At least one of matvec and matmat must be provided.")
-
-        super().__init__(dtype, shape, xp)
+        super().__init__(dtype=dtype, shape=shape, xp=xp)
 
         self.args = ()
 
@@ -1249,12 +1248,11 @@ def aslinearoperator(A) -> LinearOperator:
         - `scipy.sparse` array
           (e.g. `~scipy.sparse.csr_array`, `~scipy.sparse.lil_array`, etc.)
         - `LinearOperator`
-        - An object with an ``__aslinearoperator__()`` method that returns a
-          `LinearOperator`
-        - An object with a ``.shape`` attribute and ``.matvec`` and/or ``.matmat``
-          attributes, and optionally ``.rmatvec``, ``.rmatmat`` and ``.dtype``
-          attributes. See the `LinearOperator` documentation for additional
-          information on each attribute.
+        - An object with attributes
+           - ``shape``
+           - ``matvec`` and/or ``matmat``
+           - ``rmatvec`` and/or ``rmatmat`` (optional)
+           - ``dtype ``(optional)
 
     Returns
     -------
@@ -1291,26 +1289,19 @@ def aslinearoperator(A) -> LinearOperator:
         A = np.atleast_2d(np.asarray(A))
         return MatrixLinearOperator(A)
 
-    if hasattr(A, "__aslinearoperator__"):
-        op = A.__aslinearoperator__()
-        if not isinstance(op, LinearOperator):
-            raise TypeError(
-                "__aslinearoperator__() method did not return a LinearOperator, "
-                f"got {type(op)}"
-            )
-        return op
+    if hasattr(A, "shape") and (hasattr(A, 'matvec') or hasattr(A, 'matmat')):
+        matvec  = getattr(A, 'matvec',  None)
+        rmatvec = getattr(A, 'rmatvec', None)
+        matmat  = getattr(A, 'matmat',  None)
+        rmatmat = getattr(A, 'rmatmat', None)
+        dtype   = getattr(A, 'dtype',   None)
 
-    if hasattr(A, "shape") and (hasattr(A, "matvec") or hasattr(A, "matmat")):
         return LinearOperator(
-            A.shape,
-            matvec=getattr(A, "matvec", None),
-            matmat=getattr(A, "matmat", None),
-            rmatvec=getattr(A, "rmatvec", None),
-            rmatmat=getattr(A, "rmatmat", None),
-            dtype=getattr(A, "dtype", None),
+            shape=A.shape, matvec=matvec, matmat=matmat,
+            rmatvec=rmatvec, rmatmat=rmatmat, dtype=dtype,
         )
 
     raise TypeError(
-        f"type {type(A)} not understood, object must have either "
-        "1) __aslinearoperator__ or 2) shape and matvec or matmat attributes"
+        f"type not understood: {type(A)}. "
+        "Object must have `shape` and `matvec` and/or `matmat` attributes."
     )

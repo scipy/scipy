@@ -629,7 +629,7 @@ class TestDotTests:
 
 class TestAsLinearOperator:
     def make_cases(self, original, dtype, xp=None):
-        # list of (LinOp, reference array, testR), where testR indicates
+        # list of (LinOp, reference as ndarray, testR), where testR is a bool for
         # whether at least one of rmatvec/rmatmat is present
         cases = []
 
@@ -653,7 +653,6 @@ class TestAsLinearOperator:
 
         class _Base:
             args = ()
-
             def __init__(self, dtype):
                 self.dtype = np.dtype(dtype)
                 self.shape = original.shape
@@ -661,15 +660,12 @@ class TestAsLinearOperator:
         class Matvec(_Base):
             def matvec(self, x):
                 return mv(x)
-
         class Rmatvec(_Base):
-            def rmatvec(self, x):
+            def rmatvec(self,x):
                 return rmv(x)
-
         class Matmat(_Base):
             def matmat(self, x):
                 return mm(x)
-
         class Rmatmat(_Base):
             def rmatmat(self, x):
                 return rmm(x)
@@ -680,27 +676,17 @@ class TestAsLinearOperator:
         class RmatvecRmatmat(Rmatvec, Rmatmat):
             pass
 
-        class Aslinearoperator:
-            def __init__(self, M):
-                self.M = M
+        if xp:
+            cases.append((original, original, True))
+            cases.append((interface.MatrixLinearOperator(original), original, True))
 
-            def __aslinearoperator__(self):
-                return interface.aslinearoperator(self.M)
-
-        def add_duck_cases():
-            cases.append((Aslinearoperator(original), original, False))
             for Mat in [Matvec, Matmat, MatvecMatmat]:
                 cases.append((Mat(dtype), original, False))
                 for Rmat in [Rmatvec, Rmatmat, RmatvecRmatmat]:
                     class MatRmat(Mat, Rmat):
                         pass
+
                     cases.append((MatRmat(dtype), original, True))
-
-        if xp:
-            cases.append((original, original, True))
-            cases.append((interface.MatrixLinearOperator(original), original, True))
-
-            add_duck_cases()
 
             cases.append((interface.aslinearoperator(original.T).T, original, True))
             cases.append((
@@ -721,7 +707,13 @@ class TestAsLinearOperator:
         cases.append((sparse.csr_array(original, dtype=dtype), original, True))
         cases.append((interface.MatrixLinearOperator(original), original, True))
 
-        add_duck_cases()
+        for Mat in [Matvec, Matmat, MatvecMatmat]:
+            cases.append((Mat(dtype), original, False))
+            for Rmat in [Rmatvec, Rmatmat, RmatvecRmatmat]:
+                class MatRmat(Mat, Rmat):
+                    pass
+
+                cases.append((MatRmat(dtype), original, True))
 
         return cases
 
@@ -793,8 +785,7 @@ class TestAsLinearOperator:
                         assert_equal(A.rmatvec(y), A_array.T.conj().dot(y))
                         assert_equal(A.T.matvec(y), A_array.T.dot(y))
                         assert_equal(A.H.matvec(y), A_array.T.conj().dot(y))
-                        assert_equal(A.adjoint().matvec(y),
-                                     A_array.T.conj().dot(y))
+                        assert_equal(A.adjoint().matvec(y), A_array.T.conj().dot(y))
 
                 for y in ys:
                     if y.ndim < 2:
@@ -812,7 +803,7 @@ class TestAsLinearOperator:
     @pytest.mark.skip_xp_backends(np_only=True)
     def test_dot(self, xp):
 
-        for M, A_array, testR in self.cases:
+        for M, A_array, _ in self.cases:
             A = interface.aslinearoperator(M)
 
             x0 = np.array([1, 2, 3])
