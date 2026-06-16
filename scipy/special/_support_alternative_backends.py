@@ -335,6 +335,9 @@ class _FuncInfo:
                     raise NotImplementedError(
                         "The `out` parameter is not supported for dask.array."
                     )
+                # Ensure Dask's lazy output shape follows NumPy broadcasting.
+                if all(is_array_api_obj(arg) for arg in args):
+                    args = xp.broadcast_arrays(*args)
                 # Hide dtype kwarg from map_blocks
                 return xp.map_blocks(functools.partial(_f, **kwargs), *args)
 
