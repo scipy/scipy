@@ -1,0 +1,38 @@
+[workspace]
+channels = ["https://prefix.dev/emscripten-forge/6x", "https://prefix.dev/conda-forge"]
+platforms = ["linux-64", "emscripten-wasm32"]
+preview = ["pixi-build"]
+build-variants.python = ["3.14.*"]
+
+[package]
+name = "scipy"
+version = "1.18.0"
+build = {
+  backend = { name = "pixi-build-python" },
+  source = { git = "https://github.com/ianthomas23/scipy", branch = "v1.18.0-emforge-6x" },
+  config = {
+    compilers = ["c", "cxx"],
+    extra-args = [
+      '-Csetup-args="--cross-file=$MESON_CROSS_PYTHON_FILE"',
+      '-Csetup-args="-Duse-pythran=false"',
+      '-Csetup-args="-D_without-fortran=true"',
+    ],
+    installer = "pip", # no `uv` on emscripten-wasm32
+    # Meson finds numpy via pkg-config, but numpy.pc is inside the package
+    env.PKG_CONFIG_PATH = "$PREFIX/lib/python3.14/site-packages/numpy/_core/lib/pkgconfig",
+  },
+}
+build-dependencies = {
+  python = "*",
+  cross-python_emscripten-wasm32 = "*",
+  cython = "*",
+  meson-python = "*",
+  numpy = "*",
+  pkg-config = "*",
+}
+host-dependencies = {
+  numpy = "*",
+  openblas-dev = "*",
+  pybind11 = "*",
+  python-dev = "*",
+}
