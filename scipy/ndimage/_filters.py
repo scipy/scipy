@@ -2014,13 +2014,16 @@ def _rank_filter(input, rank, size=None, footprint=None, output=None,
         # if algorithmic fixes are found.
         lim2 = input.size - ((footprint.size - 1) // 2 - origin)
         if input.ndim == 1 and ((lim2 >= 0) or (input.size == 1)):
+            # Dispatch on `dtype.type` so that non-native byte order takes the
+            # same route as native; the C code converts to native order.
+            input_type = input.dtype.type
             if (
-                (input.dtype in (np.int64, np.float64, np.float32))
+                (input_type in (np.int64, np.float64, np.float32))
                 and (input.dtype.char != 'q')   # np.longlong pretending to be int64
             ):
                 x = input
                 x_out = output if output.dtype == x.dtype else np.empty_like(x)
-            elif input.dtype == np.float16:
+            elif input_type == np.float16:
                 x = input.astype('float32')
                 x_out = np.empty(x.shape, dtype='float32')
             elif np.result_type(input, np.int64) == np.int64:
