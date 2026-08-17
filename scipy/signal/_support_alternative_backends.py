@@ -78,7 +78,6 @@ def delegate_xp(delegator, module_name):
 untested = {
     "band_stop_obj",
     "bode",
-    "check_NOLA",
     "coherence",
     "csd",
     "czt",
