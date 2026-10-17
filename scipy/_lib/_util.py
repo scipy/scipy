@@ -1222,7 +1222,8 @@ def validate_from_signature(names, core_shapes, signature):
 def output_from_signature(arrays, signature, batch_shape, letter_to_length,
                           zero_size_fill, ignore_dtypes):
     xp = array_namespace(*arrays)
-    dtype = xp.result_type(*arrays[ignore_dtypes:], xp.float32)
+    masked_arrays = [x for x in arrays[ignore_dtypes:] if x is not None]
+    dtype = xp.result_type(*masked_arrays, xp.float32)
     device = xp_device(arrays[0]) if len(arrays) else None
     _, outputs = signature.split("->")
 
