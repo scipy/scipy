@@ -2326,7 +2326,11 @@ def impulse(system, X0=None, T=None, N=None):
     if X0 is None:
         X = squeeze(sys.B)
     else:
-        X = squeeze(sys.B + X0)
+        # squeeze only X0 with more than one dimension: a squeezed Python
+        # float becomes a 0-D float64 array and changes float32 results
+        if np.ndim(X0) > 1:
+            X0 = squeeze(X0)
+        X = squeeze(sys.B) + X0
     if N is None:
         N = 100
     if T is None:
