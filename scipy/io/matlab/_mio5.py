@@ -848,6 +848,17 @@ class VarWriter5:
         self.write(arr['_ObjectMetadata'].item())
 
 
+def _function_workspace_last(items):
+    # holds back only the workspace, so lazy mappings (np.load) stay lazy
+    workspace = []
+    for item in items:
+        if item[0] == '__function_workspace__':
+            workspace.append(item)
+        else:
+            yield item
+    yield from workspace
+
+
 def _can_patch_header(stream):
     # Seeking back to the header is only safe for BytesIO and for files opened
     # by name for writing; pipes, gzip, sockets, os.fdopen(...) are left alone
@@ -933,7 +944,9 @@ class MatFile5Writer:
             self.write_file_header()
         self._matrix_writer = VarWriter5(self)
         subsys_offset = None
-        for name, var in mdict.items():
+        # MATLAB stops reading variables at the subsystem offset, so the
+        # function workspace goes last
+        for name, var in _function_workspace_last(mdict.items()):
             if name == '__function_workspace__':
                 name = ''
                 if patch_header:
