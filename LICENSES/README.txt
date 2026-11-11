@@ -123,7 +123,6 @@ ryu (BSL-1.0)                     scipy/io/_fast_matrix_market/fast_matrix_marke
 DIRECT (MIT)                      scipy/optimize/_direct/COPYING
 TNC (MIT)                         scipy/optimize/tnc/LICENSE
 ndimage (BSD-3-Clause)            scipy/ndimage/LICENSE.txt
-SuperLU (BSD-3-Clause)            scipy/sparse/linalg/_dsolve/SuperLU/License.txt
 ARNAUD / ARPACK (BSD-3-Clause)    scipy/sparse/linalg/_eigen/arpack/arnaud/LICENSE
                                     and ARPACK_LICENSE.txt in that directory
 PROPACK (BSD-3-Clause)            scipy/sparse/linalg/_propack/PROPACK/LICENSE
@@ -146,6 +145,7 @@ Qhull (Qhull)                     subprojects/qhull_r/libqhull_r/COPYING.txt
   Modification notices             scipy/spatial/qhull_misc_README.txt covers
                                     qhull_misc.c and the backported fix in
                                     subprojects/qhull_r/libqhull_r/poly2_r.c
+SuperLU (BSD-3-Clause)            subprojects/superlu/superlu/License.txt
 xsf                               subprojects/xsf/LICENSE and LICENSES_bundled.txt
   Includes Cephes (BSD-3-Clause), Faddeeva (MIT), qd (BSD-3-Clause-LBNL), and
   mdspan (Apache-2.0 WITH LLVM-exception; complete text listed above).
