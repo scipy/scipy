@@ -136,9 +136,9 @@ Boost.Math (BSL-1.0)              subprojects/boost_math/math/LICENSE
 COBYQA (BSD-3-Clause)             subprojects/cobyqa/LICENSE
 ducc0 (BSD-3-Clause)              subprojects/duccfft/LICENSE.md
 HiGHS (MIT)                       subprojects/highs/LICENSE.txt
-  filereaderlp (MIT)              subprojects/highs/extern/filereaderlp/LICENSE
+                                    and THIRD_PARTY_NOTICES.md in that directory
   pdqsort (Zlib)                  subprojects/highs/extern/pdqsort/license.txt
-  Boost code (BSL-1.0)            subprojects/highs/extern/LICENCE_1_0.txt
+  cuPDLP-C (MIT)                  subprojects/highs/highs/pdlp/cupdlp/LICENSE
 PRIMA (BSD-3-Clause)              subprojects/pyprima/pyprima/LICENCE.txt
 UNU.RAN (BSD-3-Clause)            subprojects/unuran/license.txt
 Qhull (Qhull)                     subprojects/qhull_r/libqhull_r/COPYING.txt
@@ -162,6 +162,16 @@ and do not contribute to the wheel's license expression or license-file list:
 - AMPGO benchmark functions (MIT): benchmarks/benchmarks/go_benchmark_functions;
   forked from https://code.google.com/archive/p/ampgo
 - ninjatracing (Apache-2.0): the notice in tools/building/ninjatracing.py
+- HiGHS third-party code not compiled by SciPy's build, under
+  subprojects/highs/extern/ and described in
+  subprojects/highs/THIRD_PARTY_NOTICES.md:
+  amd (BSD-3-Clause): amd/License.txt;
+  rcm (MIT): rcm/LICENSE;
+  zstr (MIT): zstr/LICENSE (only used with zlib, which SciPy disables);
+  Catch (BSL-1.0): catch/LICENCE_1_0.txt.
+  Headers from amd, rcm and blas/ (HiGHS code) are included in the build, but
+  only for declarations; their sources are not compiled.
+  Other extern/ components listed in THIRD_PARTY_NOTICES.md are not vendored.
 
 This inventory records known bundled components. A broader audit of historical
 copyright headers is separate work.
