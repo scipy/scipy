@@ -83,6 +83,8 @@ def linprog_verbose_callback(res):
 
             ``4`` : Serious numerical difficulties encountered
 
+            ``5`` : The solve was interrupted by the callback
+
         nit : int
             The number of iterations performed.
         message : str
@@ -163,6 +165,8 @@ def linprog_terse_callback(res):
             ``3`` : Problem appears to be unbounded
 
             ``4`` : Serious numerical difficulties encountered
+
+            ``5`` : The solve was interrupted by the callback
 
         nit : int
             The number of iterations performed.
@@ -252,9 +256,38 @@ def linprog(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None,
         The legacy methods are deprecated and will be removed in a future
         version of SciPy.
     callback : callable, optional
-        If a callback function is provided, it will be called at least once per
-        iteration of the algorithm. The callback function must accept a single
-        `scipy.optimize.OptimizeResult` consisting of the following fields:
+        Called with one `OptimizeResult` of the fields below. Legacy
+        methods call it at least once per iteration. HiGHS calls it on
+        simplex, interior-point, or MIP events. How many of those events
+        are reported is not specified. A problem fully solved by
+        presolve may never invoke the callback before the solve
+        returns. After the solver returns, `linprog` calls it once
+        more with the postsolved result (``complete`` is True).
+
+        HiGHS works on a presolved model, so until that call ``x``,
+        ``slack`` and ``con`` are NaN arrays of the original shapes,
+        and ``fun`` is a NaN float. A MIP incumbent instead reports
+        ``fun`` as ``c @ x`` and the residuals at that point. ``phase``
+        is 1 for interior point and 2 otherwise. ``method='highs-ds'``
+        listens to the simplex, ``method='highs-ipm'`` to interior
+        point, and ``method='highs'`` to whichever runs. Returned
+        counts are never negative; an incumbent whose node count is
+        unknown is reported as 0. With `integrality`
+        (``method='highs'`` only), those events also have
+        ``mip_node_count``, ``mip_dual_bound`` and ``mip_gap``. The
+        returned result has those fields when ``x`` has a nonzero
+        entry, including a continuous solve.
+
+        Only a literal ``True`` return, or raising ``StopIteration``,
+        stops the solve. The result status is 5 and ``message`` starts
+        with ``Optimization interrupted by callback.`` Status 4 remains
+        numerical difficulties. An interrupted MIP keeps the incumbent
+        when HiGHS has one. An interrupted LP reports the point HiGHS
+        had when it stopped, when HiGHS still has that point. Any other
+        exception is raised after the solver returns. The callback is
+        not called again after it raises, and the final call is not
+        made. ``True`` or ``StopIteration`` from the final call is
+        ignored.
 
         x : 1-D array
             The current solution vector.
@@ -283,12 +316,14 @@ def linprog(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None,
 
             ``4`` : Numerical difficulties encountered.
 
+            ``5`` : The solve was interrupted by the callback.
+
         nit : int
             The current iteration number.
         message : str
             A string descriptor of the algorithm status.
-
-        Callback functions are not currently supported by the HiGHS methods.
+        complete : bool
+            ``True`` on the call made after the solver has returned.
 
     options : dict, optional
         A dictionary of solver options. All methods accept the following
@@ -413,6 +448,8 @@ def linprog(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None,
 
             ``4`` : Numerical difficulties encountered.
 
+            ``5`` : The solve was interrupted by the callback.
+
         nit : int
             The total number of iterations performed in all phases.
         message : str
@@ -434,8 +471,8 @@ def linprog(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None,
     the two automatically. These are the fastest linear
     programming solvers in SciPy, especially for large, sparse problems;
     which of these two is faster is problem-dependent.
-    The other solvers are legacy methods and will be removed when `callback` is
-    supported by the HiGHS methods.
+    The other solvers are legacy methods and will be removed in a future
+    version of SciPy.
 
     Method :ref:`'highs-ds' <optimize.linprog-highs-ds>`, is a wrapper of the C++ high
     performance dual revised simplex implementation (HSOL) [13]_, [14]_.

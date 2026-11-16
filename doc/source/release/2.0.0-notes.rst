@@ -52,6 +52,9 @@ New features
 ``scipy.optimize`` improvements
 ===============================
 
+- `scipy.optimize.linprog` and `scipy.optimize.milp` accept a
+  ``callback`` for HiGHS. Return ``True`` or raise ``StopIteration``
+  to stop with status 5. The number of calls is not specified.
 
 ``scipy.signal`` improvements
 =============================
