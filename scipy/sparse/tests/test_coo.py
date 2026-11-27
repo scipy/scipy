@@ -340,6 +340,26 @@ def test_1d_matmul_vector():
     assert_equal(res, exp)
 
 
+def test_2d_single_row_matmul_vector():
+    # gh-26856: (1, n) @ (n,) should return shape (1,), not scalar
+    den_a = np.array([[1.0, 2.0, 3.0]])  # shape (1, 3)
+    v = np.ones(3)
+    exp = den_a @ v
+    res = coo_array(den_a) @ v
+    assert_equal(res.shape, exp.shape)
+    assert_equal(res, exp)
+
+
+def test_2d_single_col_rmatmul_vector():
+    # gh-26856: (2,) @ (2, 1) should return shape (1,), not scalar
+    den_b = np.array([[1.0], [2.0]])  # shape (2, 1)
+    w = np.ones(2)
+    exp = w @ den_b
+    res = w @ coo_array(den_b)
+    assert_equal(res.shape, exp.shape)
+    assert_equal(res, exp)
+
+
 def test_1d_matmul_multivector():
     den = np.array([0, -2, -3, 0])
     other = np.array([[0, 1, 2, 3], [3, 2, 1, 0]]).T

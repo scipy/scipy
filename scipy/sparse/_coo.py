@@ -916,7 +916,7 @@ class _coo_base(_data_matrix, _minmax_mixin):
 
         coo_matvec(self.nnz, row, col, self.data, other, result)
         # Array semantics return a scalar here, not a single-element array.
-        if isinstance(self, sparray) and result_shape == 1:
+        if isinstance(self, sparray) and self.ndim == 1:
             return result[0]
         return result
 
