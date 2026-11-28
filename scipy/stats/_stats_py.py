@@ -468,7 +468,14 @@ def pmean(a, p, *, axis=0, dtype=None, weights=None):
         return _linearized_pmean(a, p, axis=axis, weights=weights, xp=xp)
 
     with np.errstate(divide='ignore', invalid='ignore'):
-        return _xp_mean(a**float(p), axis=axis, weights=weights)**(1/p)
+        scale = (xp.max(a, axis=axis, keepdims=True) if p > 0
+                 else xp.min(a, axis=axis, keepdims=True))
+        safe_scale = xp.where((scale == 0) | xp.isinf(scale) | xp.isnan(scale),
+                              1.0, scale)
+        scaled = (a / safe_scale) ** float(p)
+        scale_out = (xp.squeeze(safe_scale, axis=axis) if axis is not None
+                     else safe_scale.reshape(()))
+        return scale_out * _xp_mean(scaled, axis=axis, weights=weights) ** (1/p)
 
 
 ModeResult = namedtuple('ModeResult', ('mode', 'count'))

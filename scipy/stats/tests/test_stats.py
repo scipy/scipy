@@ -9923,3 +9923,10 @@ def test_rename_mode_method(fun, xp):
     err = rf"{fun.__name__}\(\) got multiple values for argument"
     with pytest.raises(TypeError, match=err):
         fun(*args, method='exact', mode='exact')
+
+
+def test_pmean_overflow_underflow():
+    assert np.isclose(stats.pmean([1, 2, 4], 600), 3.9927, rtol=1e-3)
+    assert np.isclose(stats.pmean([100.0, 200.0], 150), 199.078, rtol=1e-3)
+    assert np.isclose(stats.pmean([1e200, 2e200], 2), 1.5811388e200, rtol=1e-4)
+    assert np.isclose(stats.pmean([1e-3, 2e-3], -150), 1.00462e-3, rtol=1e-3)
