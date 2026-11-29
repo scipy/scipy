@@ -1016,6 +1016,9 @@ def fiedler(a):
     xp = array_namespace(a)
     a = xpx.atleast_nd(xp.asarray(a), ndim=1)
 
+    if xp.isdtype(a.dtype, 'unsigned integer'):
+        x, y = a[..., :, xp.newaxis], a[..., xp.newaxis, :]
+        return xp.maximum(x, y) - xp.minimum(x, y)
     return xp.abs(a[..., :, xp.newaxis] - a[..., xp.newaxis, :])
 
 

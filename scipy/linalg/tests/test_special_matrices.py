@@ -537,6 +537,26 @@ def test_fiedler(xp, dtype):
     xp_assert_equal(f, des)
 
 
+@make_xp_test_case(fiedler)
+@pytest.mark.parametrize('dtype', [
+    'uint8',
+    *[pytest.param(dtype, marks=pytest.mark.skip_xp_backends(
+        'torch', reason='PyTorch does not support unsigned arithmetic except uint8.'))
+      for dtype in ['uint16', 'uint32', 'uint64']],
+])
+@pytest.mark.parametrize('batch', [False, True])
+def test_fiedler_unsigned(xp, dtype, batch):
+    dtype = getattr(xp, dtype)
+    maximum = int(xp.iinfo(dtype).max)
+    values = [maximum, 0, maximum - 1, maximum]
+    a = xp.asarray(values, dtype=dtype)
+    expected = xp.asarray([[abs(x - y) for y in values] for x in values], dtype=dtype)
+    if batch:
+        a = xp.stack((a, xp.flip(a, axis=0)))
+        expected = xp.stack((expected, xp.flip(expected, axis=(0, 1))))
+    xp_assert_equal(fiedler(a), expected)
+
+
 def test_fiedler_companion():
     fc = fiedler_companion([])
     assert_equal(fc.size, 0)
