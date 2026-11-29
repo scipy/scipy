@@ -640,8 +640,8 @@ def binned_statistic_dd(sample, values, statistic='mean',
             _, j, counts = np.unique(binnumbers[i],
                                      return_index=True, return_counts=True)
             mid = j + (counts - 1) / 2
-            mid_a = values[vv, i][np.floor(mid).astype(int)]
-            mid_b = values[vv, i][np.ceil(mid).astype(int)]
+            mid_a = values[vv, i][np.floor(mid).astype(int)].astype(np.float64)
+            mid_b = values[vv, i][np.ceil(mid).astype(int)].astype(np.float64)
             medians = (mid_a + mid_b) / 2
             result[vv, binnumbers[i][j]] = medians
     elif statistic in {'min', np.min}:
