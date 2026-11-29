@@ -907,19 +907,6 @@ class DifferentialEvolutionSolver:
             maxfun = np.inf
         self.maxfun = maxfun
 
-        # population is scaled to between [0, 1].
-        # We have to scale between parameter <-> population
-        # save these arguments for _scale_parameter and
-        # _unscale_parameter. This is an optimization
-        self.__scale_arg1 = 0.5 * (self.limits[0] + self.limits[1])
-        self.__scale_arg2 = np.fabs(self.limits[0] - self.limits[1])
-        with np.errstate(divide='ignore'):
-            # if lb == ub then the following line will be 1/0, which is why
-            # we ignore the divide by zero warning. The result from 1/0 is
-            # inf, so replace those values by 0.
-            self.__recip_scale_arg2 = 1 / self.__scale_arg2
-            self.__recip_scale_arg2[~np.isfinite(self.__recip_scale_arg2)] = 0
-
         self.parameter_count = np.size(self.limits, 1)
 
         self.random_number_generator = check_random_state(rng)
@@ -952,6 +939,23 @@ class DifferentialEvolutionSolver:
             self.limits[1, self.integrality] = nub
         else:
             self.integrality = False
+
+        # population is scaled to between [0, 1].
+        # We have to scale between parameter <-> population
+        # save these arguments for _scale_parameter and
+        # _unscale_parameter. This is an optimization.
+        # NOTE: must be computed AFTER integrality adjusts self.limits,
+        # otherwise integer parameters with non-integer upper bounds (e.g.
+        # bounds=[1, 1.99]) use the wrong midpoint/range and can round to
+        # integers outside the valid set (gh-26886).
+        self.__scale_arg1 = 0.5 * (self.limits[0] + self.limits[1])
+        self.__scale_arg2 = np.fabs(self.limits[0] - self.limits[1])
+        with np.errstate(divide='ignore'):
+            # if lb == ub then the following line will be 1/0, which is why
+            # we ignore the divide by zero warning. The result from 1/0 is
+            # inf, so replace those values by 0.
+            self.__recip_scale_arg2 = 1 / self.__scale_arg2
+            self.__recip_scale_arg2[~np.isfinite(self.__recip_scale_arg2)] = 0
 
         # check for equal bounds
         eb = self.limits[0] == self.limits[1]

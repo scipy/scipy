@@ -1523,6 +1523,29 @@ class TestDifferentialEvolutionSolver:
             DifferentialEvolutionSolver(f, bounds=bounds, polish=False,
                                         integrality=integrality)
 
+    def test_integrality_non_integer_upper_bound_gh26886(self):
+        # gh-26886: when bounds have a non-integer upper bound (e.g. [1, 1.99]),
+        # the scale parameters were computed before integrality adjusted
+        # self.limits, causing _scale_parameters to map unit-interval trials to
+        # integers outside the valid integer set.
+        # With bounds=[1, 1.99] and integrality=True, the only valid integer is
+        # 1, so the solver must always evaluate at x=1.
+        samples = []
+
+        def objective(x):
+            samples.append(float(x[0]))
+            return 100 * (x[0] - 1) ** 2
+
+        result = differential_evolution(
+            objective, [(1, 1.99)], integrality=True,
+            init="random", popsize=5, rng=74,
+        )
+        # Before the fix this returned x=2 (outside the bounds) with fun=100.
+        assert result.x[0] == 1
+        assert result.fun == 0.0
+        # All evaluations must have been at the only valid integer, 1.
+        assert all(s == 1.0 for s in samples), f"sampled out-of-bounds values: {samples}"
+
     @pytest.mark.fail_slow(10)
     def test_vectorized(self):
         def quadratic(x):
