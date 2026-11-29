@@ -532,7 +532,6 @@ description = "Launch JupyterLab with the local SciPy build"
 asv = "==0.6.6"
 asv_runner = ">=0.3.1"
 cffi = "*"
-pyfftw = "*"
 pytest = ">=9.0.3"
 psutil = "*"
 # peak_finding calls scipy.datasets.electrocardiogram() in setup(), so a missing
