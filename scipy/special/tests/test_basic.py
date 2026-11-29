@@ -1710,6 +1710,30 @@ class TestBeta:
         bet = log(abs(special.beta(2, 4)))
         assert_allclose(betln, bet, rtol=1e-13)
 
+    def test_betaln_large_unequal(self):
+        # gh-26423
+        # import mpmath as mp
+        # expected = []
+        # def ref(a, b):
+        # with mpmath.workdps(50 + int(mpmath.log10(max(a, b) / min(a, b))) + 10):
+        #     return float(mpmath.loggamma(a) + mpmath.loggamma(b) -
+        #                  mpmath.loggamma(mpmath.mpf(a) + b))
+        #     for a, b in [(1e100, 1e107),
+        #                  (1.0967934945056546e+142, 1.6614036713282665e+115),
+        #                  (2.383656518478368e+159, 7.822100164232287e+255),
+        #                  (2.2350235285263674e+123, 3.029877315654731e+117),
+        #                  (1.724473080349204e+106, 7.006411699535731e+100),
+        #                  (1e10, 1e20)]:
+        #         expected.append(float(ref(a, b)))
+        a = [1e+100, 1.0967934945056546e+142, 2.383656518478368e+159,
+             2.2350235285263674e+123, 1.724473080349204e+106, 10000000000.0]
+        b =[1e+107, 1.6614036713282665e+115, 7.822100164232287e+255,
+            3.029877315654731e+117, 7.006411699535731e+100, 1e+20]
+        expected = [-1.711809570095832e+101, -1.042605992218893e+117,
+                    -5.321191058459192e+161, -4.396727951061843e+118,
+                    -9.39812631468069e+101, -240258509310.49857]
+        assert_allclose(special.betaln(a, b), expected, rtol=5e-9)
+
 
 class TestBetaInc:
     """
