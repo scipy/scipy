@@ -1284,6 +1284,14 @@ class TestBarnardExact:
         statistic, pvalue = res.statistic, res.pvalue
         assert_allclose([statistic, pvalue], expected)
 
+    def test_symmetric_region_nuisance_maximum(self):
+        # gh-26850: the two-sided rejection region for this table is symmetric
+        # about pi = 1/2, where the maximized probability has a local minimum.
+        # With the old default of n=32, shgo sampled that stationary point and
+        # returned p = 351/8192 = 0.0428466796875 instead of the maximum.
+        res = barnard_exact([[1, 4], [8, 2]])
+        assert_allclose(res.pvalue, 0.0428468017358812, rtol=1e-10)
+
     @pytest.mark.parametrize(
         "input_sample,expected",
         [

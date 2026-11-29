@@ -78,6 +78,11 @@ New features
 ``scipy.stats`` improvements
 ============================
 
+- `scipy.stats.barnard_exact` now uses 64 sampling points by default instead
+  of 32. With the previous default, a symmetric rejection region could make
+  the optimizer return the probability at the stationary point ``pi = 1/2``
+  rather than the maximum over the nuisance parameter (gh-26850).
+
 
 
 *******************

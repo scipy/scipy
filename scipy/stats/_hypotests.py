@@ -973,7 +973,7 @@ class BarnardExactResult:
 
 
 @xp_capabilities(np_only=True)
-def barnard_exact(table, alternative="two-sided", pooled=True, n=32):
+def barnard_exact(table, alternative="two-sided", pooled=True, n=64):
     r"""Perform a Barnard exact test on a 2x2 contingency table.
 
     Parameters
@@ -994,8 +994,9 @@ def barnard_exact(table, alternative="two-sided", pooled=True, n=32):
         Number of sampling points used in the construction of the sampling
         method. Note that this argument will automatically be converted to
         the next higher power of 2 since `scipy.stats.qmc.Sobol` is used to
-        select sample points. Default is 32. Must be positive. In most cases,
-        32 points is enough to reach good precision. More points comes at
+        select sample points. Default is 64. Must be positive. Fewer points may
+        miss the maximum of the nuisance parameter probability when the
+        rejection region is symmetric about 1/2. More points come at
         performance cost.
 
     Returns
