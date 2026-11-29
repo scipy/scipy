@@ -704,13 +704,13 @@ _linalg_eigh(PyObject* Py_UNUSED(dummy), PyObject* args) {
     int vals_range = 0;
     double vl = -std::numeric_limits<double>::infinity();
     double vu = std::numeric_limits<double>::infinity();
-    int il = -1;
-    int iu = -1;
+    Py_ssize_t il = -1;
+    Py_ssize_t iu = -1;
     Py_ssize_t driver_index = 0;
     int itype = 1;
     SliceStatusVec vec_status;
 
-    if (!PyArg_ParseTuple(args, "O!ppipddiin|O!pi",
+    if (!PyArg_ParseTuple(args, "O!ppipddnnn|O!pi",
         &PyArray_Type, (PyObject **)&ap_Am, &overwrite_a,
         &eigvals_only, &vals_range, &lower,
         &vl, &vu, &il, &iu, &driver_index,
@@ -770,7 +770,7 @@ _linalg_eigh(PyObject* Py_UNUSED(dummy), PyObject* args) {
         return NULL;
     }
     if (range == 'I' && !(0 <= il && il <= iu && iu < n)) {
-        PyErr_Format(PyExc_ValueError, "scipy.linalg.eigh: eigenvalue indices %d to %d are not in [0, %zd].",
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.eigh: eigenvalue indices %zd to %zd are not in [0, %zd].",
                      il, iu, (Py_ssize_t)(n - 1));
         return NULL;
     }
@@ -786,7 +786,7 @@ _linalg_eigh(PyObject* Py_UNUSED(dummy), PyObject* args) {
     int w_typenum = real_typenum(typenum);
     // eigenvalues per slice: iu - il + 1 for range 'I', otherwise n, which for range 'V' is only
     // the room reserved
-    npy_intp m = (range == 'I') ? (npy_intp)iu - il + 1 : n;
+    npy_intp m = (range == 'I') ? iu - il + 1 : n;
     npy_intp shape_1[NPY_MAXDIMS];
     std::copy(shape, shape + ndim, shape_1);
     shape_1[ndim - 2] = m;
@@ -801,9 +801,9 @@ _linalg_eigh(PyObject* Py_UNUSED(dummy), PyObject* args) {
             shape_1[ndim - 2] = n;
             shape_1[ndim - 1] = m;
             ap_Z.reset((PyArrayObject *)PyArray_SimpleNew(ndim, shape_1, typenum));
+            if (!ap_Z) { return NULL; }
         }
     }
-    if (jobz != 'N' && !ap_Z) { return NULL; }
 
     // the number of eigenvalues found, which the driver sets; less than m only for range 'V'
     npy_intp m_found = m;

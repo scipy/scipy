@@ -17,7 +17,7 @@ from ._decomp_svd import svd
 from ._decomp_schur import schur, rsf2csf
 from ._expm_frechet import expm_frechet, expm_cond
 from ._internal_matfuncs import recursive_schur_sqrtm, matrix_exponential
-from .lapack import _ensure_aligned_and_native
+from .lapack import _ensure_aligned_and_native, _ensure_dtype_cdsz
 from ._linalg_pythran import _funm_loops
 
 __all__ = ['expm', 'cosm', 'sinm', 'tanm', 'coshm', 'sinhm', 'tanhm', 'logm',
@@ -299,14 +299,7 @@ def expm(A):
     if a.shape[-2:] == (1, 1):
         return np.exp(a)
 
-    if not np.issubdtype(a.dtype, np.inexact):
-        a = a.astype(np.float64)
-    elif a.dtype == np.float16:
-        a = a.astype(np.float32)
-    elif a.dtype.char == 'G':
-        a = a.astype(np.complex128)
-    elif a.dtype.char == 'g':
-        a = a.astype(np.float64)
+    a, = _ensure_dtype_cdsz(a)
     a, _ = _ensure_aligned_and_native(a, False)
 
     # An explicit formula for 2x2 case exists (formula (2.2) in [1]_). However, without
@@ -415,14 +408,7 @@ def sqrtm(A):
     if a.shape[-2:] == (1, 1):
         return np.emath.sqrt(a)
 
-    if not np.issubdtype(a.dtype, np.inexact):
-        a = a.astype(np.float64)
-    elif a.dtype == np.float16:
-        a = a.astype(np.float32)
-    elif a.dtype.char in 'G':
-        a = a.astype(np.complex128)
-    elif a.dtype.char in 'g':
-        a = a.astype(np.float64)
+    a, = _ensure_dtype_cdsz(a)
 
     if a.dtype.char not in 'fdFD':
         raise TypeError("scipy.linalg.sqrtm is not supported for the data type"

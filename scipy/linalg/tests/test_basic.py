@@ -2076,8 +2076,7 @@ class TestLstsq:
     def test_svd_not_converged(self, monkeypatch):
         # gelsd/gelss info > 0 stops the batch and leaves the remaining slices
         # uninitialised; it raised nothing.
-        import scipy.linalg._basic as basic
-        compiled = basic._batched_linalg._lstsq
+        compiled = _batched_linalg._lstsq
 
         def not_converged(*args):
             x, rank, S, _ = compiled(*args)
@@ -2085,7 +2084,7 @@ class TestLstsq:
                                  "is_ill_conditioned": 0, "rcond": 0.0,
                                  "lapack_info": 3}]
 
-        monkeypatch.setattr(basic._batched_linalg, "_lstsq", not_converged)
+        monkeypatch.setattr(_batched_linalg, "_lstsq", not_converged)
         A = np.ones((3, 6, 4)) + np.eye(6, 4)
         with pytest.raises(LinAlgError, match="did not converge.*slice 1"):
             lstsq(A, np.ones((3, 6, 2)))

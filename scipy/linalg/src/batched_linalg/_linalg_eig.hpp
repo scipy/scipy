@@ -29,7 +29,7 @@ enum Eigh_driver : Py_ssize_t
  * @param[in]  ldv  Leading dimension of @p v.
  * @param[in]  n    Matrix dimension.
  * @param[in]  wi   Imaginary parts of the eigenvalues; zero marks a real eigenvalue. A nonzero
- *                  value in the last position (only for non-finite input) gives a real column.
+ *                  value in the last position has no partner and gives a real column.
  */
 template<typename real_type>
 void
@@ -268,7 +268,7 @@ template<typename T>
 BatchStatus
 _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayObject *ap_Z, npy_intp *m_found,
       const bool overwrite_a, const bool overwrite_b, const int itype, const char jobz, const char range, const char uplo,
-      const f64 vl, const f64 vu, const int il, const int iu, const Eigh_driver driver, SliceStatusVec& vec_status)
+      const f64 vl, const f64 vu, const npy_intp il, const npy_intp iu, const Eigh_driver driver, SliceStatusVec& vec_status)
 {
     using real_type = real_of_t<T>;
     SliceStatus slice_status;
@@ -281,7 +281,7 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
     npy_intp *shape = PyArray_SHAPE(ap_Am);
     npy_intp *strides = PyArray_STRIDES(ap_Am);
     npy_intp n = shape[ndim - 1];
-    const npy_intp m = (range == 'I') ? (npy_intp)iu - il + 1 : n;   // eigenvalues per slice in the outputs
+    const npy_intp m = (range == 'I') ? iu - il + 1 : n;   // eigenvalues per slice in the outputs
 
     const bool generalized = (ap_Bm != NULL);
     char *B_data = generalized ? PyArray_BYTES(ap_Bm) : NULL;
@@ -298,7 +298,7 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
     if (!checked_narrow<CBLAS_INT>(n, &intn) || !checked_narrow<CBLAS_INT>(m, &intm)) {
         return {BatchCode::too_large, nullptr, std::max(n, m)};
     }
-    const CBLAS_INT int_itype = itype, int_il = (CBLAS_INT)il + 1, int_iu = (CBLAS_INT)iu + 1;   // LAPACK indices are 1-based
+    const CBLAS_INT int_itype = itype, int_il = (CBLAS_INT)(il + 1), int_iu = (CBLAS_INT)(iu + 1);   // 1-based; il <= iu < n, so they fit
     const real_type r_vl = (real_type)vl, r_vu = (real_type)vu, abstol = 0;
 
     const char *routine = nullptr;

@@ -139,7 +139,7 @@ class TestEig:
         try:
             w, v = eig(a, check_finite=False)
         except LinAlgError:
-            return
+            pytest.skip("this LAPACK raises for non-finite input")
         assert_equal(v.imag, 0)
 
     @pytest.mark.parametrize('generalized', [False, True])
