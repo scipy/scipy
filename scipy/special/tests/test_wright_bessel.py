@@ -127,9 +127,9 @@ def test_wright_data_grid_less_accurate(a, b, x, phi, accuracy):
 def test_log_wright_bessel_same_as_wright_bessel(a, b, x):
     """Test that log_wright_bessel equals log of wright_bessel."""
     assert_allclose(
-        log_wright_bessel(a, b, x),
-        np.log(wright_bessel(a, b, x)),
-        rtol=3e-6,
+        np.exp(log_wright_bessel(a, b, x)),
+        wright_bessel(a, b, x),
+        rtol=1e-15,
     )
 
 
