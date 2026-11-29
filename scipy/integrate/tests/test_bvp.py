@@ -725,9 +725,6 @@ def test_verbose():
 
 def test_complex_dynamics():
     # Regression test for gh-26899: y' = lam * y, y(0) = 1 with complex rates.
-    # Only the boundary conditions were complex in test_complex; here the
-    # right-hand side is complex too, which needs the Newton line search to
-    # use |step|^2, not step @ step.
     lam = np.array([0.3 + 0.5j, -0.2 + 0.7j])
 
     def fun(x, y):
@@ -746,11 +743,6 @@ def test_complex_dynamics():
 
 
 def test_complex_large_system():
-    # gh-26899: a complex system with more than 50 equations goes through the
-    # loop branch of stacked_matmul. Converging needs the line-search fix; a
-    # dropped imaginary part there shows up as a ComplexWarning, which the test
-    # configuration turns into an error (test_stacked_matmul_complex checks the
-    # product directly).
     n = 52
     lam = np.linspace(-0.5, 0.5, n) + 1j * np.linspace(0.2, 0.9, n)
 
