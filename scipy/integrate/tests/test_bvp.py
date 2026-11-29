@@ -740,7 +740,7 @@ def test_complex_dynamics():
     y = np.ones((2, x.size), dtype=complex)
     sol = solve_bvp(fun, bc, x, y)
     assert_equal(sol.status, 0)
-    assert_(sol.success)
+    assert sol.success
     xt = np.linspace(0, 1, 7)
     assert_allclose(sol.sol(xt), np.exp(np.outer(lam, xt)), rtol=1e-5)
 
@@ -767,7 +767,7 @@ def test_complex_large_system():
     y = np.ones((n, x.size), dtype=complex)
     sol = solve_bvp(fun, bc, x, y, fun_jac=fun_jac)
     assert_equal(sol.status, 0)
-    assert_(sol.success)
+    assert sol.success
     xt = np.linspace(0, 1, 5)
     assert_allclose(sol.sol(xt), np.exp(np.outer(lam, xt)), rtol=1e-5)
 
