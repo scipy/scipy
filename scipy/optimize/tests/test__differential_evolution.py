@@ -1523,6 +1523,14 @@ class TestDifferentialEvolutionSolver:
             DifferentialEvolutionSolver(f, bounds=bounds, polish=False,
                                         integrality=integrality)
 
+        bounds = [(1, 1.99), (1, 1.99)]
+        solver = DifferentialEvolutionSolver(f, bounds=bounds, polish=False,
+                                             integrality=True)
+        assert_allclose(solver.limits[0], [0.5, 0.5])
+        assert_allclose(solver.limits[1], [1.5, 1.5])
+        assert_allclose(solver._scale_parameters(np.array([0.99, 0.99])), [1, 1])
+
+
     @pytest.mark.fail_slow(10)
     def test_vectorized(self):
         def quadratic(x):
