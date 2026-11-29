@@ -13,6 +13,7 @@ Wrappers for Qhull triangulation, plus some additional N-D geometry utilities
 #
 
 import warnings
+import threading
 
 import numpy as np
 cimport numpy as np
@@ -1887,12 +1888,23 @@ class Delaunay(_QhullUser):
         else:
             qhull_options = qhull_options.encode('latin1')
 
+        self._transform_lock = threading.Lock()
+
         # Run qhull
         qhull = _Qhull(b"d", points, qhull_options, required_options=b"Qt",
                        furthest_site=furthest_site, incremental=incremental)
         _QhullUser.__init__(self, qhull, incremental=incremental)
 
         self.furthest_site = furthest_site
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state['_transform_lock']
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._transform_lock = threading.Lock()
 
     def _update(self, qhull):
         qhull.triangulate()
@@ -1936,9 +1948,11 @@ class Delaunay(_QhullUser):
 
         """
         if self._transform is None:
-            self._transform = _get_barycentric_transforms(self.points,
-                                                          self.simplices,
-                                                          np.finfo(float).eps)
+            with self._transform_lock:
+                if self._transform is None:
+                    self._transform = _get_barycentric_transforms(
+                        self.points, self.simplices, np.finfo(float).eps
+                    )
         return self._transform
 
     @property
