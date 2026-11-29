@@ -10,7 +10,8 @@ from scipy.sparse import coo_array
 from scipy.special import erf
 from scipy.integrate._bvp import (modify_mesh, estimate_fun_jac,
                                   estimate_bc_jac, compute_jac_indices,
-                                  construct_global_jac, solve_bvp)
+                                  construct_global_jac, solve_bvp,
+                                  stacked_matmul)
 
 import pytest
 
@@ -720,3 +721,61 @@ def test_verbose():
             assert_("Solved in" in text, text)
         if verbose >= 2:
             assert_("Max residual" in text, text)
+
+
+def test_complex_dynamics():
+    # Regression test for gh-26899: y' = lam * y, y(0) = 1 with complex rates.
+    # Only the boundary conditions were complex in test_complex; here the
+    # right-hand side is complex too, which needs the Newton line search to
+    # use |step|^2, not step @ step.
+    lam = np.array([0.3 + 0.5j, -0.2 + 0.7j])
+
+    def fun(x, y):
+        return lam[:, None] * y
+
+    def bc(ya, yb):
+        return ya - 1
+
+    x = np.linspace(0, 1, 21)
+    y = np.ones((2, x.size), dtype=complex)
+    sol = solve_bvp(fun, bc, x, y)
+    assert_equal(sol.status, 0)
+    assert_(sol.success)
+    xt = np.linspace(0, 1, 7)
+    assert_allclose(sol.sol(xt), np.exp(np.outer(lam, xt)), rtol=1e-5)
+
+
+def test_complex_large_system():
+    # gh-26899: a complex system with more than 50 equations goes through the
+    # loop branch of stacked_matmul. Converging needs the line-search fix; a
+    # dropped imaginary part there shows up as a ComplexWarning, which the test
+    # configuration turns into an error (test_stacked_matmul_complex checks the
+    # product directly).
+    n = 52
+    lam = np.linspace(-0.5, 0.5, n) + 1j * np.linspace(0.2, 0.9, n)
+
+    def fun(x, y):
+        return lam[:, None] * y
+
+    def fun_jac(x, y):
+        return np.repeat(np.diag(lam)[:, :, None], x.size, axis=2)
+
+    def bc(ya, yb):
+        return ya - 1
+
+    x = np.linspace(0, 1, 11)
+    y = np.ones((n, x.size), dtype=complex)
+    sol = solve_bvp(fun, bc, x, y, fun_jac=fun_jac)
+    assert_equal(sol.status, 0)
+    assert_(sol.success)
+    xt = np.linspace(0, 1, 5)
+    assert_allclose(sol.sol(xt), np.exp(np.outer(lam, xt)), rtol=1e-5)
+
+
+def test_stacked_matmul_complex():
+    # gh-26899: the loop branch (n > 50) used to allocate a real output.
+    rng = np.random.default_rng(1234)
+    for n in (3, 60):  # einsum branch and loop branch
+        a = rng.random((4, n, n)) + 1j * rng.random((4, n, n))
+        b = rng.random((4, n, n)) + 1j * rng.random((4, n, n))
+        assert_allclose(stacked_matmul(a, b), a @ b, rtol=1e-12)
