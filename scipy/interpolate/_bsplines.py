@@ -1,13 +1,15 @@
 import functools
 import operator
+import os
+import warnings
 from math import prod
 from types import GenericAlias
 
 import numpy as np
 from scipy._lib._util import normalize_axis_index
-from scipy.linalg import (get_lapack_funcs, LinAlgError,
+from scipy.linalg import (get_lapack_funcs, LinAlgError, LinAlgWarning,
                           cholesky_banded, cho_solve_banded,
-                          solve, solve_banded, solveh_banded)
+                          solve, solve_banded)
 from scipy.optimize import minimize_scalar
 from . import _dierckx
 from . import _fitpack_impl
@@ -80,6 +82,15 @@ def _get_fitpack_packed_column(A_packed, offset, k, j, m):
     rows = np.where(in_band)[0]
     col[rows] = A_packed[rows, p[rows]]
     return col
+
+
+def _validate_bc_type(bc_type):
+    if bc_type is not None and bc_type != "periodic":
+        raise ValueError("Only None and 'periodic' boundary conditions "
+                         f"are recognised, found {bc_type}")
+
+    return bc_type
+
 
 def _reduce_packed_for_clamp(A_packed, offset, nc, k, y_w, ci, cf):
     """
@@ -306,6 +317,11 @@ def _norm_eq_clamp_preprocess(ab, rhs, n, k, extradim, ci, cf):
 
     return ab_reduced, rhs
 
+def _validate_periodic_knot_vector(t, k):
+    """Check that the knot vector is periodic."""
+    T = t[-k-1] - t[k]
+    if not np.allclose(t[:2*k+1] + T, t[-2*k-1:]):
+        raise ValueError("The knot vector t is not periodic.")
 
 class _BSpline:
     """NumPy Backend for BSpline.
@@ -418,7 +434,7 @@ class _BSpline:
             x = t[k] + (x - t[k]) % (t[n] - t[k])
             extrapolate = False
         elif not extrapolate and (
-            (min(x) < t[k]) or (max(x) > t[t.shape[0] - k - 1])
+            (np.min(x) < t[k]) or (np.max(x) > t[t.shape[0] - k - 1])
         ):
             # Checks from `find_interval` function
             raise ValueError(f'Out of bounds w/ x = {x}.')
@@ -1156,6 +1172,90 @@ class BSpline:
         --------
         splder, splantider
 
+        Notes
+        -----
+        The coefficient array of the returned instance will be padded with
+        ``b.k + 1`` trailing zeros, so that ``len(b.c) == len(b.t)``. The
+        trailing coefficients never enter evaluations, only the first
+        ``len(b.t) - b.k - 1`` coefficients are used.
+
+        Examples
+        --------
+        The derivative can be used for finding the local extrema of a curve:
+
+        >>> import numpy as np
+        >>> from scipy.interpolate import make_interp_spline, PPoly
+        >>> x = np.linspace(0, 10, 70)
+        >>> y = np.sin(x)
+        >>> spl = make_interp_spline(x, y, k=4)  # spl is a quartic (degree 4) spline
+
+        Now, differentiate the spline and find the zeros of the derivative.
+        `BSpline` objects do not have a ``roots`` method, so we convert the
+        derivative to a `PPoly`, which represents the same curve as a piecewise
+        polynomial. We fit a spline of degree 4 rather than the default cubic,
+        so that its derivative is smooth enough to locate the extrema
+        accurately: the derivative of a quartic spline is a cubic spline with
+        the same breakpoints, and `PPoly.roots` finds all real roots of each
+        cubic piece directly, without iterating.
+
+        >>> dspl = spl.derivative()
+        >>> xe = PPoly.from_spline(dspl).roots(extrapolate=False)
+        >>> xe / np.pi
+        array([0.50000001, 1.5       , 2.49999998])
+
+        The array holds the locations, in units of :math:`\\pi`, where the
+        derivative vanishes on the data interval :math:`[0, 10]`. This agrees
+        well with roots :math:`\\pi/2 + n\\pi` of :math:`\\cos(x) = \\sin'(x)`.
+
+        A zero of the derivative only tells us that the curve is flat there,
+        which usually means a local extremum. To tell maxima from minima, check
+        the sign of the second derivative: negative at a maximum, positive at a
+        minimum.
+
+        >>> np.sign(spl.derivative(2)(xe))
+        array([-1.,  1., -1.])
+
+        So the curve has maxima at :math:`x \\approx \\pi/2` and
+        :math:`x \\approx 5\\pi/2`, and a minimum at :math:`x \\approx 3\\pi/2`.
+
+        The coefficient array of the returned spline is padded with ``k + 1``
+        extra trailing entries, which are not used in evaluations, as the
+        examples below demonstrate:
+
+        >>> from scipy.interpolate import BSpline, make_interp_spline
+        >>> x = np.arange(11)
+        >>> y = x**4 + np.sin(x)
+        >>> spl = make_interp_spline(x, y, k=3)  # spl is a cubic (degree 3) spline
+
+        A spline of degree ``k`` is built from polynomial pieces of degree
+        ``k``, joined at the knots ``t``. The number of knots, the number of
+        coefficients, and the degree are related by
+        ``len(t) - len(c) == k + 1``. Padded coefficients instead satisfy
+        ``len(c) == len(t)``:
+
+        >>> len(spl.t), len(spl.c), spl.k    # knots, coefficients, degree of spl
+        (15, 11, 3)
+        >>> b = spl.derivative()             # b is a quadratic spline
+        >>> len(b.t), len(b.c), b.k          # knots, coefficients, degree of b
+        (13, 13, 2)
+        >>> b.c[len(b.t) - b.k - 1:]         # zero padding, unused in evaluations
+        array([0., 0., 0.])
+
+        Slice off the padding to get exactly ``len(b.t) - b.k - 1`` coefficients:
+
+        >>> c = b.c[:len(b.t) - b.k - 1]
+        >>> len(c)
+        10
+
+        The trimmed coefficients define the same spline, since the padding
+        never enters evaluations. Evaluating the spline before (``b``) and
+        after (``BSpline(b.t, c, b.k)``) trimming on a grid of points spanning
+        the data range gives the same values:
+
+        >>> xx = np.linspace(0, 10, 51)
+        >>> np.allclose(BSpline(b.t, c, b.k)(xx), b(xx))
+        True
+
         """
         if hasattr(self._delegate_to, "derivative"):
             # NumPy backend class lacks derivative method because it relies on
@@ -1201,6 +1301,76 @@ class BSpline:
         it will be set to False for the returned instance. This is done because
         the antiderivative is no longer periodic and its correct evaluation
         outside of the initially given x interval is difficult.
+
+        The coefficient array of the returned instance will be padded with
+        ``b.k + 1`` trailing entries, so that ``len(b.c) == len(b.t)``. The
+        trailing coefficients never enter evaluations, only the first
+        ``len(b.t) - b.k - 1`` coefficients are used.
+
+        Examples
+        --------
+        Taking the derivative of the antiderivative recovers the original
+        spline, up to floating point error:
+
+        >>> import numpy as np
+        >>> from scipy.interpolate import make_interp_spline
+        >>> x = np.linspace(0, np.pi/2, 70)
+        >>> y = 1 / np.sqrt(1 - 0.8*np.sin(x)**2)
+        >>> spl = make_interp_spline(x, y)    # spl is a cubic spline
+        >>> spl(1.7), spl.antiderivative().derivative()(1.7)
+        (array(2.15654299), array(2.15654299))
+
+        Antiderivative can be used to evaluate definite integrals:
+
+        >>> ispl = spl.antiderivative()
+        >>> ispl(np.pi/2) - ispl(0)
+        np.float64(2.25720536)
+
+        This is indeed an approximation to the complete elliptic integral
+        :math:`K(m) = \\int_0^{\\pi/2} [1 - m\\sin^2 x]^{-1/2} dx`:
+
+        >>> from scipy.special import ellipk
+        >>> ellipk(0.8)
+        np.float64(2.25720533)
+
+        The coefficient array of the returned spline is padded with ``k + 1``
+        extra trailing entries, which are not used in evaluations, as the
+        examples below demonstrate:
+
+        >>> from scipy.interpolate import BSpline, make_interp_spline
+        >>> x = np.arange(11)
+        >>> y = x**4 + np.sin(x)
+        >>> spl = make_interp_spline(x, y, k=3)  # spl is a cubic (degree 3) spline
+
+        A spline of degree ``k`` is built from polynomial pieces of degree
+        ``k``, joined at the knots ``t``. The number of knots, the number of
+        coefficients, and the degree are related by
+        ``len(t) - len(c) == k + 1``. Padded coefficients instead satisfy
+        ``len(c) == len(t)``:
+
+        >>> len(spl.t), len(spl.c), spl.k    # knots, coefficients, degree of spl
+        (15, 11, 3)
+        >>> a = spl.antiderivative()         # a is a quartic spline
+        >>> len(a.t), len(a.c), a.k          # knots, coefficients, degree of a
+        (17, 17, 4)
+        >>> a.c[len(a.t) - a.k - 1:]         # repeat padding, unused in evaluations
+        array([20002.23910041, 20002.23910041, 20002.23910041, 20002.23910041,
+               20002.23910041])
+
+        Slice off the padding to get exactly ``len(a.t) - a.k - 1`` coefficients:
+
+        >>> c = a.c[:len(a.t) - a.k - 1]
+        >>> len(c)
+        12
+
+        The trimmed coefficients define the same spline, since the padding
+        never enters evaluations. Evaluating the spline before (``a``) and
+        after (``BSpline(a.t, c, a.k)``) trimming on a grid of points spanning
+        the data range gives the same values:
+
+        >>> xx = np.linspace(0, 10, 51)
+        >>> np.allclose(BSpline(a.t, c, a.k)(xx), a(xx))
+        True
 
         """
         if hasattr(self._delegate_to, "antiderivative"):
@@ -2194,7 +2364,7 @@ def make_interp_spline(x, y, k=3, t=None, bc_type=None, axis=0,
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def make_lsq_spline(x, y, t, k=3, w=None, axis=0, check_finite=True, *, method="qr",
-clamp_values=None):
+clamp_values=None, bc_type=None):
     r"""Create a smoothing B-spline satisfying the Least SQuares (LSQ) criterion.
 
     The result is a linear combination
@@ -2245,6 +2415,17 @@ clamp_values=None):
         ``k + 1`` located exactly at the clamped endpoint(s) and be equal to
         ``x[0]`` and ``x[-1]``.
         Default is None.
+    bc_type : str, optional
+        Boundary conditions.
+        Default is ``None``.
+        The following boundary conditions are recognized:
+
+        * ``None`` (default): No boundary conditions are applied.
+        * ``"periodic"``: The values and the first ``k-1`` derivatives at the
+          ends are equivalent. Currently not supported for method="norm-eq".
+
+        .. versionchanged:: 2.0.0
+            New keyword argument `bc_type`.
 
     Returns
     -------
@@ -2273,6 +2454,10 @@ clamp_values=None):
     holds for the standard clamped knot vector construction as well as
     other constructions with the same boundary multiplicity, such as
     not-a-knot boundary conditions.
+
+    When ``bc_type="periodic"`` is supplied, the knot vector has to be
+    periodic. This means ``t[:2*k+1] + T == t[-2*k-1:]``, where
+    ``T = t[-k-1] - t[k]`` is the period of the spline.
 
     Examples
     --------
@@ -2343,30 +2528,28 @@ clamp_values=None):
         # C routines in _dierckx currently require C contiguity
         y = y.copy(order='C')
 
-    if x.ndim != 1:
-        raise ValueError("Expect x to be a 1-D sequence.")
-    if x.shape[0] < k+1:
-        raise ValueError("Need more x points.")
     if k < 0:
         raise ValueError("Expect non-negative k.")
-    if t.ndim != 1 or np.any(t[1:] - t[:-1] < 0):
-        raise ValueError("Expect t to be a 1D strictly increasing sequence.")
     if x.size != y.shape[0]:
         raise ValueError(f'Shapes of x {x.shape} and y {y.shape} are incompatible')
-    if k > 0 and np.any((x < t[k]) | (x > t[-k])):
-        raise ValueError(f'Out of bounds w/ x = {x}.')
     if x.size != w.size:
         raise ValueError(f'Shapes of x {x.shape} and w {w.shape} are incompatible')
     if method == "norm-eq" and np.any(x[1:] - x[:-1] <= 0):
         raise ValueError("Expect x to be a 1D strictly increasing sequence.")
     if method == "qr" and any(x[1:] - x[:-1] < 0):
         raise ValueError("Expect x to be a 1D non-decreasing sequence.")
+    bc_type = _validate_bc_type(bc_type)
+    fpcheck(x, t, k, periodic=(bc_type == "periodic"))
     if clamp_values is not None:
+        if bc_type == "periodic":
+            raise ValueError("Periodic splines cannot have clamp values.")
         ci, cf = _validate_clamp_values(
             clamp_values, k, t, y, x, xp, check_finite=check_finite,
         )
     else:
         ci, cf = None, None
+    if bc_type == "periodic":
+        _validate_periodic_knot_vector(t, k)
 
     # number of coefficients
     n = t.size - k - 1
@@ -2382,6 +2565,11 @@ clamp_values=None):
     yy = yy.reshape(-1, extradim)
 
     if method == "norm-eq":
+
+        if bc_type == "periodic":
+            raise NotImplementedError("Periodic boundary conditions are not "
+                                      "implemented for method 'norm-eq'.")
+
         # construct A.T @ A and rhs with A the colocation matrix, and
         # rhs = A.T @ y for solving the LSQ problem  ``A.T @ A @ c = A.T @ y``
         lower = True
@@ -2411,8 +2599,11 @@ clamp_values=None):
             c = _lsq_clamp_postprocess(c, ci, cf, nc_full)
 
     elif method == "qr":
+
+        periodic = (bc_type == 'periodic')
+
         _, _, c, _, _ = _lsq_solve_qr(
-            x, yy, t, k, w, ci=ci, cf=cf,
+            x, yy, t, k, w, periodic=periodic, ci=ci, cf=cf,
         )
 
         if was_complex:
@@ -2425,8 +2616,10 @@ clamp_values=None):
     # restore the shape of `c` for both single and multiple r.h.s.
     c = c.reshape((n,) + y.shape[1:])
     c = np.ascontiguousarray(c)
+
     t, c = xp.asarray(t, device=device), xp.asarray(c, device=device)
-    return BSpline.construct_fast(t, c, k, axis=axis)
+    extrap = "periodic" if bc_type=="periodic" else True
+    return BSpline.construct_fast(t, c, k, extrapolate=extrap, axis=axis)
 
 
 ######################
@@ -2571,9 +2764,9 @@ def _lsq_solve_qr_clamp_values(x, y, t, k, w, ci, cf):
 #  Smoothing spline helpers #
 #############################
 
-def _compute_b_inv(A):
+def _compute_b_inv(A, factor=None):
     """
-    Inverse 3 central bands of matrix :math:`A=U^T D^{-1} U` assuming that
+    Inverse 4 central bands of matrix :math:`A=U^T D^{-1} U` assuming that
     ``U`` is a unit upper triangular banded matrix using an algorithm
     proposed in [1].
 
@@ -2581,17 +2774,21 @@ def _compute_b_inv(A):
     ----------
     A : array, shape (4, n)
         Matrix to inverse, stored in LAPACK banded storage.
+    factor : array, shape (4, n), optional
+        A precomputed Cholesky factor of ``A``, as returned by
+        `scipy.linalg.cholesky_banded`. If given, ``A`` is not factorized
+        again. The factor is scaled in place and must not be reused after
+        this call.
 
     Returns
     -------
     B : array, shape (4, n)
-        3 unique bands of the symmetric matrix that is an inverse to ``A``.
-        The first row is filled with zeros.
+        4 unique bands of the symmetric matrix that is an inverse to ``A``.
 
     Notes
     -----
-    The algorithm is based on the cholesky decomposition and, therefore,
-    in case matrix ``A`` is close to not positive defined, the function
+    The algorithm is based on the Cholesky decomposition and, therefore,
+    in case matrix ``A`` is close to not positive definite, the function
     raises LinalgError.
 
     Both matrices ``A`` and ``B`` are stored in LAPACK banded storage.
@@ -2622,7 +2819,8 @@ def _compute_b_inv(A):
                 rng_sum -= U[-k - 1, i + k] * B[-diag - 1, ind + diag]
             B[-j - 1, i + j] = rng_sum
 
-    U = cholesky_banded(A)
+    # a passed-in factor is scaled in place and must not be reused after
+    U = cholesky_banded(A) if factor is None else factor
     for i in range(2, 5):
         U[-i, i-1:] /= U[-1, :-i+1]
     D = 1. / (U[-1])**2
@@ -2634,229 +2832,7 @@ def _compute_b_inv(A):
     for i in range(n - 1, -1, -1):
         for j in range(min(3, n - i - 1), -1, -1):
             find_b_inv_elem(i, j, U, D, B)
-    # the first row contains garbage and should be removed
-    B[0] = [0.] * n
     return B
-
-
-def _compute_optimal_gcv_parameter(X, wE, y, w):
-    """
-    Returns an optimal regularization parameter from the GCV criteria [1].
-
-    Parameters
-    ----------
-    X : array, shape (5, n)
-        5 bands of the design matrix ``X`` stored in LAPACK banded storage.
-    wE : array, shape (5, n)
-        5 bands of the penalty matrix :math:`W^{-1} E` stored in LAPACK banded
-        storage.
-    y : array, shape (n,)
-        Ordinates.
-    w : array, shape (n,)
-        Vector of weights.
-
-    Returns
-    -------
-    lam : float
-        An optimal from the GCV criteria point of view regularization
-        parameter.
-
-    Notes
-    -----
-    No checks are performed.
-
-    References
-    ----------
-    .. [1] G. Wahba, "Estimating the smoothing parameter" in Spline models
-        for observational data, Philadelphia, Pennsylvania: Society for
-        Industrial and Applied Mathematics, 1990, pp. 45-65.
-        :doi:`10.1137/1.9781611970128`
-
-    """
-
-    def compute_banded_symmetric_XT_W_Y(X, w, Y):
-        """
-        Assuming that the product :math:`X^T W Y` is symmetric and both ``X``
-        and ``Y`` are 5-banded, compute the unique bands of the product.
-
-        Parameters
-        ----------
-        X : array, shape (5, n)
-            5 bands of the matrix ``X`` stored in LAPACK banded storage.
-        w : array, shape (n,)
-            Array of weights
-        Y : array, shape (5, n)
-            5 bands of the matrix ``Y`` stored in LAPACK banded storage.
-
-        Returns
-        -------
-        res : array, shape (4, n)
-            The result of the product :math:`X^T Y` stored in the banded way.
-
-        Notes
-        -----
-        As far as the matrices ``X`` and ``Y`` are 5-banded, their product
-        :math:`X^T W Y` is 7-banded. It is also symmetric, so we can store only
-        unique diagonals.
-
-        """
-        # compute W Y
-        W_Y = np.copy(Y)
-
-        W_Y[2] *= w
-        for i in range(2):
-            W_Y[i, 2 - i:] *= w[:-2 + i]
-            W_Y[3 + i, :-1 - i] *= w[1 + i:]
-
-        n = X.shape[1]
-        res = np.zeros((4, n))
-        for i in range(n):
-            for j in range(min(n-i, 4)):
-                res[-j-1, i + j] = sum(X[j:, i] * W_Y[:5-j, i + j])
-        return res
-
-    def _gcv(lam, X, XtWX, wE, XtE, y):
-        r"""
-        Computes the generalized cross-validation criteria [1].
-
-        Parameters
-        ----------
-        lam : float, (:math:`\lambda \geq 0`)
-            Regularization parameter.
-        X : array, shape (5, n)
-            Matrix is stored in LAPACK banded storage.
-        XtWX : array, shape (4, n)
-            Product :math:`X^T W X` stored in LAPACK banded storage.
-        wE : array, shape (5, n)
-            Matrix :math:`W^{-1} E` stored in LAPACK banded storage.
-        XtE : array, shape (4, n)
-            Product :math:`X^T E` stored in LAPACK banded storage.
-
-        Returns
-        -------
-        res : float
-            Value of the GCV criteria with the regularization parameter
-            :math:`\lambda`.
-
-        Notes
-        -----
-        Criteria is computed from the formula (1.3.2) [3]:
-
-        .. math::
-
-            GCV(\lambda) = \dfrac{1}{n} \sum\limits_{k = 1}^{n} \dfrac{ \left(
-            y_k - f_{\lambda}(x_k) \right)^2}{\left( 1 - \Tr{A}/n\right)^2}
-
-        The criteria is discussed in section 1.3 [3].
-
-        The numerator is computed using (2.2.4) [3] and the denominator is
-        computed using an algorithm from [2] (see in the ``compute_b_inv``
-        function).
-
-        References
-        ----------
-        .. [1] G. Wahba, "Estimating the smoothing parameter" in Spline models
-            for observational data, Philadelphia, Pennsylvania: Society for
-            Industrial and Applied Mathematics, 1990, pp. 45-65.
-            :doi:`10.1137/1.9781611970128`
-        .. [2] M. F. Hutchinson and F. R. de Hoog, "Smoothing noisy data with
-            spline functions," Numerische Mathematik, vol. 47, no. 1,
-            pp. 99-106, 1985.
-            :doi:`10.1007/BF01389878`
-        .. [3] E. Zemlyanoy, "Generalized cross-validation smoothing splines",
-            BSc thesis, 2022. Might be available (in Russian)
-            `here <https://www.hse.ru/ba/am/students/diplomas/620910604>`_
-
-        """
-        # Compute the numerator from (2.2.4) [3]
-        n = X.shape[1]
-        c = solve_banded((2, 2), X + lam * wE, y)
-        res = np.zeros(n)
-        # compute ``W^{-1} E c`` with respect to banded-storage of ``E``
-        tmp = wE * c
-        for i in range(n):
-            for j in range(max(0, i - n + 3), min(5, i + 3)):
-                res[i] += tmp[j, i + 2 - j]
-        numer = np.linalg.norm(lam * res)**2 / n
-
-        # compute the denominator
-        lhs = XtWX + lam * XtE
-        try:
-            b_banded = _compute_b_inv(lhs)
-            # compute the trace of the product b_banded @ XtX
-            tr = b_banded * XtWX
-            tr[:-1] *= 2
-            # find the denominator
-            denom = (1 - sum(sum(tr)) / n)**2
-        except LinAlgError:
-            # cholesky decomposition cannot be performed
-            raise ValueError('Seems like the problem is ill-posed')
-
-        res = numer / denom
-
-        return res
-
-    n = X.shape[1]
-
-    XtWX = compute_banded_symmetric_XT_W_Y(X, w, X)
-    XtE = compute_banded_symmetric_XT_W_Y(X, w, wE)
-
-    if y.ndim == 1:
-        gcv_est = minimize_scalar(
-            _gcv, bounds=(0, n), method='Bounded', args=(X, XtWX, wE, XtE, y)
-        )
-        if gcv_est.success:
-            return gcv_est.x
-        raise ValueError(f"Unable to find minimum of the GCV "
-                         f"function: {gcv_est.message}")
-    elif y.ndim == 2:
-        gcv_est = np.empty(y.shape[1])
-        for i in range(y.shape[1]):
-            est = minimize_scalar(
-                _gcv, bounds=(0, n), method='Bounded', args=(X, XtWX, wE, XtE, y[:, i])
-            )
-            if est.success:
-               gcv_est[i] = est.x
-            else:
-                raise ValueError(f"Unable to find minimum of the GCV "
-                                 f"function: {gcv_est.message}")
-        return gcv_est
-    else:
-        # trailing dims must have been flattened already.
-        raise RuntimeError("Internal error. Please report it to scipy developers.")
-
-
-def _coeff_of_divided_diff(x):
-    """
-    Returns the coefficients of the divided difference.
-
-    Parameters
-    ----------
-    x : array, shape (n,)
-        Array which is used for the computation of divided difference.
-
-    Returns
-    -------
-    res : array_like, shape (n,)
-        Coefficients of the divided difference.
-
-    Notes
-    -----
-    Vector ``x`` should have unique elements, otherwise an error division by
-    zero might be raised.
-
-    No checks are performed.
-
-    """
-    n = x.shape[0]
-    res = np.zeros(n)
-    for i in range(n):
-        pp = 1.
-        for k in range(n):
-            if k != i:
-                pp *= (x[i] - x[k])
-        res[i] = 1. / pp
-    return res
 
 
 def _deboor_derivative_matrix(t, order):
@@ -2943,7 +2919,7 @@ def _penalty_matrix_banded(t):
        ``t[p:p+3]``: zero at ``t[p]``, one at ``t[p+1]``, zero at
        ``t[p+2]``.
     3. ``Omega = C.T @ R @ C``, returned in LAPACK symmetric
-       lower-banded storage of shape ``(4, m)``, ``m = len(t) - 4``, as
+       upper-banded storage of shape ``(4, m)``, ``m = len(t) - 4``, as
        accepted by ``scipy.linalg.solveh_banded``.
 
     ``Omega`` depends on ``t`` only (no data enters), is symmetric
@@ -2958,7 +2934,7 @@ def _penalty_matrix_banded(t):
     ``fda::bsplinepen`` and other independent constructions, and a
     conditioning analysis are in the companion report (steps 1-3 above
     are its eqs. (4)-(5), (8)-(9) and (11) respectively):
-    https://github.com/aadya940/scipy-bspline-testing
+    :doi:`10.5281/zenodo.22983807`
     """
     order = 4 # assuming a cubic spline
     m = len(t) - order # number of coefficients
@@ -2975,12 +2951,89 @@ def _penalty_matrix_banded(t):
     omega = C.T @ R @ C
     omega_banded = np.zeros((4, m))
     for i in range(4):
-        # Convert to LAPACK symmetric lower-banded storage,
+        # Convert to LAPACK symmetric upper-banded storage,
         # as accepted by solveh_banded.
-        omega_banded[i, : m - i] = omega.diagonal(-i)
+        omega_banded[3 - i, i:] = omega.diagonal(i)
 
     return omega_banded
 
+
+def _make_smoothing_spline_user_knots_gcv(xtwx_banded, X, y, w, xtwy, omega):
+    """Select lam by minimizing the GCV criterion over the dimensionless
+    s = log10(lam / r), r = tr(X^T W X) / tr(Omega), so the fixed search
+    window is scale-free."""
+    # Implementation decisions detailed in the following companion report:
+    # https://doi.org/10.5281/zenodo.22983807
+    # Eq. (32)
+    n = y.shape[0]
+
+    # `r` is the factor which upon division makes `lam`
+    # dimensionless.
+    r = xtwx_banded[3, :].sum() / omega[3, :].sum()
+
+    def _gcv(lam):
+        # the system is rectangular so we can't apply the t=None path's
+        # shortcut y - X @ c = lam * W^{-1} @ omega @ c (needs square X),
+        # compute the residual directly
+        # skip the rcond estimate during the search, the final solve
+        # at the selected lam checks it and warns
+        c, tr = _solve_smoothing_spline_coefficients(
+            xtwx_banded, lam, omega, xtwy, compute_trace=True,
+            check_conditioning=False,
+        )
+        rss = np.sum(w[:, None] * np.square(y - X @ c)) / n
+        denom = (1 - tr / n)**2
+        # With more coefficients than data (m > n, e.g. knots at the data
+        # sites) the fit approaches interpolation as lam -> 0, so tr -> n and
+        # denom -> 0. The correct GCV value there is +inf, since a lam that
+        # overfits should never be selected.
+        if denom == 0:
+            return np.inf
+        return rss / denom
+
+    def _gcv_log(s):
+        return _gcv(r * 10 ** s)
+
+    # The bounds of `log(lam/r)` are (eps, 1/eps) where `eps`
+    # is the machine precision 2.2 * 1e-16, hence (-15, 15) is
+    # strictly in the live area for the bounds.
+    res = minimize_scalar(_gcv_log, bounds=(-15, 15), method="bounded")
+    lam_hat = r * 10 ** res.x
+    return lam_hat
+
+def _solve_smoothing_spline_coefficients(XtWX_banded, lam, omega, XtWy,
+                                         compute_trace=False,
+                                         check_conditioning=True):
+    _lhs = XtWX_banded + lam * omega
+    factor = cholesky_banded(_lhs, lower=False)
+    if check_conditioning:
+        lansb, pbcon = get_lapack_funcs(('lansb', 'pbcon'), (_lhs,))
+        kd = _lhs.shape[0] - 1
+        # pbcon needs the 1-norm of the unfactored matrix
+        anorm = lansb(kd, _lhs, norm='1', uplo='U')
+        rcond, info = pbcon(kd, factor, anorm, uplo='U')
+        if info < 0:
+            raise ValueError(
+                f"illegal value in argument {-info} of internal pbcon")
+        if rcond < np.finfo(_lhs.dtype).eps:
+            # show the warning at the user's call site
+            _warn_skips = (os.path.dirname(os.path.dirname(__file__)),)
+            warnings.warn(
+                "The system (X^T W X + lam * Omega) is ill-conditioned "
+                f"(rcond={rcond:.2e} for lam={lam:.2e}), the result may "
+                "not be accurate.",
+                LinAlgWarning, skip_file_prefixes=_warn_skips,
+            )
+    c = cho_solve_banded((factor, False), XtWy)
+    if not compute_trace:
+        return c, None
+    # tr A = tr[(X^T W X + lam*Omega)^{-1} X^T W X]: both factors are
+    # 7-banded, so only the central bands of the inverse are needed
+    # (Hutchinson & de Hoog, upper-banded storage).
+    b_banded = _compute_b_inv(_lhs, factor)
+    tr = b_banded * XtWX_banded
+    tr[:-1] *= 2
+    return c, tr.sum()
 
 def _make_smoothing_spline_user_knots(x, y, w, lam, t, axis, *, xp, device=None):
     """`make_smoothing_spline` path for a user-provided knot vector ``t``.
@@ -2994,21 +3047,16 @@ def _make_smoothing_spline_user_knots(x, y, w, lam, t, axis, *, xp, device=None)
     symmetric, so the system is solved with a banded Cholesky factorization.
     Assumes ``x``, ``y`` and ``w`` are already validated by the caller.
     """
-    if lam is None:
-        raise NotImplementedError(
-            "automatic GCV selection of `lam` is not supported with user knots, "
-            "pass `lam` explicitly")
-    if np.ndim(lam) != 0:
-        raise NotImplementedError(
-            "`lam` must be a scalar (or a 0-d array) when `t` is provided; "
-            f"got an array of shape {np.shape(lam)}."
-        )
-    if lam < 0.:
-        raise ValueError('Regularization parameter should be non-negative')
-    if np.ndim(y) > 1:
-        raise NotImplementedError(
-            "batched `y` is not supported with user-provided knots yet; "
-            "`y` must be 1-D")
+    if lam is not None:
+        if np.ndim(lam) != 0:
+            raise NotImplementedError(
+                "`lam` must be a scalar (or a 0-d array) when `t` is provided; "
+                f"got an array of shape {np.shape(lam)}."
+            )
+        if lam < 0.:
+            raise ValueError('Regularization parameter should be non-negative')
+    y_shape1 = y.shape[1:]
+    y_flat = y.reshape((y.shape[0], -1))  # flatten trailing dims.
     t = np.ascontiguousarray(t, dtype=float)
     if not np.all(np.isfinite(t)):
         raise ValueError("`t` must not contain infs or nans")
@@ -3060,14 +3108,28 @@ def _make_smoothing_spline_user_knots(x, y, w, lam, t, axis, *, xp, device=None)
 
     omega = _penalty_matrix_banded(t)
     XtWX = X.T @ X.multiply(w[:, None])
-    XtWy = X.T @ (w * y)
+    XtWy = X.T @ (w[:, None] * y_flat)
     XtWX_banded = np.zeros((4, m))
     for i in range(4):
-        # Convert to LAPACK symmetric lower-banded storage,
+        # Convert to LAPACK symmetric upper-banded storage,
         # as accepted by solveh_banded.
-        XtWX_banded[i, : m - i] = XtWX.diagonal(-i)
+        XtWX_banded[3 - i, i:] = XtWX.diagonal(i)
+    if lam is None:
+        lams = np.empty(y_flat.shape[1])
+        for i in range(y_flat.shape[1]):
+            lams[i] = _make_smoothing_spline_user_knots_gcv(
+                XtWX_banded, X, y_flat[:, i: i+1], w, XtWy[:, i: i+1], omega)
     try:
-        c = solveh_banded(XtWX_banded + lam * omega, XtWy, lower=True)
+        if lam is not None:
+            c, _ = _solve_smoothing_spline_coefficients(
+                XtWX_banded, lam, omega, XtWy, compute_trace=False,
+            )
+        else:
+            c = np.empty((m, y_flat.shape[1]))
+            for i in range(y_flat.shape[1]):
+                c[:, i], _ = _solve_smoothing_spline_coefficients(
+                    XtWX_banded, lams[i], omega, XtWy[:, i], compute_trace=False,
+                )
     except LinAlgError as e:
         # why only the two extremes of lam can fail: companion report,
         # Sec. 15 FAQ 1 (link in make_smoothing_spline)
@@ -3083,6 +3145,7 @@ def _make_smoothing_spline_user_knots(x, y, w, lam, t, axis, *, xp, device=None)
             "proportionally to `lam` (use a smaller `lam`; the fit there is "
             "already indistinguishable from its straight-line limit).") from e
     c = np.ascontiguousarray(c)
+    c = c.reshape((c.shape[0],) + y_shape1)
     t, c = xp.asarray(t, device=device), xp.asarray(c, device=device)
     return BSpline.construct_fast(t, c, 3, axis=axis)
 
@@ -3131,9 +3194,9 @@ def make_smoothing_spline(x, y, w=None, lam=None, *, t=None, axis=0):
         repeated 4 times (clamped), and interior knots may repeat only to
         multiplicity 2 (higher multiplicity would allow kinks or jumps,
         for which the penalty :math:`\int (f'')^2` is not defined).
-        ``t`` can only be passed when ``lam``
-        is given explicitly. Default is None, in which case a clamped knot
-        vector at the data sites is used,
+        If ``lam`` is not given, it is selected automatically by
+        generalized cross-validation. Default is None, in which case a
+        clamped knot vector at the data sites is used,
         ``t = np.r_[[x[0]]*3, x, [x[-1]]*3]``.
     axis : int, optional
         The data axis. Default is zero.
@@ -3147,6 +3210,12 @@ def make_smoothing_spline(x, y, w=None, lam=None, *, t=None, axis=0):
         as a solution of the problem of smoothing splines using
         the GCV criteria [1] in case ``lam`` is None, otherwise using the
         given parameter ``lam``.
+
+    Warns
+    -----
+    LinAlgWarning
+        If ``t`` is provided and the linear system is ill-conditioned for
+        the given ``lam``, in which case the result may not be accurate.
 
     Notes
     -----
@@ -3264,89 +3333,24 @@ def make_smoothing_spline(x, y, w=None, lam=None, *, t=None, axis=0):
     axis = normalize_axis_index(axis, y.ndim)
     y = np.moveaxis(y, axis, 0)
 
-    if t is not None:
-        # user-provided knots: penalized least squares in the B-spline
-        # basis on ``t``. The construction is described in the companion
-        # report, https://github.com/aadya940/scipy-bspline-testing
-        return _make_smoothing_spline_user_knots(x, y, w, lam, t, axis,
-                                                 xp=xp, device=device)
+    if t is None:
+        if lam == 0:
+            # no penalty: the minimizer on knots at the data sites is the
+            # natural interpolating spline
+            spl = make_interp_spline(x, y, 3, bc_type='natural')
+            t_ = xp.asarray(spl.t, device=device)
+            c_ = xp.asarray(spl.c, device=device)
+            return BSpline.construct_fast(t_, c_, 3, axis=axis)
+        # default knots at the data sites: by the classic smoothing spline
+        # theorem the minimizer is the natural cubic spline on these knots,
+        # so the general penalized least-squares construction applies
+        t = np.r_[[x[0]] * 3, x, [x[-1]] * 3]
 
-    t = np.r_[[x[0]] * 3, x, [x[-1]] * 3]
-
-    # flatten the trailing axes of y to simplify further manipulations
-    y_shape1 = y.shape[1:]
-    if y_shape1 != ():
-        y = y.reshape((n, -1))
-
-    # It is known that the solution to the stated minimization problem exists
-    # and is a natural cubic spline with vector of knots equal to the unique
-    # elements of ``x`` [3], so we will solve the problem in the basis of
-    # natural splines.
-
-    # create design matrix in the B-spline basis
-    X_bspl = BSpline.design_matrix(x, t, 3)
-    # move from B-spline basis to the basis of natural splines using equations
-    # (2.1.7) [4]
-    # central elements
-    X = np.zeros((5, n))
-    for i in range(1, 4):
-        X[i, 2: -2] = X_bspl[i: i - 4, 3: -3][np.diag_indices(n - 4)]
-
-    # first elements
-    X[1, 1] = X_bspl[0, 0]
-    X[2, :2] = ((x[2] + x[1] - 2 * x[0]) * X_bspl[0, 0],
-                X_bspl[1, 1] + X_bspl[1, 2])
-    X[3, :2] = ((x[2] - x[0]) * X_bspl[1, 1], X_bspl[2, 2])
-
-    # last elements
-    X[1, -2:] = (X_bspl[-3, -3], (x[-1] - x[-3]) * X_bspl[-2, -2])
-    X[2, -2:] = (X_bspl[-2, -3] + X_bspl[-2, -2],
-                (2 * x[-1] - x[-2] - x[-3]) * X_bspl[-1, -1])
-    X[3, -2] = X_bspl[-1, -1]
-
-    # create penalty matrix and divide it by vector of weights: W^{-1} E
-    wE = np.zeros((5, n))
-    wE[2:, 0] = _coeff_of_divided_diff(x[:3]) / w[:3]
-    wE[1:, 1] = _coeff_of_divided_diff(x[:4]) / w[:4]
-    for j in range(2, n - 2):
-        wE[:, j] = (x[j+2] - x[j-2]) * _coeff_of_divided_diff(x[j-2:j+3])\
-                   / w[j-2: j+3]
-
-    wE[:-1, -2] = -_coeff_of_divided_diff(x[-4:]) / w[-4:]
-    wE[:-2, -1] = _coeff_of_divided_diff(x[-3:]) / w[-3:]
-    wE *= 6
-
-    if lam is None:
-        lam = _compute_optimal_gcv_parameter(X, wE, y, w)
-    elif lam < 0.:
-        raise ValueError('Regularization parameter should be non-negative')
-
-    # solve the initial problem in the basis of natural splines
-    if np.ndim(lam) == 0:
-        c = solve_banded((2, 2), X + lam * wE, y)
-    elif np.ndim(lam) == 1:
-        # XXX: solve_banded does not support batched `ab` matrices; loop manually
-        c = np.empty((n, lam.shape[0]))
-        for i in range(lam.shape[0]):
-            c[:, i] = solve_banded((2, 2), X + lam[i] * wE, y[:, i])
-    else:
-        # this should not happen, ever
-        raise RuntimeError("Internal error, please report it to SciPy developers.")
-    c = c.reshape((c.shape[0], *y_shape1))
-
-    # hack: these are c[0], c[1] etc, shape-compatible with np.r_ below
-    c0, c1 = c[0:1, ...], c[1:2, ...]     # c[0], c[1]
-    cm0, cm1 = c[-1:-2:-1, ...], c[-2:-3:-1, ...]    # c[-1], c[-2]
-
-    # move back to B-spline basis using equations (2.2.10) [4]
-    c_ = np.r_[c0 * (t[5] + t[4] - 2 * t[3]) + c1,
-               c0 * (t[5] - t[3]) + c1,
-               c[1: -1, ...],
-               cm0 * (t[-4] - t[-6]) + cm1,
-               cm0 * (2 * t[-4] - t[-5] - t[-6]) + cm1]
-
-    t, c_ = xp.asarray(t, device=device), xp.asarray(c_, device=device)
-    return BSpline.construct_fast(t, c_, 3, axis=axis)
+    # penalized least squares in the B-spline basis on ``t``. The
+    # construction is described in the companion report,
+    # https://doi.org/10.5281/zenodo.22983807
+    return _make_smoothing_spline_user_knots(x, y, w, lam, t, axis,
+                                             xp=xp, device=device)
 
 
 ########################

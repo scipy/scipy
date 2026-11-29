@@ -12,7 +12,7 @@ name: Wheel builder
 
 
 env:
-  UV_VERSION: "0.12.5"
+  UV_VERSION: "0.13.5"
 
 
 on:
@@ -61,8 +61,8 @@ jobs:
         - [ubuntu-24.04-arm, musllinux, aarch64, "", ""]
         - [macos-15-intel, macosx, x86_64, openblas, "10.15"]
         - [macos-15-intel, macosx, x86_64, accelerate, "14.0"]
-        - [macos-14, macosx, arm64, openblas, "12.3"]
-        - [macos-14, macosx, arm64, accelerate, "14.0"]
+        - [macos-15, macosx, arm64, openblas, "12.3"]
+        - [macos-15, macosx, arm64, accelerate, "14.0"]
         - [windows-2025, win, AMD64, "", ""]
         - [windows-11-arm, win, ARM64, "", ""]
         python: ["cp312"]
@@ -132,7 +132,7 @@ jobs:
           echo "$CIBW_ENV" >> "$GITHUB_ENV"
 
       - name: Build wheels
-        uses: pypa/cibuildwheel@e090b81e30c4d855ea63bf4b6e59204c09a101ae # v4.2.1
+        uses: pypa/cibuildwheel@b9e566a2b284570af229f6c2a33673410d0389a3 # v4.3.4
         env:
           CIBW_BUILD: ${{ matrix.python }}-${{ matrix.buildplat[1] }}*
           CIBW_ARCHS: ${{ matrix.buildplat[2] }}
