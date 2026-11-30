@@ -1888,7 +1888,7 @@ class Delaunay(_QhullUser):
         else:
             qhull_options = qhull_options.encode('latin1')
 
-        self._transform_lock = threading.Lock()
+        self._lazy_lock = threading.Lock()
 
         # Run qhull
         qhull = _Qhull(b"d", points, qhull_options, required_options=b"Qt",
@@ -1899,12 +1899,12 @@ class Delaunay(_QhullUser):
 
     def __getstate__(self):
         state = self.__dict__.copy()
-        del state['_transform_lock']
+        del state['_lazy_lock']
         return state
 
     def __setstate__(self, state):
         self.__dict__.update(state)
-        self._transform_lock = threading.Lock()
+        self._lazy_lock = threading.Lock()
 
     def _update(self, qhull):
         qhull.triangulate()
@@ -1948,7 +1948,7 @@ class Delaunay(_QhullUser):
 
         """
         if self._transform is None:
-            with self._transform_lock:
+            with self._lazy_lock:
                 if self._transform is None:
                     self._transform = _get_barycentric_transforms(
                         self.points, self.simplices, np.finfo(float).eps

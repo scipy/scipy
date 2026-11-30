@@ -444,7 +444,7 @@ class TestDelaunay:
             t.join()
         assert len(set(ids)) == 1
 
-    def test_pickle_transform_lock(self):
+    def test_pickle_lazy_lock(self):
         # the lock must not break pickling
         import pickle
         rng = np.random.default_rng(1234)
