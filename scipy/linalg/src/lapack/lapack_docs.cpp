@@ -894,13 +894,14 @@ namespace lapack {
         doc_geqrf_family(const char *name, const char *summary, const char *out, const char *deflt,
                          const char *query, bool returns_work)
         {
+            const std::string formatted_default = "``" + std::string(deflt) + "``";
             std::string s;
             s += std::string(name) + "(a, lwork=" + std::string(deflt) + ", overwrite_a=0)\n\n";
             s += std::string(summary) + " (LAPACK ``" + std::string(name) + "``).\n\n";
 
             s += "Parameters\n----------\n";
             s += P_A_GENERAL;
-            s += p_lwork(deflt, query);
+            s += p_lwork(formatted_default.c_str(), query);
             s += P_OVERWRITE_A;
 
             s += "\nReturns\n-------\n";
@@ -915,21 +916,21 @@ namespace lapack {
         {
             return doc_geqrf_family(name, "Compute a QR factorization",
                 "qr : ndarray\n    ``R`` in the upper triangle; below it, the reflectors that define ``Q``.\n",
-                "``3 * n``", "geqrf_lwork", true);
+                "3 * n", "geqrf_lwork", true);
         }
 
         static std::string doc_geqrfp(const char *name, const Dtype &)
         {
             return doc_geqrf_family(name, "Compute a QR factorization whose ``R`` has a nonnegative diagonal",
                 "qr : ndarray\n    ``R`` in the upper triangle, with ``diag(R) >= 0``; below it, the reflectors\n    that define ``Q``.\n",
-                "``max(1, n)``", "geqrfp_lwork", false);
+                "max(1, n)", "geqrfp_lwork", false);
         }
 
         static std::string doc_gerqf(const char *name, const Dtype &)
         {
             return doc_geqrf_family(name, "Compute an RQ factorization ``a = r @ q``",
                 "qr : ndarray\n    ``R`` on and above the ``(m - n)``-th subdiagonal; elsewhere, the reflectors\n    that define ``Q``.\n",
-                "``3 * m``", "the value reported in work[0]", true);
+                "3 * m", "the value reported in work[0]", true);
         }
 
         /** @brief `geqrf_lwork` and `geqrfp_lwork` differ only in which routine they query. */
