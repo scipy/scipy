@@ -8,7 +8,7 @@ py3.extension_module('_rotation_cy',
 )
 
 py3.extension_module('_rotation_gufuncs',
-  '_rotation_gufuncs.cpp',
+  'src/_rotation_gufuncs.cpp',
   cpp_args: '-freciprocal-math',
   dependencies: np_dep,
   link_args: version_link_args,
