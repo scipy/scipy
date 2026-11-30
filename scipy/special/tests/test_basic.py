@@ -2268,6 +2268,15 @@ class TestEllip:
         f1 = special.ellipeinc(phi + pi, mvals)
         assert_array_almost_equal_nulp(f1, np.full_like(f1, 3.3471442287390509), 4)
 
+    def test_gh19498(self):
+        # Reference values from Mathematica:
+        # N[EllipticE[5549990348297819/10^16,12706025328636256/10^17], 17]
+        # N[EllipticF[5549990348297819/10^16,12706025328636256/10^17], 17]
+        assert_allclose(special.ellipeinc(0.5549990348297819, 0.12706025328636256),
+                        0.55157681678556607, rtol=1e-15)
+        assert_allclose(special.ellipkinc(0.5549990348297819, 0.12706025328636256),
+                        0.55845891217912514, rtol=1e-15)
+
 
 class TestEllipCarlson:
     """Test for Carlson elliptic integrals ellipr[cdfgj].
