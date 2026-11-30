@@ -334,17 +334,16 @@ class LinearNDInterpolator(NDInterpolatorBase):
         cdef const double_or_complex[:,::1] values = self.values
         cdef double_or_complex[:,::1] out
         cdef const int[:,::1] simplices = self.tri.simplices
-        cdef const double[:,:,::1] _transform = self.tri.transform # keep alive on concurrent rebind
         cdef double_or_complex fill_value
         cdef double c[NPY_MAXDIMS]
         cdef int i, j, k, m, ndim, isimplex, start, nvalues
-        cdef qhull.DelaunayInfo_t info
+        cdef qhull.DelaunayInfo info
         cdef double eps, eps_broad
 
         ndim = xi.shape[1]
         fill_value = self.fill_value
 
-        qhull._get_delaunay_info(&info, self.tri, 1, 0, 0)
+        info = qhull._get_delaunay_info(self.tri, 1, 0, 0)
 
         out = np.empty((xi.shape[0], self.values.shape[1]),
                        dtype=self.values.dtype)
@@ -361,7 +360,7 @@ class LinearNDInterpolator(NDInterpolatorBase):
 
             # 1) Find the simplex
 
-            isimplex = qhull._find_simplex(&info, c,
+            isimplex = qhull._find_simplex(info, c,
                                            &xi[0,0] + i*ndim,
                                            &start, eps, eps_broad)
 
@@ -392,7 +391,7 @@ class GradientEstimationWarning(Warning):
     pass
 
 @cython.cdivision(True)
-cdef int _estimate_gradients_2d_global(const qhull.DelaunayInfo_t *d,
+cdef int _estimate_gradients_2d_global(qhull.DelaunayInfo d,
                                        const double *data,
                                        int maxiter,
                                        double tol,
@@ -571,7 +570,7 @@ cdef int _estimate_gradients_2d_global(const qhull.DelaunayInfo_t *d,
 cpdef estimate_gradients_2d_global(tri, y, int maxiter=400, double tol=1e-6):
     cdef const double[:,::1] data
     cdef double[:,:,::1] grad
-    cdef qhull.DelaunayInfo_t info
+    cdef qhull.DelaunayInfo info
     cdef int k, ret, nvalues
 
     y = np.asanyarray(y)
@@ -599,13 +598,13 @@ cpdef estimate_gradients_2d_global(tri, y, int maxiter=400, double tol=1e-6):
     data = y
     grad = yi
 
-    qhull._get_delaunay_info(&info, tri, 0, 0, 1)
+    info = qhull._get_delaunay_info(tri, 0, 0, 1)
     nvalues = data.shape[0]
 
     for k in range(nvalues):
         with nogil:
             ret = _estimate_gradients_2d_global(
-                &info,
+                info,
                 &data[k,0],
                 maxiter,
                 tol,
@@ -625,7 +624,7 @@ cpdef estimate_gradients_2d_global(tri, y, int maxiter=400, double tol=1e-6):
 
 
 @cython.cdivision(True)
-cdef double_or_complex _clough_tocher_2d_single(const qhull.DelaunayInfo_t *d,
+cdef double_or_complex _clough_tocher_2d_single(qhull.DelaunayInfo d,
                                                 int isimplex,
                                                 double *b,
                                                 double_or_complex *f,
@@ -974,20 +973,19 @@ class CloughTocher2DInterpolator(NDInterpolatorBase):
         cdef const double_or_complex[:,:,:] grad = self.grad
         cdef double_or_complex[:,::1] out
         cdef const int[:,::1] simplices = self.tri.simplices
-        cdef const double[:,:,::1] _transform = self.tri.transform  # keep alive on concurrent rebind
         cdef double c[NPY_MAXDIMS]
         cdef double_or_complex f[NPY_MAXDIMS+1]
         cdef double_or_complex df[2*NPY_MAXDIMS+2]
         cdef double_or_complex w
         cdef double_or_complex fill_value
         cdef int i, j, k, ndim, isimplex, start, nvalues
-        cdef qhull.DelaunayInfo_t info
+        cdef qhull.DelaunayInfo info
         cdef double eps, eps_broad
 
         ndim = xi.shape[1]
         fill_value = self.fill_value
 
-        qhull._get_delaunay_info(&info, self.tri, 1, 1, 0)
+        info = qhull._get_delaunay_info(self.tri, 1, 1, 0)
 
         out = np.zeros((xi.shape[0], self.values.shape[1]),
                        dtype=self.values.dtype)
@@ -1001,7 +999,7 @@ class CloughTocher2DInterpolator(NDInterpolatorBase):
             for i in range(xi.shape[0]):
                 # 1) Find the simplex
 
-                isimplex = qhull._find_simplex(&info, c,
+                isimplex = qhull._find_simplex(info, c,
                                                &xi[i,0],
                                                &start, eps, eps_broad)
 
@@ -1019,7 +1017,7 @@ class CloughTocher2DInterpolator(NDInterpolatorBase):
                         df[2*j] = grad[simplices[isimplex,j],k,0]
                         df[2*j+1] = grad[simplices[isimplex,j],k,1]
 
-                    w = _clough_tocher_2d_single(&info, isimplex, c, f, df)
+                    w = _clough_tocher_2d_single(info, isimplex, c, f, df)
                     out[i,k] = w
 
         return out
