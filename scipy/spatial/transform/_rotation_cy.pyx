@@ -10,7 +10,7 @@ cimport numpy as np
 cimport cython
 from cython cimport floating
 from cython.view cimport array
-from libc.math cimport sqrt, sin, cos, atan2, pi
+from libc.math cimport sqrt, sqrtf, sin, cos, atan2, pi
 
 np.import_array()
 ctypedef unsigned char uchar
@@ -60,7 +60,11 @@ cdef inline double _norm3(const double[:] elems) noexcept nogil:
 @cython.cdivision(True)
 cdef inline floating _normalize4(floating* q) noexcept nogil:
     """Normalize the four contiguous elements at `q` in place and return their norm."""
-    cdef floating norm = sqrt(q[0]**2 + q[1]**2 + q[2]**2 + q[3]**2)
+    cdef floating norm
+    if floating is float:
+        norm = sqrtf(q[0]**2 + q[1]**2 + q[2]**2 + q[3]**2)
+    else:
+        norm = sqrt(q[0]**2 + q[1]**2 + q[2]**2 + q[3]**2)
     # We explicitly use multiplication by inverse here, because the compiler otherwise vectorizes
     # the division before -freciprocal-math discovers that this can be turned into a multiply.
     cdef floating inv_norm = 1 / norm
