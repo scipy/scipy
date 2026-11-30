@@ -321,7 +321,7 @@ def find_peaks_signature(
     x, height=None, threshold=None, distance=None, prominence=None, width=None,
     wlen=None, rel_height=0.5, plateau_size=None
 ):
-    args = [x, distance, wlen, rel_height]
+    args = [x]
 
     for interval in (height, threshold, prominence, width, plateau_size):
         bounds = _unpack_condition_args(interval)
