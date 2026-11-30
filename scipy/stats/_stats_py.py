@@ -10945,6 +10945,9 @@ def linregress(x, y, alternative='two-sided', *, axis=0):
     #   ssxym = mean( (x-mean(x)) * (y-mean(y)) )
     x_ = _demean(x, xmean, axis=-1, xp=xp)
     y_ = _demean(y, ymean, axis=-1, xp=xp, precision_warning=False)
+    # A rounded mean can leave a nonzero mean in the residuals.
+    x_ = x_ - xp.mean(x_, axis=-1, keepdims=True)
+    y_ = y_ - xp.mean(y_, axis=-1, keepdims=True)
     xmean = xp.squeeze(xmean, axis=-1)
     ymean = xp.squeeze(ymean, axis=-1)
 

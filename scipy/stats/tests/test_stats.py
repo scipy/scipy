@@ -2197,6 +2197,20 @@ class TestRegression:
         assert_ae(result.stderr, 0.063564172616372733)
         assert_ae(result.intercept_stderr, 0.37605071654517686)
 
+    def test_linregress_response_offset(self, xp):
+        offset = 999999.
+        step = np.spacing(offset)
+        x = xp.asarray(np.repeat([0., 0., 1., 1.], [8, 2, 2, 8]))
+        y = xp.asarray(np.repeat([0., 1., 0., 1.], [8, 2, 2, 8]) * step)
+        expected = stats.linregress(x, y)
+        shifted = y + offset
+        xp_assert_equal(shifted - offset, y)
+
+        result = stats.linregress(xp.stack((x, x)), xp.stack((y, shifted)), axis=-1)
+        for attr in ('slope', 'stderr', 'rvalue', 'pvalue'):
+            xp_assert_close(getattr(result, attr),
+                            xp.broadcast_to(getattr(expected, attr), (2,)))
+
     def test_regress_simple_negative_cor(self, xp):
         # If the slope of the regression is negative the factor R tend
         # to -1 not 1.  Sometimes rounding errors makes it < -1
