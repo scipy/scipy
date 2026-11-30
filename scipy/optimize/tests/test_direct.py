@@ -330,3 +330,30 @@ class TestDIRECT:
         with pytest.raises(ValueError, match=error_msg):
             direct(self.styblinski_tang, self.bounds_stylinski_tang,
                    locally_biased=locally_biased)
+
+
+@pytest.mark.parametrize("objective_kind", ["discontinuous", "quadratic"])
+def test_direct_result_matches_objective(objective_kind):
+    # With these bounds, the normalized midpoint is evaluated at this
+    # coordinate, which differs from -0.5 by two representable steps.
+    center = -0.4999999999999999
+
+    def objective(x):
+        if objective_kind == "discontinuous":
+            return float(x[0] <= -0.5)
+        return ((x[0] - center) / (center + 0.5))**2
+
+    samples = []
+
+    def record_objective(x):
+        value = objective(x)
+        samples.append((x[0], value))
+        return value
+
+    result = direct(record_objective, [(-2, 1)], f_min=0)
+
+    assert result.success
+    assert result.fun == 0
+    assert result.nfev == len(samples)
+    assert result.fun == objective(result.x)
+    assert (result.x[0], result.fun) in samples
