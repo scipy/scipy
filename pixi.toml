@@ -8,8 +8,8 @@ platforms = [
   "osx-arm64",
   "win-64",
   "linux-aarch64",
-  { platform = "linux-64", cuda = "12.9" },
-  { platform = "linux-64", cuda = "13.0" },
+  { subdir = "linux-64", cuda = "12.9" },
+  { subdir = "linux-64", cuda = "13.0" },
 ]
 preview = ["pixi-build"]
 requires-pixi = ">=0.85.0"
