@@ -2487,6 +2487,9 @@ class TestLstsq:
         with pytest.raises(ValueError, match="Input array"):
             lstsq(np.ones(3), np.ones(3))
 
+        with pytest.raises(ValueError, match="Input array a should be at least 2D"):
+            lstsq([1.0, 2.0, 3.0], [1.0, 2.0, 3.0])
+
     @pytest.mark.parametrize("a, b", [
         ([[2.0, 0.0], [0.0, 3.0]], [2.0, 6.0]),
         (([[2.0, 0.0], [0.0, 3.0]], [[1.0, 0.0], [0.0, 4.0]]),
@@ -2497,9 +2500,6 @@ class TestLstsq:
         ref = lstsq(np.asarray(a), np.asarray(b))
         for x, y in zip(res, ref):
             assert_allclose(x, y)
-
-        with pytest.raises(ValueError, match="Input array a should be at least 2D"):
-            lstsq([1.0, 2.0, 3.0], [1.0, 2.0, 3.0])
 
     @parametrize_overwrite_arg
     @parametrize_overwrite_b_arg
