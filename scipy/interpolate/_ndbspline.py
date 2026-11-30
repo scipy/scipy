@@ -663,7 +663,9 @@ def _make_lsq_ndbspl_separable(points, values, t, k):
     # in any order, i.e. from one 1D least-squares fit per axis, with
     # values.size / len(x_d) right-hand sides. The full design matrix is never
     # assembled. `make_lsq_spline` checks the Schoenberg-Whitney conditions,
-    # so every A_d has full column rank and each fit is unique.
+    # so every A_d has full column rank and each fit is unique. If they are
+    # only barely satisfied, A_d is ill-conditioned and the coefficients can
+    # become very large, the same as with `make_lsq_spline` in 1D.
     # See C. F. Van Loan, The ubiquitous Kronecker product, J. Comput. Appl.
     # Math. 123, 2000, https://doi.org/10.1016/S0377-0427(00)00393-9
     c = values
@@ -674,7 +676,7 @@ def _make_lsq_ndbspl_separable(points, values, t, k):
             # `make_lsq_spline` expects them sorted
             order = np.argsort(x, kind="stable")
             x, c = x[order], np.take(c, order, axis=d)
-        c = make_lsq_spline(x, c, t[d], k=int(k[d]), axis=d).c
+        c = make_lsq_spline(x, c, t[d], k=k[d], axis=d).c
         c = np.moveaxis(c, 0, d)
     return NdBSpline(t, c, tuple(k))
 
