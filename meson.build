@@ -165,9 +165,6 @@ endif
 if not fs.exists('subprojects/array_api_extra/README.md')
   error('Missing the `array_api_extra` submodule! Run `git submodule update --init` to fix this.')
 endif
-if not fs.exists('subprojects/cobyqa/README.rst')
-  error('Missing the `cobyqa` submodule! Run `git submodule update --init` to fix this.')
-endif
 if not fs.exists('subprojects/unuran/README.md')
   error('Missing the `unuran` submodule! Run `git submodule update --init` to fix this.')
 endif
@@ -208,6 +205,9 @@ unuran = subproject('unuran')
 
 xsf = subproject('xsf')
 xsf_dep = xsf.get_variable('xsf_dep')
+
+biteopt = subproject('biteopt')
+biteopt_dep = biteopt.get_variable('biteopt_dep')
 
 # System libraries / subprojects
 
@@ -254,5 +254,6 @@ else
   qhull_r = subproject('qhull_r', version : '8.0.2')
   qhull_r_dep = qhull_r.get_variable('qhull_r_dep')
 endif
+
 
 subdir('scipy')

@@ -186,9 +186,9 @@ def matfile_version(file_name, *, appendmat=True):
 
     Where:
 
-     #. 0,x -> version 4 format mat files
-     #. 1,x -> version 5 format mat files
-     #. 2,x -> version 7.3 format mat files (HDF format)
+    #. 0,x -> version 4 format mat files
+    #. 1,x -> version 5 format mat files
+    #. 2,x -> version 7.3 format mat files (HDF format)
 
     Parameters
     ----------

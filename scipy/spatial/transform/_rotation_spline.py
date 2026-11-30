@@ -425,9 +425,9 @@ class RotationSpline:
         order : {0, 1, 2}, optional
             Order of differentiation:
 
-                * 0 (default) : return Rotation
-                * 1 : return the angular rate in rad/sec
-                * 2 : return the angular acceleration in rad/sec/sec
+            * 0 (default) : return Rotation
+            * 1 : return the angular rate in rad/sec
+            * 2 : return the angular acceleration in rad/sec/sec
 
         Returns
         -------

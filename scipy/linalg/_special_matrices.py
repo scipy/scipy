@@ -2,9 +2,9 @@ import math
 
 import numpy as np
 from numpy.lib.stride_tricks import as_strided
-from scipy._lib._util import _apply_over_batch
+from scipy._lib._util import _apply_over_batch, _validate_int
 from scipy._lib._array_api import (
-    array_namespace, xp_capabilities, xp_size, xp_promote, xp_device
+    array_namespace, is_lazy_array, xp_capabilities, xp_promote, xp_device
 )
 import scipy._external.array_api_extra as xpx
 
@@ -259,10 +259,8 @@ def hadamard(n, dtype=int):
     # This function is a slightly modified version of the
     # function contributed by Ivo in ticket #675.
 
-    if n < 1:
-        lg2 = 0
-    else:
-        lg2 = int(math.log(n, 2))
+    n = _validate_int(n, 'n', minimum=1)
+    lg2 = int(math.log(n, 2))
     if 2 ** lg2 != n:
         raise ValueError("n must be a positive integer, and n must be "
                          "a power of 2")
@@ -277,7 +275,7 @@ def hadamard(n, dtype=int):
 
 
 @xp_capabilities()
-@_apply_over_batch(("f", 1), ("s", 1), signature="(i),(j)->(i,i)")
+@_apply_over_batch(("f", 1), ("s", 1), signature="(i),(j)->(i,i)", zero_size_fill=None)
 def leslie(f, s):
     """
     Create a Leslie matrix.
@@ -347,7 +345,7 @@ def leslie(f, s):
     return a
 
 
-@xp_capabilities(jax_jit=False, allow_dask_compute=2)
+@xp_capabilities(allow_dask_compute=2)
 def block_diag(*arrs):
     """
     Create a block diagonal array from provided arrays.
@@ -439,7 +437,8 @@ def block_diag(*arrs):
     return out
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(extra_note="With JAX and Dask, a zero leading coefficient "
+                            "gives NaN in the first row instead of raising.")
 def companion(a):
     """
     Create a companion matrix.
@@ -492,21 +491,37 @@ def companion(a):
            [  0.,   1.,   0.]])
 
     """
-    a = np.atleast_1d(a)
+    xp = array_namespace(a)
+    a = xp_promote(a, force_floating=True, xp=xp)
+    a = xpx.atleast_nd(a, ndim=1, xp=xp)
     n = a.shape[-1]
 
     if n < 2:
         raise ValueError("The length of `a` along the last axis must be at least 2.")
 
-    if np.any(a[..., 0] == 0):
+    a0 = a[..., :1]
+    invalid = a0 == 0
+    if is_lazy_array(invalid):
+        # Lazy backends can't raise based on values; return NaN instead.
+        a0 = xp.where(invalid, xp.nan, a0)
+    elif xp.any(invalid):
         raise ValueError("The first coefficient(s) of `a` (i.e. elements "
                          "of `a[..., 0]`) must not be zero.")
 
-    first_row = -a[..., 1:] / (1.0 * a[..., 0:1])
-    c = np.zeros(a.shape[:-1] + (n - 1, n - 1), dtype=first_row.dtype)
-    c[..., 0, :] = first_row
-    c[..., np.arange(1, n - 1), np.arange(0, n - 2)] = 1
-    return c
+    first_row = -a[..., 1:] / a0
+    m = n - 1
+    batch_shape = a.shape[:-1]
+    shape = batch_shape + (m, m)
+    device = xp_device(a)
+
+    if 0 in batch_shape:
+        # Avoid setting items of size-0 arrays (dask/dask#11800).
+        return xp.empty(shape, dtype=first_row.dtype, device=device)
+
+    c = xp.zeros(batch_shape + (m * m,), dtype=first_row.dtype, device=device)
+    c = xpx.at(c)[..., m::m + 1].set(1)
+    c = xp.reshape(c, shape)
+    return xpx.at(c)[..., 0, :].set(first_row)
 
 
 def helmert(n, full=False):
@@ -543,6 +558,8 @@ def helmert(n, full=False):
            [ 0.2236068 ,  0.2236068 ,  0.2236068 ,  0.2236068 , -0.89442719]])
 
     """
+    n = _validate_int(n, 'n', minimum=1)
+
     H = np.tril(np.ones((n, n)), -1) - np.diag(np.arange(n))
     d = np.arange(n) * np.arange(1, n+1)
     H[0] = 1
@@ -587,6 +604,7 @@ def hilbert(n):
            [ 0.33333333,  0.25      ,  0.2       ]])
 
     """
+    n = _validate_int(n, 'n', minimum=0)
     values = 1.0 / (1.0 + np.arange(2 * n - 1))
     h = hankel(values[:n], r=values[n - 1:])
     return h
@@ -648,6 +666,7 @@ def invhilbert(n, exact=False):
     42475099528537378560
 
     """
+    n = _validate_int(n, 'n', minimum=0)
     from scipy.special import comb
     if exact:
         if n > 14:
@@ -728,7 +747,7 @@ def pascal(n, kind='symmetric', exact=True):
     25477612258980856902730428600
 
     """
-
+    n = _validate_int(n, 'n', minimum=0)
     from scipy.special import comb
     if kind not in ['symmetric', 'lower', 'upper']:
         raise ValueError("kind must be 'symmetric', 'lower', or 'upper'")
@@ -827,6 +846,7 @@ def invpascal(n, kind='symmetric', exact=True):
            [ 1., -4.,  6., -4.,  1.]])
 
     """
+    n = _validate_int(n, 'n', minimum=0)
     from scipy.special import comb
 
     if kind not in ['symmetric', 'lower', 'upper']:
@@ -923,6 +943,7 @@ def dft(n, scale=None):
     >>> fft(x)     # Same result as m @ x
     array([ 9.  +0.j  ,  0.12-0.81j, -2.12+3.44j, -2.12-3.44j,  0.12+0.81j])
     """
+    n = _validate_int(n, 'n', minimum=0)
     if scale not in [None, 'sqrtn', 'n']:
         raise ValueError("scale must be None, 'sqrtn', or 'n'; "
                          f"{scale!r} is not valid.")
@@ -1012,17 +1033,11 @@ def fiedler(a):
     xp = array_namespace(a)
     a = xpx.atleast_nd(xp.asarray(a), ndim=1)
 
-    if xp_size(a) == 0:
-        batch_shape, n = a.shape[:-1], a.shape[-1]
-        return xp.empty(batch_shape + (n, n), dtype=a.dtype, device=xp_device(a))
-    elif xp_size(a) == 1:
-        return xp.asarray([[0.]], device=xp_device(a))
-    else:
-        return xp.abs(a[..., :, xp.newaxis] - a[..., xp.newaxis, :])
+    return xp.abs(a[..., :, xp.newaxis] - a[..., xp.newaxis, :])
 
 
 @xp_capabilities(np_only=True)
-@_apply_over_batch(("a", 1), signature="(i)->(i-1,i-1)")
+@_apply_over_batch(("a", 1), signature="(i)->(i-1,i-1)", zero_size_fill=None)
 def fiedler_companion(a):
     """Returns a Fiedler companion matrix.
 
@@ -1121,7 +1136,8 @@ def _convolution_matrix_signature(a, n, mode='full'):
 
 
 @xp_capabilities(np_only=True)
-@_apply_over_batch(("a", 1), signature=_convolution_matrix_signature)
+@_apply_over_batch(("a", 1), signature=_convolution_matrix_signature,
+                   zero_size_fill=None)
 def convolution_matrix(a, n, mode='full'):
     """
     Construct a convolution matrix.
@@ -1279,8 +1295,7 @@ def convolution_matrix(a, n, mode='full'):
            [ 0, -2,  4, -1,  0],
            [ 0,  0, -2,  4, -1]])
     """
-    if n <= 0:
-        raise ValueError('n must be a positive integer.')
+    n = _validate_int(n, 'n', minimum=1)
 
     a = np.asarray(a)
 

@@ -14,7 +14,7 @@ from numpy.linalg import inv, LinAlgError, norm, cond, svd
 
 from scipy._lib._util import _apply_over_batch
 from ._basic import solve, solve_triangular, matrix_balance
-from .lapack import get_lapack_funcs
+from .lapack import get_lapack_funcs, _ensure_dtype_cdsz
 from ._decomp_schur import schur
 from ._decomp_lu import lu
 from ._decomp_qr import qr
@@ -82,6 +82,7 @@ def solve_sylvester(a, b, q):
     True
 
     """
+    a, b, q = _ensure_dtype_cdsz(a, b, q)
     # Accommodate empty a
     if a.size == 0 or b.size == 0:
         tdict = {'s': np.float32, 'd': np.float64,
@@ -90,10 +91,10 @@ def solve_sylvester(a, b, q):
         return np.empty(q.shape, dtype=tdict[func.typecode])
 
     # Compute the Schur decomposition form of a
-    r, u = schur(a, output='real')
+    r, u = schur(a)
 
     # Compute the Schur decomposition of b
-    s, v = schur(b.conj().transpose(), output='real')
+    s, v = schur(b.conj().transpose())
 
     # Construct f = u'*q*v
     f = np.dot(np.dot(u.conj().transpose(), q), v)
@@ -105,7 +106,9 @@ def solve_sylvester(a, b, q):
                            'Sylvester equation solver (TRSYL)')
     y, scale, info = trsyl(r, s, f, tranb='C')
 
-    y = scale*y
+    # TRSYL solves op(R)*Y + Y*op(S) = scale*F with scale <= 1 chosen to
+    # avoid overflow, so the solution of the alternative Sylvester equation is Y/scale.
+    y /= scale
 
     if info < 0:
         raise LinAlgError(f"Illegal value encountered in the {-info} term")
@@ -166,6 +169,7 @@ def solve_continuous_lyapunov(a, q):
 
     a = np.atleast_2d(_asarray_validated(a, check_finite=True))
     q = np.atleast_2d(_asarray_validated(q, check_finite=True))
+    a, q = _ensure_dtype_cdsz(a, q)
 
     r_or_c = float
 
@@ -188,7 +192,7 @@ def solve_continuous_lyapunov(a, q):
         return np.empty(a.shape, dtype=tdict[func.typecode])
 
     # Compute the Schur decomposition form of a
-    r, u = schur(a, output='real')
+    r, u = schur(a)
 
     # Construct f = u'*q*u
     f = u.conj().T.dot(q.dot(u))
@@ -208,7 +212,9 @@ def solve_continuous_lyapunov(a, q):
                       'very close to or exactly zero. The solution is '
                       'obtained via perturbing the coefficients.',
                       RuntimeWarning, stacklevel=2)
-    y *= scale
+    # TRSYL solves op(A)*Y + Y*op(B) = scale*C with scale <= 1 chosen to
+    # avoid overflow, so the solution of the original equation is Y/scale.
+    y /= scale
 
     return u.dot(y).dot(u.conj().T)
 
@@ -224,9 +230,8 @@ def _solve_discrete_lyapunov_direct(a, q):
     This function is called by the `solve_discrete_lyapunov` function with
     `method=direct`. It is not supposed to be called directly.
     """
-
     lhs = np.kron(a, a.conj())
-    lhs = np.eye(lhs.shape[0]) - lhs
+    lhs = np.eye(lhs.shape[0], dtype=a.dtype) - lhs
     x = solve(lhs, q.flatten())
 
     return np.reshape(x, q.shape)
@@ -239,7 +244,7 @@ def _solve_discrete_lyapunov_bilinear(a, q):
     This function is called by the `solve_discrete_lyapunov` function with
     `method=bilinear`. It is not supposed to be called directly.
     """
-    eye = np.eye(a.shape[0])
+    eye = np.eye(a.shape[0], dtype=a.dtype)
     aH = a.conj().transpose()
     aHI_inv = inv(aH + eye)
     b = np.dot(aH - eye, aHI_inv)
@@ -320,6 +325,7 @@ def solve_discrete_lyapunov(a, q, method=None):
     """
     a = np.asarray(a)
     q = np.asarray(q)
+    a, q = _ensure_dtype_cdsz(a, q)
     if method is None:
         # Select automatically based on size of matrices
         if a.shape[0] >= 10:
@@ -507,6 +513,9 @@ def _solve_continuous_are(a, b, q, r, e, s, balanced):
             elwisescale = sca[:, None] * np.reciprocal(sca)
             H *= elwisescale
             J *= elwisescale
+            # The stable basis below belongs to the scaled pencil, so use its E
+            if e is not None:
+                e = J[:m, :m].copy()
 
     # Deflate the pencil to 2m x 2m ala Ref.1, eq.(55)
     q, r = qr(H[:, -n:])
@@ -724,6 +733,9 @@ def _solve_discrete_are(a, b, q, r, e, s, balanced):
             elwisescale = sca[:, None] * np.reciprocal(sca)
             H *= elwisescale
             J *= elwisescale
+            # The stable basis below belongs to the scaled pencil, so use its E
+            if e is not None:
+                e = J[:m, :m].copy()
 
     # Deflate the pencil by the R column ala Ref.1
     q_of_qr, _ = qr(H[:, -n:])
