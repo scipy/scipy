@@ -969,8 +969,6 @@ class TestBartlett:
         assert xp.all(res.statistic >= 0)
 
     def test_integer_input(self, xp):
-        # Integer samples used to crash; they must be promoted to floating
-        # point, like levene and fligner.
         a = xp.asarray([1, 2, 3, 4])
         b = xp.asarray([2, 4, 3, 9])
         res = stats.bartlett(a, b)
