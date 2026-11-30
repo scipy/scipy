@@ -63,7 +63,7 @@ __all__ = [
     'xp_unsupported_param_msg', 'xp_vector_norm', 'xp_capabilities',
     'xp_result_type', 'xp_result_device', 'xp_promote',
     'make_xp_test_case', 'make_xp_pytest_marks', 'make_xp_pytest_param',
-    'enter_numpy_sandwich',
+    'xp_take', 'enter_numpy_sandwich',
 ]
 
 
@@ -1285,6 +1285,32 @@ def xp_spacing(x, xp=None):
         return xp.spacing(x)
 
     return xp.nextafter(x, xp.copysign(xp.inf, x)) - x
+
+
+def xp_take(data, indices, axis=None, mode='raise', *, xp):
+    # like xp.take, except supports the ``mode`` kwarg.
+    if is_numpy(xp):
+        return np.take(data, indices, axis=axis, mode=mode)
+
+    if axis is None:
+        data = xp.reshape(data, (-1,))
+        axis = 0
+
+    if mode not in ('raise', 'clip', 'wrap'):
+        raise ValueError(f"Unsupported mode: {mode!r}")
+
+    n = data.shape[axis]
+    if mode == 'clip':
+        indices = xp.clip(indices, 0, n - 1)
+    elif mode == 'wrap':
+        indices = indices % n
+    elif xp.any((indices < -n) | (indices >= n)):
+        # mode == 'raise', this will lead to a tracer failure
+        # under the JAX JIT and so shouldn't be used in functions
+        # where we aim to provide JAX support.
+        raise IndexError("index out of bounds")
+
+    return xp.take(data, indices, axis=axis)
 
 
 def enter_numpy_sandwich(*args, sequence_args=()):
