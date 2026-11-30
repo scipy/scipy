@@ -63,6 +63,7 @@ __all__ = [
     'xp_unsupported_param_msg', 'xp_vector_norm', 'xp_capabilities',
     'xp_result_type', 'xp_result_device', 'xp_promote',
     'make_xp_test_case', 'make_xp_pytest_marks', 'make_xp_pytest_param',
+    'enter_numpy_sandwich',
 ]
 
 
@@ -1284,3 +1285,59 @@ def xp_spacing(x, xp=None):
         return xp.spacing(x)
 
     return xp.nextafter(x, xp.copysign(xp.inf, x)) - x
+
+
+def enter_numpy_sandwich(*args, sequence_args=()):
+    """Returns args converted to NumPy along with target xp backend and device.
+
+    Helper for the NumPy sandwich pattern for baseline ``xp``
+    support. The sandwich converts inputs to NumPy arrays, keeps track
+    of the desired output backend and device, and converts back after
+    calculation is finished. Python scalars and non-array objects are
+    left unconverted (except for the special case of array members of
+    elements of args corresponding to indices in ``sequence_args``) in
+    order to ensure proper NEP-50 support.
+
+    Parameters
+    ----------
+    *args : tuple, optional
+    sequence_args : tuple of int, optional
+        Indices for args which contain a sequence of arrays whose array
+        members must participate individually in ``array_namespace`` and
+        ``xp_result_device``.
+
+    Returns
+    -------
+    converted_args : tuple of (ndarray or sequence of ndarray)
+        Input args with arrays and array members of sequences corresponding
+        to ``sequence_args`` converted to NumPy ``ndarray``.
+    xp : ModuleType
+    device : object
+
+    """
+    array_inputs = []
+    for i, arg in enumerate(args):
+        if arg is None:
+            continue
+        if i in sequence_args:
+            array_inputs.extend(arg)
+        else:
+            array_inputs.append(arg)
+
+    xp = array_namespace(*array_inputs)
+    device = xp_result_device(*array_inputs)
+    if is_numpy(xp):
+        return args, xp, device
+
+    converted = list(args)
+    for i, arg in enumerate(args):
+        if arg is None:
+            continue
+        if i in sequence_args:
+            converted[i] = tuple(
+                np.asarray(x) if is_array_api_obj(x) else x for x in arg
+            )
+        elif is_array_api_obj(arg):
+            converted[i] = np.asarray(arg)
+
+    return tuple(converted), xp, device
