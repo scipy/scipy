@@ -6,6 +6,9 @@ import numpy as np
 
 from scipy.signal._wavelets import _cwt, _ricker
 from scipy.stats import scoreatpercentile
+from scipy._lib._array_api import (
+    array_namespace, xp_result_device, enter_numpy_sandwich
+)
 
 from ._peak_finding_utils import (
     _local_maxima_1d,
@@ -247,9 +250,10 @@ def argrelextrema(data, comparator, axis=0, order=1, mode='clip'):
     (array([0, 2]), array([2, 1]))
 
     """
-    results = _boolrelextrema(data, comparator,
-                              axis, order, mode)
-    return np.nonzero(results)
+    xp = array_namespace(data)
+    device = xp_result_device(data)
+    results = _boolrelextrema(np.asarray(data), comparator, axis, order, mode)
+    return tuple(xp.asarray(val, device=device) for val in np.nonzero(results))
 
 
 def _arg_x_as_expected(value):
@@ -458,10 +462,16 @@ def peak_prominences(x, peaks, wlen=None):
     only two candidates in the evaluated area are the two neighboring samples
     and a smaller prominence is calculated.
     """
+    xp = array_namespace(x, peaks, wlen)
+    device = xp_result_device(x, peaks, wlen)
+
+    # np.asarray conversion happens within as_expected functions
     x = _arg_x_as_expected(x)
     peaks = _arg_peaks_as_expected(peaks)
     wlen = _arg_wlen_as_expected(wlen)
-    return _peak_prominences(x, peaks, wlen)
+    return tuple(
+        xp.asarray(val, device=device) for val in _peak_prominences(x, peaks, wlen)
+    )
 
 
 def peak_widths(x, peaks, rel_height=0.5, prominence_data=None, wlen=None):
@@ -584,53 +594,80 @@ def peak_widths(x, peaks, rel_height=0.5, prominence_data=None, wlen=None):
     >>> plt.hlines(*results_full[1:], color="C3")
     >>> plt.show()
     """
+    (x, peaks, rel_height, prominence_data, wlen), xp, device = enter_numpy_sandwich(
+        x, peaks, rel_height, prominence_data, wlen,
+        sequence_args=(3,),
+    )
+
     x = _arg_x_as_expected(x)
     peaks = _arg_peaks_as_expected(peaks)
     if prominence_data is None:
         # Calculate prominence if not supplied and use wlen if supplied.
         wlen = _arg_wlen_as_expected(wlen)
         prominence_data = _peak_prominences(x, peaks, wlen)
-    return _peak_widths(x, peaks, rel_height, *prominence_data)
+    return tuple(
+        xp.asarray(val, device=device) for val in
+        _peak_widths(x, peaks, rel_height, *prominence_data)
+    )
 
 
-def _unpack_condition_args(interval, x, peaks):
+def _unpack_condition_args(interval):
     """
     Parse condition arguments for `find_peaks`.
 
     Parameters
     ----------
-    interval : number or ndarray or sequence
-        Either a number or ndarray or a 2-element sequence of the former. The
-        first value is always interpreted as `imin` and the second, if supplied,
-        as `imax`.
+    interval : number or array or sequence or None
+        Either a number or array or a 2-element sequence of the former
+        (including None for open borders).
+
+    Returns
+    -------
+    bounds : tuple or None
+        Pair of lower and upper interval borders (`imin`, `imax`).
+        If only one border is supplied, it is interpreted as `imin`
+        and `imax` is set to None. If `interval` is None, return None.
+    """
+    if interval is None:
+        return None
+
+    try:
+        imin, imax = interval
+    except (TypeError, ValueError):
+        imin, imax = interval, None
+
+    return imin, imax
+
+
+def _reduce_condition_args(interval, x, peaks):
+    """
+    Reduce array-valued condition arguments to the current peaks.
+
+    Parameters
+    ----------
+    interval : tuple
+        Lower and upper interval borders (`imin`, `imax`) as returned
+        by `_unpack_condition_args`.
     x : ndarray
         The signal with `peaks`.
     peaks : ndarray
-        An array with indices used to reduce `imin` and / or `imax` if those are
-        arrays.
+        An array with indices used to reduce `imin` and / or `imax` if
+        those are arrays.
 
     Returns
     -------
     imin, imax : number or ndarray or None
-        Minimal and maximal value in `argument`.
+        Lower and upper interval borders, reduced to `peaks` if given
+        as arrays.
 
     Raises
     ------
-    ValueError :
-        If interval border is given as array and its size does not match the size
-        of `x`.
-
-    Notes
-    -----
-
-    .. versionadded:: 1.1.0
+    ValueError
+        If an interval border is given as an array and its size does
+        not match the size of `x`.
     """
-    try:
-        imin, imax = interval
-    except (TypeError, ValueError):
-        imin, imax = (interval, None)
+    imin, imax = interval
 
-    # Reduce arrays if arrays
     if isinstance(imin, np.ndarray):
         if imin.size != x.size:
             raise ValueError('array size of lower interval border must match x')
@@ -935,6 +972,20 @@ def find_peaks(x, height=None, threshold=None, distance=None,
     ...            xmax=properties["right_ips"], color = "C1")
     >>> plt.show()
     """
+    height = _unpack_condition_args(height)
+    threshold = _unpack_condition_args(threshold)
+    prominence = _unpack_condition_args(prominence)
+    width = _unpack_condition_args(width)
+    plateau_size = _unpack_condition_args(plateau_size)
+
+    (
+        x, height, threshold, distance, prominence, width, wlen, rel_height,
+        plateau_size
+    ), xp, device = enter_numpy_sandwich(
+        x, height, threshold, distance, prominence, width, wlen, rel_height,
+        plateau_size, sequence_args=(1, 2, 4, 5, 8),
+    )
+
     # _argmaxima1d expects array of dtype 'float64'
     x = _arg_x_as_expected(x)
     if distance is not None and distance < 1:
@@ -946,7 +997,7 @@ def find_peaks(x, height=None, threshold=None, distance=None,
     if plateau_size is not None:
         # Evaluate plateau size
         plateau_sizes = right_edges - left_edges + 1
-        pmin, pmax = _unpack_condition_args(plateau_size, x, peaks)
+        pmin, pmax = _reduce_condition_args(plateau_size, x, peaks)
         keep = _select_by_property(plateau_sizes, pmin, pmax)
         peaks = peaks[keep]
         properties["plateau_sizes"] = plateau_sizes
@@ -957,7 +1008,7 @@ def find_peaks(x, height=None, threshold=None, distance=None,
     if height is not None:
         # Evaluate height condition
         peak_heights = x[peaks]
-        hmin, hmax = _unpack_condition_args(height, x, peaks)
+        hmin, hmax = _reduce_condition_args(height, x, peaks)
         keep = _select_by_property(peak_heights, hmin, hmax)
         peaks = peaks[keep]
         properties["peak_heights"] = peak_heights
@@ -965,7 +1016,7 @@ def find_peaks(x, height=None, threshold=None, distance=None,
 
     if threshold is not None:
         # Evaluate threshold condition
-        tmin, tmax = _unpack_condition_args(threshold, x, peaks)
+        tmin, tmax = _reduce_condition_args(threshold, x, peaks)
         keep, left_thresholds, right_thresholds = _select_by_peak_threshold(
             x, peaks, tmin, tmax)
         peaks = peaks[keep]
@@ -989,7 +1040,7 @@ def find_peaks(x, height=None, threshold=None, distance=None,
 
     if prominence is not None:
         # Evaluate prominence condition
-        pmin, pmax = _unpack_condition_args(prominence, x, peaks)
+        pmin, pmax = _reduce_condition_args(prominence, x, peaks)
         keep = _select_by_property(properties['prominences'], pmin, pmax)
         peaks = peaks[keep]
         properties = {key: array[keep] for key, array in properties.items()}
@@ -1002,12 +1053,16 @@ def find_peaks(x, height=None, threshold=None, distance=None,
                          properties['left_bases'], properties['right_bases'])
         ))
         # Evaluate width condition
-        wmin, wmax = _unpack_condition_args(width, x, peaks)
+        wmin, wmax = _reduce_condition_args(width, x, peaks)
         keep = _select_by_property(properties['widths'], wmin, wmax)
         peaks = peaks[keep]
         properties = {key: array[keep] for key, array in properties.items()}
 
-    return peaks, properties
+    return (
+        xp.asarray(peaks, device=device),
+        {key: xp.asarray(val, device=device) for key, val in properties.items()},
+    )
+
 
 
 def _identify_ridge_lines(matr, max_distances, gap_thresh):
@@ -1287,6 +1342,13 @@ def find_peaks_cwt(vector, widths, wavelet=None, max_distances=None,
     ([32], array([ 1.6]), array([ 0.9995736]))
 
     """
+    (
+        vector, widths, max_distances, gap_thresh, min_length, min_snr,
+        noise_perc, window_size
+    ), xp, device = enter_numpy_sandwich(
+        vector, widths, max_distances, gap_thresh, min_length,
+        min_snr, noise_perc, window_size,
+    )
     widths = np.atleast_1d(np.asarray(widths))
 
     if gap_thresh is None:
@@ -1304,4 +1366,4 @@ def find_peaks_cwt(vector, widths, wavelet=None, max_distances=None,
     max_locs = np.asarray([x[1][0] for x in filtered])
     max_locs.sort()
 
-    return max_locs
+    return xp.asarray(max_locs, device=device)
