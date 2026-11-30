@@ -9786,6 +9786,27 @@ def test_invweibull_isf(p, c, expected):
     assert_allclose(computed, expected, rtol=1e-15)
 
 
+def test_invweibull_moments_undefined():
+    # The n-th moment of invweibull is infinite for c <= n, but `_munp`
+    # used to return `gamma(1 - n/c)` unconditionally, giving e.g. a
+    # negative mean and variance. Check that infinite moments are reported
+    # as such and that finite ones are unaffected.
+    c = 2.5
+    m1 = special.gamma(1 - 1/c)
+    m2 = special.gamma(1 - 2/c)
+    ref = [m1, m2 - m1**2, np.inf, np.nan]
+    assert_allclose(stats.invweibull.stats(c, moments='mvsk'), ref,
+                    rtol=1e-14)
+
+    # edge case c == n: mean is finite, variance is infinite
+    assert_allclose(stats.invweibull.mean(2), np.sqrt(np.pi), rtol=1e-14)
+    assert stats.invweibull.var(2) == np.inf
+
+    # mean and variance are infinite for c <= 1
+    res = stats.invweibull.stats(0.75, moments='mvsk')
+    assert_equal(res, [np.inf, np.inf, np.nan, np.nan])
+
+
 @pytest.mark.parametrize(
     'df1,df2,x',
     [(2, 2, [-0.5, 0.2, 1.0, 2.3]),
