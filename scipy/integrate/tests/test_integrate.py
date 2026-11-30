@@ -737,9 +737,9 @@ def test_odeint_empty_t_full_output():
     # Regression test for gh-13281: an empty `t` with full_output=True
     # raised "negative dimensions are not allowed".
     y, info = odeint(lambda y, t: -y, [3.0], [], full_output=True)
-    assert_array_equal(y, np.empty((0, 1)))
+    assert_equal(y, np.empty((0, 1)))
     for key in ['hu', 'tcur', 'tolsf', 'tsw', 'nst', 'nfe', 'nje', 'nqu', 'mused']:
-        assert_equal(info[key].shape, (0,))
+        assert info[key].shape == (0,)
 
 
 def test_odeint_banded_jacobian():
