@@ -805,7 +805,7 @@ class TestShgoArguments:
     def test_16_disp_bounds_minimizer(self, capsys):
         """Test disp=True with minimizers that do not support bounds """
         options = {'disp': True}
-        minimizer_kwargs = {'method': 'nelder-mead'}
+        minimizer_kwargs = {'method': 'bfgs'}
         run_test(test1_2, sampling_method='simplicial',
                  options=options, minimizer_kwargs=minimizer_kwargs)
 
@@ -1226,3 +1226,26 @@ def test_gh16971():
 
     assert s.minimizer_kwargs['method'].lower() == 'cobyla'
     assert s.minimizer_kwargs['options']['catol'] == 0.05
+
+
+@pytest.mark.parametrize(
+    'method', ['COBYLA', 'Nelder-Mead', 'Powell', 'trust-constr']
+)
+@pytest.mark.parametrize('sampling_method', ['simplicial', 'sobol'])
+def test_local_solver_bounds_gh26880(method, sampling_method):
+    # Regression test for gh-26880: local solvers that support `bounds` must
+    # receive them from `shgo` so solutions stay within the specified bounds.
+    def objective(x):
+        return (x[0] - 2.0) ** 2
+
+    bounds = [(0.0, 1.0)]
+    res = shgo(
+        objective,
+        bounds,
+        minimizer_kwargs={'method': method},
+        sampling_method=sampling_method,
+    )
+    assert res.success
+    assert 0.0 <= res.x[0] <= 1.0
+    assert_allclose(res.x, [1.0], atol=1e-3)
+    assert_allclose(res.fun, 1.0, atol=1e-3)
