@@ -302,13 +302,11 @@ class TestQuantile:
         xp_assert_equal(res, xp.asarray(ref, dtype=xp.float64))
 
     def test_closest_observation_weighted_ties(self, xp):
-        x = np.array([1., 2., 3.])
-        weights = np.array([2, 1, 1])
+        x = xp.asarray([1., 2., 3.])
+        weights = xp.asarray([2, 1, 1])
         p = xp.asarray([0.625, 0.875, 0.75])
-        method = 'closest_observation'
-        res = stats.quantile(xp.asarray(x), p, method=method,
-                             weights=xp.asarray(weights))
-        ref = stats.quantile(xp.asarray(np.repeat(x, weights)), p, method=method)
+        res = stats.quantile(x, p, method='closest_observation', weights=weights)
+        ref = stats.quantile(xp.repeat(x, weights), p, method='closest_observation')
         xp_assert_equal(res, ref)
 
     @pytest.mark.parametrize('zero_weights', [False, True])
