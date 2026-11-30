@@ -166,6 +166,45 @@ def _nbool_correspond_ft_tf(u, v, w=None):
     return (nft, ntf)
 
 
+def _bool_inputs(u, v, w, xp):
+    """Prepare the inputs of a boolean dissimilarity.
+
+    Returns `u` and `v` cast to bool, the validated weights, the total weight along the
+    last axis, the result dtype, and a mask of the rows where `u` or `v` contain NaNs.
+    """
+    u, v = xp.asarray(u), xp.asarray(v)
+    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
+    if xp.isdtype(dtype, 'complex floating'):
+        raise TypeError("Inputs must be real.")
+    if not broadcastable(u.shape, v.shape):
+        raise ValueError("Array shapes are incompatible for broadcasting.")
+    shape = np.broadcast_shapes(u.shape, v.shape)
+    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
+    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
+    u_b = u if u.dtype == xp.bool else u != 0
+    v_b = v if v.dtype == xp.bool else v != 0
+    if w is None:
+        return u_b, v_b, w, shape[-1], dtype, u_nan | v_nan
+    w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
+    if not broadcastable(w.shape, shape):
+        raise ValueError("Weight shape is incompatible for broadcasting.")
+    n = xp.sum(xp.broadcast_to(w, np.broadcast_shapes(w.shape, shape)), axis=-1)
+    return u_b, v_b, w, n, dtype, u_nan | v_nan
+
+
+def _bool_count(mask, w, dtype, xp):
+    """Count the true values of `mask` along the last axis, weighted by `w` if given."""
+    if w is None:
+        return xp.astype(xp.count_nonzero(mask, axis=-1), dtype)
+    return xp.sum(xp.astype(mask, dtype) * w, axis=-1)
+
+
+def _bool_result(res, nan, xp):
+    """Set the dissimilarities of rows with NaN inputs to NaN and unwrap 0-D results."""
+    res = xp.where(xp.asarray(nan, device=xp_device(res)), xp.nan, res)
+    return res if res.ndim > 0 else res[()]
+
+
 def _validate_cdist_input(XA, XB, mA, mB, n, metric_info, **kwargs):
     # get supported types
     types = metric_info.types
@@ -855,31 +894,13 @@ def jaccard(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v = xp.asarray(u), xp.asarray(v)
-    dtype = xp_result_type(u, v, w, force_floating=True, force_real=True, xp=xp)
-    u_b = u if u.dtype == xp.bool else u != 0
-    v_b = v if v.dtype == xp.bool else v != 0
-    if not broadcastable(u.shape, v.shape):
-        raise ValueError("Array shapes are incompatible for broadcasting.")
-    zero = xp.zeros((), dtype=xp.bool, device=xp_device(u))
-    unequal = xp.astype(xp.bitwise_xor(u_b != zero, v_b != zero), dtype)
-    nonzero = xp.astype(xp.bitwise_or(u_b != zero, v_b != zero), dtype)
-    if w is not None:
-        w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
-        if not broadcastable(w.shape, unequal.shape):
-            raise ValueError("Array shapes are incompatible for broadcasting.")
-        unequal = w * unequal
-        nonzero = w * nonzero
-    a = xp.sum(unequal, axis=-1)
-    b = xp.sum(nonzero, axis=-1)
-    # We must avoid division by zero where b is 0. To make this work with arrays, we
-    # add 1 to b where b is 0. Because b must be larger than a, and a is non-negative,
-    # this does not change the result, because 0 / (0 + 1) = 0, which is the fallback
-    res = a / (b + xp.astype(b == 0, b.dtype))
-    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
-    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
-    res = xp.where(xp.asarray(u_nan | v_nan, device=xp_device(res)), xp.nan, res)
-    return res if res.ndim > 0 else res[()]
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    n_nonzero = _bool_count(u | v, w, dtype, xp)
+    # We must avoid division by zero. Because the nominator must be 0 if the
+    # denominator is 0, we can safely add 1 to the denominator in that case.
+    res = n_unequal / (n_nonzero + xp.astype(n_nonzero == 0, dtype))
+    return _bool_result(res, nan, xp)
 
 
 @xp_capabilities()
@@ -1498,27 +1519,9 @@ def russellrao(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v = xp.asarray(u), xp.asarray(v)
-    dtype = xp_result_type(u, v, w, force_floating=True, force_real=True, xp=xp)
-    u_b = u if u.dtype == xp.bool else u != 0
-    v_b = v if v.dtype == xp.bool else v != 0
-    if not broadcastable(u.shape, v.shape):
-        raise ValueError("Array shapes are incompatible for broadcasting.")
-    tt = u_b & v_b
-    if w is None:
-        ntt = xp.astype(xp.count_nonzero(tt, axis=-1), dtype)
-        n = tt.shape[-1]
-    else:
-        w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
-        if not broadcastable(w.shape, tt.shape):
-            raise ValueError("Weight shape is incompatible for broadcasting.")
-        ntt = xp.sum(xp.astype(tt, dtype) * w, axis=-1)
-        n = xp.sum(xp.broadcast_arrays(w, tt)[0], axis=-1)
-    res = (n - ntt) / n
-    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
-    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
-    res = xp.where(xp.asarray(u_nan | v_nan, device=xp_device(res)), xp.nan, res)
-    return res if res.ndim > 0 else res[()]
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    return _bool_result((n - ntt) / n, nan, xp)
 
 
 def sokalsneath(u, v, w=None):

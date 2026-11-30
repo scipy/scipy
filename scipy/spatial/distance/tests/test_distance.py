@@ -2117,9 +2117,7 @@ class TestIsValidY:
 
 @make_xp_test_case(russellrao)
 class TestRussellrao:
-    @pytest.mark.parametrize("dtype", [
-        "float32", "float64", "complex64", "complex128", "int32", "int64", "bool"
-    ])
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
     @pytest.mark.parametrize("x, y, expected", [
         ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 5),  # mtica example 1
         ([1, 0, 1], [1, 1, 0], 2 / 3),  # mtica example 2
@@ -2128,7 +2126,7 @@ class TestRussellrao:
         dtype = getattr(xp, dtype)
         x = xp.asarray(x, dtype=dtype)
         y = xp.asarray(y, dtype=dtype)
-        dtype = xp_result_type(x, force_floating=True, force_real=True, xp=xp)
+        dtype = xp_result_type(x, force_floating=True, xp=xp)
         xp_assert_close(russellrao(x, y), xp.asarray(expected, dtype=dtype))
 
     @pytest.mark.parametrize("x, y, expected", [
@@ -2161,6 +2159,16 @@ class TestRussellrao:
         u = xp.asarray([1.0, 1.0, 0.0])
         w = xp.asarray([xp.nan, 1.0, 1.0])
         xp_assert_equal(russellrao(u, u, w=w), xp.asarray(xp.nan))
+
+    def test_complex_raises(self, xp):
+        x = xp.asarray([1, 0, 1], dtype=xp.complex128)
+        y = xp.asarray([1, 1, 0])
+        with pytest.raises(TypeError, match="must be real"):
+            russellrao(x, y)
+        with pytest.raises(TypeError, match="must be real"):
+            russellrao(y, x)
+        with pytest.raises(TypeError, match="must be real"):
+            russellrao(y, y, w=x)
 
 
 class TestSokalsneath:
@@ -2532,9 +2540,7 @@ def test_gh_23109():
 
 @make_xp_test_case(jaccard)
 class TestJaccard:
-    @pytest.mark.parametrize("dtype", [
-        "float32", "float64", "complex64", "complex128", "int32", "int64", "bool"
-    ])
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
     @pytest.mark.parametrize("x, y, expected", [
         ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 5),  # mtica example 1
         ([1, 0, 1], [1, 1, 0], 2 / 3),  # mtica example 2
@@ -2543,7 +2549,7 @@ class TestJaccard:
         dtype = getattr(xp, dtype)
         x = xp.asarray(x, dtype=dtype)
         y = xp.asarray(y, dtype=dtype)
-        dtype = xp_result_type(x, force_floating=True, force_real=True, xp=xp)
+        dtype = xp_result_type(x, force_floating=True, xp=xp)
         xp_assert_close(jaccard(x, y), xp.asarray(expected, dtype=dtype))
 
     @pytest.mark.parametrize("x, y, expected", [
@@ -2580,6 +2586,16 @@ class TestJaccard:
         w = xp.asarray([xp.nan, 1.0, 1.0])
         xp_assert_equal(jaccard(u, u, w=w), xp.asarray(xp.nan))
 
+    def test_complex_raises(self, xp):
+        x = xp.asarray([1, 0, 1], dtype=xp.complex128)
+        y = xp.asarray([1, 1, 0])
+        with pytest.raises(TypeError, match="must be real"):
+            jaccard(x, y)
+        with pytest.raises(TypeError, match="must be real"):
+            jaccard(y, x)
+        with pytest.raises(TypeError, match="must be real"):
+            jaccard(y, y, w=x)
+
     @pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
     @pytest.mark.parametrize("weights", [True, False])
     def test_jaccard_nd(self, weights, u_shape, v_shape, w_shape):
@@ -2601,8 +2617,7 @@ class TestJaccard:
             w = rng.random((7, 7, 7))
         else:
             v = rng.integers(5, size=(7, 7, 7))
-        with pytest.raises(ValueError,
-                           match="Array shapes are incompatible for broadcasting."):
+        with pytest.raises(ValueError, match="incompatible for broadcasting"):
             jaccard(u, v, w=w)
 
     def test_non_01_input(self, xp):
