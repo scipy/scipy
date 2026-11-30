@@ -166,7 +166,7 @@ def _bool_inputs(u, v, w, xp):
         raise TypeError("Inputs must be real.")
     if not broadcastable(u.shape, v.shape):
         raise ValueError("Array shapes are incompatible for broadcasting.")
-    shape = np.broadcast_shapes(u.shape, v.shape)
+    shape = xp.broadcast_shapes(u.shape, v.shape)
     u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
     v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
     u_b = u if u.dtype == xp.bool else u != 0
@@ -176,7 +176,7 @@ def _bool_inputs(u, v, w, xp):
     w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
     if not broadcastable(w.shape, shape):
         raise ValueError("Weight shape is incompatible for broadcasting.")
-    n = xp.sum(xp.broadcast_to(w, np.broadcast_shapes(w.shape, shape)), axis=-1)
+    n = xp.sum(xp.broadcast_to(w, xp.broadcast_shapes(w.shape, shape)), axis=-1)
     return u_b, v_b, w, n, dtype, u_nan | v_nan
 
 
@@ -1512,9 +1512,10 @@ def russellrao(u, v, w=None):
     return _bool_result((n - ntt) / n, nan, xp)
 
 
+@xp_capabilities()
 def sokalsneath(u, v, w=None):
     """
-    Compute the Sokal-Sneath dissimilarity between two boolean 1-D arrays.
+    Compute the Sokal-Sneath dissimilarity between two boolean arrays.
 
     The Sokal-Sneath dissimilarity between `u` and `v`,
 
@@ -1539,7 +1540,7 @@ def sokalsneath(u, v, w=None):
 
     Returns
     -------
-    sokalsneath : double
+    sokalsneath : float or array
         The Sokal-Sneath dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1549,26 +1550,19 @@ def sokalsneath(u, v, w=None):
     1.0
     >>> distance.sokalsneath([1, 0, 0], [1, 1, 0])
     0.66666666666666663
-    >>> distance.sokalsneath([1, 0, 0], [2, 1, 0])
+    >>> distance.sokalsneath([1, 0, 0], [2, 0, 0])
     0.0
-    >>> distance.sokalsneath([1, 0, 0], [3, 1, 0])
-    -2.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-    elif w is None:
-        ntt = (u * v).sum(axis=-1)
-    else:
-        w = _validate_weights(w)
-        ntt = (u * v * w).sum(axis=-1)
-    (nft, ntf) = _nbool_correspond_ft_tf(u, v, w=w)
-    denom = np.array(ntt + 2.0 * (ntf + nft))
-    if not denom.any():
+    xp = array_namespace(u, v, w)
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    r = 2 * _bool_count(u ^ v, w, dtype, xp)
+    denom = ntt + r
+    if not is_lazy_array(denom) and not xp.any(denom != 0):
         raise ValueError('Sokal-Sneath dissimilarity is not defined for '
                          'vectors that are entirely false.')
-    return (2.0 * (ntf + nft)) / denom
+    return _bool_result(r / denom, nan, xp)
 
 
 _convert_to_double = partial(_convert_to_type, out_type=np.float64)
