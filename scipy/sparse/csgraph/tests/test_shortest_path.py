@@ -554,3 +554,197 @@ def test_20904(min_only, directed, return_predecessors, index_dtype, indices):
         min_only=min_only,
         return_predecessors=return_predecessors,
     )
+
+
+def _check_dijkstra_paths(weights, indices, result, min_only):
+    """Check paths without requiring a particular choice between tied paths."""
+    distances, predecessors = result[:2]
+    n = weights.shape[0]
+    assert distances.dtype == np.float64
+    assert predecessors.dtype == np.int32
+    if min_only:
+        sources = result[2]
+        assert sources.dtype == np.int32
+        assert_array_equal(sources[indices], indices)
+        assert_array_equal(sources[np.isinf(distances)], -9999)
+    for row, (dist, pred) in enumerate(zip(distances.reshape(-1, n),
+                                         predecessors.reshape(-1, n))):
+        assert_array_equal(pred[np.isinf(dist)], -9999)
+        for target in np.flatnonzero(np.isfinite(dist)):
+            source = sources[target] if min_only else indices[row]
+            assert source in indices
+            assert dist[source] == 0
+            assert pred[source] == -9999
+            visited = set()
+            node = target
+            while node != source:
+                assert node not in visited
+                visited.add(node)
+                parent = pred[node]
+                assert 0 <= parent < n
+                assert np.isfinite(weights[parent, node])
+                assert dist[node] == dist[parent] + weights[parent, node]
+                if min_only:
+                    assert sources[parent] == source
+                node = parent
+
+
+@pytest.mark.parametrize('directed', [True, False])
+@pytest.mark.parametrize('min_only', [True, False])
+@pytest.mark.parametrize('limit', [0, 0.9, 1, 2.5, np.inf, np.nan])
+def test_dijkstra_unweighted_sparse_structure(directed, min_only, limit):
+    # Stored zeros and nonfinite weights are edges for unweighted CSR input.
+    # Include unsorted/duplicate edges, self-loops and disconnected components.
+    graph = scipy.sparse.csr_array(
+        ([np.nan, 0, 3, 1, np.inf, 0, 0, 5, 4, 3, 0],
+         [2, 1, 2, 0, 3, 2, 4, 4, 5, 3, 7],
+         [0, 4, 5, 6, 8, 9, 10, 11, 11]), shape=(8, 8)
+    )
+    original = [a.copy() for a in (graph.data, graph.indices, graph.indptr)]
+    indices = np.array([0, 3, 0], dtype=np.int32)
+    unit_graph = graph.copy()
+    unit_graph.data.fill(1)
+    expected = shortest_path(unit_graph, method='FW', directed=directed)
+    expected = expected[indices]
+    expected = np.where(expected <= limit, expected, np.inf)
+    expected[np.arange(len(indices)), indices] = 0
+    if min_only:
+        expected = expected.min(axis=0)
+
+    result = dijkstra(graph, directed=directed, indices=indices,
+                      unweighted=True, min_only=min_only, limit=limit,
+                      return_predecessors=True)
+    assert_array_equal(result[0], expected)
+    assert_array_equal(
+        dijkstra(graph, directed=directed, indices=indices, unweighted=True,
+                 min_only=min_only, limit=limit), expected
+    )
+    weights = np.where(unit_graph.toarray() != 0, 1., np.inf)
+    if not directed:
+        weights = np.minimum(weights, weights.T)
+    _check_dijkstra_paths(weights, indices, result, min_only)
+    for actual, before in zip((graph.data, graph.indices, graph.indptr), original):
+        assert_array_equal(actual, before)
+
+
+@pytest.mark.parametrize('directed', [True, False])
+@pytest.mark.parametrize('min_only', [True, False])
+@pytest.mark.parametrize('limit', [0, 2.5, np.inf])
+def test_dijkstra_weighted_duplicate_edges(directed, min_only, limit):
+    # Direct CSR construction preserves parallel edges and their ordering.
+    # Exact binary fractions allow an exact comparison with Bellman-Ford.
+    rng = np.random.default_rng(912843)
+    n = 31
+    rows = np.sort(rng.integers(n - 1, size=160))
+    cols = rng.integers(n - 1, size=160)
+    data = rng.choice([0., 0.25, 1., 2., 5.], size=160)
+    indptr = np.r_[0, np.cumsum(np.bincount(rows, minlength=n))]
+    graph = scipy.sparse.csr_array((data, cols, indptr), shape=(n, n))
+    indices = np.array([0, 7, 0], dtype=np.int32)
+    expected = bellman_ford(graph, directed=directed, indices=indices)
+    expected[expected > limit] = np.inf
+    if min_only:
+        expected = expected.min(axis=0)
+    result = dijkstra(graph, directed=directed, indices=indices, limit=limit,
+                      min_only=min_only, return_predecessors=True)
+    assert_array_equal(result[0], expected)
+    assert_array_equal(
+        dijkstra(graph, directed=directed, indices=indices, limit=limit,
+                 min_only=min_only), expected
+    )
+    weights = np.full((n, n), np.inf)
+    np.minimum.at(weights, (rows, cols), data)
+    if not directed:
+        weights = np.minimum(weights, weights.T)
+    _check_dijkstra_paths(weights, indices, result, min_only)
+
+
+@pytest.mark.parametrize('unweighted', [True, False])
+@pytest.mark.parametrize('min_only', [True, False])
+@pytest.mark.parametrize('indices', [-1, [[0, -1], [0, 1]], [],
+                                   np.empty((2, 0), dtype=int)])
+def test_dijkstra_index_shapes(unweighted, min_only, indices):
+    graph = scipy.sparse.csr_array([[0., 2., 0.],
+                                    [0., 0., 3.],
+                                    [0., 0., 0.]])
+    index_array = np.asarray(indices, dtype=int)
+    flat_indices = index_array.ravel() % graph.shape[0]
+    result = dijkstra(graph, indices=indices, min_only=min_only,
+                      unweighted=unweighted, return_predecessors=True)
+    expected_shape = (3,) if min_only else index_array.shape + (3,)
+    assert all(array.shape == expected_shape for array in result)
+    expected = shortest_path(graph, method='FW', unweighted=unweighted)
+    expected = expected[flat_indices]
+    if min_only:
+        expected = (expected.min(axis=0) if len(flat_indices)
+                    else np.full(3, np.inf))
+    else:
+        expected = expected.reshape(expected_shape)
+    assert_array_equal(result[0], expected)
+    if not len(flat_indices):
+        for array in result[1:]:
+            assert_array_equal(array, np.full(expected_shape, -9999))
+
+
+@pytest.mark.parametrize('unweighted', [True, False])
+@pytest.mark.parametrize('directed', [True, False])
+def test_dijkstra_strided_readonly_csr(unweighted, directed):
+    graph = scipy.sparse.csr_array(directed_G)
+    expected = dijkstra(graph, directed=directed, unweighted=unweighted,
+                        indices=[0, 2], return_predecessors=True)
+    # Each CSR buffer can be both noncontiguous and read-only.
+    for name in ('data', 'indices', 'indptr'):
+        original = getattr(graph, name)
+        backing = np.empty(original.size * 2, dtype=original.dtype)
+        buffer = backing[::2]
+        buffer[:] = original
+        buffer.flags.writeable = False
+        setattr(graph, name, buffer)
+    actual = dijkstra(graph, directed=directed, unweighted=unweighted,
+                      indices=[0, 2], return_predecessors=True)
+    for actual_array, expected_array in zip(actual, expected):
+        assert_array_equal(actual_array, expected_array)
+
+
+@pytest.mark.parametrize('unweighted', [True, False])
+@pytest.mark.parametrize('min_only', [True, False])
+@pytest.mark.parametrize('directed', [True, False])
+def test_dijkstra_empty_graph(unweighted, min_only, directed):
+    graph = scipy.sparse.csr_array((0, 0))
+    result = dijkstra(graph, unweighted=unweighted, directed=directed,
+                      min_only=min_only, return_predecessors=True)
+    expected_shape = (0,) if min_only else (0, 0)
+    assert all(array.shape == expected_shape for array in result)
+
+
+@pytest.mark.parametrize('unweighted', [True, False])
+def test_dijkstra_many_duplicate_sources(unweighted):
+    # The source list can be longer than the number of vertices.
+    graph = scipy.sparse.csr_array([[0., 1., 0.],
+                                    [0., 0., 1.],
+                                    [0., 0., 0.]])
+    indices = np.zeros(100, dtype=np.int32)
+    distances, predecessors, sources = dijkstra(
+        graph, indices=indices, min_only=True, unweighted=unweighted,
+        return_predecessors=True
+    )
+    assert_array_equal(distances, [0., 1., 2.])
+    assert_array_equal(predecessors, [-9999, 0, 1])
+    assert_array_equal(sources, [0, 0, 0])
+
+
+def test_dijkstra_nonfinite_weights():
+    # NaN and infinity cannot improve a weighted distance. Overflowing sums
+    # must not introduce a reachable vertex, either.
+    large = np.finfo(float).max
+    tiny = np.nextafter(0., 1.)
+    graph = scipy.sparse.csr_array(
+        ([np.nan, np.inf, -0., large, tiny, large, tiny],
+         ([0, 0, 0, 0, 0, 4, 5], [1, 2, 3, 4, 5, 6, 7])),
+        shape=(8, 8)
+    )
+    distances, predecessors = dijkstra(graph, indices=0,
+                                        return_predecessors=True)
+    assert_array_equal(distances, [0., np.inf, np.inf, 0., large, tiny,
+                                   np.inf, 2 * tiny])
+    assert_array_equal(predecessors, [-9999, -9999, -9999, 0, 0, 0, -9999, 5])

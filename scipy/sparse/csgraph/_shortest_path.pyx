@@ -645,10 +645,8 @@ def dijkstra(csgraph, directed=True, indices=None,
     # initialize dist_matrix for output
     if min_only:
         dist_matrix = np.full(N, np.inf, dtype=DTYPE)
-        dist_matrix[indices] = 0
     else:
         dist_matrix = np.full((len(indices), N), np.inf, dtype=DTYPE)
-        dist_matrix[np.arange(len(indices)), indices] = 0
 
     #------------------------------
     # initialize predecessors for output
@@ -670,50 +668,40 @@ def dijkstra(csgraph, directed=True, indices=None,
             predecessor_matrix = np.empty((len(indices), 0), dtype=ITYPE)
             source_matrix = np.empty((len(indices), 0), dtype=ITYPE) # unused
 
-    if unweighted:
-        csr_data = np.ones(csgraph.data.shape)
-    else:
-        csr_data = csgraph.data
+    # With unit weights, first discovery in a FIFO traversal is optimal.
+    # Check exact unit weights only: scaling hop counts by an arbitrary
+    # constant would change floating-point summation and limit comparisons.
+    cdef bint unit_weights = unweighted or _dijkstra_is_unit_weight(csgraph.data)
+    csr_data = csgraph.data
     csr_indices, csr_indptr = safely_cast_index_arrays(csgraph, ITYPE, msg="csgraph")
 
     if directed:
         # for null transposed CSR
-        dummy_double_array = np.empty(0, dtype=DTYPE)
-        dummy_int_array = np.empty(0, dtype=ITYPE)
-        if min_only:
-            _dijkstra(indices,
-                      csr_data, csr_indices, csr_indptr,
-                      dummy_double_array, dummy_int_array, dummy_int_array,
-                      dist_matrix, predecessor_matrix, source_matrix,
-                      limitf)
-        else:
-            _dijkstra_multi_separate(
-                      indices,
-                      csr_data, csr_indices, csr_indptr,
-                      dummy_double_array, dummy_int_array, dummy_int_array,
-                      dist_matrix, predecessor_matrix, source_matrix,
-                      limitf)
-
+        csrT_data = np.empty(0, dtype=DTYPE)
+        csrT_indices = np.empty(0, dtype=ITYPE)
+        csrT_indptr = csrT_indices
     else:
         csrT = csgraph.T.tocsr()
         csrT_indices, csrT_indptr = safely_cast_index_arrays(csrT, ITYPE, msg="csgraph")
-        if unweighted:
-            csrT_data = csr_data
+        csrT_data = csrT.data
+
+    if min_only:
+        if unit_weights:
+            _dijkstra_unweighted(
+                indices, csr_indices, csr_indptr, csrT_indices, csrT_indptr,
+                dist_matrix, predecessor_matrix, source_matrix, limitf)
         else:
-            csrT_data = csrT.data
-        if min_only:
             _dijkstra(indices,
                     csr_data, csr_indices, csr_indptr,
                     csrT_data, csrT_indices, csrT_indptr,
                     dist_matrix, predecessor_matrix, source_matrix,
                     limitf)
-        else:
-            _dijkstra_multi_separate(
-                                 indices,
-                                 csr_data, csr_indices, csr_indptr,
-                                 csrT_data, csrT_indices, csrT_indptr,
-                                 dist_matrix, predecessor_matrix, source_matrix,
-                                 limitf)
+    else:
+        _dijkstra_multi_separate(
+            indices, csr_data, csr_indices, csr_indptr,
+            csrT_data, csrT_indices, csrT_indptr,
+            dist_matrix, predecessor_matrix, source_matrix,
+            limitf, unit_weights)
 
     if return_predecessors:
         if min_only:
@@ -730,6 +718,88 @@ def dijkstra(csgraph, directed=True, indices=None,
 ctypedef unsigned int uint_t
 ctypedef pair[DTYPE_t, uint_t] dist_index_pair_t
 ctypedef priority_queue[dist_index_pair_t] dijkstra_queue_t
+
+
+@cython.boundscheck(False)
+cdef bint _dijkstra_is_unit_weight(const double[:] weights) noexcept nogil:
+    cdef Py_ssize_t i
+    for i in range(weights.shape[0]):
+        if weights[i] != 1:
+            return False
+    return True
+
+
+@cython.boundscheck(False)
+cdef void _dijkstra_breadth_first(
+        const int[:] source_indices,
+        const int[:] csr_indices, const int[:] csr_indptr,
+        const int[:] csrT_indices, const int[:] csrT_indptr,
+        double[:] dist, int[:] pred, int[:] sources,
+        int[:] queue, DTYPE_t limit) noexcept nogil:
+    cdef:
+        Py_ssize_t head = 0, tail = 0, i, j
+        Py_ssize_t n = dist.shape[0]
+        int u, v
+        double next_distance
+        bint return_pred = pred.shape[0] != 0
+        bint return_sources = sources.shape[0] != 0
+        bint undirected = csrT_indptr.shape[0] != 0
+
+    # dist starts at infinity. Mark on enqueue so duplicate sources and
+    # duplicate edges cannot exceed the n-element workspace.
+    for i in range(source_indices.shape[0]):
+        u = source_indices[i]
+        if dist[u] == 0:
+            continue
+        dist[u] = 0
+        queue[tail] = u
+        tail += 1
+        if return_sources:
+            sources[u] = u
+
+    # FIFO order guarantees that discovery distances are final. Once every
+    # vertex is discovered there is no need to scan the remaining edges.
+    while head < tail and tail < n:
+        u = queue[head]
+        head += 1
+        next_distance = dist[u] + 1
+        # Keep the floating comparison: NaN limits suppress all relaxation.
+        if not next_distance <= limit:
+            break
+        for j in range(csr_indptr[u], csr_indptr[u + 1]):
+            v = csr_indices[j]
+            if dist[v] == INFINITY:
+                dist[v] = next_distance
+                queue[tail] = v
+                tail += 1
+                if return_pred:
+                    pred[v] = u
+                if return_sources:
+                    sources[v] = sources[u]
+        if undirected:
+            for j in range(csrT_indptr[u], csrT_indptr[u + 1]):
+                v = csrT_indices[j]
+                if dist[v] == INFINITY:
+                    dist[v] = next_distance
+                    queue[tail] = v
+                    tail += 1
+                    if return_pred:
+                        pred[v] = u
+                    if return_sources:
+                        sources[v] = sources[u]
+
+
+cdef void _dijkstra_unweighted(
+        const int[:] source_indices,
+        const int[:] csr_indices, const int[:] csr_indptr,
+        const int[:] csrT_indices, const int[:] csrT_indptr,
+        double[:] dist, int[:] pred, int[:] sources, DTYPE_t limit):
+    cdef int[:] queue = np.empty(dist.shape[0], dtype=ITYPE)
+    with nogil:
+        _dijkstra_breadth_first(
+            source_indices, csr_indices, csr_indptr, csrT_indices, csrT_indptr,
+            dist, pred, sources, queue, limit)
+
 
 @cython.boundscheck(False)
 cdef void _dijkstra_scan_heap(dijkstra_queue_t &heap,
@@ -844,11 +914,14 @@ cdef int _dijkstra_multi_separate(
             double[:, :] dist_matrix,
             int[:, :] pred,
             int[:, :] sources,
-            DTYPE_t limit) except -1:
+            DTYPE_t limit,
+            bint unweighted=False) except -1:
     cdef:
         unsigned int Nind = source_indices.shape[0]
         unsigned int i
         int source_list[1]
+        int[:] source_view = source_list
+        int[:] queue
 
     if dist_matrix.shape[0] != Nind:
         raise RuntimeError(
@@ -863,12 +936,22 @@ cdef int _dijkstra_multi_separate(
             f"Not enough rows in sources matrix. Got {sources.shape[0]}, expected {Nind}."
         )
 
-    for i in range(Nind):
-        source_list[0] = source_indices[i]
-        _dijkstra(source_list,
-                  csr_weights, csr_indices, csr_indptr,
-                  csrT_weights, csrT_indices, csrT_indptr,
-                  dist_matrix[i], pred[i], sources[i], limit)
+    if unweighted:
+        queue = np.empty(dist_matrix.shape[1], dtype=ITYPE)
+        with nogil:
+            for i in range(Nind):
+                source_list[0] = source_indices[i]
+                _dijkstra_breadth_first(
+                    source_view, csr_indices, csr_indptr,
+                    csrT_indices, csrT_indptr,
+                    dist_matrix[i], pred[i], sources[i], queue, limit)
+    else:
+        for i in range(Nind):
+            source_list[0] = source_indices[i]
+            _dijkstra(source_list,
+                      csr_weights, csr_indices, csr_indptr,
+                      csrT_weights, csrT_indices, csrT_indptr,
+                      dist_matrix[i], pred[i], sources[i], limit)
 
 
 def bellman_ford(csgraph, directed=True, indices=None,
