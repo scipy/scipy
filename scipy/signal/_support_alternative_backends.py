@@ -76,9 +76,6 @@ def delegate_xp(delegator, module_name):
 # there are no alternative backend tests for any of them in the current
 # test suite. Each will be documented as np_only until tests are added.
 untested = {
-    "argrelextrema",
-    "argrelmax",
-    "argrelmin",
     "band_stop_obj",
     "bode",
     "check_NOLA",
@@ -90,16 +87,12 @@ untested = {
     "dfreqresp",
     "dlsim",
     "dstep",
-    "find_peaks",
-    "find_peaks_cwt",
     "freqresp",
     "iirdesign", # There's no reason this shouldn't work. It just needs tests.
     "istft",
     "lombscargle",
     "lsim",
     "max_len_seq",
-    "peak_prominences",
-    "peak_widths",
     "periodogram",
     "place_poles",
     "sepfir2d",
@@ -182,6 +175,15 @@ welch_extra_note = \
 
 capabilities_overrides = {
     "abcd_normalize": xp_capabilities(extra_note=abcd_normalize_extra_note),
+    "argrelmin": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "argrelmax": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "argrelextrema": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
     "bessel": xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True),
     "bilinear": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                 jax_jit=False, allow_dask_compute=True,
@@ -244,6 +246,12 @@ capabilities_overrides = {
                                 allow_dask_compute=True, jax_jit=False),
     "findfreqs": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                                  jax_jit=False, allow_dask_compute=True),
+    "find_peaks": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "find_peaks_cwt": xp_capabilities(
+        cpu_only=True, jax_jit=False, allow_dask_compute=True
+    ),
     "firls": xp_capabilities(cpu_only=True, allow_dask_compute=True, jax_jit=False,
                              reason="lstsq"),
     "firwin": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
@@ -311,6 +319,12 @@ capabilities_overrides = {
     "order_filter": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                     allow_dask_compute=True, jax_jit=False,
                                     reason="uses scipy.ndimage.rank_filter"),
+    "peak_prominences": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "peak_widths": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
     "qspline1d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
     "qspline1d_eval": xp_capabilities(cpu_only=True, exceptions=["cupy"],
