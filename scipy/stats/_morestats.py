@@ -2170,10 +2170,11 @@ def shapiro(x, *, axis=None):
     if N < 3:
         raise ValueError("Data must be at least length 3.")
 
+    # promote first; subtracting in an integer dtype can overflow or wrap around
+    x = xp_promote(x, force_floating=True, xp=xp)
     y = xp.sort(x, axis=-1)
     y -= x[..., N//2:N//2+1]  # subtract the median (or a nearby value); see gh-15777
 
-    y = xp_promote(y, force_floating=True, xp=xp)
     w, pw = _swilk(y, xp=xp)
     if N > 5000:
         warnings.warn("scipy.stats.shapiro: For N > 5000, computed p-value "
