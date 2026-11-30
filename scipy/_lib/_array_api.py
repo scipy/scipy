@@ -1320,9 +1320,7 @@ def enter_numpy_sandwich(*args, sequence_args=()):
     support. The sandwich converts inputs to NumPy arrays, keeps track
     of the desired output backend and device, and converts back after
     calculation is finished. Python scalars and non-array objects are
-    left unconverted (except for the special case of array members of
-    elements of args corresponding to indices in ``sequence_args``) in
-    order to ensure proper NEP-50 support.
+    left unconverted in order to ensure proper NEP-50 support.
 
     Parameters
     ----------
@@ -1330,7 +1328,8 @@ def enter_numpy_sandwich(*args, sequence_args=()):
     sequence_args : tuple of int, optional
         Indices for args which contain a sequence of arrays whose array
         members must participate individually in ``array_namespace`` and
-        ``xp_result_device``.
+        ``xp_result_device`` and which should be converted to NumPy arrays
+        if needed.
 
     Returns
     -------
