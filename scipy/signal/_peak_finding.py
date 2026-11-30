@@ -7,7 +7,7 @@ import numpy as np
 from scipy.signal._wavelets import _cwt, _ricker
 from scipy.stats import scoreatpercentile
 from scipy._lib._array_api import (
-    array_namespace, xp_result_device, enter_numpy_sandwich
+    array_namespace, xp_result_device, xp_take, enter_numpy_sandwich
 )
 
 from ._peak_finding_utils import (
@@ -68,18 +68,24 @@ def _boolrelextrema(data, comparator, axis=0, order=1, mode='clip'):
     if (int(order) != order) or (order < 1):
         raise ValueError('Order must be an int >= 1')
 
-    datalen = data.shape[axis]
-    locs = np.arange(0, datalen)
+    xp = array_namespace(data)
+    device = xp_result_device(data)
+    data = xp.asarray(data)
 
-    results = np.ones(data.shape, dtype=bool)
-    main = data.take(locs, axis=axis, mode=mode)
+    datalen = data.shape[axis]
+    results = xp.ones(data.shape, dtype=xp.bool, device=device)
+    if datalen == 0:
+        return results
+
+    locs = xp.arange(datalen, device=device)
     for shift in range(1, order + 1):
-        plus = data.take(locs + shift, axis=axis, mode=mode)
-        minus = data.take(locs - shift, axis=axis, mode=mode)
-        results &= comparator(main, plus)
-        results &= comparator(main, minus)
-        if ~results.any():
+        plus = xp_take(data, locs + shift, axis=axis, mode=mode, xp=xp)
+        minus = xp_take(data, locs - shift, axis=axis, mode=mode, xp=xp)
+        results &= comparator(data, plus)
+        results &= comparator(data, minus)
+        if not xp.any(results):
             return results
+
     return results
 
 
@@ -138,7 +144,8 @@ def argrelmin(data, axis=0, order=1, mode='clip'):
     (array([0, 2]), array([2, 1]))
 
     """
-    return argrelextrema(data, np.less, axis, order, mode)
+    xp = array_namespace(data)
+    return argrelextrema(data, xp.less, axis, order, mode)
 
 
 def argrelmax(data, axis=0, order=1, mode='clip'):
@@ -195,7 +202,8 @@ def argrelmax(data, axis=0, order=1, mode='clip'):
     >>> argrelmax(y, axis=1)
     (array([0]), array([1]))
     """
-    return argrelextrema(data, np.greater, axis, order, mode)
+    xp = array_namespace(data)
+    return argrelextrema(data, xp.greater, axis, order, mode)
 
 
 def argrelextrema(data, comparator, axis=0, order=1, mode='clip'):
@@ -251,9 +259,8 @@ def argrelextrema(data, comparator, axis=0, order=1, mode='clip'):
 
     """
     xp = array_namespace(data)
-    device = xp_result_device(data)
-    results = _boolrelextrema(np.asarray(data), comparator, axis, order, mode)
-    return tuple(xp.asarray(val, device=device) for val in np.nonzero(results))
+    results = _boolrelextrema(data, comparator, axis, order, mode)
+    return xp.nonzero(results)
 
 
 def _arg_x_as_expected(value):
@@ -462,8 +469,8 @@ def peak_prominences(x, peaks, wlen=None):
     only two candidates in the evaluated area are the two neighboring samples
     and a smaller prominence is calculated.
     """
-    xp = array_namespace(x, peaks, wlen)
-    device = xp_result_device(x, peaks, wlen)
+    xp = array_namespace(x, peaks)
+    device = xp_result_device(x, peaks)
 
     # np.asarray conversion happens within as_expected functions
     x = _arg_x_as_expected(x)
@@ -594,9 +601,8 @@ def peak_widths(x, peaks, rel_height=0.5, prominence_data=None, wlen=None):
     >>> plt.hlines(*results_full[1:], color="C3")
     >>> plt.show()
     """
-    (x, peaks, rel_height, prominence_data, wlen), xp, device = enter_numpy_sandwich(
-        x, peaks, rel_height, prominence_data, wlen,
-        sequence_args=(3,),
+    (x, peaks, prominence_data), xp, device = enter_numpy_sandwich(
+        x, peaks, prominence_data, sequence_args=(2,)
     )
 
     x = _arg_x_as_expected(x)
@@ -979,11 +985,10 @@ def find_peaks(x, height=None, threshold=None, distance=None,
     plateau_size = _unpack_condition_args(plateau_size)
 
     (
-        x, height, threshold, distance, prominence, width, wlen, rel_height,
-        plateau_size
+        x, height, threshold, prominence, width, plateau_size
     ), xp, device = enter_numpy_sandwich(
-        x, height, threshold, distance, prominence, width, wlen, rel_height,
-        plateau_size, sequence_args=(1, 2, 4, 5, 8),
+        x, height, threshold, prominence, width, plateau_size,
+        sequence_args=(1, 2, 3, 4, 5),
     )
 
     # _argmaxima1d expects array of dtype 'float64'
@@ -1342,12 +1347,8 @@ def find_peaks_cwt(vector, widths, wavelet=None, max_distances=None,
     ([32], array([ 1.6]), array([ 0.9995736]))
 
     """
-    (
-        vector, widths, max_distances, gap_thresh, min_length, min_snr,
-        noise_perc, window_size
-    ), xp, device = enter_numpy_sandwich(
-        vector, widths, max_distances, gap_thresh, min_length,
-        min_snr, noise_perc, window_size,
+    (vector, widths, max_distances), xp, device = enter_numpy_sandwich(
+        vector, widths, max_distances
     )
     widths = np.atleast_1d(np.asarray(widths))
 

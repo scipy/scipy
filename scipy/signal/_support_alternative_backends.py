@@ -175,15 +175,9 @@ welch_extra_note = \
 
 capabilities_overrides = {
     "abcd_normalize": xp_capabilities(extra_note=abcd_normalize_extra_note),
-    "argrelmin": xp_capabilities(
-        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
-    ),
-    "argrelmax": xp_capabilities(
-        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
-    ),
-    "argrelextrema": xp_capabilities(
-        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
-    ),
+    "argrelmin": xp_capabilities(jax_jit=False, allow_dask_compute=True),
+    "argrelmax": xp_capabilities(jax_jit=False, allow_dask_compute=True),
+    "argrelextrema": xp_capabilities(jax_jit=False, allow_dask_compute=True),
     "bessel": xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True),
     "bilinear": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                 jax_jit=False, allow_dask_compute=True,
