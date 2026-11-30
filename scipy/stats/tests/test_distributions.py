@@ -3015,6 +3015,49 @@ class TestPearson3:
         assert_allclose(stats.pearson3.sf(x, skew), ref, rtol=2e-14)
         assert_allclose(stats.pearson3.sf(x, 0), stats.norm.sf(x), rtol=2e-14)
 
+    @pytest.mark.parametrize('q, skew, ref', [
+        (1e-20, -2, -45.051701859880914),
+        (1e-300, -2, -689.7755278982137),
+        (3.4807005884285624e-14, -2, -29.988957709878154),
+        (1e-05, -2, -10.512925464970229),
+        (1e-300, -0.1, -62.6678421759545),
+        (1e-12, -0.1, -7.862158602503196),
+        (1e-10, -0.01, -6.427265711259277),
+        (1e-20, -100, -1732.7870700640706),
+        (1e-10, -100, -629.8777668133503),
+    ])
+    def test_ppf_small_q_negative_skew(self, q, skew, ref):
+
+        # The reference values solve cdf(x) = q with mpmath at 100 digits.
+        # With alpha = 4/skew**2, beta = 2/skew and t = alpha + beta*x, the
+        # cdf for skew < 0 is the regularized upper incomplete gamma function
+        # Q(alpha, t), evaluated directly (not as 1 - P) so that tiny q keeps
+        # full relative accuracy.
+        #
+        #   from mpmath import mp
+        #   mp.dps = 100
+        #   def ppf(q, skew, x0):
+        #       q, skew = mp.mpf(q), mp.mpf(skew)
+        #       alpha, beta = 4/skew**2, 2/skew
+        #       def logcdf(x):
+        #           return mp.log(mp.gammainc(alpha, alpha + beta*x, mp.inf,
+        #                                     regularized=True))
+        #       return mp.findroot(lambda x: logcdf(x) - mp.log(q), x0)
+        #
+        #   float(ppf(1e-20, -2, -40))  # -45.051701859880914
+        assert_allclose(stats.pearson3.ppf(q, skew), ref, rtol=5e-15)
+
+    def test_ppf_mixed_sign_skew(self):
+        # the negative- and positive-skew branches are evaluated with separate
+        # masks
+        q = np.array([1e-20, 1e-5, 0.5])
+        skew = np.array([[-2.], [0.5], [1e-6]])
+        res = stats.pearson3.ppf(q, skew)
+        assert_allclose(res[0], 1 + np.log(q), rtol=5e-15)
+        for i in range(3):
+            assert_allclose(res[i], [stats.pearson3.ppf(qj, skew[i, 0])
+                                     for qj in q], rtol=1e-15)
+
 
 class TestKappa4:
     def test_cdf_genpareto(self):
@@ -7485,6 +7528,27 @@ class TestRice:
                    100.00499995833597, 110.00454542324384, 120.00416664255323,
                    130.00384613488120, 140.00357141338748]
         assert_allclose(ppf, ppf_exp)
+
+    def test_sf_isf_right_tail(self):
+        # gh-26797: sf was computed as 1 - cdf, which underflowed to 0 in the
+        # right tail. Reference values were computed with mpmath:
+        # from mpmath import mp, mpf, quad, exp, besseli, inf, log, findroot
+        # mp.dps = 50
+        # def sf(x, b):
+        #     x, b = mpf(x), mpf(b)
+        #     f = lambda t: t*exp(-(t*t + b*b)/2)*besseli(0, b*t)
+        #     return quad(f, [x, x + 5, x + 20, inf])
+        # isf(q, b) = findroot(lambda x: log(sf(x, b)) - log(q), x0)
+        b = 1.5
+        x = [8.0, 10.0, 14.38449888287663]
+        sf_ref = [9.4597754804605183e-11, 2.4826430762144744e-17,
+                  8.5941331417799894e-38]
+        assert_allclose(stats.rice.sf(x, b), sf_ref, rtol=1e-13)
+        assert_allclose(stats.rice.logsf(x, b), np.log(sf_ref), rtol=1e-13)
+
+        q = [1e-20, 1e-37]
+        isf_ref = [10.868790855980559, 14.372773738008033]
+        assert_allclose(stats.rice.isf(q, b), isf_ref, rtol=1e-13)
 
 
 class TestErlang:
