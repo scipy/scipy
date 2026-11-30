@@ -4,6 +4,7 @@ import re
 import warnings
 import numpy as np
 from scipy._lib._util import check_random_state, _transition_to_rng
+from scipy.spatial.transform import _rotation_gufuncs
 
 cimport numpy as np
 cimport cython
@@ -415,50 +416,14 @@ cdef double[:, :] _elementary_quat_compose(
     return result
 
 
-@cython.boundscheck(False)
-@cython.wraparound(False)
-cdef void _from_quat(
-    np.ndarray[floating, ndim=2] quat,
-    np.ndarray[floating, ndim=2, mode="c"] out,
-    bint normalize,
-    bint scalar_first,
-):
-    cdef int x = 1 if scalar_first else 0
-    cdef int w = 0 if scalar_first else 3
-    # Normalizing a local quat is faster because the four values stay in the registers without being
-    # read back a second time for the normalization
-    cdef floating[4] q
-    for ind in range(quat.shape[0]):
-        q[0] = quat[ind, x]
-        q[1] = quat[ind, x + 1]
-        q[2] = quat[ind, x + 2]
-        q[3] = quat[ind, w]
-        if normalize and _normalize4(q) == 0:
-            raise ValueError("Found zero norm quaternions in `quat`.")
-        out[ind, 0] = q[0]
-        out[ind, 1] = q[1]
-        out[ind, 2] = q[2]
-        out[ind, 3] = q[3]
-
-
 def from_quat(np.ndarray quat, bint normalize=True, bint copy=True, bint scalar_first=False):
-    if quat.ndim == 0 or quat.shape[quat.ndim - 1] != 4:
-        raise ValueError(f"Expected `quat` to have shape (..., 4), got {np.shape(quat)}.")
-    # Cast and align quat with the numpy C API to avoid Python overhead
-    cdef int dtype = np.NPY_FLOAT32 if np.PyArray_TYPE(quat) == np.NPY_FLOAT32 else np.NPY_FLOAT64
-    quat = np.PyArray_FROM_OTF(quat, dtype, np.NPY_ARRAY_ALIGNED)
-    if not (normalize or copy or scalar_first):
-        return quat
-    # Create an output array using the numpy C API, write the (possibly normalized) values into a 2D
-    # view of out using the 2D _from_quat loop, and return it in the original shape
-    out = np.PyArray_EMPTY(quat.ndim, quat.shape, dtype, 0)
-    rows = np.PyArray_Reshape(quat, (-1, 4))  # Copies only if needed
-    out_rows = np.PyArray_Reshape(out, (-1, 4))  # Guaranteed to be a view since out is C-contiguous
-    if dtype == np.NPY_FLOAT32:
-        _from_quat[float](rows, out_rows, normalize, scalar_first)
-    else:
-        _from_quat[double](rows, out_rows, normalize, scalar_first)
-    return out
+    if normalize:
+        if scalar_first:
+            return _rotation_gufuncs.from_quat_scalar_first(quat)
+        return _rotation_gufuncs.from_quat(quat)
+    if scalar_first:
+        return _rotation_gufuncs.reorder_scalar_first(quat)
+    return np.array(quat, copy=copy)
 
 
 @cython.boundscheck(False)
