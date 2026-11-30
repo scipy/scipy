@@ -173,11 +173,22 @@ welch_extra_note = \
     ``float64``.
     """
 
+argrelextrema_extra_note = (
+    """`comparator` must be able to operate on arrays from the input backend.
+    When ``data`` is a CuPy array with fewer than 3 dimensions, ``comparator``
+    must be one of ``cupy.less``, ``cupy.greater``, ``cupy.less_equal``,
+    ``cupy.greater_equal``, ``cupy.equal``, or ``cupy.not_equal``.
+
+    """
+)
+
 capabilities_overrides = {
     "abcd_normalize": xp_capabilities(extra_note=abcd_normalize_extra_note),
     "argrelmin": xp_capabilities(jax_jit=False, allow_dask_compute=True),
     "argrelmax": xp_capabilities(jax_jit=False, allow_dask_compute=True),
-    "argrelextrema": xp_capabilities(jax_jit=False, allow_dask_compute=True),
+    "argrelextrema": xp_capabilities(
+        jax_jit=False, allow_dask_compute=True, extra_note=argrelextrema_extra_note
+    ),
     "bessel": xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True),
     "bilinear": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                 jax_jit=False, allow_dask_compute=True,
