@@ -248,7 +248,6 @@ def make_flat_capabilities_table(
 
     for module_name in modules:
         module = import_module(module_name)
-        public_things = module.__all__
         for module_name, name, entry in iter_public_api_capabilities(
                 modules, capabilities_table=capabilities_table
         ):
