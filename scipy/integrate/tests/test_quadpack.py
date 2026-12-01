@@ -308,8 +308,9 @@ class TestQuad:
             assert_dict_equal(infodict, {"real": expected_infodict,
                                     "imag": expected_infodict})
         else:
-            assert_dict_equal(infodict, expected_infodict, scalar_keys=['neval', 'last'])
-
+            assert_dict_equal(
+                infodict, expected_infodict, scalar_keys=['neval', 'last']
+            )
 
     def test_complex(self):
         def tfunc(x):
