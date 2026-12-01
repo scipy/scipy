@@ -5,11 +5,29 @@ from scipy import stats
 from scipy import special as sc
 from ._qmc import (check_random_state as check_random_state_qmc,
                    Halton, QMCEngine)
-from ._unuran.unuran_wrapper import NumericalInversePolynomial
+from ._unuran.unuran_wrapper import (
+    DiscreteAliasUrn,
+    DiscreteGuideTable,
+    NumericalInverseHermite,
+    NumericalInversePolynomial,
+    SimpleRatioUniforms,
+    TransformedDensityRejection,
+)
 from scipy._lib._util import check_random_state
+from scipy._lib._array_api import xp_capabilities
 
 
 __all__ = ['FastGeneratorInversion', 'RatioUniforms']
+
+
+# The UNU.RAN generators are Cython extension types, which cannot carry a
+# Python decorator in Cython; register their capabilities here instead.
+xp_capabilities(np_only=True)(TransformedDensityRejection)
+xp_capabilities(np_only=True)(DiscreteAliasUrn)
+xp_capabilities(np_only=True)(DiscreteGuideTable)
+xp_capabilities(np_only=True)(NumericalInversePolynomial)
+xp_capabilities(np_only=True)(NumericalInverseHermite)
+xp_capabilities(np_only=True)(SimpleRatioUniforms)
 
 
 # define pdfs and other helper functions to create the generators
@@ -203,7 +221,7 @@ def powerlaw_pdf(x, a):
 #   (as an example, see the entry for the beta distribution)
 # - rvs_transform_inv: the inverse of rvs_transform (it is required
 #   for the transformed ppf)
-# - mirror_uniform: boolean or a callable that returns true or false
+# - mirror_uniform: bool or a callable that returns true or false
 #   depending on the shape parameters. If True, the ppf is applied
 #   to 1-u instead of u to generate rvs, where u is a uniform rv.
 #   While both u and 1-u are uniform, it can be required to use 1-u
@@ -420,6 +438,7 @@ class CustomDistPINV:
         return self._pdf(x)
 
 
+@xp_capabilities(np_only=True)
 class FastGeneratorInversion:
     """
     Fast sampling by numerical inversion of the CDF for a large class of
@@ -440,7 +459,7 @@ class FastGeneratorInversion:
         The default is None. In that case, the random variates are not
         truncated, and the domain is inferred from the support of the
         distribution.
-    ignore_shape_range : boolean, optional
+    ignore_shape_range : bool, optional
         If False, shape parameters that are outside of the valid range
         of values to ensure that the numerical accuracy (see Notes) is
         high, raise a ValueError. If True, any shape parameters that are valid
@@ -815,20 +834,20 @@ class FastGeneratorInversion:
 
         Parameters
         ----------
-        u : array_like
+        q : array_like
             Array with probabilities.
 
         Returns
         -------
         ppf : array_like
-            Quantiles corresponding to the values in `u`.
+            Quantiles corresponding to the values in `q`.
 
         Notes
         -----
         The evaluation of the PPF is very fast but it may have a large
         relative error in the far tails. The numerical precision of the PPF
-        is controlled by the u-error, that is,
-        ``max |u - CDF(PPF(u))|`` where the max is taken over points in
+        is controlled by the q-error, that is,
+        ``max |q - CDF(PPF(q))|`` where the max is taken over points in
         the interval [0,1], see `evaluate_error`.
 
         Note that this PPF is designed to generate random samples.
@@ -882,11 +901,11 @@ class FastGeneratorInversion:
         - After `d` is determined according to the rules above, the output
           shape is ``tuple_shape + d_shape``, where:
 
-              - ``tuple_shape = tuple()`` if `size` is ``None``,
-              - ``tuple_shape = (size,)`` if `size` is an ``int``,
-              - ``tuple_shape = size`` if `size` is a sequence,
-              - ``d_shape = tuple()`` if `d` is ``None`` or `d` is 1, and
-              - ``d_shape = (d,)`` if `d` is greater than 1.
+          - ``tuple_shape = tuple()`` if `size` is ``None``,
+          - ``tuple_shape = (size,)`` if `size` is an ``int``,
+          - ``tuple_shape = size`` if `size` is a sequence,
+          - ``d_shape = tuple()`` if `d` is ``None`` or `d` is 1, and
+          - ``d_shape = (d,)`` if `d` is greater than 1.
 
         The elements of the returned array are part of a low-discrepancy
         sequence. If `d` is 1, this means that none of the samples are truly
@@ -946,6 +965,9 @@ class FastGeneratorInversion:
             ``np.random.default_rng(random_state)`` is used.
             If `random_state` is already a ``Generator`` or ``RandomState``
             instance then that instance is used.
+        x_error : bool
+            If ``True``, return the x-error, as per the notes section. If ``False``,
+            returns ``NaN``.
 
         Returns
         -------
@@ -1124,6 +1146,7 @@ class FastGeneratorInversion:
         return np.clip(x, self._domain_adj[0], self._domain_adj[1])
 
 
+@xp_capabilities(np_only=True)
 class RatioUniforms:
     """
     Generate random samples from a probability density function using the
@@ -1264,7 +1287,7 @@ class RatioUniforms:
         self._rng = check_random_state(random_state)
 
     def rvs(self, size=1):
-        """Sampling of random variates
+        """Sampling of random variates.
 
         Parameters
         ----------

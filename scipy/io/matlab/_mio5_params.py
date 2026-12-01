@@ -60,8 +60,9 @@ mxUINT32_CLASS = 13
 mxINT64_CLASS = 14
 mxUINT64_CLASS = 15
 mxFUNCTION_CLASS = 16
-# Not doing anything with these at the moment.
-mxOPAQUE_CLASS = 17  # This appears to be a function workspace
+# MATLAB classdef objects (e.g. string, table, user classes) and the
+# workspace of anonymous functions; read and written as MatlabOpaque
+mxOPAQUE_CLASS = 17
 # Thread 'saving/loading symbol table of annymous functions',
 # octave-maintainers, April-May 2007
 # https://lists.gnu.org/archive/html/octave-maintainers/2007-04/msg00031.html
@@ -214,7 +215,7 @@ def _convert_codecs(template, byte_order):
     return codecs.copy()
 
 
-MDTYPES = {}
+MDTYPES: dict[str, dict[str, dict[str, str]]] = {}
 for _bytecode in '<>':
     _def = {'dtypes': convert_dtypes(mdtypes_template, _bytecode),
             'classes': convert_dtypes(mclass_dtypes_template, _bytecode),
@@ -236,6 +237,13 @@ class MatlabObject(np.ndarray):
 
     This is a simple subclass of :class:`numpy.ndarray` meant to be used
     by :func:`scipy.io.loadmat` and should not be instantiated directly.
+
+    Parameters
+    ----------
+    input_array : array-like
+        The data to be stored in the array.
+    classname : str, optional
+        The MATLAB class name of the object.
     """
 
     def __new__(cls, input_array, classname=None):
@@ -258,6 +266,11 @@ class MatlabFunction(np.ndarray):
 
     This is a simple subclass of :class:`numpy.ndarray` meant to be used
     by :func:`scipy.io.loadmat` and should not be directly instantiated.
+
+    Parameters
+    ----------
+    input_array : array-like
+        The data to be stored in the array.
     """
 
     def __new__(cls, input_array):
@@ -270,6 +283,11 @@ class MatlabOpaque(np.ndarray):
 
     This is a simple subclass of :class:`numpy.ndarray` meant to be used
     by :func:`scipy.io.loadmat` and should not be directly instantiated.
+
+    Parameters
+    ----------
+    input_array : array-like
+        The data to be stored in the array.
     """
 
     def __new__(cls, input_array):
@@ -278,4 +296,4 @@ class MatlabOpaque(np.ndarray):
 
 
 OPAQUE_DTYPE = np.dtype(
-    [('s0', 'O'), ('s1', 'O'), ('s2', 'O'), ('arr', 'O')])
+    [('_TypeSystem', 'O'), ('_Class', 'O'), ('_ObjectMetadata', 'O')])

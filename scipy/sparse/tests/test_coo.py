@@ -5,7 +5,9 @@ import numpy as np
 from numpy.testing import assert_equal, assert_allclose
 import pytest
 from scipy.linalg import block_diag
-from scipy.sparse import coo_array, random_array, SparseEfficiencyWarning
+from scipy.sparse import (
+    coo_array, random_array, SparseEfficiencyWarning, matrix_transpose
+)
 from scipy.sparse._csr import csr_array
 from .._coo import _block_diag, _extract_block_diag
 
@@ -122,6 +124,7 @@ def test_1d_tuple_constructor_with_shape():
     assert res.shape == (4,)
     assert_equal(res.toarray(), np.array([0, 9, 8, 0]))
 
+
 def test_reshape_overflow():
     # see gh-22353 : new idx_dtype can need to be int64 instead of int32
     M, N = (1045507, 523266)
@@ -137,6 +140,7 @@ def test_reshape_overflow():
     C = A.reshape(N, M)
     assert C.coords[0].dtype == np.dtype('int32')
     assert C.coords[0][0] == N - 1
+
 
 def test_reshape():
     arr1d = coo_array([1, 0, 3])
@@ -190,9 +194,12 @@ def test_transpose():
     assert arr1d.shape == (3,)
     assert_equal(arr1d.toarray(), np.array([1, 0, 3]))
 
-    arr2d = coo_array([[1, 2, 0], [0, 0, 3]]).T
-    assert arr2d.shape == (3, 2)
-    assert_equal(arr2d.toarray(), np.array([[1, 0], [2, 0], [0, 3]]))
+    arr2d = coo_array([[1, 2, 0], [0, 0, 3]])
+    assert arr2d.T.shape == (3, 2)
+    desired = np.array([[1, 0], [2, 0], [0, 3]])
+    assert_equal(arr2d.T.toarray(), desired)
+    assert_equal(arr2d.mT.toarray(), desired)
+    assert_equal(matrix_transpose(arr2d).toarray(), desired)
 
 
 def test_transpose_with_axis():
@@ -246,7 +253,7 @@ def test_1d_resize(arg: int):
     assert_equal(res.toarray(), den)
 
 
-@pytest.mark.parametrize('arg', zip([1, 2, 3, 4], [1, 2, 3, 4]))
+@pytest.mark.parametrize('arg', list(zip([1, 2, 3, 4], [1, 2, 3, 4])))
 def test_1d_to_2d_resize(arg: tuple[int, int]):
     den = np.array([1, 0, 3])
     res = coo_array(den)
@@ -279,7 +286,7 @@ def test_sum_duplicates():
     # 4d case
     arr4d = coo_array(([2, 3, 7], ([1, 0, 1], [0, 2, 0], [1, 2, 1], [1, 0, 1])))
     assert arr4d.nnz == 3
-    expected = np.array(  # noqa: E501
+    expected = np.array(
         [[[[0, 0], [0, 0], [0, 0]], [[0, 0], [0, 0], [0, 0]], [[0, 0], [0, 0], [3, 0]]],
          [[[0, 0], [0, 9], [0, 0]], [[0, 0], [0, 0], [0, 0]], [[0, 0], [0, 0], [0, 0]]]]
     )
@@ -465,7 +472,22 @@ def test_nd_transpose(shape):
     exp_arr = arr.toarray().T
     trans_arr = arr.transpose()
     assert trans_arr.shape == shape[::-1]
-    assert_equal(exp_arr, trans_arr.toarray())
+    assert_equal(trans_arr.toarray(), exp_arr)
+
+    if len(shape) >= 2:
+        exp_arr = arr.toarray().mT
+        trans_arr = arr.mT
+        assert trans_arr.shape == exp_arr.shape
+        assert_equal(trans_arr.toarray(), exp_arr)
+
+        trans_arr = matrix_transpose(arr)
+        assert trans_arr.shape == exp_arr.shape
+        assert_equal(trans_arr.toarray(), exp_arr)
+    else:
+        with pytest.raises(ValueError, match="2-dimensional"):
+            arr.mT
+        with pytest.raises(ValueError, match="2-dimensional"):
+            matrix_transpose(arr)
 
 
 @pytest.mark.parametrize(('shape', 'axis_perm'), [((3,), (0,)),
@@ -737,7 +759,8 @@ def test_dot_nd(a_shape, b_shape):
     arr_a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
     arr_b = random_array(b_shape, density=0.6, random_state=rng, dtype=int)
 
-    exp = np.dot(arr_a.toarray(), arr_b.toarray())
+    axis_b = -2 if arr_b.ndim >= 2 else 0
+    exp = np.tensordot(arr_a.toarray(), arr_b.toarray(), axes=[-1, axis_b])
     # sparse-dense
     res = arr_a.dot(arr_b.toarray())
     assert_equal(res, exp)
@@ -812,6 +835,13 @@ def test_broadcast_to(actual_shape, broadcast_shape):
     res = arr._broadcast_to(broadcast_shape)
     exp = np.broadcast_to(arr.toarray(), broadcast_shape)
     assert_equal(res.toarray(), exp)
+
+
+def test_broadcast_to_incompatible_shape():
+    arr = coo_array(np.ones((2, 3)))
+    msg = r"shape \(2, 3\) cannot be broadcast to new shape \(4, 3\)"
+    with pytest.raises(ValueError, match=msg):
+        arr._broadcast_to((4, 3))
 
 
 @pytest.mark.parametrize(('shape'), [(4,5,6,7,8), (6,4),
@@ -1180,6 +1210,32 @@ def test_newaxis_set():
     assert_equal(A.toarray(), D)
     A[3:, None, 1] = D[3:, None, 1] = 3
     assert_equal(A.toarray(), D)
+
+
+def test_setitem_sparse_rhs_broadcast_prepend_dim():
+    # gh-25965: assigning a lower-dimensional *sparse* array into a
+    # higher-dimensional target must broadcast by prepending leading axes.
+    # This path previously raised AttributeError ('np.zeroslike' typo) and,
+    # once that was fixed, TypeError from item-assigning a tuple.
+    for target_shape, src in [
+        ((2, 3), [1, 0, 2]),      # (3,) -> (2, 3), prepend one axis
+        ((2, 2, 3), [5, 0, 7]),   # (3,) -> (2, 2, 3), prepend two axes
+        ((3, 4, 5), np.arange(5)),    # (5,) -> (3, 4, 5), prepend two axes
+    ]:
+        src = np.asarray(src, dtype=float)
+        A = coo_array(target_shape, dtype=float)
+        A[...] = coo_array(src)
+        assert_equal(A.toarray(), np.broadcast_to(src, target_shape))
+
+    # partial slice with a sparse RHS broadcast over a prepended axis
+    A = coo_array((3, 3), dtype=float)
+    D = np.zeros((3, 3))
+    A[1:3, :] = coo_array(np.array([9, 0, 8]))
+    D[1:3, :] = np.array([9, 0, 8])
+    # match numpy's broadcast result (moving target) ...
+    assert_equal(A.toarray(), D)
+    # ... and a ground-truth check with the expected values written out
+    assert_equal(A.toarray(), [[0, 0, 0], [9, 0, 8], [9, 0, 8]])
 
 
 def test_1d_coo_set():

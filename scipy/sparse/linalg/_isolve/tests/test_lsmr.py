@@ -16,13 +16,13 @@ Dept of MS&E, Stanford University.
 
 """
 
+import numpy as np
 from numpy import array, arange, eye, zeros, ones, transpose, hstack
 from numpy.linalg import norm
 from numpy.testing import assert_allclose
 import pytest
 from scipy.sparse import coo_array
-from scipy.sparse.linalg._interface import aslinearoperator
-from scipy.sparse.linalg import lsmr
+from scipy.sparse.linalg import lsmr, LinearOperator, aslinearoperator
 from .test_lsqr import G, b
 
 
@@ -39,12 +39,12 @@ class TestLSMR:
 
     def testIdentityACase1(self):
         A = eye(self.n)
-        xtrue = zeros((self.n, 1))
+        xtrue = zeros((self.n,))
         self.assertCompatibleSystem(A, xtrue)
 
     def testIdentityACase2(self):
         A = eye(self.n)
-        xtrue = ones((self.n,1))
+        xtrue = ones((self.n,))
         self.assertCompatibleSystem(A, xtrue)
 
     def testIdentityACase3(self):
@@ -194,3 +194,36 @@ def test_lsmr_maxiter_zero_with_show():
     assert result[0] is not None  # x should exist
     assert result[1] == 0  # istop should be 0
     assert result[2] == 0  # itn should be 0
+
+def test_nD():
+    """Check that >2-D operators are rejected cleanly."""
+    def id(x):
+        return x
+    A = LinearOperator(shape=(2, 2, 2), matvec=id, dtype=np.float64)
+    b = np.ones((2, 2))
+    with pytest.raises(ValueError, match="expected 2-D"):
+        lsmr(A, b)
+
+
+@pytest.mark.parametrize('dtype', [np.float32, np.complex64])
+def test_low_precision_dtypes(dtype):
+    # the 1e+100 sentinel used to track cond(A) overflowed when compared with
+    # float32 scalars, raising a RuntimeWarning
+    rng = np.random.default_rng(0)
+    A = rng.standard_normal((20, 5)).astype(dtype)
+    xtrue = rng.standard_normal(5).astype(dtype)
+    x = lsmr(A, A @ xtrue)[0]
+    assert_allclose(x, xtrue, atol=1e-4)
+
+
+@pytest.mark.parametrize('x0', [np.zeros(5), np.zeros(5, dtype=np.float32),
+                                np.zeros(5, dtype=int), [0] * 5])
+@pytest.mark.parametrize('dtype', [np.float64, np.complex128])
+def test_x0_dtype(x0, dtype):
+    # x used to take its dtype from x0, so these raised or lost precision
+    rng = np.random.default_rng(0)
+    A = rng.standard_normal((20, 5)).astype(dtype)
+    b = rng.standard_normal(20).astype(dtype)
+    x = lsmr(A, b, x0=x0)[0]
+    assert x.dtype == dtype
+    assert_allclose(x, lsmr(A, b)[0])

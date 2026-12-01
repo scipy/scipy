@@ -13,15 +13,17 @@ from pytest import raises as assert_raises, warns as assert_warns
 
 import scipy.linalg
 from scipy.linalg import norm, inv
-from scipy.sparse import (dia_array, SparseEfficiencyWarning, csc_array,
-        csr_array, eye_array, issparse, dok_array, lil_array, bsr_array, kron)
+from scipy.sparse import (issparse, SparseEfficiencyWarning,
+                          csc_array, csr_array, coo_array, dia_array,
+                          dok_array, lil_array, bsr_array,
+                          eye_array, random_array, tril, triu, kron)
 from scipy.sparse.linalg import SuperLU
 from scipy.sparse.linalg._dsolve import (spsolve, use_solver, splu, spilu,
         MatrixRankWarning, _superlu, spsolve_triangular, factorized,
         is_sptriangular, spbandwidth)
 import scipy.sparse
 
-from scipy._lib._testutils import check_free_memory
+from scipy._lib._testutils import check_free_memory, IS_WASM
 
 
 # scikits.umfpack is not a SciPy dependency but it is optionally used in
@@ -423,12 +425,12 @@ class TestLinsolve:
         assert_allclose(x.toarray(), b.toarray(), atol=1e-12, rtol=1e-12)
 
     def test_dtype_cast(self):
-        A_real = scipy.sparse.csr_array([[1, 2, 0],
-                                          [0, 0, 3],
-                                          [4, 0, 5]])
-        A_complex = scipy.sparse.csr_array([[1, 2, 0],
-                                             [0, 0, 3],
-                                             [4, 0, 5 + 1j]])
+        A_real = csr_array([[1, 2, 0],
+                            [0, 0, 3],
+                            [4, 0, 5]])
+        A_complex = csr_array([[1, 2, 0],
+                               [0, 0, 3],
+                               [4, 0, 5 + 1j]])
         b_real = np.array([1,1,1])
         b_complex = np.array([1,1,1]) + 1j*np.array([1,1,1])
         x = spsolve(A_real, b_real)
@@ -600,13 +602,13 @@ class TestSplu:
     @pytest.mark.parametrize("splu_fun, rtol", [(splu, 1e-7), (spilu, 1e-1)])
     def test_natural_permc(self, splu_fun, rtol):
         # Test that the "NATURAL" permc_spec does not permute the matrix
-        rng = np.random.RandomState(42)
+        rng = np.random.default_rng(142746583)
         n = 500
         p = 0.01
-        A = scipy.sparse.random(n, n, p, random_state=rng)
-        x = rng.rand(n)
+        A = random_array((n, n), density=p, rng=rng)
+        x = rng.random(n)
         # Make A diagonal dominant to make sure it is not singular
-        A += (n+1)*scipy.sparse.eye_array(n)
+        A += (n + 1) * eye_array(n)
         A_ = csc_array(A)
         b = A_ @ x
 
@@ -716,6 +718,7 @@ class TestSplu:
         check(np.complex128, True)
 
     @pytest.mark.slow
+    @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
     def test_threads_parallel(self):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", SparseEfficiencyWarning)
@@ -752,45 +755,127 @@ class TestSplu:
 
 class TestGstrsErrors:
     def setup_method(self):
-      self.A = array([[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0]], dtype=np.float64)
+      self.A = csc_array([[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0]], dtype=np.float64)
       self.b = np.array([[1.0],[2.0],[3.0]], dtype=np.float64)
 
     def test_trans(self):
-        L = scipy.sparse.tril(self.A, format='csc')
-        U = scipy.sparse.triu(self.A, k=1, format='csc')
+        L = tril(self.A, format='csc')
+        U = triu(self.A, k=1, format='csc')
         with assert_raises(ValueError, match="trans must be N, T, or H"):
             _superlu.gstrs('X', L.shape[0], L.nnz, L.data, L.indices, L.indptr,
                                 U.shape[0], U.nnz, U.data, U.indices, U.indptr, self.b)
 
     def test_shape_LU(self):
-        L = scipy.sparse.tril(self.A[0:2,0:2], format='csc')
-        U = scipy.sparse.triu(self.A, k=1, format='csc')
+        L = tril(self.A[0:2,0:2], format='csc')
+        U = triu(self.A, k=1, format='csc')
         with assert_raises(ValueError, match="L and U must have the same dimension"):
             _superlu.gstrs('N', L.shape[0], L.nnz, L.data, L.indices, L.indptr,
                                 U.shape[0], U.nnz, U.data, U.indices, U.indptr, self.b)
 
     def test_shape_b(self):
-        L = scipy.sparse.tril(self.A, format='csc')
-        U = scipy.sparse.triu(self.A, k=1, format='csc')
+        L = tril(self.A, format='csc')
+        U = triu(self.A, k=1, format='csc')
         with assert_raises(ValueError, match="right hand side array has invalid shape"):
             _superlu.gstrs('N', L.shape[0], L.nnz, L.data, L.indices, L.indptr,
                                 U.shape[0], U.nnz, U.data, U.indices, U.indptr,
                                 self.b[0:2])
 
     def test_types_differ(self):
-        L = scipy.sparse.tril(self.A.astype(np.float32), format='csc')
-        U = scipy.sparse.triu(self.A, k=1, format='csc')
+        L = tril(self.A.astype(np.float32), format='csc')
+        U = triu(self.A, k=1, format='csc')
         with assert_raises(TypeError, match="nzvals types of L and U differ"):
             _superlu.gstrs('N', L.shape[0], L.nnz, L.data, L.indices, L.indptr,
                                 U.shape[0], U.nnz, U.data, U.indices, U.indptr, self.b)
 
     def test_types_unsupported(self):
-        L = scipy.sparse.tril(self.A.astype(np.uint8), format='csc')
-        U = scipy.sparse.triu(self.A.astype(np.uint8), k=1, format='csc')
+        L = tril(self.A.astype(np.uint8), format='csc')
+        U = triu(self.A.astype(np.uint8), k=1, format='csc')
         with assert_raises(TypeError, match="nzvals is not of a type supported"):
             _superlu.gstrs('N', L.shape[0], L.nnz, L.data, L.indices, L.indptr,
                                 U.shape[0], U.nnz, U.data, U.indices, U.indptr,
                                 self.b.astype(np.uint8))
+
+
+class TestIndexValidation:
+    """The index arrays of a sparse array can be mutated in place after it has
+    been constructed, so ``check_format`` at construction time is not enough:
+    SuperLU indexes into ``indices``/``indptr`` without bounds checking, which
+    used to give an out-of-bounds read/write rather than an exception.
+    """
+    def setup_method(self):
+        use_solver(useUmfpack=False)
+
+    @staticmethod
+    def _matrix():
+        data = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float64)
+        indices = np.array([0, 1, 0, 1], dtype=np.intc)
+        indptr = np.array([0, 2, 4], dtype=np.intc)
+        A = csc_array((data, indices, indptr), shape=(2, 2), copy=False)
+        # skip sum_duplicates, so that the tampered arrays reach SuperLU
+        A._has_canonical_format = True
+        A._has_sorted_indices = True
+        return A
+
+    @pytest.mark.parametrize("bad", [100000, -5])
+    def test_splu_indices_out_of_bounds(self, bad):
+        A = self._matrix()
+        A.indices[1] = bad
+        with assert_raises(ValueError, match="row indices must be"):
+            splu(A, permc_spec='NATURAL')
+
+    @pytest.mark.parametrize("bad", [100000, -5])
+    def test_spsolve_indices_out_of_bounds(self, bad):
+        A = self._matrix()
+        A.indices[1] = bad
+        with assert_raises(ValueError, match="row indices must be"):
+            spsolve(A, np.ones(2))
+
+    @pytest.mark.parametrize("bad", [100000, -100])
+    def test_splu_indptr_out_of_bounds(self, bad):
+        A = self._matrix()
+        A.indptr[1] = bad
+        with assert_raises(ValueError, match="indptr must be|indptr should be"):
+            splu(A, permc_spec='NATURAL')
+
+    def test_splu_indptr_not_starting_at_zero(self):
+        A = self._matrix()
+        A.indptr[0] = 1
+        with assert_raises(ValueError, match="indptr should start with 0"):
+            splu(A, permc_spec='NATURAL')
+
+    def test_gstrf_indptr_beyond_nnz(self):
+        # `indices` are all in range, but `indptr` makes SuperLU read past
+        # `nnz` -- so the two checks are only sound together.
+        A = self._matrix()
+        with assert_raises(ValueError, match="last value of indptr"):
+            _superlu.gstrf(2, 3, A.data, A.indices, A.indptr,
+                           csc_construct_func=csc_array, ilu=False,
+                           options=dict(ColPerm="NATURAL", SymmetricMode=True))
+
+    @pytest.mark.parametrize("bad_L", [True, False])
+    def test_gstrs_indices_out_of_bounds(self, bad_L):
+        A = csc_array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
+        b = np.array([[1.0], [2.0], [3.0]])
+        L = tril(A, format='csc')
+        U = triu(A, k=1, format='csc')
+        (L if bad_L else U).indices[0] = 100000
+        with assert_raises(ValueError, match="row indices must be"):
+            _superlu.gstrs('N', L.shape[0], L.nnz, L.data, L.indices, L.indptr,
+                           U.shape[0], U.nnz, U.data, U.indices, U.indptr, b)
+
+    def test_unpruned_arrays_are_accepted(self):
+        # `indices`/`data` longer than nnz is legal; the scan must stop at nnz
+        # and not reject the trailing (meaningless) entries.
+        data = np.array([1.0, 2.0, 3.0, 4.0, 0.0, 0.0])
+        indices = np.array([0, 1, 0, 1, 12345, -7], dtype=np.intc)
+        indptr = np.array([0, 2, 4], dtype=np.intc)
+        lu = _superlu.gstrf(2, 4, data, indices, indptr,
+                            csc_construct_func=csc_array, ilu=False,
+                            options=dict(ColPerm="NATURAL", SymmetricMode=True))
+        assert_allclose(lu.solve(np.array([1.0, 1.0])),
+                        np.linalg.solve(np.array([[1.0, 3.0], [2.0, 4.0]]),
+                                        np.ones(2)))
+
 
 class TestSpsolveTriangular:
     def setup_method(self):
@@ -800,9 +885,9 @@ class TestSpsolveTriangular:
     def test_zero_diagonal(self,fmt):
         n = 5
         rng = np.random.default_rng(43876432987)
-        A = rng.standard_normal((n, n))
+        A = coo_array(rng.standard_normal((n, n)))
         b = np.arange(n)
-        A = scipy.sparse.tril(A, k=0, format=fmt)
+        A = tril(A, k=0, format=fmt)
 
         x = spsolve_triangular(A, b, unit_diagonal=True, lower=True)
 
@@ -870,12 +955,12 @@ class TestSpsolveTriangular:
                     raise ValueError("choice_of_A must be 'real' or 'complex'.")
                 rng = np.random.default_rng(789002319)
                 rvs = rng.random
-                A = scipy.sparse.random(n, n, density=0.1, format='lil', dtype=dtype,
-                                        random_state=rng, data_rvs=rvs)
+                A = random_array((n, n), density=0.1, format='lil', dtype=dtype,
+                                 rng=rng, data_sampler=rvs)
                 if lower:
-                    A = scipy.sparse.tril(A, format="lil")
+                    A = tril(A, format="lil")
                 else:
-                    A = scipy.sparse.triu(A, format="lil")
+                    A = triu(A, format="lil")
                 for i in range(n):
                     A[i, i] = np.random.rand() + 1
                 if format == "csc":
@@ -910,12 +995,12 @@ def test_is_sptriangular_and_spbandwidth(nnz, fmt):
 
         N = nnz // 2
         dens = 0.1
-        A = scipy.sparse.random_array((N, N), density=dens, format="csr", rng=rng)
+        A = random_array((N, N), density=dens, format="csr", rng=rng)
         A[1, 3] = A[3, 1] = 22  # ensure not upper or lower
         A = A.asformat(fmt)
-        AU = scipy.sparse.triu(A, format=fmt)
-        AL = scipy.sparse.tril(A, format=fmt)
-        D = 0.1 * scipy.sparse.eye_array(N, format=fmt)
+        AU = triu(A, format=fmt)
+        AL = tril(A, format=fmt)
+        D = 0.1 * eye_array(N, format=fmt)
 
         assert is_sptriangular(A) == (False, False)
         assert is_sptriangular(AL) == (True, False)

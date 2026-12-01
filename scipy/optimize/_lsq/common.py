@@ -411,7 +411,7 @@ def find_active_constraints(x, lb, ub, rtol=1e-10):
 
              *  0 - a constraint is not active.
              * -1 - a lower bound is active.
-             *  1 - a upper bound is active.
+             *  1 - an upper bound is active.
     """
     active = np.zeros_like(x, dtype=int)
 
@@ -664,24 +664,6 @@ def regularized_lsq_operator(J, diag):
         return J.rmatvec(x1) + diag * x2
 
     return LinearOperator((m + n, n), matvec=matvec, rmatvec=rmatvec)
-
-
-def right_multiply(J, d, copy=True):
-    """Compute J diag(d).
-
-    If `copy` is False, `J` is modified in place (unless being LinearOperator).
-    """
-    if copy and not isinstance(J, LinearOperator):
-        J = J.copy()
-
-    if issparse(J):
-        J.data *= d.take(J.indices, mode='clip')  # scikit-learn recipe.
-    elif isinstance(J, LinearOperator):
-        J = right_multiplied_operator(J, d)
-    else:
-        J *= d
-
-    return J
 
 
 def left_multiply(J, d, copy=True):

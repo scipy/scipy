@@ -36,7 +36,8 @@ import operator
 import math
 
 from scipy._lib._util import normalize_axis_index
-from scipy._lib._array_api import array_namespace, is_cupy, xp_size
+from scipy._lib._array_api import (xp_result_device, array_namespace, is_cupy,
+                                   xp_size, xp_device)
 from . import _ni_support
 from . import _nd_image
 from . import _ni_docstrings
@@ -55,9 +56,10 @@ __all__ = ['correlate1d', 'convolve1d', 'gaussian_filter1d', 'gaussian_filter',
 def _vectorized_filter_iv(input, function, size, footprint, output, mode, cval, origin,
                           axes, batch_memory):
     xp = array_namespace(input, footprint, output)
+    device = xp_result_device(input, footprint, output)
 
     # vectorized_filter input validation and standardization
-    input = xp.asarray(input)
+    input = xp.asarray(input, device=device)
 
     if not callable(function):
         raise ValueError("`function` must be a callable.")
@@ -85,12 +87,13 @@ def _vectorized_filter_iv(input, function, size, footprint, output, mode, cval, 
     if size is not None:
         # If provided, size must be an integer or tuple of integers.
         size = (size,)*n_axes if np.isscalar(size) else tuple(size)
-        valid = [xp.isdtype(xp.asarray(i).dtype, 'integral') and i > 0 for i in size]
+        valid = [xp.isdtype(xp.asarray(i, device=device).dtype, 'integral')
+                 and i > 0 for i in size]
         if not all(valid):
             raise ValueError("All elements of `size` must be positive integers.")
     else:
         # If provided, `footprint` must be array-like
-        footprint = xp.asarray(footprint, dtype=xp.bool)
+        footprint = xp.asarray(footprint, dtype=xp.bool, device=device)
         size = footprint.shape
         def footprinted_function(input, *args, axis=-1, **kwargs):
             return function(input[..., footprint], *args, axis=-1, **kwargs)
@@ -120,7 +123,8 @@ def _vectorized_filter_iv(input, function, size, footprint, output, mode, cval, 
         origin = (0,) * n_axes
     else:
         origin = (origin,)*n_axes if np.isscalar(origin) else tuple(origin)
-        integral = [xp.isdtype(xp.asarray(i).dtype, 'integral') for i in origin]
+        integral = [xp.isdtype(xp.asarray(i, device=device).dtype, 'integral')
+                    for i in origin]
         if not all(integral):
             raise ValueError("All elements of `origin` must be integers.")
         if not len(origin) == n_axes:
@@ -149,12 +153,14 @@ def _vectorized_filter_iv(input, function, size, footprint, output, mode, cval, 
 
     # `cval` must be a scalar or "broadcastable" to a tuple with the same
     # dimensionality of `input`. (Full input validation done by `np.pad`/`cp.pad`.)
-    if not xp.isdtype(xp.asarray(cval).dtype, 'numeric'):
+    # Throwaway dtype probe; its device is irrelevant.
+    if not xp.isdtype(xp.asarray(cval).dtype, 'numeric'):  # skip device check
         raise ValueError("`cval` must include only numbers.")
 
-    # `batch_memory` must be a positive number.
-    temp = xp.asarray(batch_memory)
-    if temp.ndim != 0 or (not xp.isdtype(temp.dtype, 'numeric')) or temp <= 0:
+    # `batch_memory` must be a positive number. Validate on the host: it is
+    # a Python scalar, and only ever used in host-side bookkeeping below.
+    temp = np.asarray(batch_memory)
+    if temp.ndim != 0 or (not np.issubdtype(temp.dtype, np.number)) or temp <= 0:
         raise ValueError("`batch_memory` must be positive number.")
 
     # For simplicity, work with `axes` at the end.
@@ -170,7 +176,7 @@ def _vectorized_filter_iv(input, function, size, footprint, output, mode, cval, 
         kwargs = {'axis': working_axes}
 
         if working_axes == ():
-            return footprinted_function(xp.asarray(view), **kwargs)
+            return footprinted_function(xp.asarray(view, device=device), **kwargs)
 
         # for now, assume we only have to iterate over zeroth axis
         chunk_size = math.prod(view.shape[1:]) * view.dtype.itemsize
@@ -179,10 +185,11 @@ def _vectorized_filter_iv(input, function, size, footprint, output, mode, cval, 
             raise ValueError("`batch_memory` is insufficient for minimum chunk size.")
 
         elif slices_per_batch == view.shape[0]:
+            view = xp.asarray(view, device=device)
             if output is None:
-                return footprinted_function(xp.asarray(view), **kwargs)
+                return footprinted_function(view, **kwargs)
             else:
-                output[...] = footprinted_function(xp.asarray(view), **kwargs)
+                output[...] = footprinted_function(view, **kwargs)
                 return output
 
         for i in range(0, view.shape[0], slices_per_batch):
@@ -190,12 +197,14 @@ def _vectorized_filter_iv(input, function, size, footprint, output, mode, cval, 
             if output is None:
                 # Look at the dtype before allocating the array. (In a follow-up, we
                 # can also look at the shape to support non-scalar elements.)
-                temp = footprinted_function(xp.asarray(view[i:i2]), **kwargs)
-                output = xp.empty(view.shape[:-n_axes], dtype=temp.dtype)
+                temp = footprinted_function(xp.asarray(view[i:i2], device=device),
+                                            **kwargs)
+                output = xp.empty(view.shape[:-n_axes], dtype=temp.dtype,
+                                  device=xp_device(input))
                 output[i:i2, ...] = temp
             else:
-                output[i:i2, ...] = footprinted_function(xp.asarray(view[i:i2]),
-                                                         **kwargs)
+                output[i:i2, ...] = footprinted_function(
+                    xp.asarray(view[i:i2], device=device), **kwargs)
         return output
 
     return (input, wrapped_function, size, mode, cval, origin,
@@ -206,7 +215,7 @@ def _vectorized_filter_iv(input, function, size, footprint, output, mode, cval, 
 def vectorized_filter(input, function, *, size=None, footprint=None, output=None,
                       mode='reflect', cval=None, origin=None, axes=None,
                       batch_memory=2**30):
-    """Filter an array with a vectorized Python callable as the kernel
+    """Filter an array with a vectorized Python callable as the kernel.
 
     Parameters
     ----------
@@ -396,8 +405,8 @@ def vectorized_filter(input, function, *, size=None, footprint=None, output=None
     >>> res.shape == ascent.shape + (3,)
     True
 
-    Suppose we wish to implment a "mode" filter - a filter that selects the most
-    frequently occuring value within the window. A simple (but rather slow)
+    Suppose we wish to implement a "mode" filter - a filter that selects the most
+    frequently occurring value within the window. A simple (but rather slow)
     approach is to use `generic_filter` with `scipy.stats.mode`.
 
     >>> from scipy import stats
@@ -444,8 +453,9 @@ def vectorized_filter(input, function, *, size=None, footprint=None, output=None
 
     # This seems to be defined.
     if input.ndim == 0 and size == ():
+        device = xp_result_device(input)
         return xp.asarray(function(input) if footprint is None
-                          else function(input[footprint]))
+                          else function(input[footprint]), device=device)
 
     if is_cupy(xp):
         # CuPy is the only GPU backend that has `pad` (with all modes)
@@ -563,8 +573,9 @@ def correlate1d(input, weights, axis=-1, output=None, mode="reflect",
     Parameters
     ----------
     %(input)s
-    weights : array
-        1-D sequence of numbers.
+    weights : array_like
+        The 1-D correlation kernel to correlate with each line of `input`
+        along `axis`.
     %(axis)s
     %(output)s
     %(mode_reflect)s
@@ -623,8 +634,9 @@ def convolve1d(input, weights, axis=-1, output=None, mode="reflect",
     Parameters
     ----------
     %(input)s
-    weights : ndarray
-        1-D sequence of numbers.
+    weights : array_like
+        The 1-D convolution kernel to convolve with each line of `input`
+        along `axis`.
     %(axis)s
     %(output)s
     %(mode_reflect)s
@@ -1003,8 +1015,8 @@ def generic_laplace(input, derivative2, output=None, mode="reflect",
     %(output)s
     %(mode_multiple)s
     %(cval)s
-    %(extra_keywords)s
     %(extra_arguments)s
+    %(extra_keywords)s
     axes : tuple of int or None
         The axes over which to apply the filter. If a `mode` tuple is
         provided, its length must match the number of axes.
@@ -1089,7 +1101,8 @@ def gaussian_laplace(input, sigma, output=None, mode="reflect",
     axes : tuple of int or None
         The axes over which to apply the filter. If `sigma` or `mode` tuples
         are provided, their length must match the number of axes.
-    Extra keyword arguments will be passed to gaussian_filter().
+    **kwargs
+        Extra keyword arguments will be passed to `gaussian_filter`.
 
     Returns
     -------
@@ -1161,8 +1174,8 @@ def generic_gradient_magnitude(input, derivative, output=None,
     %(output)s
     %(mode_multiple)s
     %(cval)s
-    %(extra_keywords)s
     %(extra_arguments)s
+    %(extra_keywords)s
     axes : tuple of int or None
         The axes over which to apply the filter. If a `mode` tuple is
         provided, its length must match the number of axes.
@@ -1214,7 +1227,8 @@ def gaussian_gradient_magnitude(input, sigma, output=None,
     axes : tuple of int or None
         The axes over which to apply the filter. If `sigma` or `mode` tuples
         are provided, their length must match the number of axes.
-    Extra keyword arguments will be passed to gaussian_filter().
+    **kwargs
+        Extra keyword arguments will be passed to `gaussian_filter`.
 
     Returns
     -------
@@ -1318,8 +1332,9 @@ def correlate(input, weights, output=None, mode='reflect', cval=0.0,
     Parameters
     ----------
     %(input)s
-    weights : ndarray
-        array of weights, same number of dimensions as input
+    weights : array_like
+        The correlation kernel. Must have the same number of dimensions as
+        `input`, unless `axes` is specified.
     %(output)s
     %(mode_reflect)s
     %(cval)s
@@ -1327,9 +1342,9 @@ def correlate(input, weights, output=None, mode='reflect', cval=0.0,
     axes : tuple of int or None, optional
         If None, `input` is filtered along all axes. Otherwise,
         `input` is filtered along the specified axes. When `axes` is
-        specified, any tuples used for `mode` or `origin` must match the length
-        of `axes`. The ith entry in any of these tuples corresponds to the ith
-        entry in `axes`.
+        specified, the dimensionality of `weights` and the length of any
+        tuple used for `origin` must match the length of `axes`. The ith
+        entry in `origin` corresponds to the ith entry in `axes`.
 
     Returns
     -------
@@ -1389,7 +1404,8 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
     ----------
     %(input)s
     weights : array_like
-        Array of weights, same number of dimensions as input
+        The convolution kernel. Must have the same number of dimensions as
+        `input`, unless `axes` is specified.
     %(output)s
     %(mode_reflect)s
     cval : scalar, optional
@@ -1405,9 +1421,9 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
     axes : tuple of int or None, optional
         If None, `input` is filtered along all axes. Otherwise,
         `input` is filtered along the specified axes. When `axes` is
-        specified, any tuples used for `mode` or `origin` must match the length
-        of `axes`. The ith entry in any of these tuples corresponds to the ith
-        entry in `axes`.
+        specified, the dimensionality of `weights` and the length of any
+        tuple used for `origin` must match the length of `axes`. The ith
+        entry in `origin` corresponds to the ith entry in `axes`.
 
     Returns
     -------
@@ -1998,9 +2014,12 @@ def _rank_filter(input, rank, size=None, footprint=None, output=None,
         # if algorithmic fixes are found.
         lim2 = input.size - ((footprint.size - 1) // 2 - origin)
         if input.ndim == 1 and ((lim2 >= 0) or (input.size == 1)):
-            if input.dtype in (np.int64, np.float64, np.float32):
+            if (
+                (input.dtype in (np.int64, np.float64, np.float32))
+                and (input.dtype.char != 'q')   # np.longlong pretending to be int64
+            ):
                 x = input
-                x_out = output
+                x_out = output if output.dtype == x.dtype else np.empty_like(x)
             elif input.dtype == np.float16:
                 x = input.astype('float32')
                 x_out = np.empty(x.shape, dtype='float32')
@@ -2016,7 +2035,7 @@ def _rank_filter(input, rank, size=None, footprint=None, output=None,
             cval = x.dtype.type(cval)
             _rank_filter_1d.rank_filter(x, rank, footprint.size, x_out, mode, cval,
                                         origin)
-            if input.dtype not in (np.int64, np.float64, np.float32):
+            if x_out is not output:
                 np.copyto(output, x_out, casting='unsafe')
         else:
             _nd_image.rank_filter(input, rank, footprint, output, mode, cval, origins)
@@ -2250,6 +2269,27 @@ def generic_filter1d(input, function, filter_size, axis=-1,
     In addition, some other low-level function pointer specifications
     are accepted, but these are for backward compatibility only and should
     not be used in new code.
+
+    Examples
+    --------
+    This example defines and applies a custom callback function that computes
+    the range (maximum minus minimum) within a sliding window of size 3.
+    It utilizes `numpy.lib.stride_tricks.sliding_window_view` and demonstrates the
+    required in-place modification of the ``output_line`` array.
+
+    >>> import numpy as np
+    >>> from scipy.ndimage import generic_filter1d
+    >>> from numpy.lib.stride_tricks import sliding_window_view
+
+    >>> def local_range(input_line, output_line):
+    ...     # input_line includes padded values according to `filter_size` and `mode`
+    ...     v = sliding_window_view(input_line, 3)
+    ...     # modify `output_line` in-place rather than returning the result
+    ...     output_line[:] = v.max(axis=1) - v.min(axis=1)
+
+    >>> x = np.array([1, 2, 3, 4, 5], dtype=np.float64)
+    >>> generic_filter1d(x, local_range, filter_size=3)
+    array([1., 2., 2., 2., 1.])
 
     """
     if extra_keywords is None:

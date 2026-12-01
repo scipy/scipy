@@ -82,7 +82,7 @@ def label(input, structure=None, output=None):
         If `output` is None, this function returns a tuple of
         (`labeled_array`, `num_features`).
 
-        If `output` is a ndarray, then it will be updated with values in
+        If `output` is an ndarray, then it will be updated with values in
         `labeled_array` and only `num_features` will be returned by this
         function.
 
@@ -387,7 +387,7 @@ def value_indices(arr, *, ignore_value=None):
     value in the input array.
 
     >>> val_indices.keys()
-    dict_keys([np.int64(0), np.int64(1), np.int64(2), np.int64(3)])
+    dict_keys([0, 1, 2, 3])
 
     The entry for each value is an index tuple, locating the elements
     with that value.
@@ -407,7 +407,7 @@ def value_indices(arr, *, ignore_value=None):
 
     >>> val_indices = ndimage.value_indices(a, ignore_value=0)
     >>> val_indices.keys()
-    dict_keys([np.int64(1), np.int64(2), np.int64(3)])
+    dict_keys([1, 2, 3])
 
     """
     # Cope with ignore_value being None, without too much extra complexity

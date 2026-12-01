@@ -46,12 +46,8 @@ from scipy._lib._bunch import _make_tuple_bunch
 import scipy.special as special
 import scipy.stats._stats_py
 import scipy.stats._stats_py as _stats_py
-
-from ._stats_mstats_common import (
-        _find_repeats,
-        TheilslopesResult,
-        siegelslopes as stats_siegelslopes
-        )
+from scipy.stats._stats_pythran import siegelslopes as siegelslopes_pythran
+from ._stats_mstats_common import _find_repeats, TheilslopesResult, SiegelslopesResult
 
 
 def _chk_asarray(a, axis):
@@ -387,7 +383,7 @@ def _mode(a, axis=0, keepdims=True):
 def _betai(a, b, x):
     x = np.asanyarray(x)
     x = ma.where(x < 1.0, x, 1.0)  # if x > 1 then return 1.0
-    return special.betainc(a, b, x)
+    return np.ma.masked_array(special.betainc(a, b, x.data), mask=x.mask)
 
 
 def msign(x):
@@ -1113,7 +1109,10 @@ def linregress(x, y=None):
 
     Perform the linear regression:
 
-    >>> res = stats.mstats.linregress(x, y)
+    >>> import warnings
+    >>> with warnings.catch_warnings():
+    ...     warnings.simplefilter("ignore", category=DeprecationWarning)
+    ...     res = stats.mstats.linregress(x, y)
 
     Coefficient of determination (R-squared):
 
@@ -1412,6 +1411,26 @@ def theilslopes(y, x=None, alpha=0.95, method='separate'):
     return _theilslopes(y, x, alpha=alpha, method=method)
 
 
+def _siegelslopes(y, x=None, method="hierarchical"):
+    if method not in ['hierarchical', 'separate']:
+        raise ValueError("method can only be 'hierarchical' or 'separate'")
+    y = np.asarray(y).ravel()
+    if x is None:
+        x = np.arange(len(y), dtype=float)
+    else:
+        x = np.asarray(x, dtype=float).ravel()
+        if len(x) != len(y):
+            raise ValueError("Array shapes are incompatible for broadcasting.")
+    if len(x) < 2:
+        raise ValueError("`x` and `y` must have length at least 2.")
+
+    dtype = np.result_type(x, y, np.float32)  # use at least float32
+    y, x = y.astype(dtype), x.astype(dtype)
+    medslope, medinter = siegelslopes_pythran(y, x, method)
+    medslope, medinter = np.asarray(medslope)[()], np.asarray(medinter)[()]
+    return SiegelslopesResult(slope=medslope, intercept=medinter)
+
+
 def siegelslopes(y, x=None, method="hierarchical"):
     r"""
     Computes the Siegel estimator for a set of points (x, y).
@@ -1466,7 +1485,7 @@ def siegelslopes(y, x=None, method="hierarchical"):
     y = y.compressed()
     x = x.compressed().astype(float)
     # We now have unmasked arrays so can use `scipy.stats.siegelslopes`
-    return stats_siegelslopes(y, x, method=method)
+    return _siegelslopes(y, x, method=method)
 
 
 SenSeasonalSlopesResult = _make_tuple_bunch('SenSeasonalSlopesResult',
@@ -1847,13 +1866,13 @@ def mannwhitneyu(x,y, use_continuity=True):
 KruskalResult = namedtuple('KruskalResult', ('statistic', 'pvalue'))
 
 
-def kruskal(*args):
+def kruskal(*samples):
     """
     Compute the Kruskal-Wallis H-test for independent samples
 
     Parameters
     ----------
-    sample1, sample2, ... : array_like
+    *samples : array_like
        Two or more arrays with the sample measurements can be given as
        arguments.
 
@@ -1890,7 +1909,7 @@ def kruskal(*args):
     because the returned p-value is less than the critical value of 5%.
 
     """
-    output = argstoarray(*args)
+    output = argstoarray(*samples)
     ranks = ma.masked_equal(rankdata(output, use_missing=False), 0)
     sumrk = ranks.sum(-1)
     ngrp = ranks.count(-1)
@@ -3747,7 +3766,7 @@ def brunnermunzel(x, y, alternative="two-sided", distribution="t"):
     statistic : float
         The Brunner-Munzer W statistic.
     pvalue : float
-        p-value assuming an t distribution. One-sided or
+        p-value assuming a t distribution. One-sided or
         two-sided, depending on the choice of `alternative` and `distribution`.
 
     See Also

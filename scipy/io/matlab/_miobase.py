@@ -182,13 +182,13 @@ def read_dtype(mat_stream, a_dtype):
 
 def matfile_version(file_name, *, appendmat=True):
     """
-    Return major, minor tuple depending on apparent mat file type
+    Return major, minor tuple depending on apparent mat file type.
 
     Where:
 
-     #. 0,x -> version 4 format mat files
-     #. 1,x -> version 5 format mat files
-     #. 2,x -> version 7.3 format mat files (HDF format)
+    #. 0,x -> version 4 format mat files
+    #. 1,x -> version 5 format mat files
+    #. 2,x -> version 7.3 format mat files (HDF format)
 
     Parameters
     ----------

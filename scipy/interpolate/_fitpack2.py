@@ -25,7 +25,7 @@ from numpy import zeros, concatenate, ravel, diff, array
 import numpy as np
 
 from . import _fitpack_impl
-from . import _fitpack
+from . import _fitpack  # type:ignore[attr-defined]
 from scipy._lib._array_api import xp_capabilities
 
 
@@ -132,16 +132,18 @@ def _surfit_smth(x, y, z, w, xb, xe, yb, ye, kx, ky, s, eps):
     Wrapper for surfit with iopt=0 (smoothing spline).
     Returns: nx, tx, ny, ty, c, fp, ier
     """
-    x = np.asarray(x, dtype=np.float64)
-    y = np.asarray(y, dtype=np.float64)
-    z = np.asarray(z, dtype=np.float64)
+    # The C binding (_fitpack.surfit_smth) reads these buffers assuming
+    # C-contiguity; coerce strided views.
+    x = np.ascontiguousarray(x, dtype=np.float64)
+    y = np.ascontiguousarray(y, dtype=np.float64)
+    z = np.ascontiguousarray(z, dtype=np.float64)
     m = len(x)
 
     # Handle None w value (default equal weights)
     if w is None:
         w = np.ones(m, dtype=np.float64)
     else:
-        w = np.asarray(w, dtype=np.float64)
+        w = np.asarray(w, dtype=np.float64, copy=True)
 
     # Handle None bbox values (matching f2py behavior: xb=dmin(x,m), etc.)
     if xb is None:
@@ -176,9 +178,11 @@ def _surfit_lsq(x, y, z, nx, tx, ny, ty, w, xb, xe, yb, ye, kx, ky, eps):
     Wrapper for surfit with iopt=-1 (least squares fit with fixed knots).
     Returns: tx, ty, c, fp, ier
     """
-    x = np.asarray(x, dtype=np.float64)
-    y = np.asarray(y, dtype=np.float64)
-    z = np.asarray(z, dtype=np.float64)
+    # The C binding (_fitpack.surfit_lsq) reads these buffers assuming
+    # C-contiguity; coerce strided views.
+    x = np.ascontiguousarray(x, dtype=np.float64)
+    y = np.ascontiguousarray(y, dtype=np.float64)
+    z = np.ascontiguousarray(z, dtype=np.float64)
     m = len(x)
 
     if w is None:
@@ -957,14 +961,14 @@ class UnivariateSpline:
             Spline of order k2=k+n representing the antiderivative of this
             spline.
 
+        See Also
+        --------
+        splantider, derivative
+
         Notes
         -----
 
         .. versionadded:: 0.13.0
-
-        See Also
-        --------
-        splantider, derivative
 
         Examples
         --------
@@ -1299,8 +1303,16 @@ class _BivariateSplineBase:
         return self
 
     def get_residual(self):
-        """ Return weighted sum of squared residuals of the spline
-        approximation: sum ((w[i]*(z[i]-s(x[i],y[i])))**2,axis=0)
+        """Return weighted sum of squared residuals of the spline approximation.
+
+        This is given by::
+
+            sum ((w[i]*(z[i]-s(x[i],y[i])))**2,axis=0)
+
+        Returns
+        -------
+        float
+            Weighted sum of squared residuals of the spline approximation.
         """
         return self.fp
 
@@ -1309,11 +1321,22 @@ class _BivariateSplineBase:
         of the spline with respect to x-, y-variable, respectively.
         The position of interior and additional knots are given as
         t[k+1:-k-1] and t[:k+1]=b, t[-k-1:]=e, respectively.
+
+        Returns
+        -------
+        tuple of 1D arrays
+            Spline knots with respect to x- and y-variable.
         """
         return self.tck[:2]
 
     def get_coeffs(self):
-        """ Return spline coefficients."""
+        """ Return spline coefficients.
+
+        Returns
+        -------
+        1D array
+            Spline coefficients.
+        """
         return self.tck[2]
 
     def __call__(self, x, y, dx=0, dy=0, grid=True):
@@ -1388,12 +1411,19 @@ class _BivariateSplineBase:
         >>> ax2.imshow(zdata_interp)
         >>> plt.show()
         """
-        x = np.atleast_1d(np.asarray(x))
-        y = np.atleast_1d(np.asarray(y))
+        x = np.asarray(x)
+        y = np.asarray(y)
+        # backwards compat, cf https://github.com/scipy/scipy/issues/25471
+        needs_squeeze = (x.ndim == 0) and (y.ndim == 0)
+
+        x = np.atleast_1d(x)
+        y = np.atleast_1d(y)
 
         tx, ty, c = self.tck[:3]
         kx, ky = self.degrees
         if grid:
+            x = x.ravel()
+            y = y.ravel()
             if x.size == 0 or y.size == 0:
                 return np.zeros((x.size, y.size), dtype=self.tck[2].dtype)
 
@@ -1431,6 +1461,10 @@ class _BivariateSplineBase:
                     raise ValueError(f"Error code returned by bispeu: {ier}")
 
             z = z.reshape(shape)
+
+            if needs_squeeze:
+                z = z.squeeze()
+
         return z
 
     def partial_derivative(self, dx, dy):
@@ -1563,7 +1597,7 @@ class BivariateSpline(_BivariateSplineBase):
 
     def ev(self, xi, yi, dx=0, dy=0):
         """
-        Evaluate the spline at points
+        Evaluate the spline at points.
 
         Returns the interpolated value at ``(xi[i], yi[i]),
         i=0,...,len(xi)-1``.
@@ -1583,6 +1617,11 @@ class BivariateSpline(_BivariateSplineBase):
             Order of y-derivative
 
             .. versionadded:: 0.14.0
+
+        Returns
+        -------
+        z : ndarray
+            Evaluated values. Shape is the result of broadcasting `xi` and `yi`.
 
         Examples
         --------
@@ -2115,7 +2154,7 @@ class SphereBivariateSpline(_BivariateSplineBase):
 
     def ev(self, theta, phi, dtheta=0, dphi=0):
         """
-        Evaluate the spline at points
+        Evaluate the spline at points.
 
         Returns the interpolated value at ``(theta[i], phi[i]),
         i=0,...,len(theta)-1``.
@@ -2135,6 +2174,11 @@ class SphereBivariateSpline(_BivariateSplineBase):
             Order of phi-derivative
 
             .. versionadded:: 0.14.0
+
+        Returns
+        -------
+        z : ndarray
+            Evaluated values. Shape is the result of broadcasting `theta` and `phi`.
 
         Examples
         --------

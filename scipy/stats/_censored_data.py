@@ -227,7 +227,7 @@ class CensoredData:
     """
 
     # generic type compatibility with scipy-stubs
-    __class_getitem__ = classmethod(GenericAlias)
+    __class_getitem__: classmethod = classmethod(GenericAlias)
 
     def __init__(self, uncensored=None, *, left=None, right=None,
                  interval=None):
@@ -301,6 +301,11 @@ class CensoredData:
     def num_censored(self):
         """
         Number of censored values.
+
+        Returns
+        -------
+        int
+            The number of censored values.
         """
         return len(self._left) + len(self._right) + len(self._interval)
 

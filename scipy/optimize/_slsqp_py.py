@@ -24,8 +24,8 @@ from ._optimize import (OptimizeResult, _check_unknown_options,
 from ._numdiff import approx_derivative
 from ._constraints import old_bound_to_new, _arr_to_scalar
 from scipy._lib._array_api import array_namespace
-from scipy._lib import array_api_extra as xpx
-from scipy._lib._util import _call_callback_maybe_halt
+from scipy._external import array_api_extra as xpx
+from scipy._lib._util import _call_callback_maybe_halt, HAS_ILP64
 from numpy.typing import NDArray
 
 __docformat__ = "restructuredtext en"
@@ -73,7 +73,7 @@ def fmin_slsqp(func, x0, eqcons=(), f_eqcons=None, ieqcons=(), f_ieqcons=None,
                iprint=1, disp=None, full_output=0, epsilon=_epsilon,
                callback=None):
     """
-    Minimize a function using Sequential Least Squares Programming
+    Minimize a function using Sequential Least Squares Programming.
 
     Python interface function for the SLSQP Optimization subroutine
     originally implemented by Dieter Kraft.
@@ -150,7 +150,7 @@ def fmin_slsqp(func, x0, eqcons=(), f_eqcons=None, ieqcons=(), f_ieqcons=None,
         The number of iterations.
     imode : int, if full_output is true
         The exit mode from the optimizer (see below).
-    smode : string, if full_output is true
+    smode : str, if full_output is true
         Message describing the exit mode from the optimizer.
 
     See Also
@@ -221,7 +221,7 @@ def _minimize_slsqp(func, x0, args=(), jac=None, bounds=None,
                     maxiter=100, ftol=1.0E-6, iprint=1, disp=False,
                     eps=None, callback=None, finite_diff_rel_step=None,
                     workers=None, **unknown_options):
-    """
+    r"""
     Minimize a scalar function of one or more variables using Sequential
     Least Squares Programming (SLSQP).
 
@@ -277,6 +277,19 @@ def _minimize_slsqp(func, x0, args=(), jac=None, bounds=None,
     are not returned. See [1]_ pp. 321 or [2]_ for an explanation of how to interpret
     these multipliers. The internal QP problem is solved using the methods given
     in [3]_ Chapter 25.
+
+    The multipliers follow the sign convention of [1]_, in which the Lagrangian
+    is
+
+    .. math::
+
+        \mathcal{L}(x, \lambda) = f(x) - \sum_i \lambda_i c_i(x)
+
+    where the constraints are :math:`c_i(x) = 0` for equality constraints and
+    :math:`c_i(x) \geq 0` for inequality constraints, matching the ``'eq'`` and
+    ``'ineq'`` constraint types. With this convention, the inequality
+    multipliers are non-negative. Formulations that add the constraint terms
+    to :math:`f(x)` instead give multipliers with the opposite sign.
 
     Note that if new-style `NonlinearConstraint` or `LinearConstraint` were
     used, then ``minimize`` converts them first to old-style constraint dicts.
@@ -477,8 +490,12 @@ def _minimize_slsqp(func, x0, args=(), jac=None, bounds=None,
     if iprint >= 2:
         print(f"{'NIT':>5} {'FC':>5} {'OBJFUN':>16} {'GNORM':>16}")
 
+    # XXX: check problem size too large for LP64?
+
     # Internal buffer and int array
-    indices = np.zeros([max(m + 2*n + 2, 1)], dtype=np.int32)
+    indices = np.zeros(
+        [max(m + 2*n + 2, 1)], dtype=np.int64 if HAS_ILP64 else np.int32
+    )
 
     # The worst case workspace requirements for the buffer are:
 
