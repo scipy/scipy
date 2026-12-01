@@ -786,6 +786,7 @@ def read(filename, mmap=False):
     return fs, data
 
 
+xp_capabilities(out_of_scope=True)
 def write(filename, rate, data):
     """
     Write a NumPy array as a WAV file.
