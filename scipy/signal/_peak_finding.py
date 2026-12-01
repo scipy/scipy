@@ -7,7 +7,7 @@ import numpy as np
 from scipy.signal._wavelets import _cwt, _ricker
 from scipy.stats import scoreatpercentile
 from scipy._lib._array_api import (
-    array_namespace, xp_result_device, xp_take, enter_numpy_sandwich
+    array_namespace, xp_result_device, xp_take, enter_numpy_sandwich, np_compat
 )
 
 from ._peak_finding_utils import (
@@ -22,7 +22,7 @@ __all__ = ['argrelmin', 'argrelmax', 'argrelextrema', 'peak_prominences',
            'peak_widths', 'find_peaks', 'find_peaks_cwt']
 
 
-def _boolrelextrema(data, comparator, axis=0, order=1, mode='clip'):
+def _boolrelextrema(data, comparator, axis=0, order=1, mode='clip', *, xp, device):
     """
     Calculate the relative extrema of `data`.
 
@@ -45,6 +45,8 @@ def _boolrelextrema(data, comparator, axis=0, order=1, mode='clip'):
         How the edges of the vector are treated. 'wrap' (wrap around) or
         'clip' (treat overflow as the same as the last (or first) element).
         Default 'clip'. See numpy.take.
+    xp : ModuleType
+    device : object
 
     Returns
     -------
@@ -59,18 +61,17 @@ def _boolrelextrema(data, comparator, axis=0, order=1, mode='clip'):
     Examples
     --------
     >>> import numpy as np
+    >>> from scipy._lib._array_api import np_compat
     >>> from scipy.signal._peak_finding import _boolrelextrema
     >>> testdata = np.array([1,2,3,2,1])
-    >>> _boolrelextrema(testdata, np.greater, axis=0)
+    >>> _boolrelextrema(testdata, np.greater, axis=0, xp=np_compat, device=None)
     array([False, False,  True, False, False], dtype=bool)
 
     """
     if (int(order) != order) or (order < 1):
         raise ValueError('Order must be an int >= 1')
 
-    xp = array_namespace(data)
-    device = xp_result_device(data)
-    data = xp.asarray(data)
+    data = xp.asarray(data, device=device)
 
     datalen = data.shape[axis]
     locs = xp.arange(datalen, device=device)
@@ -86,6 +87,16 @@ def _boolrelextrema(data, comparator, axis=0, order=1, mode='clip'):
             return results
 
     return results
+
+
+def _argrelextrema(data, comparator, axis=0, order=1, mode='clip', *, xp, device):
+    """Private helper for argrelextrema with explicit xp and device.
+
+    Helps avoid redundant ``array_namespace`` calls.
+
+    """
+    results = _boolrelextrema(data, comparator, axis, order, mode, xp=xp, device=device)
+    return xp.nonzero(results)
 
 
 def argrelmin(data, axis=0, order=1, mode='clip'):
@@ -144,7 +155,8 @@ def argrelmin(data, axis=0, order=1, mode='clip'):
 
     """
     xp = array_namespace(data)
-    return argrelextrema(data, xp.less, axis, order, mode)
+    device = xp_result_device(data)
+    return _argrelextrema(data, xp.less, axis, order, mode, xp=xp, device=device)
 
 
 def argrelmax(data, axis=0, order=1, mode='clip'):
@@ -202,7 +214,8 @@ def argrelmax(data, axis=0, order=1, mode='clip'):
     (array([0]), array([1]))
     """
     xp = array_namespace(data)
-    return argrelextrema(data, xp.greater, axis, order, mode)
+    device = xp_result_device(data)
+    return _argrelextrema(data, xp.greater, axis, order, mode, xp=xp, device=device)
 
 
 def argrelextrema(data, comparator, axis=0, order=1, mode='clip'):
@@ -258,8 +271,8 @@ def argrelextrema(data, comparator, axis=0, order=1, mode='clip'):
 
     """
     xp = array_namespace(data)
-    results = _boolrelextrema(data, comparator, axis, order, mode)
-    return xp.nonzero(results)
+    device = xp_result_device(data)
+    return _argrelextrema(data, comparator, axis, order, mode, xp=xp, device=device)
 
 
 def _arg_x_as_expected(value):
@@ -1123,7 +1136,9 @@ def _identify_ridge_lines(matr, max_distances, gap_thresh):
         raise ValueError('Max_distances must have at least as many rows '
                          'as matr')
 
-    all_max_cols = _boolrelextrema(matr, np.greater, axis=1, order=1)
+    all_max_cols = _boolrelextrema(
+        matr, np.greater, axis=1, order=1, xp=np_compat, device=None
+    )
     # Highest row for which there are any relative maxima
     has_relmax = np.nonzero(all_max_cols.any(axis=1))[0]
     if len(has_relmax) == 0:
