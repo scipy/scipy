@@ -370,7 +370,6 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None, maxcor=10,
 
     int_dtype = np.int64 if HAS_ILP64 else np.int32
 
-    nbd = np.zeros(n, dtype=int_dtype)
     # Kept for reference
     # bounds_map = {(-np.inf, np.inf): 0,
     #               (1, np.inf): 1,
@@ -389,21 +388,15 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None, maxcor=10,
             upper_bnd_finite, bounds[1], 0.0
         ).astype(np.float64, copy=False)
 
-        # lower bound is finite and upper bound is non-finite
-        nbd = np.where(
-            np.logical_and(low_bnd_finite, ~upper_bnd_finite), 1, nbd
-        )
-        # both lower and upper bounds are finite
-        nbd = np.where(
-            np.logical_and(low_bnd_finite, upper_bnd_finite), 2, nbd
-        )
-        # lower bound is non-finite and upper bound is finite
-        nbd = np.where(
-            np.logical_and(~low_bnd_finite, upper_bnd_finite), 3, nbd
-        )
-        # both lower and upper bounds being non-finite are already dealt with
-        # by the array being pre-filled with zeros
+        nbd = np.select(
+            [low_bnd_finite & upper_bnd_finite,
+             low_bnd_finite & ~upper_bnd_finite,
+             ~low_bnd_finite & upper_bnd_finite],
+            [2, 1, 3],
+            default=0  # no finite bounds
+        ).astype(int_dtype, copy=False)
     else:
+        nbd = np.zeros(n, dtype=int_dtype)
         low_bnd = np.zeros(n, dtype=np.float64)
         upper_bnd = np.zeros(n, dtype=np.float64)
 
