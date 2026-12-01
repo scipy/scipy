@@ -1300,6 +1300,11 @@ def xp_take(data, indices, axis=None, mode='raise', *, xp):
         raise ValueError(f"Unsupported mode: {mode!r}")
 
     n = data.shape[axis]
+    if n == 0:
+        if indices.shape[0] != 0:
+            raise IndexError("cannot take from an empty axis")
+        return xp.take(data, indices, axis=axis)
+
     if mode == 'clip':
         indices = xp.clip(indices, 0, n - 1)
     elif mode == 'wrap':

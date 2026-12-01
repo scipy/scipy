@@ -501,11 +501,12 @@ def test_cpu_pinning_namespace():
     [-2, -1, 0, 1],
     [-7, -3, 2, 7],
 ])
-def test_xp_take(xp, axis, mode, indices):
-    if is_jax(xp) or is_dask(xp) and mode == "raise":
+@pytest.mark.parametrize("shape", [(2, 3), (2, 0)])
+def test_xp_take(xp, axis, mode, indices, shape):
+    if (is_jax(xp) or is_dask(xp)) and mode == "raise":
         pytest.skip("mode == 'raise' not supported for lazy backends.")
 
-    x = np.arange(6).reshape(2, 3)
+    x = np.arange(np.prod(shape)).reshape(shape)
     indices = np.asarray(indices, dtype=np.int64)
     x_xp = xp.asarray(x)
     indices_xp = xp.asarray(indices)
