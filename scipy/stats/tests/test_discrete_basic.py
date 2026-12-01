@@ -18,6 +18,7 @@ from .common_tests import (check_normalization, check_moment,
                            check_freezing,)
 from scipy.stats._distr_params import distdiscrete, invdistdiscrete
 from scipy.stats._distn_infrastructure import rv_discrete_frozen
+from scipy._lib._array_api_no_0d import xp_assert_equal
 
 vals = ([1, 2, 3, 4], [0.1, 0.2, 0.3, 0.4])
 distdiscrete = distdiscrete + [[stats.rv_discrete(values=vals), ()]]
@@ -223,8 +224,8 @@ def test_cdf_sf_noninteger_x(dist, args, loc, method, request):
     k = distfn.ppf([0.25, 0.5, 0.75], *args)
     x = k + np.array([0.25, 0.5, 0.75])
     method = getattr(distfn, method)
-    npt.assert_array_equal(method(x + loc, *args, loc=loc),
-                           method(k + loc, *args, loc=loc))
+    xp_assert_equal(method(x + loc, *args, loc=loc),
+                    method(k + loc, *args, loc=loc))
 
 
 def check_cdf_ppf(distfn, arg, supp, msg):
