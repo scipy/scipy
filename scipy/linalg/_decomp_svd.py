@@ -409,6 +409,9 @@ def orth(A, rcond=None):
            [0., 0.]])
 
     """
+    A = np.atleast_2d(A)
+    if A.ndim != 2:
+        raise ValueError("Input array must be two-dimensional.")
     u, s, vh = svd(A, full_matrices=False)
     M, N = u.shape[0], vh.shape[1]
     if rcond is None:
@@ -492,6 +495,10 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
            [  6.92087741e-17,   1.00000000e+00]])
 
     """
+    A = _asarray_validated(A, check_finite=check_finite)
+    A = np.atleast_2d(A)
+    if A.ndim != 2:
+        raise ValueError("Input array must be two-dimensional.")
     M, N = A.shape
     full = M <= N
     u, s, vh = svd(A, full_matrices=full, overwrite_a=overwrite_a,

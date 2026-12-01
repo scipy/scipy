@@ -3870,6 +3870,21 @@ def test_orth_empty(dt):
     assert oa.shape == (0, 0)
 
 
+@pytest.mark.parametrize('func', [orth, null_space])
+@pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
+def test_orth_null_space_array_like(func, a):
+    result = func(a)
+    expected = func(np.atleast_2d(a))
+    assert_allclose(result, expected)
+
+
+@pytest.mark.parametrize('func', [orth, null_space])
+def test_orth_null_space_invalid_dimensions(func):
+    a = np.ones((2,) * 3)
+    with pytest.raises(ValueError, match=r'^Input array must be two-dimensional\.$'):
+        func(a)
+
+
 class TestNullSpace:
     def test_null_space(self):
         rng = np.random.RandomState(1)
