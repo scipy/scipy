@@ -1338,11 +1338,22 @@ def enter_numpy_sandwich(*args, sequence_args=()):
 
     Returns
     -------
-    converted_args : tuple of (ndarray or sequence of ndarray)
+    converted_args : tuple
         Input args with arrays and array members of sequences corresponding
         to ``sequence_args`` converted to NumPy ``ndarray``.
     xp : ModuleType
     device : object
+
+    Examples
+    --------
+    >>> import jax.numpy as jnp
+    >>> from scipy._lib._array_api import enter_numpy_sandwich
+    With `sequence_args`, `(1, 2)` is treated as a sequence of two scalars.
+    >>> enter_numpy_sandwich(jnp.ones(3), (1, 2), sequence_args=[1])[0]
+    (array([1., 1., 1.], dtype=float32), (1, 2))
+    Without `sequence_args`, `(1, 2)` is treated as 1d NumPy array.
+    >>> enter_numpy_sandwich(jnp.ones(3), (1, 2))[0]
+    TypeError: Multiple namespaces for array inputs
 
     """
     array_inputs = []
