@@ -1346,7 +1346,7 @@ def yule(u, v, w=None):
     ntt = _bool_count(u & v, w, dtype, xp)
     ntf = _bool_count(u & ~v, w, dtype, xp)
     nft = _bool_count(~u & v, w, dtype, xp)
-    nff = n - ntt - ntf - nft
+    nff = _bool_count(~u & ~v, w, dtype, xp)
     half_R = ntf * nft
     # Inputs with half_R = 0 have a dissimilarity of 0. Adding 1 to their denominator
     # keeps the result at 0 and avoids dividing by zero.

@@ -2525,9 +2525,14 @@ class TestYule:
         xp_assert_duplication_weight(yule, x, y)
         xp_assert_split_weight(yule, x, y)
 
-    def test_non_01_input(self, xp):
-        x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
-        xp_assert_close(yule(x, y), xp.asarray(0.0))
+    @pytest.mark.parametrize("u, v, w, expected", [
+        ([-10, 2.5, 0], [2, -5, 2], None, 0.0),
+        ([1, 1, 0, 0], [1, 0, 1, 0], [1e17, 1, 1, 1], 2e-17),
+    ])
+    def test_non_01_input(self, xp, u, v, w, expected):
+        u, v = xp.asarray(u), xp.asarray(v)
+        w = xp.asarray(w) if w is not None else None
+        xp_assert_close(yule(u, v, w=w), xp.asarray(expected))
 
     def test_nan_propagates(self, xp):
         u, v = xp.asarray([xp.nan, 1.0, 0.0]), xp.asarray([1.0, 1.0, 0.0])
