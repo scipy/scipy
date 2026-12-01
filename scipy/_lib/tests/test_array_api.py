@@ -507,7 +507,7 @@ def test_xp_take(xp, axis, mode, indices, shape):
         pytest.skip("mode == 'raise' not supported for lazy backends.")
 
     x = np.arange(np.prod(shape)).reshape(shape)
-    indices = np.asarray(indices, dtype=np.int64)
+    indices = np.asarray(indices, dtype=np.intp)
     x_xp = xp.asarray(x)
     indices_xp = xp.asarray(indices)
 
