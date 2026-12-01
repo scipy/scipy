@@ -465,7 +465,13 @@ class _lil_base(_spbase, IndexMixin):
     def __truediv__(self, other):           # self / other
         if isscalarlike(other):
             new = self.copy()
-            new.dtype = np.result_type(self, other)
+            # True division always gives a float (or complex) result, as in
+            # _spbase._divide and NumPy: integer and boolean inputs become
+            # float64, complex inputs keep their precision.
+            if np.can_cast(self.dtype, np.float64):
+                new.dtype = np.result_type(np.float64, other)
+            else:
+                new.dtype = np.result_type(self.dtype, other)
             # Divide every element by this scalar
             for j, rowvals in enumerate(new.data):
                 new.data[j] = [val/other for val in rowvals]

@@ -506,7 +506,13 @@ class _dok_base(_spbase, IndexMixin, dict):
 
     def __truediv__(self, other):
         if isscalarlike(other):
-            res_dtype = upcast_scalar(self.dtype, other)
+            # True division always gives a float (or complex) result, as in
+            # _spbase._divide and NumPy: integer and boolean inputs become
+            # float64, complex inputs keep their precision.
+            if np.can_cast(self.dtype, np.float64):
+                res_dtype = np.result_type(np.float64, other)
+            else:
+                res_dtype = np.result_type(self.dtype, other)
             new = self._dok_container(self.shape, dtype=res_dtype)
             new._dict.update(((k, v / other) for k, v in self.items()))
             return new

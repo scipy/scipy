@@ -5055,6 +5055,37 @@ class TestDOK(sparse_test_class(minmax=False, nnz_axis=False)):
         assert_array_equal((A/1j).toarray(), A.toarray()/1j)
         assert_array_equal((A/9).toarray(), A.toarray()/9)
 
+        # gh-26857: true division of an integer or boolean array by an
+        # integer scalar must give the float result, not a truncated integer
+        for dtype in (np.int8, np.int16, np.int32, np.int64,
+                      np.uint8, np.uint16, np.uint32, np.uint64, bool):
+            A = self.spcreator([[0, 3], [1, 0]], dtype=dtype)
+            result = A / 2
+            assert result.dtype == np.float64
+            assert_array_equal(result.toarray(),
+                               np.array([[0, 3], [1, 0]], dtype=dtype) / 2)
+
+        # a complex divisor on an integer array keeps a complex result
+        A = self.spcreator([[0, 3], [1, 0]], dtype=np.int64)
+        result = A / 2j
+        assert result.dtype == np.complex128
+        assert_array_equal(result.toarray(),
+                           np.array([[0, 3], [1, 0]]) / 2j)
+
+        # float32 input follows the other formats (float64, as in _divide)
+        A = self.spcreator([[0, 3], [1, 0]], dtype=np.float32)
+        result = A / 2
+        assert result.dtype == np.float64
+        assert_array_equal(result.toarray(),
+                           np.array([[0, 3], [1, 0]], dtype=np.float32) / 2)
+
+        # a complex input keeps its precision
+        A = self.spcreator([[0, 3], [1, 0]], dtype=np.complex64)
+        result = A / 2
+        assert result.dtype == np.complex64
+        assert_array_equal(result.toarray(),
+                           np.array([[0, 3], [1, 0]], dtype=np.complex64) / 2)
+
     def test_convert(self):
         # Test provided by Andrew Straw.  Fails in SciPy <= r1477.
         (m, n) = (6, 7)
@@ -5168,6 +5199,37 @@ class TestLIL(sparse_test_class(minmax=False)):
 
         assert_array_equal((A / 1j).toarray(), A.toarray() / 1j)
         assert_array_equal((A / 9).toarray(), A.toarray() / 9)
+
+        # gh-26857: true division of an integer or boolean array by an
+        # integer scalar must give the float result, not a truncated integer
+        for dtype in (np.int8, np.int16, np.int32, np.int64,
+                      np.uint8, np.uint16, np.uint32, np.uint64, bool):
+            A = self.spcreator([[0, 3], [1, 0]], dtype=dtype)
+            result = A / 2
+            assert result.dtype == np.float64
+            assert_array_equal(result.toarray(),
+                               np.array([[0, 3], [1, 0]], dtype=dtype) / 2)
+
+        # a complex divisor on an integer array keeps a complex result
+        A = self.spcreator([[0, 3], [1, 0]], dtype=np.int64)
+        result = A / 2j
+        assert result.dtype == np.complex128
+        assert_array_equal(result.toarray(),
+                           np.array([[0, 3], [1, 0]]) / 2j)
+
+        # float32 input follows the other formats (float64, as in _divide)
+        A = self.spcreator([[0, 3], [1, 0]], dtype=np.float32)
+        result = A / 2
+        assert result.dtype == np.float64
+        assert_array_equal(result.toarray(),
+                           np.array([[0, 3], [1, 0]], dtype=np.float32) / 2)
+
+        # a complex input keeps its precision
+        A = self.spcreator([[0, 3], [1, 0]], dtype=np.complex64)
+        result = A / 2
+        assert result.dtype == np.complex64
+        assert_array_equal(result.toarray(),
+                           np.array([[0, 3], [1, 0]], dtype=np.complex64) / 2)
 
     def test_inplace_ops(self):
         A = self.lil_container([[0, 2, 3], [4, 0, 6]])
