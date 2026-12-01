@@ -81,6 +81,23 @@ class BackendSupportStatus(Enum):
     UNKNOWN = auto()
 
 
+def iter_public_api_capabilities(modules, *, capabilities_table=None):
+    if isinstance(modules, str):
+        modules = [modules]
+    if capabilities_table is None:
+        capabilities_table = xp_capabilities_table
+
+    for module_name in modules:
+        module = import_module(module_name)
+        for name in module.__all__:
+            if name in ALIASES.get(module_name, {}):
+                continue
+            thing = getattr(module, name)
+            if is_inherently_out_of_scope(thing):
+                continue
+            yield module_name, name, capabilities_table.get(thing)
+
+
 def _process_capabilities_table_entry(
     entry: dict | None
 ) -> dict[str, dict[str, BackendSupportStatus]]:
@@ -232,15 +249,9 @@ def make_flat_capabilities_table(
     for module_name in modules:
         module = import_module(module_name)
         public_things = module.__all__
-        for name in public_things:
-            if name in ALIASES.get(module_name, {}):
-                # Skip undocumented aliases that are kept
-                # for backwards compatibility reasons.
-                continue
-            thing = getattr(module, name)
-            if is_inherently_out_of_scope(thing):
-                continue
-            entry = capabilities_table.get(thing, None)
+        for module_name, name, entry in iter_public_api_capabilities(
+                modules, capabilities_table=capabilities_table
+        ):
             capabilities = _process_capabilities_table_entry(entry)[backend_type]
             row: dict[str, Any] = {"module": module_name}
             row.update({"function": name})
