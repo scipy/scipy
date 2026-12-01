@@ -54,7 +54,11 @@ New features
   ``make_lsq_spline``, thanks to de Boor recursion algorithm improvements.
 - The performance of ``BSpline.design_matrix`` has been improved.
 - `scipy.interpolate.make_smoothing_spline` is now able to detect and warn when solves
-  become numerically singular.
+  become numerically singular. ``make_smoothing_spline`` now also accepts a user
+  supplied knot vector via the ``t=`` argument, including automatic ``lam`` selection
+  via generalized cross validation.
+- `scipy.interpolate.make_lsq_spline` has a new ``bc_type`` keyword argument that
+  allows support for periodic splines via the ``"periodic"`` option.
 
 
 ``scipy.linalg`` improvements
@@ -99,6 +103,10 @@ New features
 - Support for batched inputs was added to most `scipy.spatial.distance` functions
   mentioned in the Array API standard support section below, as well as for
   ``dice``, ``rogerstanimoto``, ``sokalsneath``, and ``russellrao`` functions.
+- The performance of `scipy.spatial.transform.Rotation.from_matrix` has improved for
+  backends that use lazy evaluation.
+- The performance of ``Rotation.as_rotvec`` has improved for a subset of array
+  backends.
 
 
 ``scipy.special`` improvements
@@ -108,6 +116,9 @@ New features
   the angular argument in radians and return the function value and its
   derivative with respect to that same argument.
   Both functions are also available in `scipy.special.cython_special`.
+- A new function is available for calculating the Poisson binomial cumulative
+  distribution function, `scipy.special.poisson_binom_cdf`.
+- `scipy.special.stdtridf` has been migrated to leverage the ``boost`` implementation.
 
 
 ``scipy.stats`` improvements
@@ -115,8 +126,11 @@ New features
 - The accuracy of ``isf`` has been improved for ``powerlaw``, ``recipinvgauss``,
   ``rdist``, ``semicircular``, and ``moyal``.
 - The performance of ``multivariate_normal.cdf`` has improved.
+- `scipy.stats.gennorm` now has analytic implementations for ``logcdf`` and ``logsf``.
 - ``axis``, ``nan_policy``, and ``keepdims`` options are now available for
   `scipy.stats.anderson_ksamp` and `scipy.stats.anderson`.
+- `scipy.stats.circmedian` now supports the geometric median via
+  ``convention="geometric"``.
 
 
 ***************************************
@@ -127,7 +141,7 @@ Array API standard support improvements
 - Array API support was added for the following functions in `scipy.spatial.distance`:
   ``braycurtis``, ``jensenshannon``, ``canberra``, ``chebychev``, ``num_obs_y``,
   ``jaccard``, ``is_valid_y``, ``correlation``, ``sqeuclidean``, ``seuclidan``,
-  ``euclidean``, and ``cosine``.
+  ``euclidean``, ``minkowski`` and ``cosine``.
 - Many functions in `scipy.special` now support mixed ``torch.tensor`` and Python
   scalar inputs. Backend delegation support has been substantially expanded to
   include: error functions, ellipsoidal harmonics, othogonal polynomial evaluation,
@@ -135,9 +149,11 @@ Array API standard support improvements
   integrals of Bessel functions, Airy functions, Elliptic functions.
 - The new `scipy.stats` distribution infrastructure now has support for the CuPy
   backend.
-- Array API support is now available for `scipy.stats.anderson_ksamp` and
-  `scipy.stats.anderson`.
-- Array API support is now available for `scipy.linalg.diagsvd`.
+- Array API support is now available for `scipy.stats.anderson_ksamp`,
+  `scipy.stats.anderson`, and `scipy.stats.median_test`.
+- Array API support is now available for `scipy.linalg.diagsvd` and
+  `scipy.lianlg.khatri_rao`.
+- Array API support is now available for `scipy.special.softplus`.
 
 
 *******************
@@ -178,6 +194,9 @@ Other changes
 *************
 - It is once again possible to initialize ``LinearOperator`` without specifying
   its ``shape``.
+- Memory allocation in SciPy code used with Python 3.15 onward should have less
+  overhead and less contention in multi-threaded workflows.
+- The version of ``boost`` we depend on has been increased to ``1.92.0``.
 
 
 
