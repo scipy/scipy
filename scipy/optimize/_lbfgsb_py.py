@@ -389,13 +389,13 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None, maxcor=10,
             upper_bnd_finite, bounds[1], 0.0
         ).astype(np.float64, copy=False)
 
-        # both lower and upper bounds are finite
-        nbd = np.where(
-            np.logical_and(low_bnd_finite, upper_bnd_finite), 2, nbd
-        )
         # lower bound is finite and upper bound is non-finite
         nbd = np.where(
             np.logical_and(low_bnd_finite, ~upper_bnd_finite), 1, nbd
+        )
+        # both lower and upper bounds are finite
+        nbd = np.where(
+            np.logical_and(low_bnd_finite, upper_bnd_finite), 2, nbd
         )
         # lower bound is non-finite and upper bound is finite
         nbd = np.where(
