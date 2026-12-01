@@ -245,17 +245,14 @@ def make_flat_capabilities_table(
         capabilities_table = xp_capabilities_table
 
     output = []
-
-    for module_name in modules:
-        module = import_module(module_name)
-        for module_name, name, entry in iter_public_api_capabilities(
-                modules, capabilities_table=capabilities_table
-        ):
-            capabilities = _process_capabilities_table_entry(entry)[backend_type]
-            row: dict[str, Any] = {"module": module_name}
-            row.update({"function": name})
-            row.update(capabilities)
-            output.append(row)
+    for module_name, name, entry in iter_public_api_capabilities(
+            modules, capabilities_table=capabilities_table
+    ):
+        capabilities = _process_capabilities_table_entry(entry)[backend_type]
+        row: dict[str, Any] = {"module": module_name}
+        row.update({"function": name})
+        row.update(capabilities)
+        output.append(row)
     return output
 
 
