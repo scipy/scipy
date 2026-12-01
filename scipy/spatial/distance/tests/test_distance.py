@@ -2170,11 +2170,67 @@ class TestRussellrao:
             russellrao(y, y, w=x)
 
 
+@make_xp_test_case(sokalsneath)
 class TestSokalsneath:
-    def test_sokalsneath_all_false(self):
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 4),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 4 / 5),  # mtica example 2
+    ])
+    def test_sokalsneath(self, xp, x, y, expected, dtype):
+        dtype = getattr(xp, dtype)
+        x = xp.asarray(x, dtype=dtype)
+        y = xp.asarray(y, dtype=dtype)
+        dtype = xp_result_type(x, force_floating=True, xp=xp)
+        xp_assert_close(sokalsneath(x, y), xp.asarray(expected, dtype=dtype))
+
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 4),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 4 / 5),  # mtica example 2
+    ])
+    def test_sokalsneath_array_like(self, x, y, expected):
+        xp_assert_close(sokalsneath(x, y), np.asarray(expected))
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    def test_weight_invariance(self, xp, dtype):
+        rng = np.random.default_rng(42)
+        x = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        y = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        xp_assert_ones_weight(sokalsneath, x, y)
+        xp_assert_scaling_weight(sokalsneath, x, y)
+        xp_assert_zero_weight(sokalsneath, x, y)
+        xp_assert_duplication_weight(sokalsneath, x, y)
+        xp_assert_split_weight(sokalsneath, x, y)
+
+    @pytest.mark.skip_xp_backends(eager_only=True, reason="lazy arrays cannot raise")
+    def test_sokalsneath_all_false(self, xp):
         # Regression test for ticket #876
-        with pytest.raises(ValueError):
-            sokalsneath([False, False, False], [False, False, False])
+        x = xp.asarray([False, False, False])
+        with pytest.raises(ValueError, match="entirely false"):
+            sokalsneath(x, x)
+
+    def test_non_01_input(self, xp):
+        x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
+        xp_assert_close(sokalsneath(x, y), xp.asarray(1 / 2))
+
+    def test_nan_propagates(self, xp):
+        u, v = xp.asarray([xp.nan, 1.0, 0.0]), xp.asarray([1.0, 1.0, 0.0])
+        xp_assert_equal(sokalsneath(u, v), xp.asarray(xp.nan))
+        xp_assert_equal(sokalsneath(v, u), xp.asarray(xp.nan))
+        # Weights also propagate NaNs
+        u = xp.asarray([1.0, 1.0, 0.0])
+        w = xp.asarray([xp.nan, 1.0, 1.0])
+        xp_assert_equal(sokalsneath(u, u, w=w), xp.asarray(xp.nan))
+
+    def test_complex_raises(self, xp):
+        x = xp.asarray([1, 0, 1], dtype=xp.complex128)
+        y = xp.asarray([1, 1, 0])
+        with pytest.raises(TypeError, match="must be real"):
+            sokalsneath(x, y)
+        with pytest.raises(TypeError, match="must be real"):
+            sokalsneath(y, x)
+        with pytest.raises(TypeError, match="must be real"):
+            sokalsneath(y, y, w=x)
 
     def test_pdist_sokalsneath_mtica1(self):
         m = sokalsneath(np.array([1, 0, 1, 1, 0]),
@@ -2564,30 +2620,6 @@ class TestJaccard:
         with pytest.raises(TypeError, match="must be real"):
             jaccard(y, y, w=x)
 
-    @pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
-    @pytest.mark.parametrize("weights", [True, False])
-    def test_jaccard_nd(self, weights, u_shape, v_shape, w_shape):
-        # We need to test this separate from other metrics because jaccard casts its
-        # inputs to bool, which turns the random floats of test_distance_nd all True
-        rng = np.random.default_rng(6738657865438)
-        ref_func = _apply_over_batch(('u', 1), ('v', 1), ('w', 1))(jaccard)
-        u = rng.integers(2, size=u_shape)
-        v = rng.integers(2, size=v_shape)
-        w = rng.random(w_shape) if weights else None
-        # Broadcast arguments for the reference function
-        if weights:
-            _u, _v, _w = np.broadcast_arrays(u, v, w)
-        else:
-            (_u, _v), _w = np.broadcast_arrays(u, v), None
-        xp_assert_close(jaccard(u, v, w=w), ref_func(_u, _v, w=_w))
-        # check error is raised for non-broadcastable inputs
-        if weights:
-            w = rng.random((7, 7, 7))
-        else:
-            v = rng.integers(5, size=(7, 7, 7))
-        with pytest.raises(ValueError, match="incompatible for broadcasting"):
-            jaccard(u, v, w=w)
-
     def test_non_01_input(self, xp):
         eps = np.finfo(float).eps
         x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
@@ -2793,7 +2825,7 @@ class TestChebyshev:
         make_xp_pytest_param(cosine, None),
         make_xp_pytest_param(hamming, None),
         make_xp_pytest_param(cityblock, None),
-        # jaccard requires bool and is tested in TestJaccard.test_jaccard_nd
+        # boolean similarities are tested in test_bool_distance_nd
         # mahalanobis uses a VI matrix instead of a w vector. Tested in TestMahalanobis
         make_xp_pytest_param(chebyshev, None),
         make_xp_pytest_param(canberra, None),
@@ -2802,8 +2834,6 @@ class TestChebyshev:
         (yule, None),
         (dice, None),
         (rogerstanimoto, None),
-        make_xp_pytest_param(russellrao, None),
-        (sokalsneath, None),
     ],
 )
 @pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
@@ -2834,5 +2864,38 @@ def test_distance_nd(func, p, weights, u_shape, v_shape, w_shape):
     else:
         v = rng.random(5)
 
+    with pytest.raises(ValueError, match="incompatible for broadcasting"):
+        func(u, v, w=w)
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(jaccard),
+    make_xp_pytest_param(russellrao),
+    make_xp_pytest_param(sokalsneath),
+])
+@pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
+@pytest.mark.parametrize("weights", [True, False])
+def test_bool_distance_nd(func, weights, u_shape, v_shape, w_shape, xp):
+    # Boolean metrics cast their inputs to bool, which turns the random floats of
+    # test_distance_nd all True. We test them with random 0/1 inputs instead.
+    rng = np.random.default_rng(6738657865438)
+    ref_func = _apply_over_batch(('u', 1), ('v', 1), ('w', 1))(func)
+    u = rng.integers(2, size=u_shape)
+    v = rng.integers(2, size=v_shape)
+    w = rng.random(w_shape) if weights else None
+    # Broadcast arguments for the reference function
+    if weights:
+        _u, _v, _w = np.broadcast_arrays(u, v, w)
+    else:
+        (_u, _v), _w = np.broadcast_arrays(u, v), None
+    u, v = xp.asarray(u), xp.asarray(v)
+    w = xp.asarray(w) if weights else None
+    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
+    xp_assert_close(func(u, v, w=w), xp.asarray(ref_func(_u, _v, w=_w), dtype=dtype))
+    # check error is raised for non-broadcastable inputs
+    if weights:
+        w = xp.asarray(rng.random((7, 7, 7)))
+    else:
+        v = xp.asarray(rng.integers(5, size=(7, 7, 7)))
     with pytest.raises(ValueError, match="incompatible for broadcasting"):
         func(u, v, w=w)
