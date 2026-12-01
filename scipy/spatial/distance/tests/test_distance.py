@@ -469,9 +469,7 @@ wpdist = _weight_checked(pdist, default_axis=1, squeeze=False, n_args=1)
 wpdist_no_const = _weight_checked(pdist, default_axis=1, squeeze=False,
                                   const_test=False, n_args=1)
 wrogerstanimoto = _weight_checked(rogerstanimoto)
-wyule = _weight_checked(yule)
 wdice = _weight_checked(dice)
-wsokalsneath = _weight_checked(sokalsneath)
 
 
 class TestCdist:
@@ -2241,9 +2239,9 @@ class TestSokalsneath:
         xp_assert_close(m2, 3 / 4, rtol=0, atol=1e-10, check_0d=False)
 
     def test_pdist_sokalsneath_mtica2(self):
-        m = wsokalsneath(np.array([1, 0, 1]),
+        m = sokalsneath(np.array([1, 0, 1]),
                          np.array([1, 1, 0]))
-        m2 = wsokalsneath(np.array([1, 0, 1], dtype=bool),
+        m2 = sokalsneath(np.array([1, 0, 1], dtype=bool),
                           np.array([1, 1, 0], dtype=bool))
         xp_assert_close(m, 4 / 5, rtol=0, atol=1e-10, check_0d=False)
         xp_assert_close(m2, 4 / 5, rtol=0, atol=1e-10, check_0d=False)
@@ -2551,17 +2549,17 @@ class TestYule:
             yule(y, y, w=x)
 
     def test_pdist_yule_mtica1(self):
-        m = wyule(np.array([1, 0, 1, 1, 0]),
+        m = yule(np.array([1, 0, 1, 1, 0]),
                   np.array([1, 1, 0, 1, 1]))
-        m2 = wyule(np.array([1, 0, 1, 1, 0], dtype=bool),
+        m2 = yule(np.array([1, 0, 1, 1, 0], dtype=bool),
                    np.array([1, 1, 0, 1, 1], dtype=bool))
         xp_assert_close(m, 2.0, rtol=0, atol=1e-10)
         xp_assert_close(m2, 2.0, rtol=0, atol=1e-10)
 
     def test_pdist_yule_mtica2(self):
-        m = wyule(np.array([1, 0, 1]),
+        m = yule(np.array([1, 0, 1]),
                   np.array([1, 1, 0]))
-        m2 = wyule(np.array([1, 0, 1], dtype=bool),
+        m2 = yule(np.array([1, 0, 1], dtype=bool),
                    np.array([1, 1, 0], dtype=bool))
         xp_assert_close(m, 2.0, rtol=0, atol=1e-10)
         xp_assert_close(m2, 2.0, rtol=0, atol=1e-10)
@@ -2569,7 +2567,7 @@ class TestYule:
     def test_yule_all_same(self):
         # Test yule avoids a divide by zero when exactly equal
         x = np.ones((2, 6), dtype=bool)
-        d = wyule(x[0], x[0])
+        d = yule(x[0], x[0])
         assert d == 0.0
 
         d = pdist(x, 'yule')
