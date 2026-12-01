@@ -1458,6 +1458,24 @@ def sos2zpk(sos):
     even if some of these are (effectively) zero.
 
     .. versionadded:: 0.16.0
+
+    Examples
+    --------
+    Design a 4th-order Butterworth low-pass filter and return its
+    second-order sections, then recover the zeros, poles, and gain of the
+    equivalent transfer function:
+
+    >>> import numpy as np
+    >>> from scipy.signal import butter, sos2zpk
+    >>> sos = butter(4, 0.2, output='sos')
+    >>> z, p, k = sos2zpk(sos)
+    >>> z
+    array([-1.+0.j, -1.+0.j, -1.+0.j, -1.+0.j])
+    >>> p
+    array([0.5243+0.1458j, 0.5243-0.1458j, 0.6605+0.4433j,
+           0.6605-0.4433j])
+    >>> k
+    0.004824343357716228
     """
     xp = array_namespace(sos)
     sos = xp.asarray(sos)
