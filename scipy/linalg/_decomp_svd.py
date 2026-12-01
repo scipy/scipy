@@ -390,6 +390,11 @@ def orth(A, rcond=None):
     svd : Singular value decomposition of a matrix
     null_space : Matrix null space
 
+    Notes
+    -----
+    This function does not support batched input arrays as the output would be ragged
+    unless all input matrices have the same effective rank.
+
     Examples
     --------
     >>> import numpy as np
@@ -451,6 +456,11 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
     --------
     svd : Singular value decomposition of a matrix
     orth : Matrix range
+
+    Notes
+    -----
+    This function does not support batched input arrays as the output would be ragged
+    unless all input matrices have the same effective rank.
 
     Examples
     --------
