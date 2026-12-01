@@ -40,13 +40,13 @@ cdef DelaunayInfo _get_delaunay_info( obj,
 # N-D geometry
 #
 
-cdef int _barycentric_inside(int ndim, double *transform,
+cdef int _barycentric_inside(int ndim, const double *transform,
                              const double *x, double *c, double eps) noexcept nogil
 
-cdef void _barycentric_coordinate_single(int ndim, double *transform,
+cdef void _barycentric_coordinate_single(int ndim, const double *transform,
                                          const double *x, double *c, int i) noexcept nogil
 
-cdef void _barycentric_coordinates(int ndim, double *transform,
+cdef void _barycentric_coordinates(int ndim, const double *transform,
                                    const double *x, double *c) noexcept nogil
 
 #

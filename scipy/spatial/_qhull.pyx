@@ -1214,7 +1214,7 @@ cdef double _matrix_norm1(int n, double *a) noexcept nogil:
             maxsum = colsum
     return maxsum
 
-cdef int _barycentric_inside(int ndim, double *transform,
+cdef int _barycentric_inside(int ndim, const double *transform,
                              const double *x, double *c, double eps) noexcept nogil:
     """
     Check whether point is inside a simplex, using barycentric
@@ -1236,7 +1236,7 @@ cdef int _barycentric_inside(int ndim, double *transform,
         return 0
     return 1
 
-cdef void _barycentric_coordinate_single(int ndim, double *transform,
+cdef void _barycentric_coordinate_single(int ndim, const double *transform,
                                          const double *x, double *c, int i) noexcept nogil:
     """
     Compute a single barycentric coordinate.
@@ -1256,7 +1256,7 @@ cdef void _barycentric_coordinate_single(int ndim, double *transform,
         for j in range(ndim):
             c[i] += transform[ndim*i + j] * (x[j] - transform[ndim*ndim + j])
 
-cdef void _barycentric_coordinates(int ndim, double *transform,
+cdef void _barycentric_coordinates(int ndim, const double *transform,
                                    const double *x, double *c) noexcept nogil:
     """
     Compute barycentric coordinates.
@@ -1322,7 +1322,7 @@ cdef int _find_simplex_bruteforce(DelaunayInfo d, double *c,
     """
     cdef int inside, isimplex
     cdef int k, m, ineighbor
-    cdef double *transform
+    cdef const double *transform
 
     if _is_point_fully_outside(d, x, eps):
         return -1
@@ -1413,7 +1413,7 @@ cdef int _find_simplex_directed(DelaunayInfo d, double *c,
 
     """
     cdef int k, m, ndim, inside, isimplex, _cycle_k
-    cdef double *transform
+    cdef const double *transform
 
     ndim = d.ndim
     isimplex = start[0]
