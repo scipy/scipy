@@ -317,7 +317,8 @@ def assert_mem_gain_limit(max_bytes):
     try:
         yield
         _, peak = tracemalloc.get_traced_memory()
-        assert peak <= max_bytes, f"memory gain {peak} B is above limit {max_bytes} B"
+        if peak > max_bytes:
+            raise AssertionError(f"memory gain {peak} B is above limit {max_bytes} B")
     finally:
         if not _was_tracing:
             tracemalloc.stop()
