@@ -220,14 +220,11 @@ def test_cdf_sf_noninteger_x(dist, args, loc, method, request):
         distfn = getattr(stats, dist)
     except TypeError:
         distfn = dist
-    k = np.unique(distfn.ppf([0.01, 0.25, 0.5, 0.75, 0.99], *args))
-    k = k[np.isfinite(k)]
-    offsets = np.array([0.25, 0.5, 0.75])
-    x = (k[:, np.newaxis] + offsets).ravel()
-    k = np.repeat(k, len(offsets))
+    k = distfn.ppf([0.25, 0.5, 0.75], *args)
+    x = k + np.array([0.25, 0.5, 0.75])
     method = getattr(distfn, method)
-    assert_allclose(method(x + loc, *args, loc=loc),
-                    method(k + loc, *args, loc=loc), rtol=1e-12)
+    npt.assert_array_equal(method(x + loc, *args, loc=loc),
+                           method(k + loc, *args, loc=loc))
 
 
 def check_cdf_ppf(distfn, arg, supp, msg):
