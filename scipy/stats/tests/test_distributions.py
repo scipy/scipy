@@ -2072,8 +2072,7 @@ class TestTruncnorm:
 
     def test_rvs_Generator(self):
         # check that rvs can use a Generator
-        if hasattr(np.random, "default_rng"):
-            stats.truncnorm.rvs(-10, -5, size=5, random_state=self.rng)
+        stats.truncnorm.rvs(-10, -5, size=5, random_state=self.rng)
 
     def test_logcdf_gh17064(self):
         # regression test for gh-17064 - avoid roundoff error for logcdfs ~0

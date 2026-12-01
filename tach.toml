@@ -230,7 +230,6 @@ exclude = [
     "pkg_resources",
     "pooch",
     "psutil",
-    "pyfftw",
     "_pytest",
     "pytest",
     "pytest_fail_slow",

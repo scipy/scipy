@@ -737,7 +737,8 @@ odepack_odeint(PyObject *dummy, PyObject *args, PyObject *kwdict)
 
     /* If full output make some useful output arrays */
     if (full_output) {
-        out_sz = ntimes-1;
+        // One entry per step between output times; none if t is empty.
+        out_sz = (ntimes > 0) ? ntimes - 1 : 0;
         ap_hu = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
         ap_tcur = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
         ap_tolsf = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);

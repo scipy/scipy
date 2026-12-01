@@ -148,7 +148,8 @@ def stacked_matmul(a, b):
     matrices, otherwise use a single einsum call.
     """
     if a.shape[1] > 50:
-        out = np.empty((a.shape[0], a.shape[1], b.shape[2]))
+        out = np.empty((a.shape[0], a.shape[1], b.shape[2]),
+                       dtype=np.result_type(a, b))
         for i in range(a.shape[0]):
             out[i] = np.dot(a[i], b[i])
         return out
@@ -455,7 +456,7 @@ def solve_newton(n, m, h, col_fun, bc, jac, y, p, B, bvp_tol, bc_tol):
                 break
 
             step = LU.solve(res)
-            cost = np.dot(step, step)
+            cost = np.vdot(step, step).real
 
         y_step = step[:m * n].reshape((n, m), order='F')
         p_step = step[m * n:]
@@ -472,7 +473,7 @@ def solve_newton(n, m, h, col_fun, bc, jac, y, p, B, bvp_tol, bc_tol):
             res = np.hstack((col_res.ravel(order='F'), bc_res))
 
             step_new = LU.solve(res)
-            cost_new = np.dot(step_new, step_new)
+            cost_new = np.vdot(step_new, step_new).real
             if cost_new < (1 - 2 * alpha * sigma) * cost:
                 break
 
