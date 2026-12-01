@@ -3810,79 +3810,75 @@ class TestOverwrite:
         assert_no_overwrite(svdvals, [(3, 3)])
 
 
-def _check_orth(n, dtype, skip_big=False):
-    X = np.ones((n, 2), dtype=float).astype(dtype)
+class TestOrth:
+    def _check_orth(self, n, dtype, skip_big=False):
+        X = np.ones((n, 2), dtype=float).astype(dtype)
 
-    eps = np.finfo(dtype).eps
-    tol = 1000 * eps
+        eps = np.finfo(dtype).eps
+        tol = 1000 * eps
 
-    Y = orth(X)
-    assert_equal(Y.shape, (n, 1))
-    assert_allclose(Y, Y.mean(), atol=tol, rtol=1.4e-7)
+        Y = orth(X)
+        assert_equal(Y.shape, (n, 1))
+        assert_allclose(Y, Y.mean(), atol=tol, rtol=1.4e-7)
 
-    Y = orth(X.T)
-    assert_equal(Y.shape, (2, 1))
-    assert_allclose(Y, Y.mean(), atol=tol)
+        Y = orth(X.T)
+        assert_equal(Y.shape, (2, 1))
+        assert_allclose(Y, Y.mean(), atol=tol)
 
-    if n > 5 and not skip_big:
-        rng = np.random.RandomState(1)
-        X = rng.rand(n, 5) @ rng.rand(5, n)
-        X = X + 1e-4 * rng.rand(n, 1) @ rng.rand(1, n)
-        X = X.astype(dtype)
+        if n > 5 and not skip_big:
+            rng = np.random.RandomState(1)
+            X = rng.rand(n, 5) @ rng.rand(5, n)
+            X = X + 1e-4 * rng.rand(n, 1) @ rng.rand(1, n)
+            X = X.astype(dtype)
 
-        Y = orth(X, rcond=1e-3)
-        assert_equal(Y.shape, (n, 5))
+            Y = orth(X, rcond=1e-3)
+            assert_equal(Y.shape, (n, 5))
 
-        Y = orth(X, rcond=1e-6)
-        assert_equal(Y.shape, (n, 5 + 1))
+            Y = orth(X, rcond=1e-6)
+            assert_equal(Y.shape, (n, 5 + 1))
 
+    @pytest.mark.slow
+    @pytest.mark.skipif(np.dtype(np.intp).itemsize < 8,
+                        reason="test only on 64-bit, else too slow")
+    def test_orth_memory_efficiency(self):
+        # Pick n so that 16*n bytes is reasonable but 8*n*n bytes is unreasonable.
+        # Keep in mind that @pytest.mark.slow tests are likely to be running
+        # under configurations that support 4Gb+ memory for tests related to
+        # 32 bit overflow.
+        n = 10*1000*1000
+        try:
+            self._check_orth(n, np.float64, skip_big=True)
+        except MemoryError as e:
+            raise AssertionError(
+                'memory error perhaps caused by orth regression'
+            ) from e
 
-@pytest.mark.slow
-@pytest.mark.skipif(np.dtype(np.intp).itemsize < 8,
-                    reason="test only on 64-bit, else too slow")
-def test_orth_memory_efficiency():
-    # Pick n so that 16*n bytes is reasonable but 8*n*n bytes is unreasonable.
-    # Keep in mind that @pytest.mark.slow tests are likely to be running
-    # under configurations that support 4Gb+ memory for tests related to
-    # 32 bit overflow.
-    n = 10*1000*1000
-    try:
-        _check_orth(n, np.float64, skip_big=True)
-    except MemoryError as e:
-        raise AssertionError(
-            'memory error perhaps caused by orth regression'
-        ) from e
+    def test_orth(self):
+        dtypes = [np.float32, np.float64, np.complex64, np.complex128]
+        sizes = [1, 2, 3, 10, 100]
+        for dt, n in itertools.product(dtypes, sizes):
+            self._check_orth(n, dt)
 
+    @pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
+    def test_orth_empty(self, dt):
+        a = np.empty((0, 0), dtype=dt)
+        a0 = np.eye(2, dtype=dt)
 
-def test_orth():
-    dtypes = [np.float32, np.float64, np.complex64, np.complex128]
-    sizes = [1, 2, 3, 10, 100]
-    for dt, n in itertools.product(dtypes, sizes):
-        _check_orth(n, dt)
+        oa = orth(a)
+        assert oa.dtype == orth(a0).dtype
+        assert oa.shape == (0, 0)
 
-@pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
-def test_orth_empty(dt):
-    a = np.empty((0, 0), dtype=dt)
-    a0 = np.eye(2, dtype=dt)
+    @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
+    def test_orth_array_like(self, a):
+        result = orth(a)
+        expected = orth(np.atleast_2d(a))
+        assert_allclose(result, expected)
 
-    oa = orth(a)
-    assert oa.dtype == orth(a0).dtype
-    assert oa.shape == (0, 0)
-
-
-@pytest.mark.parametrize('func', [orth, null_space])
-@pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
-def test_orth_null_space_array_like(func, a):
-    result = func(a)
-    expected = func(np.atleast_2d(a))
-    assert_allclose(result, expected)
-
-
-@pytest.mark.parametrize('func', [orth, null_space])
-def test_orth_null_space_invalid_dimensions(func):
-    a = np.ones((2,) * 3)
-    with pytest.raises(ValueError, match=r'^Input array must be two-dimensional\.$'):
-        func(a)
+    def test_orth_null_space_invalid_dimensions(self):
+        a = np.ones((2,) * 3)
+        with pytest.raises(ValueError,
+                           match=r'^Input array must be two-dimensional\.$'):
+            orth(a)
 
 
 class TestNullSpace:
@@ -3942,6 +3938,18 @@ class TestNullSpace:
         Y = null_space(X.copy(), overwrite_a=overwrite_a, check_finite=check_finite,
                        lapack_driver=lapack_driver)
         assert_allclose(X @ Y, 0, atol=np.finfo(X.dtype).eps*100)
+
+    @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
+    def test_null_space_array_like(self, a):
+        result = null_space(a)
+        expected = null_space(np.atleast_2d(a))
+        assert_allclose(result, expected)
+
+    def test_null_space_invalid_dimensions(self):
+        a = np.ones((2,) * 3)
+        with pytest.raises(ValueError,
+                           match=r'^Input array must be two-dimensional\.$'):
+            null_space(a)
 
 
 def test_subspace_angles():
