@@ -16,7 +16,7 @@
 
 #define PY_ARRAY_UNIQUE_SYMBOL _scipy_sparse_sparsetools_ARRAY_API
 
-#include <pybind11/pybind11.h>
+#include <Python.h>
 
 #include <cstring>
 #include <initializer_list>
@@ -27,8 +27,6 @@
 
 #include "sparsetools.h"
 #include "util.h"
-
-namespace py = pybind11;
 
 #define MAX_ARGS 16
 
@@ -82,7 +80,7 @@ static inline int get_T_index(int T_typenum) {
  *     'B': npy_bool array
  *     '*': indicates that the next argument is an output argument
  */
-static PyObject *
+PyObject *
 call_routine(const SparsetoolsRoutine& routine, PyObject *args)
 {
     const char *spec = routine.arg_spec;
@@ -566,33 +564,51 @@ static PyObject *c_array_from_object(PyObject *obj, int typenum, int is_output)
 /*
  * Python module initialization
  */
-#if PYBIND11_VERSION_MAJOR >= 3
-PYBIND11_MODULE(_sparsetools, m,
-                py::mod_gil_not_used(),
-                py::multiple_interpreters::per_interpreter_gil())
-#else
-PYBIND11_MODULE(_sparsetools, m, py::mod_gil_not_used())
-#endif
+static int
+_sparsetools_module_exec(PyObject *module)
 {
-    if (_import_array() != 0) {
-      throw py::error_already_set();
-    }
-    for (const SparsetoolsRoutineSpan unit : {
+    if (_import_array() < 0) { return -1; }
+
+    for (PyMethodDef *methods : {
              get_bsr_routines(),
              get_csr_routines(),
              get_csc_routines(),
              get_other_routines(),
          }) {
-        for (std::size_t i = 0; i < unit.size; ++i) {
-            const SparsetoolsRoutine &r = unit.data[i];
-            m.def(r.name, [&r](py::args args) {
-                PyObject *result = call_routine(r, args.ptr());
-                if (!result) {
-                    throw py::error_already_set();
-                }
-                return py::reinterpret_steal<py::object>(result);
-            });
+        if (PyModule_AddFunctions(module, methods) < 0) {
+            return -1;
         }
     }
+
+    return 0;
 }
 
+
+static PyModuleDef_Slot _sparsetools_slots[] = {
+    {Py_mod_exec, (void *)_sparsetools_module_exec},
+    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+#if PY_VERSION_HEX >= 0x030d00f0  /* Python 3.13+ */
+    {Py_mod_gil, Py_MOD_GIL_NOT_USED},
+#endif
+    {0, NULL},
+};
+
+
+static struct PyModuleDef moduledef = {
+    /* m_base     */ PyModuleDef_HEAD_INIT,
+    /* m_name     */ "_sparsetools",
+    /* m_doc      */ NULL,
+    /* m_size     */ 0,
+    /* m_methods  */ NULL,
+    /* m_slots    */ _sparsetools_slots,
+    /* m_traverse */ NULL,
+    /* m_clear    */ NULL,
+    /* m_free     */ NULL
+};
+
+
+PyMODINIT_FUNC
+PyInit__sparsetools(void)
+{
+    return PyModuleDef_Init(&moduledef);
+}

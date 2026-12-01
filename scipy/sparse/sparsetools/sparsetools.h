@@ -6,7 +6,6 @@
 
 #include <array>
 #include <cstddef>
-#include <iterator>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -25,22 +24,18 @@ enum class SparsetoolsDispatchKind : unsigned char {
 };
 
 struct SparsetoolsRoutine {
-    const char *name;
     char ret_spec;
     SparsetoolsDispatchKind dispatch_kind;
     const char *arg_spec;
     const SparsetoolsKernelFn *kernels;
 };
 
-struct SparsetoolsRoutineSpan {
-    const SparsetoolsRoutine *data;
-    std::size_t size;
-};
+PyObject *call_routine(const SparsetoolsRoutine &routine, PyObject *args);
 
-SparsetoolsRoutineSpan get_bsr_routines();
-SparsetoolsRoutineSpan get_csr_routines();
-SparsetoolsRoutineSpan get_csc_routines();
-SparsetoolsRoutineSpan get_other_routines();
+PyMethodDef *get_bsr_routines();
+PyMethodDef *get_csr_routines();
+PyMethodDef *get_csc_routines();
+PyMethodDef *get_other_routines();
 
 namespace sparsetools_detail {
 
@@ -270,11 +265,23 @@ constexpr auto make_it_kernels() {
 
 }  // namespace sparsetools_detail
 
+// Defines a SparsetoolsRoutine descriptor and its CPython wrapper function.
+#define SPTOOLS_DECL_WRAPPER(fn, kind, Traits)                          \
+  constexpr SparsetoolsRoutine kRoutine_##fn = {                        \
+      Traits::ret_spec, kind, Traits::arg_spec.data(),                  \
+      kKernels_##fn.data()};                                            \
+  PyObject *py_##fn(PyObject *, PyObject *args) {                       \
+      return call_routine(kRoutine_##fn, args);                         \
+  }
+
 // Single-element array for a kernel not templated on I or T types.
 #define SPTOOLS_DECL_TABLE_0(fn)                                        \
   constexpr std::array<SparsetoolsKernelFn, 1> kKernels_##fn = {        \
       &::sparsetools_detail::invoke_kernel<&fn>,                        \
-  };
+  };                                                                    \
+  SPTOOLS_DECL_WRAPPER(                                                 \
+      fn, SparsetoolsDispatchKind::kNone,                               \
+      decltype(::sparsetools_detail::signature_traits(fn)))
 
 // Array of function pointers for a kernel templated on I types.
 #define SPTOOLS_DECL_TABLE_I(fn)                                        \
@@ -283,7 +290,11 @@ constexpr auto make_it_kernels() {
       static constexpr auto fn_ptr = &fn<I>;                            \
   };                                                                    \
   constexpr auto kKernels_##fn =                                        \
-      ::sparsetools_detail::make_i_kernels<Binder_##fn>();
+      ::sparsetools_detail::make_i_kernels<Binder_##fn>();              \
+  SPTOOLS_DECL_WRAPPER(                                                 \
+      fn, SparsetoolsDispatchKind::kIndex,                              \
+      decltype(::sparsetools_detail::signature_traits(                  \
+          fn<::sparsetools_detail::ProbeI>)))
 
 // Array of function pointers for a kernel templated on I and T types.
 #define SPTOOLS_DECL_TABLE_IT(fn)                                       \
@@ -292,49 +303,29 @@ constexpr auto make_it_kernels() {
       static constexpr auto fn_ptr = &fn<I, T>;                         \
   };                                                                    \
   constexpr auto kKernels_##fn =                                        \
-      ::sparsetools_detail::make_it_kernels<Binder_##fn>();
+      ::sparsetools_detail::make_it_kernels<Binder_##fn>();             \
+  SPTOOLS_DECL_WRAPPER(                                                 \
+      fn, SparsetoolsDispatchKind::kIndexData,                          \
+      decltype(::sparsetools_detail::signature_traits(                  \
+          fn<::sparsetools_detail::ProbeI,                              \
+             ::sparsetools_detail::ProbeT>)))
 
-// Helpers for creating SparsetoolsRoutine instances.
-#define SPTOOLS_ENTRY_0(fn)                                             \
-  {#fn,                                                                 \
-   decltype(::sparsetools_detail::signature_traits(fn))::ret_spec,      \
-   SparsetoolsDispatchKind::kNone,                                      \
-   decltype(::sparsetools_detail::signature_traits(fn))::arg_spec.data(), \
-   kKernels_##fn.data()},
+// Helper for making a row in the method table.
+#define SPTOOLS_METHOD_ENTRY(fn) {#fn, &py_##fn, METH_VARARGS, NULL},
 
-#define SPTOOLS_ENTRY_I(fn)                                             \
-  {#fn,                                                                 \
-   decltype(::sparsetools_detail::signature_traits(                     \
-       fn<::sparsetools_detail::ProbeI>))::ret_spec,                    \
-   SparsetoolsDispatchKind::kIndex,                                     \
-   decltype(::sparsetools_detail::signature_traits(                     \
-       fn<::sparsetools_detail::ProbeI>))::arg_spec.data(),             \
-   kKernels_##fn.data()},
-
-#define SPTOOLS_ENTRY_IT(fn)                                            \
-  {#fn,                                                                 \
-   decltype(::sparsetools_detail::signature_traits(                     \
-       fn<::sparsetools_detail::ProbeI,                                 \
-          ::sparsetools_detail::ProbeT>))::ret_spec,                    \
-   SparsetoolsDispatchKind::kIndexData,                                 \
-   decltype(::sparsetools_detail::signature_traits(                     \
-       fn<::sparsetools_detail::ProbeI,                                 \
-          ::sparsetools_detail::ProbeT>))::arg_spec.data(),             \
-   kKernels_##fn.data()},
-
-// Helper for defining the full array of SparsetoolsRoutine instances
-// for a compilation unit.
+// Helper for defining the full PyMethodDef table for a compilation unit.
 #define SPTOOLS_DEFINE_UNIT(unit_name, ROUTINE_LIST)                    \
   namespace {                                                           \
   ROUTINE_LIST(SPTOOLS_DECL_TABLE_0, SPTOOLS_DECL_TABLE_I,              \
                SPTOOLS_DECL_TABLE_IT)                                   \
-  constexpr SparsetoolsRoutine kRoutines_##unit_name[] = {              \
-      ROUTINE_LIST(SPTOOLS_ENTRY_0, SPTOOLS_ENTRY_I, SPTOOLS_ENTRY_IT)  \
+  PyMethodDef kMethods_##unit_name[] = {                                \
+      ROUTINE_LIST(SPTOOLS_METHOD_ENTRY, SPTOOLS_METHOD_ENTRY,          \
+                   SPTOOLS_METHOD_ENTRY)                                \
+      {NULL, NULL, 0, NULL},                                            \
   };                                                                    \
   }  /* namespace */                                                    \
-  SparsetoolsRoutineSpan get_##unit_name##_routines() {                 \
-      return {kRoutines_##unit_name,                                    \
-              std::size(kRoutines_##unit_name)};                        \
+  PyMethodDef *get_##unit_name##_routines() {                           \
+      return kMethods_##unit_name;                                      \
   }
 
 #endif
