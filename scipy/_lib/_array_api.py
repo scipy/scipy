@@ -1348,11 +1348,18 @@ def enter_numpy_sandwich(*args, sequence_args=()):
     --------
     >>> import jax.numpy as jnp
     >>> from scipy._lib._array_api import enter_numpy_sandwich
+    >>> x = jnp.ones(3, dtype=jnp.float32)
+
     With `sequence_args`, `(1, 2)` is treated as a sequence of two scalars.
-    >>> enter_numpy_sandwich(jnp.ones(3), (1, 2), sequence_args=[1])[0]
+
+    >>> enter_numpy_sandwich(x, (1, 2), sequence_args=(1,))[0]
     (array([1., 1., 1.], dtype=float32), (1, 2))
-    Without `sequence_args`, `(1, 2)` is treated as 1d NumPy array.
-    >>> enter_numpy_sandwich(jnp.ones(3), (1, 2))[0]
+
+    Without `sequence_args`, `(1, 2)` is treated as NumPy array-like.
+
+    >>> enter_numpy_sandwich(x, (1, 2))[0]
+    Traceback (most recent call last):
+        ...
     TypeError: Multiple namespaces for array inputs
 
     """
