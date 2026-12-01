@@ -564,21 +564,71 @@ def test_fiedler(xp, dtype):
     xp_assert_equal(f, des)
 
 
-def test_fiedler_companion():
-    fc = fiedler_companion([])
-    assert_equal(fc.size, 0)
-    fc = fiedler_companion([1.])
-    assert_equal(fc.size, 0)
-    assert_equal(fc.shape, (0, 0))
-    fc = fiedler_companion([1., 2.])
-    assert_array_equal(fc, np.array([[-2.]]))
-    fc = fiedler_companion([1e-12, 2., 3.])
-    assert_array_almost_equal(fc, companion([1e-12, 2., 3.]))
-    with assert_raises(ValueError):
-        fiedler_companion([0, 1, 2])
-    fc = fiedler_companion([1., -16., 86., -176., 105.])
-    assert_array_almost_equal(eigvals(fc),
-                              np.array([7., 5., 3., 1.]))
+@make_xp_test_case(fiedler_companion)
+class TestFiedlerCompanion:
+
+    def test_small(self, xp):
+        xp_assert_equal(fiedler_companion(xp.asarray([])), xp.asarray([]))
+        for a in [xp.asarray(1., dtype=xp.float32),
+                  xp.asarray([1.], dtype=xp.float32)]:
+            fc = fiedler_companion(a)
+            xp_assert_equal(fc, xp.empty((0, 0), dtype=xp.float32))
+        fc = fiedler_companion(xp.asarray([1., 2.]))
+        xp_assert_equal(fc, xp.asarray([[-2.]]))
+        xp_assert_equal(fiedler_companion(xp.ones((2, 0))), xp.empty((2, 0)))
+        xp_assert_equal(fiedler_companion(xp.ones((2, 1))), xp.empty((2, 0, 0)))
+
+    def test_zero_leading_coefficient(self, xp):
+        nan = xp.nan
+        cases = [
+            (xp.asarray([0., 1.]), xp.asarray([[nan]])),
+            (xp.asarray([[1., 2., 3., 4.], [0., 5., 6., 7.]]),
+             xp.asarray([[[-2., -3., 1.], [1., 0., 0.], [0., -4., 0.]],
+                         [[nan, nan, 1.], [1., 0., 0.], [0., nan, 0.]]])),
+        ]
+        for a, expected in cases:
+            if is_lazy_array(a):
+                xp_assert_equal(fiedler_companion(a), expected)
+            else:
+                with pytest.raises(ValueError, match="Leading coefficient is zero"):
+                    fiedler_companion(a)
+
+    @pytest.mark.parametrize('dtype', ["float32", "float64"])
+    def test_basic(self, xp, dtype):
+        dtype = getattr(xp, dtype)
+        fc = fiedler_companion(xp.asarray([[2., 3., 4.], [1., 2., 3.]], dtype=dtype))
+        expected = xp.asarray([[[-1.5, -2.], [1., 0.]],
+                               [[-2., -3.], [1., 0.]]], dtype=dtype)
+        xp_assert_equal(fc, expected)
+
+        a = xp.asarray([2., 4., 6., 8., 10., 12., 14.], dtype=dtype)
+        expected = xp.asarray([[-2., -3., 1., 0., 0., 0.],
+                               [1., 0., 0., 0., 0., 0.],
+                               [0., -4., 0., -5., 1., 0.],
+                               [0., 1., 0., 0., 0., 0.],
+                               [0., 0., 0., -6., 0., -7.],
+                               [0., 0., 0., 1., 0., 0.]], dtype=dtype)
+        xp_assert_equal(fiedler_companion(a), expected)
+
+    @pytest.mark.parametrize('dtype', ["complex64", "complex128"])
+    def test_complex(self, xp, dtype):
+        dtype = getattr(xp, dtype)
+        fc = fiedler_companion(xp.asarray([1j, 2, 3j, 4], dtype=dtype))
+        expected = xp.asarray([[2j, -3, 1], [1, 0, 0], [0, 4j, 0]], dtype=dtype)
+        xp_assert_equal(fc, expected)
+
+    def test_integer(self, xp):
+        # Integer input gives the default floating-point type.
+        fc = fiedler_companion(xp.asarray([2, 3, 4, 5]))
+        expected = xp.asarray([[-1.5, -2., 1.], [1., 0., 0.], [0., -2.5, 0.]])
+        xp_assert_equal(fc, expected)
+
+    def test_list(self):
+        fc = fiedler_companion([1e-12, 2., 3.])
+        assert_array_almost_equal(fc, companion([1e-12, 2., 3.]))
+        fc = fiedler_companion([1., -16., 86., -176., 105.])
+        assert_array_almost_equal(eigvals(fc),
+                                  np.array([7., 5., 3., 1.]))
 
 
 class TestConvolutionMatrix:
