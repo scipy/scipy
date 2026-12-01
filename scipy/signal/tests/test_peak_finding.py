@@ -696,6 +696,20 @@ class TestPeakWidths:
             xp_assert_close(actual, xp.asarray([desired], dtype=xp.float64))
 
 
+@make_xp_test_case(peak_prominences, peak_widths)
+@pytest.mark.parametrize("wlen", [None, 3])
+def test_prominence_data(xp, wlen):
+    x = xp.asarray([0, 1, 4, 2, 0, 1, 3, 1, 0], dtype=xp.float64)
+    peaks = xp.asarray([2, 6])
+
+    prominence_data = peak_prominences(x, peaks, wlen=wlen)
+    result = peak_widths(x, peaks, prominence_data=prominence_data)
+    expected = peak_widths(x, peaks, wlen=wlen)
+
+    for actual, desired in zip(result, expected, strict=True):
+        xp_assert_equal(actual, desired)
+
+
 def test_unpack_condition_args():
     """Verify parsing of condition arguments for `find_peaks`."""
     assert _unpack_condition_args(None) is None
