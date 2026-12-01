@@ -6212,7 +6212,9 @@ def test_broadcast_to(container):
             container([[0, 1, 2]])._broadcast_to(shape=(3, 2))
 
 
-@pytest.mark.parametrize("container", [csr_array, csc_array, coo_array, dia_array, bsr_array])
+@pytest.mark.parametrize(
+    "container", [csr_array, csc_array, coo_array, dia_array, bsr_array]
+)
 @pytest.mark.parametrize("dtype", [np.int8, np.uint8, np.bool_])
 def test_ufuncs_small_dtypes(container, dtype):
     # gh-26858: element-wise ufuncs should not fail on int8, uint8, bool
