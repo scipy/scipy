@@ -254,7 +254,6 @@ def mmwrite(target, a, comment='', field=None, precision=None, symmetry=None):
 
 
 ###############################################################################
-@xp_capabilities(out_of_scope=True)
 class MMFile:
     __slots__ = ('_rows',
                  '_cols',
