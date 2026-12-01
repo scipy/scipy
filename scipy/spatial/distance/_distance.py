@@ -1414,6 +1414,7 @@ def dice(u, v, w=None):
     return (ntf + nft) / (2.0 * ntt + ntf + nft)
 
 
+@xp_capabilities()
 def rogerstanimoto(u, v, w=None):
     """
     Compute the Rogers-Tanimoto dissimilarity between two boolean 1-D arrays.
@@ -1441,7 +1442,7 @@ def rogerstanimoto(u, v, w=None):
 
     Returns
     -------
-    rogerstanimoto : double
+    rogerstanimoto : float or array
         The Rogers-Tanimoto dissimilarity between vectors
         `u` and `v`.
 
@@ -1453,14 +1454,15 @@ def rogerstanimoto(u, v, w=None):
     >>> distance.rogerstanimoto([1, 0, 0], [1, 1, 0])
     0.5
     >>> distance.rogerstanimoto([1, 0, 0], [2, 0, 0])
-    -1.0
+    0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    (nff, nft, ntf, ntt) = _nbool_correspond_all(u, v, w=w)
-    return (2.0 * (ntf + nft))/(ntt + nff + (2.0 * (ntf + nft)))
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    # nominator: R = 2 (c_TF + c_FT)
+    # denominator: c_TT + c_FF + R = c_TT + c_FF + 2 (c_TF + c_FT) = n + (c_TF + c_FT)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    return _bool_result(2 * n_unequal / (n + n_unequal), nan, xp)
 
 
 @xp_capabilities()
