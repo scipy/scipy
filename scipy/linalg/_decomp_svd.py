@@ -366,7 +366,7 @@ def diagsvd(s, M, N):
 # Orthonormal decomposition
 
 # Don't add batch support as output shape is rank dependent
-def orth(A, rcond=None):
+def orth(A, rcond=None, *, overwrite_a=False, check_finite=True, lapack_driver='gesdd'):
     """
     Construct an orthonormal basis for the range of A using SVD.
 
@@ -378,6 +378,18 @@ def orth(A, rcond=None):
         Relative condition number. Singular values ``s`` smaller than
         ``rcond * max(s)`` are considered zero.
         Default: floating point eps * max(M,N).
+    overwrite_a : bool, optional
+        Whether to overwrite `a`; may improve performance. Default is False.
+        See :ref:`tutorial_linalg_overwrite` for details.
+    check_finite : bool, optional
+        Whether to check that the input matrix contains only finite numbers.
+        Disabling may give a performance gain, but may result in problems
+        (crashes, non-termination) if the inputs do contain infinities or NaNs.
+    lapack_driver : {'gesdd', 'gesvd'}, optional
+        Whether to use the more efficient divide-and-conquer approach
+        (``'gesdd'``) or general rectangular approach (``'gesvd'``)
+        to compute the SVD. MATLAB and Octave use the ``'gesvd'`` approach.
+        Default is ``'gesdd'``.
 
     Returns
     -------
@@ -409,10 +421,11 @@ def orth(A, rcond=None):
            [0., 0.]])
 
     """
-    A = np.atleast_2d(A)
+    A = np.atleast_2d(_asarray_validated(A, check_finite=check_finite))
     if A.ndim != 2:
         raise ValueError("Input array must be two-dimensional.")
-    u, s, vh = svd(A, full_matrices=False)
+    u, s, vh = svd(A, full_matrices=False, overwrite_a=overwrite_a,
+                   lapack_driver=lapack_driver, check_finite=check_finite)
     M, N = u.shape[0], vh.shape[1]
     if rcond is None:
         rcond = np.finfo(s.dtype).eps * max(M, N)

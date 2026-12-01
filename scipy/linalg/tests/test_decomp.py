@@ -3868,6 +3868,20 @@ class TestOrth:
         assert oa.dtype == orth(a0).dtype
         assert oa.shape == (0, 0)
 
+    @pytest.mark.parametrize("overwrite_a", [True, False])
+    @pytest.mark.parametrize("check_finite", [True, False])
+    @pytest.mark.parametrize("lapack_driver", ["gesdd", "gesvd"])
+    def test_orth_options(self, overwrite_a, check_finite, lapack_driver):
+        rng = np.random.default_rng(42887289350573064398746)
+        n = 10
+        X = rng.standard_normal((n, 1 + n//2))
+        Y = orth(X.copy(), overwrite_a=overwrite_a, check_finite=check_finite,
+                 lapack_driver=lapack_driver)
+        tol = np.finfo(X.dtype).eps*100
+        assert_equal(Y.shape, X.shape)
+        assert_allclose(Y.T @ Y, np.eye(Y.shape[1]), atol=tol)
+        assert_allclose(Y @ Y.T @ X, X, atol=tol)
+
     @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
     def test_orth_array_like(self, a):
         result = orth(a)
