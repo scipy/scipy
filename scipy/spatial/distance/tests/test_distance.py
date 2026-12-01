@@ -470,7 +470,6 @@ wpdist_no_const = _weight_checked(pdist, default_axis=1, squeeze=False,
                                   const_test=False, n_args=1)
 wrogerstanimoto = _weight_checked(rogerstanimoto)
 wyule = _weight_checked(yule)
-wdice = _weight_checked(dice)
 wsokalsneath = _weight_checked(sokalsneath)
 
 
@@ -1512,17 +1511,17 @@ class TestDice:
             dice(y, y, w=x)
 
     def test_pdist_dice_mtica1(self):
-        m = wdice(np.array([1, 0, 1, 1, 0]),
+        m = dice(np.array([1, 0, 1, 1, 0]),
                   np.array([1, 1, 0, 1, 1]))
-        m2 = wdice(np.array([1, 0, 1, 1, 0], dtype=bool),
+        m2 = dice(np.array([1, 0, 1, 1, 0], dtype=bool),
                    np.array([1, 1, 0, 1, 1], dtype=bool))
         xp_assert_close(m, 3 / 7, rtol=0, atol=1e-10)
         xp_assert_close(m2, 3 / 7, rtol=0, atol=1e-10)
 
     def test_pdist_dice_mtica2(self):
-        m = wdice(np.array([1, 0, 1]),
+        m = dice(np.array([1, 0, 1]),
                   np.array([1, 1, 0]))
-        m2 = wdice(np.array([1, 0, 1], dtype=bool),
+        m2 = dice(np.array([1, 0, 1], dtype=bool),
                    np.array([1, 1, 0], dtype=bool))
         xp_assert_close(m, 0.5, rtol=0, atol=1e-10)
         xp_assert_close(m2, 0.5, rtol=0, atol=1e-10)
