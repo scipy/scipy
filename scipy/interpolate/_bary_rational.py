@@ -470,9 +470,9 @@ class AAA(_BarycentricRational):
         zj = np.empty(max_terms, dtype=dtype)
         fj = np.empty(max_terms, dtype=dtype)
         # Best approximation found
-        best_error=np.inf
+        best_error = np.inf
         best_wj = None
-        best_m=-1
+        best_m = -1
         # Cauchy matrix
         C = np.empty((M, max_terms), dtype=dtype)
         # Loewner matrix
@@ -554,9 +554,9 @@ class AAA(_BarycentricRational):
             errors[m] = max_error
             # Save if better than current best approximation
             if max_error < best_error:
-                best_error=max_error
-                best_wj=wj.copy()
-                best_m=m
+                best_error = max_error
+                best_wj = wj.copy()
+                best_m = m
 
             if max_error <= atol:
                 break
@@ -568,7 +568,7 @@ class AAA(_BarycentricRational):
         # Trim off unused array allocation
         zj = zj[: best_m + 1]
         fj = fj[: best_m + 1]
-        wj=best_wj
+        wj = best_wj
 
         # Remove support points with zero weight
         i_non_zero = wj != 0

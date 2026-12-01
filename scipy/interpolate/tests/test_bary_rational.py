@@ -97,10 +97,10 @@ class TestAAA:
             AAA(UNIT_INTERVAL, np.exp(UNIT_INTERVAL),  max_terms=1)
 
     def test_output_iteration(self):
-        f=np.abs(UNIT_INTERVAL)
+        f = np.abs(UNIT_INTERVAL)
         with pytest.warns(RuntimeWarning, match="AAA failed"):
-            r=AAA(UNIT_INTERVAL,f,max_terms=4)
-        assert_equal(r.support_values.shape[0], np.argmin(r.errors)+1)
+            r = AAA(UNIT_INTERVAL, f, max_terms=4)
+        assert_equal(r.support_values.shape[0], np.argmin(r.errors) + 1)
 
     def test_constant_function(self):
         z = np.linspace(1, 5, 5)
