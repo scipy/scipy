@@ -13,7 +13,6 @@ from scipy._lib._array_api import (
     make_xp_test_case,
     xp_size,
     xp_copy,
-    xp_compat_namespace
 )
 from scipy._lib._array_api_no_0d import xp_assert_close, xp_assert_equal
 from scipy._lib._util import _apply_over_batch
@@ -303,7 +302,6 @@ class TestQuantile:
         xp_assert_equal(res, xp.asarray(ref, dtype=xp.float64))
 
     def test_closest_observation_weighted_ties(self, xp):
-        xp = xp_compat_namespace(xp)
         x = xp.asarray([1., 2., 3.])
         weights = xp.asarray([2, 1, 1])
         p = xp.asarray([0.625, 0.875, 0.75])
