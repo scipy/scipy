@@ -166,7 +166,7 @@ def _bool_inputs(u, v, w, xp):
         raise TypeError("Inputs must be real.")
     if not broadcastable(u.shape, v.shape):
         raise ValueError("Array shapes are incompatible for broadcasting.")
-    shape = xp.broadcast_shapes(u.shape, v.shape)
+    shape = np.broadcast_shapes(u.shape, v.shape)
     u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
     v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
     u_b = u if u.dtype == xp.bool else u != 0
@@ -176,7 +176,7 @@ def _bool_inputs(u, v, w, xp):
     w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
     if not broadcastable(w.shape, shape):
         raise ValueError("Weight shape is incompatible for broadcasting.")
-    n = xp.sum(xp.broadcast_to(w, xp.broadcast_shapes(w.shape, shape)), axis=-1)
+    n = xp.sum(xp.broadcast_to(w, np.broadcast_shapes(w.shape, shape)), axis=-1)
     return u_b, v_b, w, n, dtype, u_nan | v_nan
 
 
