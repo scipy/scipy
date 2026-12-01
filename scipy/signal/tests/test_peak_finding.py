@@ -2,7 +2,6 @@ import copy
 
 import numpy as np
 import pytest
-import scipy.signal
 
 from pytest import raises, warns
 from scipy._lib._array_api import (
@@ -26,9 +25,6 @@ from scipy.signal._peak_finding import (
 )
 from scipy.signal.windows import gaussian
 from scipy.signal._peak_finding_utils import _local_maxima_1d, PeakPropertyWarning
-
-
-lazy_xp_modules = [scipy.signal]
 
 
 def _gen_gaussians(center_locs, sigmas, total_length):
@@ -338,30 +334,30 @@ class TestArgrel:
 
         row, col = argrelmax(x, axis=0)
         order = xp.argsort(row)
-        xp_assert_equal(xp.take(row, order, axis=0), xp.asarray([1, 2, 3]),
+        xp_assert_equal(row[order], xp.asarray([1, 2, 3]),
                         check_dtype=False)
-        xp_assert_equal(xp.take(col, order, axis=0), xp.asarray([4, 0, 1]),
+        xp_assert_equal(col[order], xp.asarray([4, 0, 1]),
                         check_dtype=False)
 
         row, col = argrelmax(x, axis=1)
         order = xp.argsort(row)
-        xp_assert_equal(xp.take(row, order, axis=0), xp.asarray([0, 3, 4]),
+        xp_assert_equal(row[order], xp.asarray([0, 3, 4]),
                         check_dtype=False)
-        xp_assert_equal(xp.take(col, order, axis=0), xp.asarray([3, 1, 2]),
+        xp_assert_equal(col[order], xp.asarray([3, 1, 2]),
                         check_dtype=False)
 
         row, col = argrelmin(x, axis=0)
         order = xp.argsort(row)
-        xp_assert_equal(xp.take(row, order, axis=0), xp.asarray([1, 2, 3]),
+        xp_assert_equal(row[order], xp.asarray([1, 2, 3]),
                         check_dtype=False)
-        xp_assert_equal(xp.take(col, order, axis=0), xp.asarray([1, 2, 3]),
+        xp_assert_equal(col[order], xp.asarray([1, 2, 3]),
                         check_dtype=False)
 
         row, col = argrelmin(x, axis=1)
         order = xp.argsort(row)
-        xp_assert_equal(xp.take(row, order, axis=0), xp.asarray([1, 2, 3]),
+        xp_assert_equal(row[order], xp.asarray([1, 2, 3]),
                         check_dtype=False)
-        xp_assert_equal(xp.take(col, order, axis=0), xp.asarray([1, 2, 3]),
+        xp_assert_equal(col[order], xp.asarray([1, 2, 3]),
                         check_dtype=False)
 
     @make_xp_test_case(argrelmax)
