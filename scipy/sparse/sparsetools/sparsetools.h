@@ -44,16 +44,19 @@ SparsetoolsRoutineSpan get_other_routines();
 
 namespace sparsetools_detail {
 
-// Sentinel types used only in unevaluated `decltype(&fn<ProbeI, ProbeT>)`
+// Sentinel types used only in unevaluated `decltype(signature_traits(...))`
 // expressions to deduce parameter/return specs at compile time without
 // instantiating function bodies.
 struct ProbeI {};
 struct ProbeT {};
 
+// Compile-time container for a list of types.
 template <typename... Ts>
 struct TypeList {};
 
-// Template trick to get properly comma-separated type lists.
+// Template trick to get properly comma-separated type lists:
+// The SPTOOLS_APPEND_TYPE macro unconditionally adds a leading comma,
+// so we prepend `void` and then drop it here by binding it as `Sentinel`.
 template <typename Sentinel, typename... Ts>
 using DropLeadingType = TypeList<Ts...>;
 
@@ -64,6 +67,8 @@ using DataTypes =
     DropLeadingType<void SPTOOLS_FOR_EACH_DATA_TYPE(SPTOOLS_APPEND_TYPE)>;
 #undef SPTOOLS_APPEND_TYPE
 
+// Compile-time access to the number of types in a TypeList.
+// For example: TypeListSize<IndexTypes>::value == 2.
 template <typename List>
 struct TypeListSize;
 
@@ -72,6 +77,10 @@ struct TypeListSize<TypeList<Ts...>> {
     static constexpr std::size_t value = sizeof...(Ts);
 };
 
+inline constexpr std::size_t kNumIndexTypes = TypeListSize<IndexTypes>::value;
+inline constexpr std::size_t kNumDataTypes = TypeListSize<DataTypes>::value;
+
+// Compile-time lookup of the position of a type in a TypeList.
 template <typename T, typename List>
 struct TypeListIndex;
 
@@ -93,15 +102,14 @@ struct TypeListIndex<T, TypeList<Ts...>> {
     static_assert(value >= 0, "Type must appear exactly once in TypeList");
 };
 
-inline constexpr std::size_t kNumIndexTypes = TypeListSize<IndexTypes>::value;
-inline constexpr std::size_t kNumDataTypes = TypeListSize<DataTypes>::value;
-
 template <typename I>
 inline constexpr int kIndexTypeIndex = TypeListIndex<I, IndexTypes>::value;
 
 template <typename T>
 inline constexpr int kDataTypeIndex = TypeListIndex<T, DataTypes>::value;
 
+// Derive the `ret_spec` char from the actual return type, which is either
+// void or an integer type for all sparsetools functions.
 template <typename R>
 constexpr char deduce_ret_spec() {
     static_assert(std::is_void_v<R> || std::is_same_v<R, ProbeI> ||
@@ -110,11 +118,16 @@ constexpr char deduce_ret_spec() {
     return std::is_void_v<R> ? 'v' : 'i';
 }
 
+// Each piece of the `arg_spec` string is either one or two chars, so
+// we allocate space for both and keep track of the length manually.
+// We can't use std::string here because these are resolved at compile time.
 struct SpecFrag {
     char chars[2];
     std::size_t len;
 };
 
+// Convert the actual argument type `Arg` into the associated `arg_spec`
+// fragment.
 template <typename Arg>
 constexpr SpecFrag deduce_arg_frag() {
     if constexpr (std::is_same_v<Arg, ProbeI>) {
@@ -146,11 +159,10 @@ constexpr SpecFrag deduce_arg_frag() {
     }
 }
 
-template <typename FnPtr>
-struct SignatureTraits;
-
+// Compile-time logic for converting actual return and argument types into
+// `ret_spec` and `arg_spec`.
 template <typename R, typename... Args>
-struct SignatureTraits<R (*)(Args...)> {
+struct SignatureTraits {
     static constexpr char ret_spec = deduce_ret_spec<R>();
     static constexpr std::size_t spec_len =
         (std::size_t{0} + ... + deduce_arg_frag<Args>().len);
@@ -172,7 +184,11 @@ struct SignatureTraits<R (*)(Args...)> {
 
     static constexpr std::array<char, spec_len + 1> arg_spec = make_arg_spec();
 };
+// Declaration only function, to enable function template argument deduction.
+template <typename R, typename... Args>
+SignatureTraits<R, Args...> signature_traits(R (&)(Args...));
 
+// Cast a generic `void*` argument into the actual `Arg` type.
 template <typename Arg>
 inline Arg extract_arg(void *p) {
     if constexpr (std::is_pointer_v<Arg>) {
@@ -184,6 +200,7 @@ inline Arg extract_arg(void *p) {
     }
 }
 
+// Calls `fn` after extracting all arguments from void pointers.
 template <typename R, typename... Args, std::size_t... Idx>
 inline PY_LONG_LONG call_with_void_args(
     R (*fn)(Args...), void **a, std::index_sequence<Idx...>) {
@@ -195,16 +212,19 @@ inline PY_LONG_LONG call_with_void_args(
     }
 }
 
+// Helper that provides the index sequence.
 template <typename R, typename... Args>
 inline PY_LONG_LONG dispatch_fn_ptr(R (*fn)(Args...), void **a) {
     return call_with_void_args(fn, a, std::index_sequence_for<Args...>{});
 }
 
+// Helper that unpacks the function pointer type.
 template <auto Fn>
 PY_LONG_LONG invoke_kernel(void **a) {
     return dispatch_fn_ptr(Fn, a);
 }
 
+// Creates a compile-time array of function pointers, one for each index type.
 template <template <typename> class Binder, typename... Is>
 constexpr std::array<SparsetoolsKernelFn, sizeof...(Is)> make_i_kernels_impl(
     TypeList<Is...>) {
@@ -216,18 +236,24 @@ constexpr auto make_i_kernels() {
     return make_i_kernels_impl<Binder>(IndexTypes{});
 }
 
+// Creates a compile-time array of function pointers for a given index type,
+// one for each value type.
 template <template <typename, typename> class Binder, typename I, typename... Ts>
 constexpr std::array<SparsetoolsKernelFn, sizeof...(Ts)> make_it_row(
     TypeList<Ts...>) {
     return {&invoke_kernel<Binder<I, Ts>::fn_ptr>...};
 }
 
+// Creates a compile-time flattened array of function pointers, one for
+// each pair of index and value types.
 template <template <typename, typename> class Binder, typename... Is>
 constexpr std::array<SparsetoolsKernelFn, kNumIndexTypes * kNumDataTypes>
 make_it_kernels_impl(TypeList<Is...>) {
+    // 2d array of function pointers.
     constexpr std::array<std::array<SparsetoolsKernelFn, kNumDataTypes>,
                          sizeof...(Is)>
         rows = {make_it_row<Binder, Is>(DataTypes{})...};
+    // Flatten to a 1d array.
     std::array<SparsetoolsKernelFn, kNumIndexTypes * kNumDataTypes> flat{};
     for (std::size_t i = 0; i < sizeof...(Is); ++i) {
         for (std::size_t t = 0; t < kNumDataTypes; ++t) {
@@ -244,11 +270,13 @@ constexpr auto make_it_kernels() {
 
 }  // namespace sparsetools_detail
 
+// Single-element array for a kernel not templated on I or T types.
 #define SPTOOLS_DECL_TABLE_0(fn)                                        \
   constexpr std::array<SparsetoolsKernelFn, 1> kKernels_##fn = {        \
       &::sparsetools_detail::invoke_kernel<&fn>,                        \
   };
 
+// Array of function pointers for a kernel templated on I types.
 #define SPTOOLS_DECL_TABLE_I(fn)                                        \
   template <typename I>                                                 \
   struct Binder_##fn {                                                  \
@@ -257,6 +285,7 @@ constexpr auto make_it_kernels() {
   constexpr auto kKernels_##fn =                                        \
       ::sparsetools_detail::make_i_kernels<Binder_##fn>();
 
+// Array of function pointers for a kernel templated on I and T types.
 #define SPTOOLS_DECL_TABLE_IT(fn)                                       \
   template <typename I, typename T>                                     \
   struct Binder_##fn {                                                  \
@@ -265,33 +294,36 @@ constexpr auto make_it_kernels() {
   constexpr auto kKernels_##fn =                                        \
       ::sparsetools_detail::make_it_kernels<Binder_##fn>();
 
+// Helpers for creating SparsetoolsRoutine instances.
 #define SPTOOLS_ENTRY_0(fn)                                             \
   {#fn,                                                                 \
-   ::sparsetools_detail::SignatureTraits<decltype(&fn)>::ret_spec,      \
+   decltype(::sparsetools_detail::signature_traits(fn))::ret_spec,      \
    SparsetoolsDispatchKind::kNone,                                      \
-   ::sparsetools_detail::SignatureTraits<decltype(&fn)>::arg_spec.data(), \
+   decltype(::sparsetools_detail::signature_traits(fn))::arg_spec.data(), \
    kKernels_##fn.data()},
 
 #define SPTOOLS_ENTRY_I(fn)                                             \
   {#fn,                                                                 \
-   ::sparsetools_detail::SignatureTraits<                               \
-       decltype(&fn<::sparsetools_detail::ProbeI>)>::ret_spec,          \
+   decltype(::sparsetools_detail::signature_traits(                     \
+       fn<::sparsetools_detail::ProbeI>))::ret_spec,                    \
    SparsetoolsDispatchKind::kIndex,                                     \
-   ::sparsetools_detail::SignatureTraits<                               \
-       decltype(&fn<::sparsetools_detail::ProbeI>)>::arg_spec.data(),   \
+   decltype(::sparsetools_detail::signature_traits(                     \
+       fn<::sparsetools_detail::ProbeI>))::arg_spec.data(),             \
    kKernels_##fn.data()},
 
 #define SPTOOLS_ENTRY_IT(fn)                                            \
   {#fn,                                                                 \
-   ::sparsetools_detail::SignatureTraits<                               \
-       decltype(&fn<::sparsetools_detail::ProbeI,                       \
-                    ::sparsetools_detail::ProbeT>)>::ret_spec,          \
+   decltype(::sparsetools_detail::signature_traits(                     \
+       fn<::sparsetools_detail::ProbeI,                                 \
+          ::sparsetools_detail::ProbeT>))::ret_spec,                    \
    SparsetoolsDispatchKind::kIndexData,                                 \
-   ::sparsetools_detail::SignatureTraits<                               \
-       decltype(&fn<::sparsetools_detail::ProbeI,                       \
-                    ::sparsetools_detail::ProbeT>)>::arg_spec.data(),   \
+   decltype(::sparsetools_detail::signature_traits(                     \
+       fn<::sparsetools_detail::ProbeI,                                 \
+          ::sparsetools_detail::ProbeT>))::arg_spec.data(),             \
    kKernels_##fn.data()},
 
+// Helper for defining the full array of SparsetoolsRoutine instances
+// for a compilation unit.
 #define SPTOOLS_DEFINE_UNIT(unit_name, ROUTINE_LIST)                    \
   namespace {                                                           \
   ROUTINE_LIST(SPTOOLS_DECL_TABLE_0, SPTOOLS_DECL_TABLE_I,              \

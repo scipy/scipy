@@ -363,7 +363,7 @@ call_routine(const SparsetoolsRoutine& routine, PyObject *args)
     }
 
     /*
-     * Invoke the kenel
+     * Invoke the kernel
      */
     should_release_gil = max_array_size > 100;
     if (should_release_gil) {
