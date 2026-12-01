@@ -80,8 +80,8 @@ def _boolrelextrema(data, comparator, axis=0, order=1, mode='clip'):
     for shift in range(1, order + 1):
         plus = xp_take(data, locs + shift, axis=axis, mode=mode, xp=xp)
         minus = xp_take(data, locs - shift, axis=axis, mode=mode, xp=xp)
-        results &= comparator(data, plus)
-        results &= comparator(data, minus)
+        results &= comparator(main, plus)
+        results &= comparator(main, minus)
         if not xp.any(results):
             return results
 
