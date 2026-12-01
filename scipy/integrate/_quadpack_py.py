@@ -54,7 +54,7 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8,
     a : float
         Lower limit of integration (use ``-math.inf`` for -infinity).
     b : float
-        Upper limit of integration (use ``nath.inf`` for +infinity).
+        Upper limit of integration (use ``math.inf`` for +infinity).
     args : tuple, optional
         Extra arguments to pass to `func`.
     full_output : int, optional

@@ -36,7 +36,7 @@ def assert_dict_equal(dct, expected_dct, scalar_keys=None):
         if key in scalar_keys:
             assert dct[key] == expected_dct[key]
         elif isinstance(dct[key], dict):
-            return assert_dict_equal(dct[key], expected_dct[key], scalar_keys)
+            assert_dict_equal(dct[key], expected_dct[key], scalar_keys)
         else:
             xp_assert_equal(dct[key], expected_dct[key])
 
