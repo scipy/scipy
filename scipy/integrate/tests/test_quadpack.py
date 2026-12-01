@@ -2,14 +2,15 @@ import sys
 import math
 import numpy as np
 from numpy import sqrt, cos, sin, arctan, exp, log, pi
-from numpy.testing import (assert_,
-        assert_allclose, assert_array_less, assert_almost_equal, assert_equal)
 import pytest
 
 from scipy.integrate import quad, dblquad, tplquad, nquad
 from scipy.special import erf, erfc
 from scipy._lib._ccallback import LowLevelCallable
-from scipy._lib._array_api import make_xp_test_case
+from scipy._lib._array_api import (
+    make_xp_test_case, xp_assert_close, xp_assert_equal, xp_assert_less,
+    assert_almost_equal
+)
 from scipy._lib._testutils import IS_WASM
 
 import ctypes
@@ -21,9 +22,24 @@ import scipy.integrate._test_multivariate as clib_test
 
 def assert_quad(value_and_err, tabled_value, error_tolerance=1.5e-8):
     value, err = value_and_err
-    assert_allclose(value, tabled_value, atol=err, rtol=0)
+    xp_assert_close(
+        value, tabled_value, atol=err, rtol=0, check_0d=False, check_dtype=False
+    )
     if error_tolerance is not None:
-        assert_array_less(err, error_tolerance)
+        xp_assert_less(err, error_tolerance, check_dtype=False)
+
+
+def assert_dict_equal(dct, expected_dct, scalar_keys=None):
+    if scalar_keys is None:
+        scalar_keys = []
+    assert dct.keys() == expected_dct.keys()
+    for key in dct:
+        if key in scalar_keys:
+            assert dct[key] == expected_dct[key]
+        elif isinstance(dct[key], dict):
+            return assert_dict_equal(dct[key], expected_dct[key], scalar_keys)
+        else:
+            xp_assert_equal(dct[key], expected_dct[key])
 
 
 def get_clib_test_routine(name, restype, *argtypes):
@@ -100,12 +116,12 @@ class TestCtypesQuad:
             if func in legacy_only_sigs:
                 pytest.raises(ValueError, quad, callback, 0, pi)
             else:
-                assert_allclose(quad(callback, 0, pi)[0], 2.0)
+                xp_assert_close(quad(callback, 0, pi)[0], 2.0)
 
         # Plain ctypes items work only for legacy signatures
         for j, func in enumerate(legacy_sigs):
             if func in legacy_sigs:
-                assert_allclose(quad(func, 0, pi)[0], 2.0)
+                xp_assert_close(quad(func, 0, pi)[0], 2.0)
             else:
                 pytest.raises(ValueError, quad, func, 0, pi)
 
@@ -244,7 +260,7 @@ class TestQuad:
 
         val_1, err_1 = quad(f, 0, np.inf, args=(2, 3))
         val_2, err_2 = quad(f, np.inf, 0, args=(2, 3))
-        assert_allclose(val_1, -val_2, atol=max(err_1, err_2))
+        xp_assert_close(val_1, -val_2, atol=max(err_1, err_2))
 
     def test_b_less_than_a_2(self):
         def f(x, s):
@@ -252,7 +268,7 @@ class TestQuad:
 
         val_1, err_1 = quad(f, -np.inf, np.inf, args=(2,))
         val_2, err_2 = quad(f, np.inf, -np.inf, args=(2,))
-        assert_allclose(val_1, -val_2, atol=max(err_1, err_2))
+        xp_assert_close(val_1, -val_2, atol=max(err_1, err_2))
 
     def test_b_less_than_a_3(self):
         def f(x):
@@ -260,7 +276,7 @@ class TestQuad:
 
         val_1, err_1 = quad(f, 0, 1, weight='alg', wvar=(0, 0))
         val_2, err_2 = quad(f, 1, 0, weight='alg', wvar=(0, 0))
-        assert_allclose(val_1, -val_2, atol=max(err_1, err_2))
+        xp_assert_close(val_1, -val_2, atol=max(err_1, err_2))
 
     def test_b_less_than_a_full_output(self):
         def f(x):
@@ -269,7 +285,7 @@ class TestQuad:
         res_1 = quad(f, 0, 1, weight='alg', wvar=(0, 0), full_output=True)
         res_2 = quad(f, 1, 0, weight='alg', wvar=(0, 0), full_output=True)
         err = max(res_1[1], res_2[1])
-        assert_allclose(res_1[0], -res_2[0], atol=err)
+        xp_assert_close(res_1[0], -res_2[0], atol=err)
 
     @pytest.mark.parametrize("complex_func", [True, False])
     def test_b_equals_a(self, complex_func):
@@ -289,10 +305,11 @@ class TestQuad:
                                    complex_func=complex_func)
         assert (zero, err) == (0., 0.)
         if complex_func:
-            assert_equal(infodict, {"real": expected_infodict,
+            assert_dict_equal(infodict, {"real": expected_infodict,
                                     "imag": expected_infodict})
         else:
-            assert_equal(infodict, expected_infodict)
+            assert_dict_equal(infodict, expected_infodict, scalar_keys=['neval', 'last'])
+
 
     def test_complex(self):
         def tfunc(x):
@@ -316,8 +333,8 @@ class TestQuad:
                      complex_func=False,
                      **kwargs)
 
-        np.testing.assert_equal(res_c[0], res_r[0] + 1j*res_i[0])
-        np.testing.assert_equal(res_c[1], res_r[1] + 1j*res_i[1])
+        xp_assert_equal(res_c[0], res_r[0] + 1j*res_i[0])
+        xp_assert_equal(res_c[1], res_r[1] + 1j*res_i[1])
 
         assert len(res_c[2]['real']) == len(res_r[2:]) == 3
         assert res_c[2]['real'][2] == res_r[4]
@@ -625,7 +642,7 @@ class TestNQuad:
         res = nquad(func1, [[0, 1], [-1, 1], [.13, .8], [-.15, 1]],
                     opts=[opts_basic, {}, {}, {}], full_output=True)
         assert_quad(res[:-1], 1.5267454070738635)
-        assert_(res[-1]['neval'] > 0 and res[-1]['neval'] < 4e5)
+        assert res[-1]['neval'] > 0 and res[-1]['neval'] < 4e5
 
     @pytest.mark.fail_slow(5)
     def test_variable_limits(self):
