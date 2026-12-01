@@ -32,7 +32,7 @@ class FortranFormattingError(TypeError, OSError):
     pass
 
 
-xp_capabilities(out_of_scope=True)
+@xp_capabilities(out_of_scope=True)
 class FortranFile:
     """
     A file object for unformatted sequential files from Fortran code.

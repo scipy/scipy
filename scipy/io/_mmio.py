@@ -19,7 +19,6 @@ from numpy import (asarray, real, imag, conj, zeros, ndarray, concatenate,
 
 from scipy.sparse import coo_array, issparse, coo_matrix
 from scipy._lib.deprecation import _NoValue
-from scipy._lib._array_api import xp_capabilities
 
 __all__ = ['mminfo', 'mmread', 'mmwrite', 'MMFile']
 
@@ -31,7 +30,6 @@ def asstr(s):
     return str(s)
 
 
-@xp_capabilities(out_of_scope=True)
 def mminfo(source):
     """
     Return size and storage parameters from Matrix Market file-like 'source'.
@@ -85,7 +83,6 @@ def mminfo(source):
 # -----------------------------------------------------------------------------
 
 
-@xp_capabilities(out_of_scope=True)
 def mmread(source, *, spmatrix=_NoValue):
     """
     Reads the contents of a Matrix Market file-like 'source' into a matrix.
@@ -149,7 +146,6 @@ def mmread(source, *, spmatrix=_NoValue):
 # -----------------------------------------------------------------------------
 
 
-@xp_capabilities(out_of_scope=True)
 def mmwrite(target, a, comment='', field=None, precision=None, symmetry=None):
     r"""
     Writes the sparse or dense array `a` to Matrix Market file-like `target`.
