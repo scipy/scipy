@@ -2495,7 +2495,61 @@ class TestJensenShannon:
             jensenshannon(p, q)
 
 
+@make_xp_test_case(yule)
 class TestYule:
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 2.0),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 2.0),  # mtica example 2
+    ])
+    def test_yule(self, xp, x, y, expected, dtype):
+        dtype = getattr(xp, dtype)
+        x = xp.asarray(x, dtype=dtype)
+        y = xp.asarray(y, dtype=dtype)
+        dtype = xp_result_type(x, force_floating=True, xp=xp)
+        xp_assert_close(yule(x, y), xp.asarray(expected, dtype=dtype))
+
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 2.0),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 2.0),  # mtica example 2
+    ])
+    def test_yule_array_like(self, x, y, expected):
+        xp_assert_close(yule(x, y), np.asarray(expected))
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    def test_weight_invariance(self, xp, dtype):
+        rng = np.random.default_rng(42)
+        x = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        y = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        xp_assert_ones_weight(yule, x, y)
+        xp_assert_scaling_weight(yule, x, y)
+        xp_assert_zero_weight(yule, x, y)
+        xp_assert_duplication_weight(yule, x, y)
+        xp_assert_split_weight(yule, x, y)
+
+    def test_non_01_input(self, xp):
+        x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
+        xp_assert_close(yule(x, y), xp.asarray(0.0))
+
+    def test_nan_propagates(self, xp):
+        u, v = xp.asarray([xp.nan, 1.0, 0.0]), xp.asarray([1.0, 1.0, 0.0])
+        xp_assert_equal(yule(u, v), xp.asarray(xp.nan))
+        xp_assert_equal(yule(v, u), xp.asarray(xp.nan))
+        # Weights also propagate NaNs
+        u = xp.asarray([1.0, 1.0, 0.0])
+        w = xp.asarray([xp.nan, 1.0, 1.0])
+        xp_assert_equal(yule(u, u, w=w), xp.asarray(xp.nan))
+
+    def test_complex_raises(self, xp):
+        x = xp.asarray([1, 0, 1], dtype=xp.complex128)
+        y = xp.asarray([1, 1, 0])
+        with pytest.raises(TypeError, match="must be real"):
+            yule(x, y)
+        with pytest.raises(TypeError, match="must be real"):
+            yule(y, x)
+        with pytest.raises(TypeError, match="must be real"):
+            yule(y, y, w=x)
+
     def test_pdist_yule_mtica1(self):
         m = wyule(np.array([1, 0, 1, 1, 0]),
                   np.array([1, 1, 0, 1, 1]))
@@ -2831,7 +2885,6 @@ class TestChebyshev:
         make_xp_pytest_param(canberra, None),
         # jensenshannon takes no w vector. Tested in TestJensenShannon
         make_xp_pytest_param(braycurtis, None),
-        (yule, None),
         (dice, None),
         (rogerstanimoto, None),
     ],
@@ -2872,6 +2925,7 @@ def test_distance_nd(func, p, weights, u_shape, v_shape, w_shape):
     make_xp_pytest_param(jaccard),
     make_xp_pytest_param(russellrao),
     make_xp_pytest_param(sokalsneath),
+    make_xp_pytest_param(yule),
 ])
 @pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
 @pytest.mark.parametrize("weights", [True, False])
