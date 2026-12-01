@@ -8,11 +8,11 @@ platforms = [
   "osx-arm64",
   "win-64",
   "linux-aarch64",
-  { platform = "linux-64", cuda = "12.9" },
-  { platform = "linux-64", cuda = "13.0" },
+  { subdir = "linux-64", cuda = "12.9" },
+  { subdir = "linux-64", cuda = "13.0" },
 ]
 preview = ["pixi-build"]
-requires-pixi = ">=0.83.0"
+requires-pixi = ">=0.85.0"
 
 [workspace.build-variants]
 c_compiler = ["clang"]
@@ -532,7 +532,6 @@ description = "Launch JupyterLab with the local SciPy build"
 asv = "==0.6.6"
 asv_runner = ">=0.3.1"
 cffi = "*"
-pyfftw = "*"
 pytest = ">=9.0.3"
 psutil = "*"
 # peak_finding calls scipy.datasets.electrocardiogram() in setup(), so a missing

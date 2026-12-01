@@ -516,6 +516,7 @@ class AAA(_BarycentricRational):
                             ill_conditioned = True
                 if ill_conditioned:
                     col_norm = np.linalg.norm(A[mask, : m + 1], axis=0)
+                    col_norm[col_norm == 0] = 1
                     _, s, V = scipy.linalg.svd(
                         A[mask, : m + 1]/col_norm, full_matrices=False,
                         check_finite=False,

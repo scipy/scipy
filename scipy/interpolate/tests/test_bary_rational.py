@@ -102,6 +102,12 @@ class TestAAA:
             r=AAA(UNIT_INTERVAL,f,max_terms=4)
         assert_equal(r.support_values.shape[0], np.argmin(r.errors)+1)
 
+    def test_constant_function(self):
+        z = np.linspace(1, 5, 5)
+        f = np.array([0, 0, 0, 0, 1])
+        r = AAA(z, f)
+        assert_equal(np.sort(r.support_points), z)
+        assert_equal(np.sort(r.support_values), f)
 
     # The following tests are based on:
     # https://github.com/chebfun/chebfun/blob/master/tests/chebfun/test_aaa.m
