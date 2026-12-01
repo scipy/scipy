@@ -75,6 +75,12 @@ your system.
         advantage that new dependencies or updates to required versions are
         handled by the package managers.
 
+      .. tab-item:: SLES/openSUSE Linux
+
+        To install SciPy build requirements, you can do::
+
+          sudo zypper install gcc gcc-c++ openblas-devel lapack-devel pkg-config python3-pip python3-devel
+
       .. tab-item:: Arch
 
         To install SciPy build requirements, you can do::
