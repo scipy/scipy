@@ -254,8 +254,6 @@ struct DirectScales {
     }
 };
 
-constexpr std::size_t max_selected_rectangles = 5000;
-
 class LevelIndex {
 public:
     LevelIndex(const RectangleStore& rectangles, bool locally_biased)
@@ -511,7 +509,8 @@ py::dict minimize(
     double f_min_rtol,
     double vol_tol,
     double len_tol,
-    py::object callback)
+    py::object callback,
+    int maxdiv)
 {
     if (!PyCallable_Check(func.ptr())) {
         throw py::type_error("func must be callable");
@@ -541,6 +540,9 @@ py::dict minimize(
     }
     if (maxfun < 1 || maxiter < 1) {
         throw py::value_error("maxfun and maxiter must be positive");
+    }
+    if (maxdiv < 1) {
+        throw py::value_error("maxdiv must be positive");
     }
     if (eps < 0 || !std::isfinite(eps)
         || f_min_rtol < 0 || f_min_rtol > 1
@@ -623,7 +625,7 @@ py::dict minimize(
     Termination status = Termination::iteration_limit;
     for (nit = 2; nit < maxiter; ++nit) {
         const auto& selected = levels.select(eps, scales);
-        if (selected.size() > max_selected_rectangles) {
+        if (selected.size() > static_cast<std::size_t>(maxdiv)) {
             status = Termination::division_limit;
             break;
         }
@@ -729,6 +731,12 @@ PYBIND11_MODULE(_direct_new, module) {
         py::arg("locally_biased") = true, py::arg("f_min") = -INFINITY,
         py::arg("f_min_rtol") = 1e-4, py::arg("vol_tol") = 1e-16,
         py::arg("len_tol") = 1e-6, py::arg("callback") = py::none(),
-        "Experimental C++ DIRECT implementation."
+        py::arg("maxdiv") = 5000,
+        "Experimental C++ DIRECT implementation.\n\n"
+        "maxdiv is the maximum number of rectangles selected for division per\n"
+        "iteration (positive integer, default 5000). Exceeding it returns\n"
+        "status -6 before any rectangles in that iteration are divided.\n"
+        "Increasing maxdiv can increase runtime and memory usage. Storage\n"
+        "grows dynamically without an artificial memory cap."
     );
 }

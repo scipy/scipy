@@ -77,6 +77,35 @@ def _shgo_table(x):
 
 class TestDIRECTNew:
 
+    @pytest.mark.parametrize(
+        "maxdiv,maxiter,expected_nfev,expected_status",
+        [
+            (2, 3, 3, -6),
+            (3, 3, 9, 2),
+            (None, 10, 6561, -6),
+            (5000, 10, 6561, -6),
+            (6561, 10, 19683, 2),
+        ],
+    )
+    def test_maxdiv(self, maxdiv, maxiter, expected_nfev, expected_status):
+        options = {} if maxdiv is None else {"maxdiv": maxdiv}
+        result = _direct_new.minimize(
+            lambda x: 0., np.array([0.]), np.array([1.]),
+            maxfun=100000, maxiter=maxiter, locally_biased=False,
+            vol_tol=0., len_tol=0., **options,
+        )
+
+        assert result["status"] == expected_status
+        assert result["nfev"] == expected_nfev
+        assert not result["success"]
+
+    @pytest.mark.parametrize("maxdiv", [0, -1])
+    def test_maxdiv_nonpositive(self, maxdiv):
+        with pytest.raises(ValueError, match="maxdiv must be positive"):
+            _direct_new.minimize(
+                lambda x: 0., np.array([0.]), np.array([1.]), maxdiv=maxdiv,
+            )
+
     @pytest.mark.parametrize("target,maxiter", [(0.2, 1), (0.28, 8)])
     @pytest.mark.parametrize("locally_biased", [True, False])
     def test_returns_best_sampled_point(self, target, maxiter, locally_biased):
