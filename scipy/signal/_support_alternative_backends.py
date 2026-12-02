@@ -93,7 +93,6 @@ untested = {
     "find_peaks",
     "find_peaks_cwt",
     "freqresp",
-    "iirdesign", # There's no reason this shouldn't work. It just needs tests.
     "istft",
     "lombscargle",
     "lsim",
@@ -264,6 +263,8 @@ capabilities_overrides = {
     "invres": xp_capabilities(np_only=True, exceptions=["cupy"]),
     "invresz": xp_capabilities(np_only=True, exceptions=["cupy"]),
     "iirfilter": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
+                                 jax_jit=False, allow_dask_compute=True),
+    "iirdesign": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
     "kaiser_atten": xp_capabilities(
         out_of_scope=True, reason="scalars in, scalars out"
