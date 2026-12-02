@@ -46,8 +46,8 @@
 # Brainlessly translated to Python from the Matlab code:
 # https://fr.mathworks.com/matlabcentral/fileexchange/27097-getlebedevsphere
 
+from math import pi, sqrt
 import numpy as np
-from numpy import pi, zeros, sqrt
 
 from scipy._lib._array_api import xp_capabilities
 
@@ -55,7 +55,7 @@ from scipy._lib._array_api import xp_capabilities
 __all__ = ['lebedev_rule']
 
 
-def get_lebedev_sphere(degree):
+def get_lebedev_sphere(degree, xp, device):
     # getLebedevSphere
     # @author Rob Parrish, The Sherrill Group, CCMST Georgia Tech
     # @email robparrish@gmail.com
@@ -115,10 +115,10 @@ def get_lebedev_sphere(degree):
 
     leb_tmp = Leb()
 
-    leb_tmp.x = zeros(degree)
-    leb_tmp.y = zeros(degree)
-    leb_tmp.z = zeros(degree)
-    leb_tmp.w = zeros(degree)
+    leb_tmp.x = xp.zeros(degree, device=device)
+    leb_tmp.y = xp.zeros(degree, device=device)
+    leb_tmp.z = xp.zeros(degree, device=device)
+    leb_tmp.w = xp.zeros(degree, device=device)
 
     start = 0
     a = 0.0
@@ -5377,8 +5377,8 @@ def get_lebedev_recurrence_points(type_, start, a, b, v, leb):
     return leb, start
 
 
-@xp_capabilities(np_only=True)
-def lebedev_rule(n):
+@xp_capabilities(skip_backends=[("jax.numpy", "immutable arrays")],)
+def lebedev_rule(n, *, xp=None, device=None):
     r"""Lebedev quadrature.
 
     Compute the sample points and weights for Lebedev quadrature [1]_
@@ -5388,6 +5388,14 @@ def lebedev_rule(n):
     ----------
     n : int
         Quadrature order. See Notes for supported values.
+    xp : array_namespace, optional
+        Optional array namespace.
+        Should be compatible with the array API standard, or supported by
+        array-api-compat.
+        Default: ``numpy``
+    device : any
+        optional device specification for output. Should match one of the
+        supported device specification in ``xp``.
 
     Returns
     -------
@@ -5454,6 +5462,9 @@ def lebedev_rule(n):
     >>> plt.show()
 
     """
+    if xp is None:
+        xp = np
+
     degree = [6, 14, 26, 38, 50, 74, 86, 110, 146, 170, 194, 230, 266, 302, 350,
               434, 590, 770, 974, 1202, 1454, 1730, 2030, 2354, 2702, 3074, 3470,
               3890, 4334, 4802, 5294, 5810]
@@ -5466,8 +5477,8 @@ def lebedev_rule(n):
         raise NotImplementedError(message)
 
     degree = order_degree_map[n]
-    res = get_lebedev_sphere(degree)
-    x = np.stack((res.x, res.y, res.z))
+    res = get_lebedev_sphere(degree, xp, device)
+    x = xp.stack((res.x, res.y, res.z))
     w = res.w
 
     return x, w
