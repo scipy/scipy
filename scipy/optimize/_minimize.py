@@ -14,6 +14,7 @@ import copy
 from warnings import warn
 
 import numpy as np
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import wrapped_inspect_signature
 
 # unconstrained minimization
@@ -829,6 +830,7 @@ def minimize(fun, x0, args=(), method=None, jac=None, hess=None,
     return res
 
 
+@xp_capabilities(out_of_scope=True)
 def minimize_scalar(fun, bracket=None, bounds=None, args=(),
                     method=None, tol=None, options=None):
     """Local minimization of scalar function of one variable.

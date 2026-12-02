@@ -2935,6 +2935,7 @@ def _minimize_scalar_golden(func, brack=None, args=(),
                           success=success, message=message)
 
 
+@xp_capabilities(out_of_scope=True)
 def bracket(func, xa=0.0, xb=1.0, args=(), grow_limit=110.0, maxiter=1000):
     """
     Bracket the minimum of a function.
