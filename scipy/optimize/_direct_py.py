@@ -6,8 +6,9 @@ import numpy as np
 from scipy.optimize._optimize import OptimizeResult
 from ._constraints import old_bound_to_new, Bounds
 from ._direct import direct as _direct  # pyrefly: ignore[missing-module-attribute]
+from ._direct_new import minimize as _direct_new
 
-__all__ = ['direct']
+__all__ = ['direct', 'direct_new']
 
 ERROR_MESSAGES = (
     "Number of function evaluations done is larger than maxfun={}",
@@ -31,6 +32,46 @@ SUCCESS_MESSAGES = (
     ("The side length measure of the hyperrectangle containing the lowest "
      "function value found is below len_tol={}"),
 )
+
+
+def _validate_direct_inputs(
+    bounds, maxfun, maxiter, locally_biased, f_min_rtol, vol_tol, len_tol,
+):
+    if not isinstance(bounds, Bounds):
+        if isinstance(bounds, (list, tuple)):
+            lb, ub = old_bound_to_new(bounds)
+            bounds = Bounds(lb, ub)
+        else:
+            raise ValueError("bounds must be a sequence or instance of Bounds class")
+
+    lb = np.ascontiguousarray(bounds.lb, dtype=np.float64)
+    ub = np.ascontiguousarray(bounds.ub, dtype=np.float64)
+    if not np.all(lb < ub):
+        raise ValueError('Bounds are not consistent min < max')
+    if np.any(np.isinf(lb)) or np.any(np.isinf(ub)):
+        raise ValueError("Bounds must not be inf.")
+
+    if vol_tol < 0 or vol_tol > 1:
+        raise ValueError("vol_tol must be between 0 and 1.")
+    if len_tol < 0 or len_tol > 1:
+        raise ValueError("len_tol must be between 0 and 1.")
+    if f_min_rtol < 0 or f_min_rtol > 1:
+        raise ValueError("f_min_rtol must be between 0 and 1.")
+
+    if maxfun is None:
+        maxfun = 1000 * lb.shape[0]
+    if not isinstance(maxfun, int):
+        raise ValueError("maxfun must be of type int.")
+    if maxfun < 0:
+        raise ValueError("maxfun must be > 0.")
+    if not isinstance(maxiter, int):
+        raise ValueError("maxiter must be of type int.")
+    if maxiter < 0:
+        raise ValueError("maxiter must be > 0.")
+    if not isinstance(locally_biased, bool):
+        raise ValueError("locally_biased must be True or False.")
+
+    return lb, ub, maxfun
 
 
 def direct(
@@ -128,6 +169,10 @@ def direct(
         ``message`` which describes the cause of the termination. See
         `OptimizeResult` for a description of other attributes.
 
+    See Also
+    --------
+    direct_new : Memory-efficient C++ implementation of DIRECT.
+
     Notes
     -----
     DIviding RECTangles (DIRECT) is a deterministic global
@@ -199,50 +244,9 @@ def direct(
     array([-2.9044353, -2.9044353]), -78.33230330754142, 173
 
     """
-    # convert bounds to new Bounds class if necessary
-    if not isinstance(bounds, Bounds):
-        if isinstance(bounds, list) or isinstance(bounds, tuple):
-            lb, ub = old_bound_to_new(bounds)
-            bounds = Bounds(lb, ub)
-        else:
-            message = ("bounds must be a sequence or "
-                       "instance of Bounds class")
-            raise ValueError(message)
-
-    lb = np.ascontiguousarray(bounds.lb, dtype=np.float64)
-    ub = np.ascontiguousarray(bounds.ub, dtype=np.float64)
-
-    # validate bounds
-    # check that lower bounds are smaller than upper bounds
-    if not np.all(lb < ub):
-        raise ValueError('Bounds are not consistent min < max')
-    # check for infs
-    if (np.any(np.isinf(lb)) or np.any(np.isinf(ub))):
-        raise ValueError("Bounds must not be inf.")
-
-    # validate tolerances
-    if (vol_tol < 0 or vol_tol > 1):
-        raise ValueError("vol_tol must be between 0 and 1.")
-    if (len_tol < 0 or len_tol > 1):
-        raise ValueError("len_tol must be between 0 and 1.")
-    if (f_min_rtol < 0 or f_min_rtol > 1):
-        raise ValueError("f_min_rtol must be between 0 and 1.")
-
-    # validate maxfun and maxiter
-    if maxfun is None:
-        maxfun = 1000 * lb.shape[0]
-    if not isinstance(maxfun, int):
-        raise ValueError("maxfun must be of type int.")
-    if maxfun < 0:
-        raise ValueError("maxfun must be > 0.")
-    if not isinstance(maxiter, int):
-        raise ValueError("maxiter must be of type int.")
-    if maxiter < 0:
-        raise ValueError("maxiter must be > 0.")
-
-    # validate boolean parameters
-    if not isinstance(locally_biased, bool):
-        raise ValueError("locally_biased must be True or False.")
+    lb, ub, maxfun = _validate_direct_inputs(
+        bounds, maxfun, maxiter, locally_biased, f_min_rtol, vol_tol, len_tol,
+    )
 
     def _func_wrap(x, args=None):
         x = np.asarray(x)
@@ -278,3 +282,118 @@ def direct(
     return OptimizeResult(x=np.asarray(x), fun=fun, status=ret_code,
                           success=ret_code > 2, message=message,
                           nfev=nfev, nit=nit)
+
+
+def direct_new(
+    func: Callable[..., float],
+    bounds: Iterable | Bounds,
+    *,
+    args: tuple = (),
+    eps: float = 1e-4,
+    maxfun: int | None = None,
+    maxiter: int = 1000,
+    locally_biased: bool = True,
+    f_min: float = -np.inf,
+    f_min_rtol: float = 1e-4,
+    vol_tol: float = 1e-16,
+    len_tol: float = 1e-6,
+    callback: Callable[[np.ndarray], object] | None = None,
+    maxdiv: int = 5000,
+) -> OptimizeResult:
+    """Find the global minimum using the C++ DIRECT implementation.
+
+    Parameters
+    ----------
+    func : callable
+        Objective function, ``func(x, *args) -> float``, where ``x`` is a
+        one-dimensional array and ``args`` contains fixed parameters.
+    bounds : sequence or `Bounds`
+        Finite bounds specified as ``(min, max)`` pairs for each variable
+        or as an instance of `Bounds`. Each lower bound must be strictly
+        smaller than its upper bound.
+    args : tuple, optional
+        Additional fixed parameters passed to the objective function.
+    eps : float, optional
+        Minimal required improvement used to select potentially optimal
+        hyperrectangles. Smaller values make the search more local.
+        Default is 1e-4.
+    maxfun : int or None, optional
+        Approximate upper bound on objective evaluations. If `None`,
+        use ``1000 * N``, where ``N`` is the number of variables. The
+        budget is checked after completing an iteration and may be exceeded.
+    maxiter : int, optional
+        Maximum number of iterations. Must be positive. Default is 1000.
+    locally_biased : bool, optional
+        Use the locally biased DIRECT_L variant if `True` (default),
+        or the original DIRECT algorithm if `False`.
+    f_min : float, optional
+        Known global minimum objective value. Default is ``-np.inf``,
+        which disables this stopping criterion.
+    f_min_rtol : float, optional
+        Relative tolerance for reaching `f_min`. Must lie between 0 and 1.
+        When `f_min` is zero, this is an absolute tolerance. Default is 1e-4.
+    vol_tol : float, optional
+        Stop when the normalized volume of the hyperrectangle containing
+        the best point is at most this tolerance. Must lie between 0 and 1.
+        Default is 1e-16.
+    len_tol : float, optional
+        Stop when the side-length measure of the hyperrectangle containing
+        the best point is at most this tolerance. The measure is its
+        normalized maximal side length for ``locally_biased=True``, or
+        half its normalized diagonal otherwise. Must lie between 0 and 1.
+        Default is 1e-6.
+    callback : callable, optional
+        Called as ``callback(xk)`` after each iteration that does not
+        terminate the optimization. For compatibility with `direct`, ``xk``
+        is the last evaluated point, not necessarily the best point.
+    maxdiv : int, optional
+        Maximum number of hyperrectangles selected for division in one
+        iteration. Must be positive. Default is 5000. If the selection
+        exceeds this limit, stop with status -6 before dividing any of
+        those rectangles. Increasing this limit can increase runtime and
+        memory usage.
+
+    Returns
+    -------
+    res : OptimizeResult
+        Optimization result with the best sampled point ``x``, its objective
+        value ``fun``, evaluation count ``nfev``, iteration count ``nit``,
+        termination code ``status``, boolean ``success``, and termination
+        ``message``. Reaching an evaluation, iteration, or division limit
+        reports ``success=False``.
+
+    See Also
+    --------
+    direct : Original C implementation of DIRECT.
+
+    Notes
+    -----
+    This implementation follows the selection and stopping behavior of
+    `direct`, using compact, dynamically growing storage. Unlike `direct`,
+    it has no artificial memory cap. The default division limit preserves
+    the original limit of 5000 selected rectangles per iteration.
+
+    Objective functions and callbacks receive independent, writable arrays
+    that they may retain or modify without changing the solver's state.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from scipy.optimize import direct_new
+    >>> result = direct_new(lambda x: np.dot(x, x), [(-1., 1.)] * 2)
+    >>> result.x
+    array([0., 0.])
+    >>> result.fun
+    0.0
+    """
+    lb, ub, maxfun = _validate_direct_inputs(
+        bounds, maxfun, maxiter, locally_biased, f_min_rtol, vol_tol, len_tol,
+    )
+    if not isinstance(maxdiv, int):
+        raise ValueError("maxdiv must be of type int.")
+
+    return OptimizeResult(**_direct_new(
+        func, lb, ub, args=args, eps=eps, maxfun=maxfun, maxiter=maxiter,
+        locally_biased=locally_biased, f_min=f_min, f_min_rtol=f_min_rtol,
+        vol_tol=vol_tol, len_tol=len_tol, callback=callback, maxdiv=maxdiv,
+    ))

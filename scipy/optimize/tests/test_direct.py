@@ -6,26 +6,14 @@ from numpy.testing import (assert_allclose,
                            assert_array_less)
 import pytest
 import numpy as np
-from scipy.optimize import direct, Bounds, rosen
-from scipy.optimize import _direct_new
-from scipy.optimize._optimize import OptimizeResult
+from scipy.optimize import direct, direct_new, Bounds, OptimizeResult, rosen
 import threading
 
 
 def _run_direct(solver, fun, bounds, **kwargs):
-    if solver == "direct":
-        return direct(fun, bounds, **kwargs)
-
-    if isinstance(bounds, Bounds):
-        lower = np.asarray(bounds.lb)
-        upper = np.asarray(bounds.ub)
-    else:
-        bounds = np.asarray(bounds)
-        lower, upper = bounds[:, 0], bounds[:, 1]
-
-    kwargs.setdefault("maxfun", 1000 * lower.size)
-    result = _direct_new.minimize(fun, lower, upper, **kwargs)
-    return OptimizeResult(**result)
+    return {"direct": direct, "direct_new": direct_new}[solver](
+        fun, bounds, **kwargs,
+    )
 
 
 def _capture_direct_trace(solver, fun, bounds, *, locally_biased, **options):
@@ -77,6 +65,25 @@ def _shgo_table(x):
 
 class TestDIRECTNew:
 
+    def test_public_result_and_default_maxfun(self):
+        bounds = [(-2., 3.)] * 2
+
+        def fun(x):
+            return float((x[0] - 0.2)**2 + (x[1] + 0.3)**2)
+
+        result = direct_new(fun, bounds, vol_tol=0., len_tol=0.)
+        expected = direct_new(
+            fun, bounds, maxfun=2000, vol_tol=0., len_tol=0.,
+        )
+
+        assert isinstance(result, OptimizeResult)
+        assert_array_equal(result.x.view(np.uint64), expected.x.view(np.uint64))
+        assert (result.fun, result.status, result.success, result.message,
+                result.nfev, result.nit) == (
+            expected.fun, expected.status, expected.success, expected.message,
+            expected.nfev, expected.nit,
+        )
+
     @pytest.mark.parametrize(
         "maxdiv,maxiter,expected_nfev,expected_status",
         [
@@ -89,22 +96,27 @@ class TestDIRECTNew:
     )
     def test_maxdiv(self, maxdiv, maxiter, expected_nfev, expected_status):
         options = {} if maxdiv is None else {"maxdiv": maxdiv}
-        result = _direct_new.minimize(
-            lambda x: 0., np.array([0.]), np.array([1.]),
+        result = direct_new(
+            lambda x: 0., [(0., 1.)],
             maxfun=100000, maxiter=maxiter, locally_biased=False,
             vol_tol=0., len_tol=0., **options,
         )
 
-        assert result["status"] == expected_status
-        assert result["nfev"] == expected_nfev
-        assert not result["success"]
+        assert result.status == expected_status
+        assert result.nfev == expected_nfev
+        assert not result.success
 
     @pytest.mark.parametrize("maxdiv", [0, -1])
     def test_maxdiv_nonpositive(self, maxdiv):
         with pytest.raises(ValueError, match="maxdiv must be positive"):
-            _direct_new.minimize(
-                lambda x: 0., np.array([0.]), np.array([1.]), maxdiv=maxdiv,
+            direct_new(
+                lambda x: 0., [(0., 1.)], maxdiv=maxdiv,
             )
+
+    @pytest.mark.parametrize("maxdiv", [1.5, "string", (1, 2)])
+    def test_maxdiv_wrong_type(self, maxdiv):
+        with pytest.raises(ValueError, match="maxdiv must be of type int"):
+            direct_new(lambda x: 0., [(0., 1.)], maxdiv=maxdiv)
 
     @pytest.mark.parametrize("target,maxiter", [(0.2, 1), (0.28, 8)])
     @pytest.mark.parametrize("locally_biased", [True, False])
@@ -116,17 +128,17 @@ class TestDIRECTNew:
             samples.append((x.copy(), value))
             return value
 
-        result = _direct_new.minimize(
-            fun, np.array([0.1]), np.array([0.3]),
+        result = direct_new(
+            fun, [(0.1, 0.3)],
             maxfun=1000, maxiter=maxiter, vol_tol=0., len_tol=0.,
             locally_biased=locally_biased,
         )
 
         best_x, best_fun = min(samples, key=lambda sample: sample[1])
-        assert_array_equal(result["x"].view(np.uint64), best_x.view(np.uint64))
-        assert result["fun"] == best_fun
-        assert result["fun"] == float((result["x"][0] - target)**2)
-        assert result["nfev"] == len(samples)
+        assert_array_equal(result.x.view(np.uint64), best_x.view(np.uint64))
+        assert result.fun == best_fun
+        assert result.fun == float((result.x[0] - target)**2)
+        assert result.nfev == len(samples)
 
     @pytest.mark.parametrize("value", [np.nan, np.inf])
     def test_returns_initial_sampled_point_for_nonfinite(self, value):
@@ -136,13 +148,13 @@ class TestDIRECTNew:
             samples.append(x.copy())
             return value
 
-        result = _direct_new.minimize(
-            fun, np.array([0.1]), np.array([0.3]),
+        result = direct_new(
+            fun, [(0.1, 0.3)],
             maxfun=100, maxiter=1, vol_tol=0., len_tol=0.,
         )
 
         assert_array_equal(
-            result["x"].view(np.uint64), samples[0].view(np.uint64),
+            result.x.view(np.uint64), samples[0].view(np.uint64),
         )
 
     @pytest.mark.parametrize("dimension", [1, 5])
@@ -321,8 +333,6 @@ class TestDIRECTNew:
             "maxfun": 1000, "maxiter": 100, "vol_tol": 0., "len_tol": 0.,
             **options,
         }
-        lower = np.array([bound[0] for bound in bounds])
-        upper = np.array([bound[1] for bound in bounds])
         legacy_trace = []
         new_trace = []
         legacy_callbacks = []
@@ -341,8 +351,8 @@ class TestDIRECTNew:
             callback=lambda x: legacy_callbacks.append(
                 np.array(x, dtype=np.float64, copy=True)),
         )
-        new_result = _direct_new.minimize(
-            new_fun, lower, upper, **options, locally_biased=locally_biased,
+        new_result = direct_new(
+            new_fun, bounds, **options, locally_biased=locally_biased,
             callback=lambda x: new_callbacks.append(
                 np.array(x, dtype=np.float64, copy=True)),
         )
@@ -362,18 +372,18 @@ class TestDIRECTNew:
             np.asarray(compared_callbacks).view(np.uint64),
         )
         # The legacy implementation may return a stale x on capacity errors.
-        assert new_result["fun"] <= legacy_result.fun
+        assert new_result.fun <= legacy_result.fun
         if storage_exhausted:
-            assert new_result["nfev"] > legacy_result.nfev
-            assert new_result["nit"] >= legacy_result.nit
-            assert new_result["status"] in (1, 2, 3, 4, 5, -6)
+            assert new_result.nfev > legacy_result.nfev
+            assert new_result.nit >= legacy_result.nit
+            assert new_result.status in (1, 2, 3, 4, 5, -6)
             return
         assert (
             legacy_result.status, legacy_result.nfev, legacy_result.nit,
             legacy_result.success, legacy_result.message,
         ) == (
-            new_result["status"], new_result["nfev"], new_result["nit"],
-            new_result["success"], new_result["message"],
+            new_result.status, new_result.nfev, new_result.nit,
+            new_result.success, new_result.message,
         )
 
     @pytest.mark.parametrize("mutate_inputs", [False, True])
@@ -425,16 +435,16 @@ class TestDIRECTNew:
         def fun(x):
             return float((x[0] - 0.2)**2 + (x[1] + 0.3)**2)
 
-        result = _direct_new.minimize(
-            fun, np.array([-1., -1.]), np.array([1., 1.]),
+        result = direct_new(
+            fun, [(-1., 1.)] * 2,
             maxfun=100, maxiter=20, vol_tol=0., len_tol=0.,
             callback=lambda x: callback_points.append(x.copy()),
         )
 
-        assert_allclose(result["x"], [0.2, -0.3], atol=1e-3)
-        assert result["fun"] < 1e-6
-        assert result["nfev"] > 0
-        assert result["nit"] == len(callback_points) + 2
+        assert_allclose(result.x, [0.2, -0.3], atol=1e-3)
+        assert result.fun < 1e-6
+        assert result.nfev > 0
+        assert result.nit == len(callback_points) + 2
         assert all(point.shape == (2,) for point in callback_points)
 
     def test_callback_exception_is_propagated(self):
@@ -444,9 +454,9 @@ class TestDIRECTNew:
             raise error
 
         with pytest.raises(RuntimeError, match="callback failed") as excinfo:
-            _direct_new.minimize(
+            direct_new(
                 lambda x: float(np.dot(x, x)),
-                np.array([-1.]), np.array([1.]),
+                [(-1., 1.)],
                 maxfun=30, maxiter=5, vol_tol=0., len_tol=0.,
                 callback=callback,
             )
@@ -459,8 +469,8 @@ class TestDIRECTNew:
             raise error
 
         with pytest.raises(ZeroDivisionError, match="objective failed") as excinfo:
-            _direct_new.minimize(
-                fun, np.array([-1.]), np.array([1.]),
+            direct_new(
+                fun, [(-1., 1.)],
                 maxfun=30, maxiter=5, vol_tol=0., len_tol=0.,
             )
         assert excinfo.value is error
@@ -779,8 +789,7 @@ class TestDIRECT:
     @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("len_tol", [-1, 2])
     def test_len_tol_validation(self, solver, len_tol):
-        error_msg = ("len_tol must be between 0 and 1."
-                     if solver == "direct" else "invalid DIRECT tolerance")
+        error_msg = "len_tol must be between 0 and 1."
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(
                 solver, self.styblinski_tang, self.bounds_stylinski_tang,
@@ -790,8 +799,7 @@ class TestDIRECT:
     @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("vol_tol", [-1, 2])
     def test_vol_tol_validation(self, solver, vol_tol):
-        error_msg = ("vol_tol must be between 0 and 1."
-                     if solver == "direct" else "invalid DIRECT tolerance")
+        error_msg = "vol_tol must be between 0 and 1."
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(
                 solver, self.styblinski_tang, self.bounds_stylinski_tang,
@@ -801,8 +809,7 @@ class TestDIRECT:
     @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("f_min_rtol", [-1, 2])
     def test_fmin_rtol_validation(self, solver, f_min_rtol):
-        error_msg = ("f_min_rtol must be between 0 and 1."
-                     if solver == "direct" else "invalid DIRECT tolerance")
+        error_msg = "f_min_rtol must be between 0 and 1."
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(
                 solver, self.styblinski_tang, self.bounds_stylinski_tang,
@@ -813,41 +820,25 @@ class TestDIRECT:
     @pytest.mark.parametrize("maxfun", [1.5, "string", (1, 2)])
     def test_maxfun_wrong_type(self, solver, maxfun):
         error_msg = "maxfun must be of type int."
-        if solver == "direct":
-            with pytest.raises(ValueError, match=error_msg):
-                _run_direct(
-                    solver, self.styblinski_tang, self.bounds_stylinski_tang,
-                    maxfun=maxfun,
-                )
-        else:
-            with pytest.raises(TypeError):
-                _run_direct(
-                    solver, self.styblinski_tang, self.bounds_stylinski_tang,
-                    maxfun=maxfun,
-                )
+        with pytest.raises(ValueError, match=error_msg):
+            _run_direct(
+                solver, self.styblinski_tang, self.bounds_stylinski_tang,
+                maxfun=maxfun,
+            )
 
     @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("maxiter", [1.5, "string", (1, 2)])
     def test_maxiter_wrong_type(self, solver, maxiter):
         error_msg = "maxiter must be of type int."
-        if solver == "direct":
-            with pytest.raises(ValueError, match=error_msg):
-                _run_direct(
-                    solver, self.styblinski_tang, self.bounds_stylinski_tang,
-                    maxiter=maxiter,
-                )
-        else:
-            with pytest.raises(TypeError):
-                _run_direct(
-                    solver, self.styblinski_tang, self.bounds_stylinski_tang,
-                    maxiter=maxiter,
-                )
+        with pytest.raises(ValueError, match=error_msg):
+            _run_direct(
+                solver, self.styblinski_tang, self.bounds_stylinski_tang,
+                maxiter=maxiter,
+            )
 
     @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_negative_maxiter(self, solver):
-        error_msg = ("maxiter must be > 0."
-                     if solver == "direct"
-                     else "maxfun and maxiter must be positive")
+        error_msg = "maxiter must be > 0."
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(
                 solver, self.styblinski_tang, self.bounds_stylinski_tang,
@@ -856,9 +847,7 @@ class TestDIRECT:
 
     @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_negative_maxfun(self, solver):
-        error_msg = ("maxfun must be > 0."
-                     if solver == "direct"
-                     else "maxfun and maxiter must be positive")
+        error_msg = "maxfun must be > 0."
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(
                 solver, self.styblinski_tang, self.bounds_stylinski_tang,
@@ -870,12 +859,8 @@ class TestDIRECT:
     def test_invalid_bounds_type(self, solver, bounds):
         error_msg = ("bounds must be a sequence or "
                      "instance of Bounds class")
-        if solver == "direct":
-            with pytest.raises(ValueError, match=error_msg):
-                direct(self.styblinski_tang, bounds)
-        else:
-            with pytest.raises((TypeError, ValueError)):
-                _direct_new.minimize(self.styblinski_tang, bounds, bounds)
+        with pytest.raises(ValueError, match=error_msg):
+            _run_direct(solver, self.styblinski_tang, bounds)
 
     @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("bounds",
@@ -884,17 +869,13 @@ class TestDIRECT:
                               ]
                              )
     def test_incorrect_bounds(self, solver, bounds):
-        error_msg = ('Bounds are not consistent min < max'
-                     if solver == "direct"
-                     else "bounds must be finite and satisfy lower < upper")
+        error_msg = 'Bounds are not consistent min < max'
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(solver, self.styblinski_tang, bounds)
 
     @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_inf_bounds(self, solver):
-        error_msg = ('Bounds must not be inf.'
-                     if solver == "direct"
-                     else "bounds must be finite and satisfy lower < upper")
+        error_msg = 'Bounds must not be inf.'
         bounds = Bounds([-np.inf, -1], [-2, np.inf])
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(solver, self.styblinski_tang, bounds)
