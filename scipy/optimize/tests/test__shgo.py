@@ -5,6 +5,7 @@ import numpy as np
 import time
 from multiprocessing import Pool
 from numpy.testing import assert_allclose
+from numpy.testing import assert_array_equal
 import pytest
 
 from scipy._lib._testutils import IS_WASM
@@ -1239,7 +1240,7 @@ def test_sort_min_pool_x_min_ordering():
     optimizer.X_min = np.array([[3.0], [1.0], [2.0]])
     optimizer.sort_min_pool()
     assert_allclose(optimizer.minimizer_pool_F.ravel(), [1.0, 2.0, 3.0])
-        assert_array_equal(
+    assert_array_equal(
     optimizer.minimizer_pool, 
     ['candidate_B', 'candidate_C', 'candidate_A']
     )
