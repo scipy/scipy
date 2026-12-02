@@ -33,7 +33,7 @@ py3.extension_module('_special_ufuncs',
   include_directories: ['..', '../_lib', '../_build_utils/src'],
   dependencies: [boost_math_dep, xsf_dep, np_dep, lapack_dep],
   link_args: version_link_args,
-  cpp_args: ['-DBOOST_MATH_STANDALONE=1'] + ufuncs_cpp_args,
+  cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DNPY_TARGET_VERSION=NPY_2_0_API_VERSION'] + ufuncs_cpp_args,
   install: true,
   subdir: 'scipy/special',
 )
