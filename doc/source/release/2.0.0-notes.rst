@@ -98,15 +98,14 @@ New features
 
 ``scipy.spatial`` improvements
 ==============================
-- In `scipy.spatial.transform.rotation`, the performances of ``from_quat``, ``mul``,
-  ``from_mrp``, and ``as_mrp`` have improved.
+- In `scipy.spatial.transform.rotation`, the performances of ``from_quat``,
+  ``from_mrp``, ``apply``, and ``as_mrp`` have improved.
 - Support for batched inputs was added to most `scipy.spatial.distance` functions
   mentioned in the Array API standard support section below, as well as for
   ``dice``, ``rogerstanimoto``, ``sokalsneath``, and ``russellrao`` functions.
-- The performance of `scipy.spatial.transform.Rotation.from_matrix` has improved for
-  backends that use lazy evaluation.
-- The performance of ``Rotation.as_rotvec`` has improved for a subset of array
-  backends.
+- The performances of ``Rotation.as_rotvec``, ``Rotation.from_rotvec``,
+  ``Rotation.__pow__``, ``Rotation.mean``, ``Rotation.from_matrix``, and
+  ``Rotation.__mul__`` have improved for at least a subset of array backends.
 
 
 ``scipy.special`` improvements
@@ -119,6 +118,7 @@ New features
 - A new function is available for calculating the Poisson binomial cumulative
   distribution function, `scipy.special.poisson_binom_cdf`.
 - `scipy.special.stdtridf` has been migrated to leverage the ``boost`` implementation.
+- `scipy.special.ellipj` now supports negative ``m`` parameter values.
 
 
 ``scipy.stats`` improvements
@@ -138,6 +138,8 @@ Array API standard support improvements
 ***************************************
 - Array API standard support is now active by default, and the ``SCIPY_ARRAY_API``
   environment variable is no longer used.
+- The devices associated with input arrays are now properly propagated throughout
+  SciPy.
 - Array API support was added for the following functions in `scipy.spatial.distance`:
   ``braycurtis``, ``jensenshannon``, ``canberra``, ``chebychev``, ``num_obs_y``,
   ``jaccard``, ``is_valid_y``, ``correlation``, ``sqeuclidean``, ``seuclidan``,
@@ -153,6 +155,7 @@ Array API standard support improvements
   `scipy.stats.anderson`, and `scipy.stats.median_test`.
 - Array API support is now available for `scipy.linalg.diagsvd` and
   `scipy.lianlg.khatri_rao`.
+- Array API support is now available for `scipy.signal.sawtooth`.
 - Array API support is now available for `scipy.special.softplus`.
 
 
