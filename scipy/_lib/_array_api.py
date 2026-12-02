@@ -885,6 +885,11 @@ def xp_capabilities(
     # xpx.testing.lazy_xp_function kwargs.
     # Refer to array-api-extra documentation.
     allow_dask_compute=False, jax_jit=True,
+    # Whether to update the docstring. For instance, scipy.fftpack.fftshift is
+    # an alias for numpy.fft.fftshift. We would like to be able to
+    # record an xp_capabilities entry for it but do not want to overwrite
+    # the docstring of a NumPy function.
+    update_docstring=True,
     # Extra note to inject into the docstring
     extra_note=None,
     # Dictionary mapping method names to dictionaries of method
@@ -905,7 +910,10 @@ def xp_capabilities(
        SKIP/XFAIL markers and perform additional backend-specific
        testing, such as extra validation for Dask and JAX;
     2. It automatically adds a note to the function's docstring, containing
-       a table matching what has been tested.
+       a table matching what has been tested (except in cases where
+       ``update_docstring=False, or when the decorator is applied to
+       things (like some builtins) whose docstrings cannot be modified.)
+
 
     See Also
     --------
@@ -968,6 +976,8 @@ def xp_capabilities(
         # Don't use a wrapper, as in some cases @xp_capabilities is
         # applied to a ufunc
         capabilities_table[f] = capabilities
+        if not update_docstring:
+            return f
         doc = FunctionDoc(f)
         if not np_only or out_of_scope:
             note = _make_capabilities_note(f.__name__, sphinx_capabilities, extra_note)
