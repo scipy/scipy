@@ -124,7 +124,7 @@ depends_on = ["scipy._lib", "scipy.linalg", "scipy.sparse", "scipy._external"]
 
 [[modules]]
 path = "scipy.spatial"
-depends_on = ["scipy", "scipy._lib", "scipy.linalg", "scipy.spatial.distance", "scipy.spatial.transform"]
+depends_on = ["scipy", "scipy._lib", "scipy.linalg", "scipy.spatial.distance", "scipy.spatial.transform", "scipy._external"]
 
 [[modules]]
 path = "scipy.spatial.distance"

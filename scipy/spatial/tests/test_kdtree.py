@@ -3,6 +3,7 @@
 
 import itertools
 import os
+import pickle
 
 from numpy.testing import (assert_equal, assert_array_equal, assert_,
                            assert_almost_equal, assert_array_almost_equal,
@@ -10,6 +11,10 @@ from numpy.testing import (assert_equal, assert_array_equal, assert_,
 from pytest import raises as assert_raises
 import pytest
 import numpy as np
+from scipy._lib._array_api import (
+    is_numpy, make_xp_test_case, xp_assert_close, xp_assert_equal,
+)
+import scipy._external.array_api_extra as xpx
 from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
 from scipy.spatial import KDTree, Rectangle, distance_matrix, cKDTree
 from scipy.spatial._ckdtree import cKDTreeNode
@@ -566,36 +571,104 @@ class _Test_two_random_trees_linf_periodic(_Test_two_random_trees_periodic):
         self.p = np.inf
 
 
+@make_xp_test_case(Rectangle)
 class Test_rectangle:
 
-    def setup_method(self):
-        self.rect = Rectangle([0, 0], [1, 1])
+    @pytest.fixture
+    def rect(self, xp):
+        return Rectangle(xp.asarray([0, 0]), xp.asarray([1, 1]))
 
-    def test_min_inside(self):
-        assert_almost_equal(self.rect.min_distance_point([0.5, 0.5]), 0)
+    @pytest.mark.parametrize("dtype", ["int32", "float32", "float64"])
+    def test_bounds_and_dtype(self, xp, dtype):
+        dtype = getattr(xp, dtype)
+        rect = Rectangle(xp.asarray([3, -1], dtype=dtype),
+                         xp.asarray([1, 2], dtype=dtype))
+        if is_numpy(xp):
+            dtype = xp.float64
+        elif xp.isdtype(dtype, "integral"):
+            dtype = xpx.default_dtype(xp)
+        xp_assert_equal(rect.maxes, xp.asarray([3, 2], dtype=dtype))
+        xp_assert_equal(rect.mins, xp.asarray([1, -1], dtype=dtype))
+        assert rect.m == 2
+        xp_assert_equal(rect.volume(), xp.asarray(6, dtype=dtype)[()])
+        point = xp.asarray([4, 2], dtype=dtype)
+        other = Rectangle(point, xp.asarray([5, -1], dtype=dtype))
+        minimum = xp.asarray(1, dtype=dtype)[()]
+        maximum = xp.asarray(3*np.sqrt(2), dtype=dtype)[()]
+        xp_assert_close(rect.min_distance_point(point), minimum)
+        xp_assert_close(rect.max_distance_point(point), maximum)
+        xp_assert_close(rect.min_distance_rectangle(other), minimum)
+        xp_assert_close(rect.max_distance_rectangle(other),
+                        xp.asarray(5, dtype=dtype)[()])
+        less, greater = rect.split(0, 2)
+        xp_assert_equal(less.maxes, xp.asarray([2, 2], dtype=dtype))
+        xp_assert_equal(greater.mins, xp.asarray([2, -1], dtype=dtype))
 
-    def test_min_one_side(self):
-        assert_almost_equal(self.rect.min_distance_point([0.5, 1.5]), 0.5)
+    @pytest.mark.parametrize("x, min_delta, max_delta", [
+        ([0.5, 0.5], [0, 0], [0.5, 0.5]),
+        ([0.5, 1.5], [0, 0.5], [0.5, 1.5]),
+        ([2, 2], [1, 1], [2, 2]),
+    ])
+    def test_distance_point(self, rect, xp, x, min_delta, max_delta):
+        x = xp.asarray(x)
+        minimum = xp.asarray(np.linalg.norm(min_delta),
+                             dtype=rect.mins.dtype)[()]
+        maximum = xp.asarray(np.linalg.norm(max_delta),
+                             dtype=rect.mins.dtype)[()]
+        xp_assert_close(rect.min_distance_point(x), minimum)
+        xp_assert_close(rect.max_distance_point(x), maximum)
 
-    def test_min_two_sides(self):
-        assert_almost_equal(self.rect.min_distance_point([2, 2]), np.sqrt(2))
+    @pytest.mark.parametrize("mins, maxes, min_delta, max_delta", [
+        ([1.5, 1.5], [2, 2], [0.5, 0.5], [2, 2]),
+        ([0.25, 0.25], [0.75, 0.75], [0, 0], [0.75, 0.75]),
+        ([0.5, 0.5], [1.5, 2], [0, 0], [1.5, 2]),
+        ([0, 1], [1, 2], [0, 0], [1, 2]),
+    ])
+    def test_distance_rectangle(self, rect, xp, mins, maxes,
+                                min_delta, max_delta):
+        other = Rectangle(xp.asarray(maxes), xp.asarray(mins))
+        minimum = xp.asarray(np.linalg.norm(min_delta),
+                             dtype=rect.mins.dtype)[()]
+        maximum = xp.asarray(np.linalg.norm(max_delta),
+                             dtype=rect.mins.dtype)[()]
+        xp_assert_close(rect.min_distance_rectangle(other), minimum)
+        xp_assert_close(rect.max_distance_rectangle(other), maximum)
+        xp_assert_close(other.min_distance_rectangle(rect), minimum)
+        xp_assert_close(other.max_distance_rectangle(rect), maximum)
 
-    def test_max_inside(self):
-        assert_almost_equal(self.rect.max_distance_point([0.5, 0.5]), 1/np.sqrt(2))
+    @pytest.mark.parametrize("d", [0, 1, -1])
+    def test_split(self, rect, xp, d):
+        less, greater = rect.split(d, 0.1)
+        maxes = [0.1, 1] if d == 0 else [1, 0.1]
+        mins = [0.1, 0] if d == 0 else [0, 0.1]
+        dtype = rect.mins.dtype
+        xp_assert_equal(less.maxes, xp.asarray(maxes, dtype=dtype))
+        xp_assert_equal(less.mins, xp.asarray([0, 0], dtype=dtype))
+        xp_assert_equal(greater.maxes, xp.asarray([1, 1], dtype=dtype))
+        xp_assert_equal(greater.mins, xp.asarray(mins, dtype=dtype))
+        xp_assert_equal(rect.maxes, xp.asarray([1, 1], dtype=dtype))
+        xp_assert_equal(rect.mins, xp.asarray([0, 0], dtype=dtype))
 
-    def test_max_one_side(self):
-        assert_almost_equal(self.rect.max_distance_point([0.5, 1.5]),
-                            np.hypot(0.5, 1.5))
+    def test_pickle(self, rect, xp):
+        restored = pickle.loads(pickle.dumps(rect))
+        xp_assert_equal(restored.maxes, rect.maxes)
+        xp_assert_equal(restored.mins, rect.mins)
+        assert restored.m == rect.m
+        xp_assert_equal(restored.volume(), rect.volume())
+        point = xp.asarray([2, 2])
+        xp_assert_close(restored.min_distance_point(point),
+                        rect.min_distance_point(point))
+        xp_assert_close(restored.max_distance_rectangle(rect),
+                        rect.max_distance_rectangle(rect))
+        less, greater = restored.split(0, 0.1)
+        expected_less, expected_greater = rect.split(0, 0.1)
+        xp_assert_equal(less.maxes, expected_less.maxes)
+        xp_assert_equal(greater.mins, expected_greater.mins)
 
-    def test_max_two_sides(self):
-        assert_almost_equal(self.rect.max_distance_point([2, 2]), 2*np.sqrt(2))
-
-    def test_split(self):
-        less, greater = self.rect.split(0, 0.1)
-        assert_array_equal(less.maxes, [0.1, 1])
-        assert_array_equal(less.mins, [0, 0])
-        assert_array_equal(greater.maxes, [1, 1])
-        assert_array_equal(greater.mins, [0.1, 0])
+    def test_array_like(self):
+        rect = Rectangle([0, 0], [1, 1])
+        assert_almost_equal(rect.min_distance_point([2, 2]), np.sqrt(2))
+        assert_almost_equal(rect.max_distance_point([2, 2]), 2*np.sqrt(2))
 
 
 def test_distance_l2():
