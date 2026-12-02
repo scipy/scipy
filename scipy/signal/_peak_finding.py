@@ -685,12 +685,11 @@ def _reduce_condition_args(interval, x, peaks):
         not match the size of `x`.
     """
     imin, imax = interval
-
-    if isinstance(imin, np.ndarray):
+    if isinstance(imin, np.ndarray) and imin.ndim:
         if imin.size != x.size:
             raise ValueError('array size of lower interval border must match x')
         imin = imin[peaks]
-    if isinstance(imax, np.ndarray):
+    if isinstance(imax, np.ndarray) and imax.ndim:
         if imax.size != x.size:
             raise ValueError('array size of upper interval border must match x')
         imax = imax[peaks]
