@@ -1,3 +1,12 @@
+L-BFGS-B library is a C translation of the Fortran code written by Ciyou Zhu,
+Richard Byrd, Jorge Nocedal and Jose Luis Morales with the original
+BSD-3-Clause license text reproduced below.
+
+Some of the functions have been modified and certain arguments are rendered
+obsolete to be used in SciPy however original docstrings are kept at the top
+of each function for reference.
+
+
 3-clause license ("New BSD License" or "Modified BSD License")
 New BSD License
 Author	Regents of the University of California

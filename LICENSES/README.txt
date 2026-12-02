@@ -31,12 +31,42 @@ LICENSES/LICENSE_LAPJVS.txt
 
 LICENSES/LICENSE_L-BFGS-B.txt
   scipy/optimize/src/lbfgsb.c and lbfgsb.h, translated from L-BFGS-B 3.0.
-  The license was taken from the upstream 3.0 distribution at
-  https://users.iems.northwestern.edu/~nocedal/lbfgsb.html. Its explanatory text
-  and placeholders are upstream content; only whitespace has been normalized.
+  Includes the original authors and upstream BSD-3-Clause license.
+  The original license was taken from the upstream 3.0 distribution at
+  https://users.iems.northwestern.edu/~nocedal/lbfgsb.html. Its explanatory
+  text and placeholders are upstream content; only whitespace was normalized.
 
 LICENSES/LICENSE_L-BFGS-B_python_wrapper.txt
   scipy/optimize/_lbfgsb_py.py; David M. Cooke's Python wrapper (MIT).
+
+LICENSES/LICENSE_MINPACK.txt
+  scipy/optimize/src/minpack.c and minpack.h, translated from MINPACK.
+  Includes the original University of Chicago Minpack license and the
+  Argonne acknowledgment.
+
+LICENSES/LICENSE_SLSQP.txt
+  scipy/optimize/src/slsqp.c and slsqp.h, translated from Dieter Kraft's SLSQP.
+  Includes ACM's permission to use the original Fortran code under the BSD
+  license.
+
+NNLS
+  scipy/optimize/src/nnls.c and nnls.h, translated from the nonnegative
+  least-squares code developed by Charles L. Lawson and Richard J. Hanson
+  at Jet Propulsion Laboratory on June 15, 1973. Published in "Solving Least
+  Squares Problems", Prentice-Hall, 1974; revised in February 1995 for the
+  SIAM reprinting (https://doi.org/10.1137/1.9781611971217).
+  Original Fortran sources: https://www.netlib.org/lawson-hanson/
+
+SciPy contributors have substantially translated and modified the MINPACK,
+NNLS, SLSQP, and L-BFGS-B sources listed above. These contributions are
+Copyright (C) 2024 SciPy developers and are covered by the top-level
+LICENSE.txt (BSD-3-Clause). The original authorship, license terms, and
+permissions are documented in the entries above and their linked notices.
+
+The notices and provenance for these four optimization solvers were
+restored from https://github.com/scipy/scipy/pull/23433 after their
+removal during source reorganization, as tracked in
+https://github.com/scipy/scipy/issues/24190.
 
 LICENSES/LICENSE_Chebfun.txt
   scipy/interpolate/_bary_rational.py and tests/test_bary_rational.py.
