@@ -95,6 +95,18 @@ from ._pseudo_diffs import *
 from ._helper import *
 from ._realtransforms import *
 
+from scipy._lib._array_api import xp_capabilities
+
+for name in __all__:
+    # fftshift, ifftshift, and fftfreq are aliases for NumPy functions and we
+    # cannot overwrite their docstrings.
+    update_docstring = name not in {"fftshift", "ifftshift", "fftfreq"}
+    xp_capabilities(
+        out_of_scope=True,
+        update_docstring=update_docstring
+    )(globals()[name])
+
 from scipy._lib._testutils import PytestTester
 test = PytestTester(__name__)
 del PytestTester
+del name, xp_capabilities, update_docstring
