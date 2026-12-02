@@ -23,7 +23,7 @@ from ._optimize import (OptimizeResult, _check_unknown_options,
                         _check_clip_x, _wrap_callback)
 from ._numdiff import approx_derivative
 from ._constraints import old_bound_to_new, _arr_to_scalar
-from scipy._lib._array_api import array_namespace
+from scipy._lib._array_api import array_namespace, xp_capabilities
 from scipy._external import array_api_extra as xpx
 from scipy._lib._util import _call_callback_maybe_halt, HAS_ILP64
 from numpy.typing import NDArray
@@ -67,6 +67,7 @@ def approx_jacobian(x, func, epsilon, *args):
     return np.atleast_2d(jac)
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_slsqp(func, x0, eqcons=(), f_eqcons=None, ieqcons=(), f_ieqcons=None,
                bounds=(), fprime=None, fprime_eqcons=None,
                fprime_ieqcons=None, args=(), iter=100, acc=1.0E-6,
