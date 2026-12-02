@@ -1,3 +1,5 @@
+import math
+
 import pytest
 import numpy as np
 from numpy.testing import assert_equal, assert_almost_equal, assert_allclose
@@ -94,22 +96,21 @@ class TestNewtonCotes:
         assert_almost_equal(wts, n*np.array([7.0, 32.0, 12.0, 32.0, 7.0])/90.0)
         assert_almost_equal(errcoff, -n**7/1935360.0)
 
-    def test_newton_cotes2(self):
+    def test_newton_cotes2(self, xp):
         """Test newton_cotes with points that are not evenly spaced."""
-
-        x = np.array([0.0, 1.5, 2.0])
+        x = xp.asarray([0.0, 1.5, 2.0], dtype=xp.float64)
         y = x**2
         wts, errcoff = newton_cotes(x)
         exact_integral = 8.0/3
-        numeric_integral = np.dot(wts, y)
-        assert_almost_equal(numeric_integral, exact_integral)
+        numeric_integral = wts @ y
+        assert math.isclose(numeric_integral, exact_integral, abs_tol=1e-14)
 
-        x = np.array([0.0, 1.4, 2.1, 3.0])
+        x = xp.asarray([0.0, 1.4, 2.1, 3.0], dtype=xp.float64)
         y = x**2
         wts, errcoff = newton_cotes(x)
         exact_integral = 9.0
-        numeric_integral = np.dot(wts, y)
-        assert_almost_equal(numeric_integral, exact_integral)
+        numeric_integral = wts @ y
+        assert math.isclose(numeric_integral, exact_integral, abs_tol=1e-14)
 
 
 @make_xp_test_case(simpson)
