@@ -61,6 +61,20 @@ LICENSES/LICENSE_mdspan.txt
   LICENSE (blob 0469c32fbf506456ffe5e0387b141116adf079fe):
   https://github.com/kokkos/mdspan/blob/stable/LICENSE
 
+  SciPy initially used an mdspan implementation written from scratch in
+  https://github.com/scipy/scipy/pull/20320. It was replaced by Kokkos mdspan
+  in June 2024 in https://github.com/scipy/scipy/pull/20862, after the licensing
+  discussion in https://github.com/scipy/scipy/issues/20396 was resolved.
+
+  That discussion concluded that the LLVM runtime exception addresses the
+  GPLv2 compatibility concern for binary artifacts. For source distributions,
+  the review found no incompatibility with SciPy's BSD licensing: including
+  the bundled component's license notice suffices, without relicensing SciPy.
+  The resolution permits Apache-2.0 WITH LLVM-exception header-only code;
+  the policy against plain Apache-2.0 code in SciPy itself was unchanged.
+  The final rationale and resolution are recorded at:
+  https://github.com/scipy/scipy/issues/20396#issuecomment-2086443928
+
 Notices retained with bundled code
 ----------------------------------
 
