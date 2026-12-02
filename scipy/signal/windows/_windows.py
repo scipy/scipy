@@ -42,16 +42,6 @@ def _truncate(w, needed):
     else:
         return w
 
-
-def _namespace(xp):
-    """A shim for the `device` arg of `np.asarray(x, device=device)` and acos/arccos.
-
-    Will be able to replace with `np_compat if xp is None else xp` when we drop
-    support for numpy 1.x and cupy 13.x
-    """
-    return xp_compat_namespace(xp)
-
-
 def _general_cosine_impl(M, a, xp, device, sym=True):
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -280,7 +270,7 @@ def boxcar(M, sym=True, *, xp=None, device=None):
     >>> ax1.set(ylim=(1e-2, 10**(1/20)), yscale="log")
     >>> plt.show()
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -343,7 +333,7 @@ def triang(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -412,7 +402,7 @@ def parzen(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -474,7 +464,7 @@ def bohman(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -573,7 +563,7 @@ def blackman(M, sym=True, *, xp=None, device=None):
 
     """
     # Docstring adapted from NumPy's blackman function
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray([0.42, 0.50, 0.08], dtype=xp.float64, device=device)
     device = xp_device(a)
     return _general_cosine_impl(M, a, xp, device, sym=sym)
@@ -638,7 +628,7 @@ def nuttall(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray(
         [0.3635819, 0.4891775, 0.1365995, 0.0106411], dtype=xp.float64, device=device
     )
@@ -693,7 +683,7 @@ def blackmanharris(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray(
         [0.35875, 0.48829, 0.14128, 0.01168], dtype=xp.float64, device=device
     )
@@ -762,7 +752,7 @@ def flattop(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray(
         [0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368],
         dtype=xp.float64, device=device
@@ -860,7 +850,7 @@ def bartlett(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
     """
     # Docstring adapted from NumPy's bartlett function
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1100,7 +1090,7 @@ def tukey(M, alpha=0.5, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1174,7 +1164,7 @@ def barthann(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1275,7 +1265,7 @@ def general_hamming(M, alpha, sym=True, *, xp=None, device=None):
     >>> spatial_plot.legend(loc="upper right")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray([alpha, 1. - alpha], dtype=xp.float64, device=device)
     device = xp_device(a)
     return _general_cosine_impl(M, a, xp, device, sym=sym)
@@ -1470,7 +1460,7 @@ def kaiser(M, beta, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     # Docstring adapted from NumPy's kaiser function
     if _len_guards(M):
@@ -1553,7 +1543,7 @@ def kaiser_bessel_derived(M, beta, *, sym=True, xp=None, device=None):
     >>> fig.tight_layout()
     >>> fig.show()
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if not sym:
         raise ValueError(
@@ -1630,7 +1620,7 @@ def gaussian(M, std, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1706,7 +1696,7 @@ def general_gaussian(M, p, sig, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1807,7 +1797,7 @@ def chebwin(M, at, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if abs(at) < 45:
         warnings.warn("This window is not suitable for spectral analysis "
@@ -1911,7 +1901,7 @@ def cosine(M, sym=True, *, xp=None, device=None):
     >>> plt.show()
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1998,7 +1988,7 @@ def exponential(M, center=None, tau=1., sym=True, *, xp=None, device=None):
     >>> plt.ylabel("Amplitude")
     >>> plt.xlabel("Sample")
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if sym and center is not None:
         raise ValueError("If sym==True, center must be None.")
@@ -2097,7 +2087,7 @@ def taylor(M, nbar=4, sll=30, norm=True, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -2301,7 +2291,7 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     >>> fig.tight_layout()
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if norm is None:
         norm = 'approximate' if Kmax is None else 2
@@ -2488,7 +2478,7 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     >>> fig.tight_layout()
     >>> plt.show()
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
