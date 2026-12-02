@@ -41,6 +41,8 @@ class TestEntropy:
         xp_assert_close(stats.entropy(x),
                         xp.asarray(0.63651416829481278))
 
+    # Dask evaluates the reduction after NumPy's errstate exits.
+    @pytest.mark.filterwarnings("ignore:overflow encountered in reduce:RuntimeWarning")
     @pytest.mark.parametrize("dtype", ["float32", "float64"])
     def test_entropy_overflowing_weights(self, dtype, xp):
         dtype = getattr(xp, dtype)
@@ -51,6 +53,7 @@ class TestEntropy:
                          dtype=dtype)
         xp_assert_close(stats.entropy(pk, axis=-1), ref)
 
+    @pytest.mark.filterwarnings("ignore:overflow encountered in reduce:RuntimeWarning")
     @pytest.mark.parametrize("scale", ["p", "q", "both"])
     def test_relative_entropy_overflowing_weights(self, scale, xp):
         dtype = xp.float64
@@ -63,6 +66,7 @@ class TestEntropy:
         ref = xp.asarray(.5*math.log(9./8.), dtype=dtype)
         xp_assert_close(stats.entropy(pk, qk), ref)
 
+    @pytest.mark.filterwarnings("ignore:overflow encountered in reduce:RuntimeWarning")
     def test_entropy_overflow_with_negative_weight(self, xp):
         dtype = xp.float64
         large = .75 * xp.finfo(dtype).max
