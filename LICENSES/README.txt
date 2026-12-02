@@ -113,8 +113,9 @@ PRIMA (BSD-3-Clause)              subprojects/pyprima/pyprima/LICENCE.txt
 UNU.RAN (BSD-3-Clause)            subprojects/unuran/license.txt
 Qhull (Qhull)                     subprojects/qhull_r/libqhull_r/COPYING.txt
                                     and scipy/spatial/COPYING_QHULL.txt
-  SciPy's derived code            scipy/spatial/qhull_misc.c; its modification
-                                    notice is qhull_misc_README.txt alongside it
+  Modification notices             scipy/spatial/qhull_misc_README.txt covers
+                                    qhull_misc.c and the backported fix in
+                                    subprojects/qhull_r/libqhull_r/poly2_r.c
 xsf                               subprojects/xsf/LICENSE and LICENSES_bundled.txt
   Includes Cephes (BSD-3-Clause), Faddeeva (MIT), qd (BSD-3-Clause-LBNL), and
   mdspan (Apache-2.0 WITH LLVM-exception; complete text listed above).
@@ -133,4 +134,4 @@ and do not contribute to the wheel's license expression or license-file list:
 - ninjatracing (Apache-2.0): the notice in tools/building/ninjatracing.py
 
 This inventory records known bundled components. A broader audit of historical
-copyright headers, including Qhull modification attribution, is separate work.
+copyright headers is separate work.
