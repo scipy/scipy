@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <limits>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -14,19 +16,110 @@ namespace py = pybind11;
 
 namespace {
 
+// Depths differ by at most one: level = n*minimum + number of shorter sides.
+struct Depths {
+    int* level;
+    std::uint64_t* shorter;
+
+    bool is_shorter(std::size_t axis) const {
+        return (shorter[axis / 64] & (std::uint64_t{1} << (axis % 64))) != 0;
+    }
+
+    void split(std::size_t axis, std::size_t n) const {
+        shorter[axis / 64] |= std::uint64_t{1} << (axis % 64);
+        ++*level;
+        if (*level % n == 0) {
+            std::fill_n(shorter, (n + 63) / 64, std::uint64_t{0});
+        }
+    }
+};
+
 struct Rectangle {
-    std::vector<double> center;
-    std::vector<int> depth;
+    Depths depth;
     double value;
+};
+
+struct Rectangles {
+    static constexpr std::size_t chunk_size = 256;
+
+    struct Point {
+        std::size_t parent;
+        std::size_t axis;
+        double coordinate;
+    };
+
+    struct Chunk {
+        std::unique_ptr<Point[]> points;
+        std::unique_ptr<int[]> levels;
+        std::unique_ptr<std::uint64_t[]> shorter;
+    };
+
+    explicit Rectangles(std::size_t dimension)
+        : dimension(dimension), mask_words((dimension + 63) / 64) {}
+
+    std::size_t dimension;
+    std::size_t mask_words;
+    std::vector<Chunk> chunks;
+    std::vector<double> values;
+
+    std::size_t size() const {
+        return values.size();
+    }
+
+    Rectangle operator[](std::size_t index) const {
+        const auto& chunk = chunks[index / chunk_size];
+        return {
+            {
+                chunk.levels.get() + index % chunk_size,
+                chunk.shorter.get() + (index % chunk_size) * mask_words,
+            },
+            values[index],
+        };
+    }
+
+    std::size_t append(Point point, Depths depth, double value) {
+        const std::size_t index = size();
+        if (index % chunk_size == 0) {
+            // Chunked storage keeps depth views valid as rectangles are added.
+            chunks.push_back({
+                std::make_unique<Point[]>(chunk_size),
+                std::make_unique<int[]>(chunk_size),
+                std::make_unique<std::uint64_t[]>(chunk_size * mask_words),
+            });
+        }
+        values.push_back(value);
+        const auto rectangle = (*this)[index];
+        chunks[index / chunk_size].points[index % chunk_size] = point;
+        *rectangle.depth.level = *depth.level;
+        std::copy_n(depth.shorter, mask_words, rectangle.depth.shorter);
+        return index;
+    }
+
+    void center(std::size_t index, std::vector<double>& result,
+                std::vector<std::uint64_t>& seen) const {
+        std::fill(result.begin(), result.end(), 0.5);
+        std::fill(seen.begin(), seen.end(), std::uint64_t{0});
+        std::size_t remaining = dimension;
+        // Center histories are immutable, unlike rectangle depths. Copy the
+        // most recent saved coordinate to preserve its exact sampled bits.
+        while (index != 2 * dimension && remaining != 0) {
+            const auto& point = chunks[index / chunk_size].points[
+                index % chunk_size];
+            const std::uint64_t bit = std::uint64_t{1} << (point.axis % 64);
+            auto& word = seen[point.axis / 64];
+            if ((word & bit) == 0) {
+                result[point.axis] = point.coordinate;
+                word |= bit;
+                --remaining;
+            }
+            index = point.parent;
+        }
+    }
 };
 
 struct SplitPair {
     std::size_t axis;
-    std::vector<double> plus;
-    std::vector<double> minus;
-    double plus_value;
-    double minus_value;
-    std::vector<int> depth;
+    std::size_t plus_index;
 };
 
 struct EvaluationContext {
@@ -59,24 +152,9 @@ double evaluate(EvaluationContext& context, const std::vector<double>& point) {
     return py::reinterpret_steal<py::object>(result).cast<double>();
 }
 
-int get_level(const Rectangle& rectangle, bool locally_biased) {
-    const int n = static_cast<int>(rectangle.depth.size());
-    if (locally_biased) {
-        return *std::min_element(rectangle.depth.begin(), rectangle.depth.end());
-    }
-
-    const int first_depth = rectangle.depth[0];
-    int min_depth = first_depth;
-    int first_depth_count = 1;
-    for (int i = 1; i < n; ++i) {
-        const int depth = rectangle.depth[static_cast<std::size_t>(i)];
-        min_depth = std::min(min_depth, depth);
-        first_depth_count += depth == first_depth;
-    }
-    if (min_depth == first_depth) {
-        return min_depth * n + n - first_depth_count;
-    }
-    return min_depth * n + first_depth_count;
+int get_level(const Rectangle& rectangle, int n, bool locally_biased) {
+    const int level = *rectangle.depth.level;
+    return locally_biased ? level / n : level;
 }
 
 using LevelLists = std::map<int, std::vector<std::size_t>>;
@@ -84,7 +162,7 @@ constexpr std::size_t max_selected_rectangles = 5000;
 
 std::size_t insert_sorted_after(
     std::vector<std::size_t>& list,
-    const std::vector<Rectangle>& rectangles,
+    const Rectangles& rectangles,
     std::size_t index,
     std::size_t start)
 {
@@ -105,12 +183,13 @@ std::size_t insert_sorted_after(
 
 void insert_pair(
     LevelLists& level_lists,
-    const std::vector<Rectangle>& rectangles,
+    const Rectangles& rectangles,
     std::size_t plus_index,
     std::size_t minus_index,
     bool locally_biased)
 {
-    const int level = get_level(rectangles[plus_index], locally_biased);
+    const int level = get_level(
+        rectangles[plus_index], rectangles.dimension, locally_biased);
     auto& list = level_lists[level];
     const double plus_value = rectangles[plus_index].value;
     const double minus_value = rectangles[minus_index].value;
@@ -153,31 +232,14 @@ void insert_pair(
     }
 }
 
-void append_pair(
-    std::vector<Rectangle>& rectangles,
-    LevelLists& level_lists,
-    SplitPair& pair,
-    bool locally_biased)
-{
-    const std::size_t plus_index = rectangles.size();
-    rectangles.push_back({
-        std::move(pair.plus), pair.depth, pair.plus_value,
-    });
-    const std::size_t minus_index = rectangles.size();
-    rectangles.push_back({
-        std::move(pair.minus), pair.depth, pair.minus_value,
-    });
-    insert_pair(
-        level_lists, rectangles, plus_index, minus_index, locally_biased);
-}
-
 void insert_rectangle(
     LevelLists& level_lists,
-    const std::vector<Rectangle>& rectangles,
+    const Rectangles& rectangles,
     std::size_t index,
     bool locally_biased)
 {
-    const int level = get_level(rectangles[index], locally_biased);
+    const int level = get_level(
+        rectangles[index], rectangles.dimension, locally_biased);
     auto& list = level_lists[level];
     if (list.empty()) {
         list.push_back(index);
@@ -190,11 +252,12 @@ void insert_rectangle(
 
 void remove_rectangle(
     LevelLists& level_lists,
-    const std::vector<Rectangle>& rectangles,
+    const Rectangles& rectangles,
     std::size_t index,
     bool locally_biased)
 {
-    const int level = get_level(rectangles[index], locally_biased);
+    const int level = get_level(
+        rectangles[index], rectangles.dimension, locally_biased);
     auto level_it = level_lists.find(level);
     auto& list = level_it->second;
     const auto position = std::find(list.begin(), list.end(), index);
@@ -233,21 +296,21 @@ struct DirectScales {
 };
 
 std::vector<std::size_t> potentially_optimal(
-    const std::vector<Rectangle>& rectangles,
+    const Rectangles& rectangles,
     const LevelLists& level_lists,
     double eps,
     bool locally_biased,
     DirectScales& scales)
 {
-    const int n = static_cast<int>(rectangles.front().depth.size());
+    const int n = static_cast<int>(rectangles.dimension);
     const auto scale = [&scales, locally_biased, n](int level) {
         return locally_biased
             ? scales.third(level)
             : scales.length(level, n);
     };
     double minimum = std::numeric_limits<double>::infinity();
-    for (const auto& rectangle : rectangles) {
-        minimum = std::min(minimum, rectangle.value);
+    for (double value : rectangles.values) {
+        minimum = std::min(minimum, value);
     }
 
     std::vector<std::pair<int, std::size_t>> candidates;
@@ -314,7 +377,7 @@ std::vector<std::size_t> potentially_optimal(
         const std::size_t n_selected = selected.size();
         for (std::size_t i = 0; i < n_selected; ++i) {
             const std::size_t anchor = selected[i];
-            const int level = get_level(rectangles[anchor], false);
+            const int level = get_level(rectangles[anchor], n, false);
             const auto& level_rectangles = level_lists.at(level);
             for (std::size_t j = 1; j < level_rectangles.size(); ++j) {
                 const std::size_t index = level_rectangles[j];
@@ -330,27 +393,34 @@ std::vector<std::size_t> potentially_optimal(
 }
 
 void divide_depths(
-    std::vector<int>& center_depth,
-    std::vector<SplitPair>& pairs,
-    int current_depth)
+    Depths center_depth,
+    const Rectangles& rectangles,
+    const std::vector<SplitPair>& pairs,
+    std::vector<std::size_t>& sorted_axes)
 {
-    std::vector<std::size_t> sorted_axes(pairs.size());
+    sorted_axes.resize(pairs.size());
     std::iota(sorted_axes.begin(), sorted_axes.end(), 0);
     std::stable_sort(
         sorted_axes.begin(), sorted_axes.end(),
-        [&pairs](std::size_t a, std::size_t b) {
+        [&pairs, &rectangles](std::size_t a, std::size_t b) {
+            const std::size_t a_index = pairs[a].plus_index;
+            const std::size_t b_index = pairs[b].plus_index;
             const double a_value =
-                std::min(pairs[a].plus_value, pairs[a].minus_value);
+                std::min(rectangles.values[a_index],
+                         rectangles.values[a_index + 1]);
             const double b_value =
-                std::min(pairs[b].plus_value, pairs[b].minus_value);
+                std::min(rectangles.values[b_index],
+                         rectangles.values[b_index + 1]);
             return a_value < b_value;
         });
 
     for (std::size_t j = 0; j < sorted_axes.size(); ++j) {
         const std::size_t dimension = pairs[sorted_axes[j]].axis;
-        center_depth[dimension] = current_depth + 1;
+        center_depth.split(dimension, rectangles.dimension);
         for (std::size_t i = j; i < sorted_axes.size(); ++i) {
-            pairs[sorted_axes[i]].depth[dimension] = current_depth + 1;
+            const std::size_t index = pairs[sorted_axes[i]].plus_index;
+            rectangles[index].depth.split(dimension, rectangles.dimension);
+            rectangles[index + 1].depth.split(dimension, rectangles.dimension);
         }
     }
 }
@@ -409,8 +479,18 @@ py::dict minimize(
 
     EvaluationContext context{func, std::move(args), callback, nullptr, {}};
     std::vector<double> center(static_cast<std::size_t>(n), 0.5);
-    std::vector<int> initial_depth(static_cast<std::size_t>(n), 0);
-    std::vector<Rectangle> rectangles;
+    Rectangles rectangles(static_cast<std::size_t>(n));
+    int center_level = 0;
+    std::vector<std::uint64_t> center_mask(rectangles.mask_words, 0);
+    std::vector<std::uint64_t> seen(rectangles.mask_words, 0);
+    Depths center_depth{&center_level, center_mask.data()};
+    std::vector<double> plus(static_cast<std::size_t>(n));
+    std::vector<double> minus(static_cast<std::size_t>(n));
+    std::vector<double> physical(static_cast<std::size_t>(n));
+    std::vector<SplitPair> pairs;
+    pairs.reserve(static_cast<std::size_t>(n));
+    std::vector<std::size_t> sorted_axes;
+    sorted_axes.reserve(static_cast<std::size_t>(n));
     LevelLists level_lists;
     DirectScales scales;
     double best_value = std::numeric_limits<double>::infinity();
@@ -419,16 +499,6 @@ py::dict minimize(
     int nfev = 0;
     int nit = 0;
 
-    auto physical_point = [&](const std::vector<double>& point) {
-        std::vector<double> result(static_cast<std::size_t>(n));
-        for (py::ssize_t i = 0; i < n; ++i) {
-            const double range = upper.data()[i] - lower.data()[i];
-            const double scaled_lower = lower.data()[i] / range;
-            result[static_cast<std::size_t>(i)] =
-                (point[static_cast<std::size_t>(i)] + scaled_lower) * range;
-        }
-        return result;
-    };
     auto result_point = [&](const std::vector<double>& point) {
         std::vector<double> result(static_cast<std::size_t>(n));
         for (py::ssize_t i = 0; i < n; ++i) {
@@ -440,12 +510,18 @@ py::dict minimize(
         }
         return result;
     };
-    auto sample = [&](const std::vector<double>& point) {
-        double value = evaluate(context, physical_point(point));
+    auto sample = [&](const double* point) {
+        for (py::ssize_t i = 0; i < n; ++i) {
+            const double range = upper.data()[i] - lower.data()[i];
+            const double scaled_lower = lower.data()[i] / range;
+            physical[static_cast<std::size_t>(i)] =
+                (point[i] + scaled_lower) * range;
+        }
+        double value = evaluate(context, physical);
         ++nfev;
         if (value < best_value) {
             best_value = value;
-            best_point = point;
+            std::copy_n(point, n, best_point.begin());
             // The initial center is stored after its 2*n sampled neighbors.
             best_index = nfev == 1 ? 2 * n
                 : nfev <= 2 * n + 1 ? nfev - 2 : nfev - 1;
@@ -453,29 +529,32 @@ py::dict minimize(
         return value;
     };
 
-    const double initial_value = sample(center);
-    std::vector<SplitPair> initial_pairs;
+    auto sample_pair = [&](std::size_t parent_index, Depths parent_depth,
+                           std::size_t axis, double delta) {
+        std::copy(center.begin(), center.end(), plus.begin());
+        std::copy(center.begin(), center.end(), minus.begin());
+        plus[axis] += delta;
+        minus[axis] -= delta;
+        const double plus_value = sample(plus.data());
+        const std::size_t index = rectangles.append(
+            {parent_index, axis, plus[axis]}, parent_depth, plus_value);
+        const double minus_value = sample(minus.data());
+        rectangles.append(
+            {parent_index, axis, minus[axis]}, parent_depth, minus_value);
+        pairs.push_back({axis, index});
+    };
+
+    const double initial_value = sample(center.data());
     for (py::ssize_t i = 0; i < n; ++i) {
-        std::vector<double> plus = center;
-        std::vector<double> minus = center;
-        plus[static_cast<std::size_t>(i)] += 1.0 / 3.0;
-        minus[static_cast<std::size_t>(i)] -= 1.0 / 3.0;
-        const double plus_value = sample(plus);
-        const double minus_value = sample(minus);
-        initial_pairs.push_back({
-            static_cast<std::size_t>(i), std::move(plus), std::move(minus),
-            plus_value, minus_value, initial_depth,
-        });
+        sample_pair(2 * static_cast<std::size_t>(n), center_depth, i, 1.0 / 3.0);
     }
-    std::vector<int> center_depth = initial_depth;
-    divide_depths(center_depth, initial_pairs, 0);
-    for (auto& pair : initial_pairs) {
-        append_pair(rectangles, level_lists, pair, locally_biased);
+    divide_depths(center_depth, rectangles, pairs, sorted_axes);
+    for (const auto& pair : pairs) {
+        insert_pair(level_lists, rectangles, pair.plus_index,
+                    pair.plus_index + 1, locally_biased);
     }
-    const std::size_t center_index = rectangles.size();
-    rectangles.push_back({
-        center, center_depth, initial_value,
-    });
+    const std::size_t center_index = rectangles.append(
+        {2 * static_cast<std::size_t>(n), 0, 0.5}, center_depth, initial_value);
     insert_rectangle(level_lists, rectangles, center_index, locally_biased);
 
     int status = 2;
@@ -494,34 +573,19 @@ py::dict minimize(
             const Rectangle parent = rectangles[index];
             remove_rectangle(
                 level_lists, rectangles, index, locally_biased);
-            const int min_depth = *std::min_element(
-                parent.depth.begin(), parent.depth.end());
+            const int min_depth = get_level(parent, n, true);
             const double delta = scales.third(min_depth + 1);
-            std::vector<std::size_t> axes;
+            rectangles.center(index, center, seen);
+            pairs.clear();
             for (py::ssize_t axis = 0; axis < n; ++axis) {
-                if (parent.depth[static_cast<std::size_t>(axis)] == min_depth) {
-                    axes.push_back(static_cast<std::size_t>(axis));
+                if (!parent.depth.is_shorter(static_cast<std::size_t>(axis))) {
+                    sample_pair(index, parent.depth, axis, delta);
                 }
             }
-
-            std::vector<SplitPair> pairs;
-            pairs.reserve(axes.size());
-            for (std::size_t axis : axes) {
-                std::vector<double> plus = parent.center;
-                std::vector<double> minus = parent.center;
-                plus[axis] += delta;
-                minus[axis] -= delta;
-                const double plus_value = sample(plus);
-                const double minus_value = sample(minus);
-                pairs.push_back({
-                    axis, std::move(plus), std::move(minus),
-                    plus_value, minus_value, parent.depth,
-                });
-            }
-            rectangles[index].depth = parent.depth;
-            divide_depths(rectangles[index].depth, pairs, min_depth);
-            for (auto& pair : pairs) {
-                append_pair(rectangles, level_lists, pair, locally_biased);
+            divide_depths(parent.depth, rectangles, pairs, sorted_axes);
+            for (const auto& pair : pairs) {
+                insert_pair(level_lists, rectangles, pair.plus_index,
+                            pair.plus_index + 1, locally_biased);
             }
             insert_rectangle(level_lists, rectangles, index, locally_biased);
             if (context.exception) {
@@ -530,15 +594,15 @@ py::dict minimize(
         }
 
         const auto& best = rectangles[best_index];
-        const double volume = scales.third(get_level(best, false));
+        const double volume = scales.third(get_level(best, n, false));
         if (vol_tol > 0 && volume <= vol_tol) {
             status = 4;
             break;
         }
         const double length =
             locally_biased
-                ? scales.third(get_level(best, true))
-                : scales.length(get_level(best, false), n);
+                ? scales.third(get_level(best, n, true))
+                : scales.length(get_level(best, n, false), n);
         if (len_tol > 0 && length <= len_tol) {
             status = 5;
             break;

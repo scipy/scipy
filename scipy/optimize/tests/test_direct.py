@@ -28,7 +28,7 @@ def _run_direct(solver, fun, bounds, **kwargs):
     return OptimizeResult(**result)
 
 
-def _capture_direct_trace(solver, fun, bounds, *, locally_biased):
+def _capture_direct_trace(solver, fun, bounds, *, locally_biased, **options):
     evaluations = []
     callbacks = []
 
@@ -41,7 +41,7 @@ def _capture_direct_trace(solver, fun, bounds, *, locally_biased):
 
     result = _run_direct(
         solver, traced_fun, bounds, locally_biased=locally_biased,
-        maxfun=70, maxiter=6, vol_tol=0, len_tol=0,
+        **{"maxfun": 70, "maxiter": 6, "vol_tol": 0, "len_tol": 0, **options},
         callback=traced_callback,
     )
     return result, np.stack(evaluations), np.stack(callbacks)
@@ -76,6 +76,56 @@ def _shgo_table(x):
 
 
 class TestDIRECTNew:
+
+    @pytest.mark.parametrize("dimension", [1, 5])
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    def test_center_history(self, dimension, locally_biased):
+        bounds = [(-2.3, 1.9)] * dimension
+
+        def fun(x):
+            return float((x[0] - 0.125)**2 + (x[-1] + 0.375)**2)
+
+        legacy, new = [
+            _capture_direct_trace(
+                solver, fun, bounds, locally_biased=locally_biased,
+                maxfun=5000, maxiter=12,
+            )
+            for solver in ("direct", "direct_new")
+        ]
+        for expected, actual in zip(legacy[1:], new[1:]):
+            assert_array_equal(expected.view(np.uint64), actual.view(np.uint64))
+        assert (legacy[0].status, legacy[0].nfev, legacy[0].nit) == (
+            new[0].status, new[0].nfev, new[0].nit,
+        )
+        assert new[0].fun <= legacy[0].fun
+
+    @pytest.mark.parametrize("dimension", [63, 64, 65, 128, 130])
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    def test_high_dimensional_trace(self, dimension, locally_biased):
+        bounds = [(-2., 3.)] * dimension
+        traces = []
+        results = []
+        for solver in ("direct", "direct_new"):
+            trace = []
+
+            def fun(x):
+                trace.append(x.copy())
+                return float(np.dot(x, x))
+
+            results.append(_run_direct(
+                solver, fun, bounds, maxfun=1000, maxiter=4,
+                vol_tol=0., len_tol=0., locally_biased=locally_biased,
+            ))
+            traces.append(np.asarray(trace))
+
+        assert_array_equal(
+            traces[0].view(np.uint64), traces[1].view(np.uint64),
+        )
+        assert (results[0].status, results[0].nfev, results[0].nit) == (
+            results[1].status, results[1].nfev, results[1].nit,
+        )
+        assert_array_equal(results[0].x, results[1].x)
+        assert results[0].fun == results[1].fun
 
     @pytest.mark.parametrize(
         "options",
