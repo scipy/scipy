@@ -444,7 +444,13 @@ const std::vector<std::size_t>& LevelIndex::select(
                 is_selected_[j] = false;
             }
         }
-        // The legacy implementation skips this rejection when logfile is null.
+        // Compatibility with DIRsubrout.c: commenting out fprintf made
+        // `goto L60` conditional on `if (logfile)`. With SciPy's null logfile,
+        // candidates with greater_slope > lower_slope are not rejected.
+        // The intended rejection below would change evaluation traces:
+        // else {
+        //     is_selected_[j] = false;
+        // }
     }
 
     selected_.clear();
