@@ -28,7 +28,7 @@ def norm(x, ord=None, axis=None):
     ----------
     x : a sparse array
         Input sparse array.
-    ord : {non-zero int, inf, -inf, 'fro'}, optional
+    ord : {int, inf, -inf, 'fro'}, optional
         Order of the norm (see table under ``Notes``). inf means numpy's
         `inf` object.
     axis : {int, 2-tuple of ints, None}, optional
@@ -60,13 +60,17 @@ def norm(x, ord=None, axis=None):
     'fro'  Frobenius norm
     inf    max(sum(abs(x), axis=1))
     -inf   min(sum(abs(x), axis=1))
-    0      abs(x).sum(axis=axis)
+    0      sum(x != 0, axis=axis)
     1      max(sum(abs(x), axis=0))
     -1     min(sum(abs(x), axis=0))
     2      Spectral norm (the largest singular value)
     -2     Not implemented
     other  Not implemented
     =====  ============================
+
+    ``ord=0`` is only supported for vector norms, i.e. when `axis` is an
+    integer or `x` is 1-D. It counts the nonzero entries, so strictly
+    speaking it is not a norm.
 
     The Frobenius norm is given by [1]_:
 
@@ -104,6 +108,8 @@ def norm(x, ord=None, axis=None):
     7
     >>> norm(b, -1)
     6
+    >>> norm(b, 0, axis=1)
+    array([3, 2, 3])
 
     The matrix 2-norm or the spectral norm is the largest singular
     value, computed approximately and with limitations.
