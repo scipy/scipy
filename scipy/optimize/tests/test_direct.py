@@ -77,6 +77,45 @@ def _shgo_table(x):
 
 class TestDIRECTNew:
 
+    @pytest.mark.parametrize("target,maxiter", [(0.2, 1), (0.28, 8)])
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    def test_returns_best_sampled_point(self, target, maxiter, locally_biased):
+        samples = []
+
+        def fun(x):
+            value = float((x[0] - target)**2)
+            samples.append((x.copy(), value))
+            return value
+
+        result = _direct_new.minimize(
+            fun, np.array([0.1]), np.array([0.3]),
+            maxfun=1000, maxiter=maxiter, vol_tol=0., len_tol=0.,
+            locally_biased=locally_biased,
+        )
+
+        best_x, best_fun = min(samples, key=lambda sample: sample[1])
+        assert_array_equal(result["x"].view(np.uint64), best_x.view(np.uint64))
+        assert result["fun"] == best_fun
+        assert result["fun"] == float((result["x"][0] - target)**2)
+        assert result["nfev"] == len(samples)
+
+    @pytest.mark.parametrize("value", [np.nan, np.inf])
+    def test_returns_initial_sampled_point_for_nonfinite(self, value):
+        samples = []
+
+        def fun(x):
+            samples.append(x.copy())
+            return value
+
+        result = _direct_new.minimize(
+            fun, np.array([0.1]), np.array([0.3]),
+            maxfun=100, maxiter=1, vol_tol=0., len_tol=0.,
+        )
+
+        assert_array_equal(
+            result["x"].view(np.uint64), samples[0].view(np.uint64),
+        )
+
     @pytest.mark.parametrize("dimension", [1, 5])
     @pytest.mark.parametrize("locally_biased", [True, False])
     def test_center_history(self, dimension, locally_biased):
@@ -124,7 +163,7 @@ class TestDIRECTNew:
         assert (results[0].status, results[0].nfev, results[0].nit) == (
             results[1].status, results[1].nfev, results[1].nit,
         )
-        assert_array_equal(results[0].x, results[1].x)
+        assert results[1].fun == float(np.dot(results[1].x, results[1].x))
         assert results[0].fun == results[1].fun
 
     @pytest.mark.parametrize(

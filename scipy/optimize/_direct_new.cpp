@@ -569,23 +569,12 @@ py::dict minimize(
     LevelIndex levels(rectangles, locally_biased);
     DirectScales scales;
     double best_value = std::numeric_limits<double>::infinity();
-    std::vector<double> best_point = center;
+    std::vector<double> best_point(static_cast<std::size_t>(n));
     const std::size_t initial_center_index = rectangles.initial_center_index();
     std::size_t best_index = initial_center_index;
     int nfev = 0;
     int nit = 0;
 
-    auto result_point = [&](const std::vector<double>& point) {
-        std::vector<double> result(static_cast<std::size_t>(n));
-        for (py::ssize_t i = 0; i < n; ++i) {
-            const double range = upper.data()[i] - lower.data()[i];
-            const double scaled_lower = lower.data()[i] / range;
-            result[static_cast<std::size_t>(i)] =
-                point[static_cast<std::size_t>(i)] * range
-                + range * scaled_lower;
-        }
-        return result;
-    };
     auto sample = [&](const double* point) {
         for (py::ssize_t i = 0; i < n; ++i) {
             const double range = upper.data()[i] - lower.data()[i];
@@ -595,9 +584,11 @@ py::dict minimize(
         }
         double value = context.evaluate(physical);
         ++nfev;
+        if (nfev == 1 || value < best_value) {
+            best_point = physical;
+        }
         if (value < best_value) {
             best_value = value;
-            std::copy_n(point, n, best_point.begin());
             // The initial center is stored after its 2*n sampled neighbors.
             best_index = nfev == 1 ? initial_center_index
                 : nfev <= 2 * n + 1 ? nfev - 2 : nfev - 1;
@@ -718,7 +709,7 @@ py::dict minimize(
     }
 
     py::dict result;
-    result["x"] = owned_array(result_point(best_point));
+    result["x"] = owned_array(best_point);
     result["fun"] = best_value;
     result["status"] = static_cast<int>(status);
     result["success"] = status == Termination::target_reached
