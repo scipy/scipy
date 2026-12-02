@@ -10,7 +10,7 @@ py3.extension_module('_rotation_cy',
 py3.extension_module('_rotation_gufuncs',
   'src/_rotation_gufuncs.cpp',
   cpp_args: '-freciprocal-math',
-  dependencies: np_dep,
+  dependencies: [xsf_dep, np_dep],
   link_args: version_link_args,
   install: true,
   subdir: 'scipy/spatial/transform'
