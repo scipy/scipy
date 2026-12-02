@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Gauss-Legendre nodes and weights via Bogaert's iteration-free method.
 
 Python/NumPy port of ``fastgl.cpp`` (Ignace Bogaert, 2014):
@@ -1474,11 +1475,3 @@ def gauss_legendre(n, mu=False):
     mu0 = 2.0
     w *= mu0 / w.sum()
     return (x, w, mu0) if mu else (x, w)
-
-
-if __name__ == "__main__":
-    # quick self-test against numpy's leggauss
-    for n in (1, 2, 3, 10, 17, 100, 101, 150, 1000, 5001):
-        x, w = gauss_legendre(n)
-        xr, wr = np.polynomial.legendre.leggauss(n)
-        print(f"n={n:5d}  max|dx|={np.max(abs(x - xr)):.1e}  max|dw|={np.max(abs(w - wr)):.1e}" f"  sum(w)-2={w.sum() - 2:.1e}")
