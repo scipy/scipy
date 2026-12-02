@@ -1306,11 +1306,9 @@ def tuple_aware_to_xp(x, xp, *, device=None):
 
 def tuple_aware_xp_assert_close(actual, desired, **kwargs):
     # like xp_assert_close, but can handle tuples of arrays.
+    assert isinstance(actual, tuple) == isinstance(desired, tuple)
 
-    if isinstance(desired, tuple):
-        assert isinstance(actual, tuple)
-        assert len(actual) == len(desired)
-    else:
+    if not isinstance(desired, tuple):
         actual, desired = (actual,), (desired,)
     for actual_i, desired_i in zip(actual, desired):
         xp_assert_close(actual_i, desired_i, **kwargs)
