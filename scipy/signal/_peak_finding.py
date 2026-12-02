@@ -7,7 +7,8 @@ import numpy as np
 from scipy.signal._wavelets import _cwt, _ricker
 from scipy.stats import scoreatpercentile
 from scipy._lib._array_api import (
-    array_namespace, xp_result_device, xp_take, enter_numpy_sandwich, np_compat
+    array_namespace, xp_result_device, xp_take, enter_numpy_sandwich, np_compat,
+    is_array_api_obj, is_numpy_array,
 )
 
 from ._peak_finding_utils import (
@@ -648,6 +649,14 @@ def _unpack_condition_args(interval):
     """
     if interval is None:
         return None
+
+    if (
+            is_array_api_obj(interval)
+            and not is_numpy_array(interval) and interval.ndim > 0
+    ):
+        if interval.shape[0] == 2:
+            return interval[0, ...], interval[1, ...]
+        return interval, None
 
     try:
         imin, imax = interval
