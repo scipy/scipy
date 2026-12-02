@@ -75,11 +75,6 @@ private:
     std::uint64_t* shorter_;
 };
 
-struct RectangleView {
-    DepthView depth;
-    double value;
-};
-
 class RectangleStore {
 public:
     struct Point {
@@ -115,14 +110,11 @@ public:
         return minimum_value_;
     }
 
-    RectangleView operator[](std::size_t index) const {
+    DepthView depth(std::size_t index) const {
         const auto& chunk = chunks_[index / chunk_size];
         return {
-            {
-                chunk.levels.get() + index % chunk_size,
-                chunk.shorter.get() + (index % chunk_size) * mask_words_,
-            },
-            values_[index],
+            chunk.levels.get() + index % chunk_size,
+            chunk.shorter.get() + (index % chunk_size) * mask_words_,
         };
     }
 
@@ -270,7 +262,7 @@ public:
         : rectangles_(rectangles), locally_biased_(locally_biased) {}
 
     void insert(std::size_t index);
-    void insert_pair(std::size_t plus_index, std::size_t minus_index);
+    void insert_pair(std::size_t plus_index);
     void erase(std::size_t index);
     const std::vector<std::size_t>& select(double eps, DirectScales& scales);
 
@@ -281,7 +273,7 @@ private:
     };
 
     int level(std::size_t index) const {
-        const auto depth = rectangles_[index].depth;
+        const auto depth = rectangles_.depth(index);
         return locally_biased_
             ? depth.minimum(rectangles_.dimension()) : depth.level();
     }
@@ -303,24 +295,21 @@ std::size_t LevelIndex::insert_sorted_after(
     std::size_t start)
 {
     auto position = std::find(list.begin(), list.end(), start);
+    const double value = rectangles_.value(index);
     while (position + 1 != list.end()) {
-        if (rectangles_.value(index)
-            < rectangles_.value(*(position + 1))) {
-            const std::size_t predecessor = *position;
-            list.insert(position + 1, index);
-            return predecessor;
+        if (value < rectangles_.value(*(position + 1))) {
+            break;
         }
         ++position;
     }
     const std::size_t predecessor = *position;
-    list.push_back(index);
+    list.insert(position + 1, index);
     return predecessor;
 }
 
-void LevelIndex::insert_pair(
-    std::size_t plus_index,
-    std::size_t minus_index)
+void LevelIndex::insert_pair(std::size_t plus_index)
 {
+    const std::size_t minus_index = plus_index + 1;
     auto& list = levels_[level(plus_index)];
     const double plus_value = rectangles_.value(plus_index);
     const double minus_value = rectangles_.value(minus_index);
@@ -599,8 +588,7 @@ py::dict minimize(
         if (value < best_value) {
             best_value = value;
             // The initial center is stored after its 2*n sampled neighbors.
-            best_index = nfev == 1 ? initial_center_index
-                : nfev <= 2 * n + 1 ? nfev - 2 : nfev - 1;
+            best_index = nfev == 1 ? initial_center_index : rectangles.size();
         }
         return value;
     };
@@ -626,7 +614,7 @@ py::dict minimize(
     }
     divide_depths(center_depth, rectangles, pairs, sorted_axes);
     for (const auto& pair : pairs) {
-        levels.insert_pair(pair.plus_index, pair.plus_index + 1);
+        levels.insert_pair(pair.plus_index);
     }
     const std::size_t center_index = rectangles.append(
         {initial_center_index, 0, 0.5}, center_depth, initial_value);
@@ -640,35 +628,35 @@ py::dict minimize(
             break;
         }
         for (std::size_t index : selected) {
-            const auto parent = rectangles[index];
+            const auto parent_depth = rectangles.depth(index);
             levels.erase(index);
-            const int min_depth = parent.depth.minimum(n);
+            const int min_depth = parent_depth.minimum(n);
             const double delta = scales.third(min_depth + 1);
             rectangles.center(index, center, seen);
             pairs.clear();
             for (py::ssize_t axis = 0; axis < n; ++axis) {
-                if (!parent.depth.is_shorter(static_cast<std::size_t>(axis))) {
-                    sample_pair(index, parent.depth, axis, delta);
+                if (!parent_depth.is_shorter(static_cast<std::size_t>(axis))) {
+                    sample_pair(index, parent_depth, axis, delta);
                 }
             }
             divide_depths(
                 rectangles.mutable_depth(index), rectangles, pairs, sorted_axes);
             for (const auto& pair : pairs) {
-                levels.insert_pair(pair.plus_index, pair.plus_index + 1);
+                levels.insert_pair(pair.plus_index);
             }
             levels.insert(index);
         }
 
-        const auto& best = rectangles[best_index];
-        const double volume = scales.third(best.depth.level());
+        const auto best_depth = rectangles.depth(best_index);
+        const double volume = scales.third(best_depth.level());
         if (vol_tol > 0 && volume <= vol_tol) {
             status = Termination::volume_tolerance;
             break;
         }
         const double length =
             locally_biased
-                ? scales.third(best.depth.minimum(n))
-                : scales.length(best.depth.level());
+                ? scales.third(best_depth.minimum(n))
+                : scales.length(best_depth.level());
         if (len_tol > 0 && length <= len_tol) {
             status = Termination::length_tolerance;
             break;
