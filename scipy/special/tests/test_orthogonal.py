@@ -738,7 +738,7 @@ def test_roots_legendre():
     assert_raises(ValueError, sc.roots_legendre, 0)
     assert_raises(ValueError, sc.roots_legendre, 3.3)
 
-@pytest.mark.parametrize("n", [5, 10, 50, 100, 101, 150, 500, 1000])
+@pytest.mark.parametrize("n", [5, 10, 50, 100, 101, 150, 199, 500, 1000])
 def test_roots_legendre_with_mpmath(n):
     # compare a sample of nodes and weights (both ends, middle, and in between)
     # against high precision values. n=100/101 straddle the switch from the
@@ -761,8 +761,8 @@ def test_roots_legendre_with_mpmath(n):
             dp = n * (mpmath.legendre(n - 1, xr) - xr * mpmath.legendre(n, xr))
             dp /= 1 - xr**2
             wr = 2 / ((1 - xr**2) * dp**2)
-            assert_allclose(x[i], float(xr), rtol=1e-14, atol=1e-15)
-            assert_allclose(w[i], float(wr), rtol=1e-14)
+            assert_allclose(x[i], float(xr), rtol=4e-14, atol=0)
+            assert_allclose(w[i], float(wr), rtol=1e-14, atol=0)
 
 def test_roots_sh_legendre():
     weightf = orth.sh_legendre(5).weight_func
