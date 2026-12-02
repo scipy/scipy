@@ -4714,6 +4714,8 @@ class TestIIRComb:
             iircomb(1000, 30, fs=None)
 
 
+@skip_xp_backends("dask.array", reason="https://github.com/dask/dask/issues/11883")
+@make_xp_test_case(iirdesign)
 class TestIIRDesign:
 
     def test_exceptions(self):
@@ -4830,9 +4832,17 @@ class TestIIRDesign:
         with pytest.raises(ValueError, match="strictly inside stopband"):
             iirdesign([0.4, 0.7], [0.3, 0.6], 1, 40)
 
-    def test_fs_validation(self):
+    def test_fs_validation(self, xp):
         with pytest.raises(ValueError, match="Sampling.*single scalar"):
-            iirfilter(1, 1, btype="lowpass", fs=np.array([10, 20]))
+            iirfilter(1, 1, btype="lowpass", fs=xp.asarray([10, 20]))
+
+    @pytest.mark.parametrize("wpws", [(0.2, 0.3), ([0.1, 0.6], [0.2, 0.5])])
+    def test_basic(self, xp, wpws):
+        # smoke test based on the docstring example
+        wp, ws = wpws
+        wp, ws = xp.asarray(wp, dtype=xp.float64), xp.asarray(ws, dtype=xp.float64)
+        gpass, gstop = 1, 40
+        b, a = iirdesign(wp, ws, gpass, gstop)
 
 
 @skip_xp_backends("dask.array", reason="https://github.com/dask/dask/issues/11883")

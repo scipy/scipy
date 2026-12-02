@@ -39,9 +39,13 @@ from functools import partial
 
 import numpy as np
 
-from scipy._lib._array_api import (_asarray, array_namespace, is_lazy_array,
-                                   is_numpy, xp_promote, xp_capabilities, xp_device)
+from scipy._lib._array_api import (_asarray, array_namespace, is_array_api_obj,
+                                   is_lazy_array, is_numpy, is_numpy_array, np_compat,
+                                   xp_promote, xp_capabilities, xp_device,
+                                   xp_result_type)
+from scipy._lib._array_api_override import _validate_array_cls
 from scipy._lib._util import _asarray_validated, _transition_to_rng, broadcastable
+from scipy._lib.deprecation import _NoValue
 from scipy._external import array_api_extra as xpx
 from scipy.special import rel_entr
 from . import _hausdorff, _distance_pybind, _distance_wrap
@@ -70,18 +74,6 @@ def _promote(*args, xp, order=None):
             return res[0]
         return res
     return xp_promote(*args, force_floating=True, broadcast=True, xp=xp)
-
-
-def _validate_vector(u, dtype=None):
-    try:
-        u = _asarray(u, dtype=dtype)
-    except TypeError:
-        # String/object arrays (e.g. hamming on byte strings) have no array-API
-        # namespace. Fall back to NumPy, which handles them.
-        u = np.asarray(u, dtype=dtype)
-    if u.ndim == 1:
-        return u
-    raise ValueError("Input vector should be 1-D.")
 
 
 def _validate_weights(w, xp=None):
@@ -160,6 +152,45 @@ def _nbool_correspond_ft_tf(u, v, w=None):
         nft = (not_u * v).sum(axis=-1)
         ntf = (u * not_v).sum(axis=-1)
     return (nft, ntf)
+
+
+def _bool_inputs(u, v, w, xp):
+    """Prepare the inputs of a boolean dissimilarity.
+
+    Returns `u` and `v` cast to bool, the validated weights, the total weight along the
+    last axis, the result dtype, and a mask of the rows where `u` or `v` contain NaNs.
+    """
+    u, v = xp.asarray(u), xp.asarray(v)
+    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
+    if xp.isdtype(dtype, 'complex floating'):
+        raise TypeError("Inputs must be real.")
+    if not broadcastable(u.shape, v.shape):
+        raise ValueError("Array shapes are incompatible for broadcasting.")
+    shape = np.broadcast_shapes(u.shape, v.shape)
+    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
+    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
+    u_b = u if u.dtype == xp.bool else u != 0
+    v_b = v if v.dtype == xp.bool else v != 0
+    if w is None:
+        return u_b, v_b, w, shape[-1], dtype, u_nan | v_nan
+    w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
+    if not broadcastable(w.shape, shape):
+        raise ValueError("Weight shape is incompatible for broadcasting.")
+    n = xp.sum(xp.broadcast_to(w, np.broadcast_shapes(w.shape, shape)), axis=-1)
+    return u_b, v_b, w, n, dtype, u_nan | v_nan
+
+
+def _bool_count(mask, w, dtype, xp):
+    """Count the true values of `mask` along the last axis, weighted by `w` if given."""
+    if w is None:
+        return xp.astype(xp.count_nonzero(mask, axis=-1), dtype)
+    return xp.sum(xp.astype(mask, dtype) * w, axis=-1)
+
+
+def _bool_result(res, nan, xp):
+    """Set the dissimilarities of rows with NaN inputs to NaN and unwrap 0-D results."""
+    res = xp.where(xp.asarray(nan, device=xp_device(res)), xp.nan, res)
+    return res if res.ndim > 0 else res[()]
 
 
 def _validate_cdist_input(XA, XB, mA, mB, n, metric_info, **kwargs):
@@ -674,9 +705,10 @@ def cosine(u, v, w=None):
     return correlation(u, v, w=w, centered=False)
 
 
+@xp_capabilities()
 def hamming(u, v, w=None):
     """
-    Compute the Hamming distance between two 1-D arrays.
+    Compute the Hamming distance between two arrays.
 
     The Hamming distance between 1-D arrays `u` and `v`, is simply the
     proportion of disagreeing components in `u` and `v`. If `u` and `v` are
@@ -692,18 +724,18 @@ def hamming(u, v, w=None):
 
     Parameters
     ----------
-    u : (N,) array_like
-        Input array.
-    v : (N,) array_like
-        Input array.
-    w : (N,) array_like, optional
+    u : (..., N) array_like
+       Input array.
+    v : (..., N) array_like
+       Input array.
+    w : (..., N) array_like, optional
         The weights for each value in `u` and `v`. Default is None,
         which gives each value a weight of 1.0
 
     Returns
     -------
-    hamming : double
-        The Hamming distance between vectors `u` and `v`.
+    hamming : double or array
+        The Hamming distance between arrays `u` and `v`.
 
     Examples
     --------
@@ -718,18 +750,26 @@ def hamming(u, v, w=None):
     0.33333333333333331
 
     """
-    u = _validate_vector(u)
-    v = _validate_vector(v)
-    if u.shape != v.shape:
-        raise ValueError('The 1d arrays must have equal lengths.')
+    try:
+        xp = array_namespace(u, v, w)
+    except TypeError:
+        # String and object arrays have no array API namespace, so we fall back to np
+        if any(is_array_api_obj(x) and not is_numpy_array(x) for x in (u, v, w)):
+            raise
+        for x in (u, v, w):
+            _validate_array_cls(type(x))  # Raise on sparse or masked arrays
+        xp = np_compat
+    u, v = xp_promote(u, xp=xp), xp_promote(v, xp=xp)
+    if not broadcastable(u.shape, v.shape):
+        raise ValueError("Array shapes are incompatible for broadcasting.")
     u_ne_v = u != v
-    if w is not None:
-        w = _validate_weights(w)
-        if w.shape != u.shape:
-            raise ValueError("'w' should have the same length as 'u' and 'v'.")
-        w = w / w.sum()
-        return np.dot(u_ne_v, w)
-    return np.mean(u_ne_v)
+    if w is None:
+        return xp.mean(xp.astype(u_ne_v, xpx.default_dtype(xp)), axis=-1)
+    w = _validate_weights(w, xp=xp)
+    if not broadcastable(u_ne_v.shape, w.shape):
+        raise ValueError("Array shapes are incompatible for broadcasting.")
+    u_ne_v, w = xp.broadcast_arrays(xp.astype(u_ne_v, w.dtype), w)
+    return xp.vecdot(u_ne_v, w / xp.sum(w, axis=-1, keepdims=True))
 
 
 @xp_capabilities()
@@ -842,27 +882,13 @@ def jaccard(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u = xp.asarray(u, dtype=xp.bool)
-    v = xp.asarray(v, dtype=xp.bool)
-    if not broadcastable(u.shape, v.shape):
-        raise ValueError("Array shapes are incompatible for broadcasting.")
-    dtype = xpx.default_dtype(xp, "real floating")
-    zero = xp.zeros((), dtype=xp.bool, device=xp_device(u))
-    unequal = xp.astype(xp.bitwise_xor(u != zero, v != zero), dtype)
-    nonzero = xp.astype(xp.bitwise_or(u != zero, v != zero), dtype)
-    if w is not None:
-        w = xp_promote(w, force_floating=True, xp=xp)
-        if not broadcastable(w.shape, unequal.shape):
-            raise ValueError("Array shapes are incompatible for broadcasting.")
-        w = _validate_weights(w)
-        unequal = w * unequal
-        nonzero = w * nonzero
-    a = xp.sum(unequal, axis=-1)
-    b = xp.sum(nonzero, axis=-1)
-    # We must avoid division by zero where b is 0. To make this work with arrays, we
-    # add 1 to b where b is 0. Because b must be larger than a, and a is non-negative,
-    # this does not change the result, because 0 / (0 + 1) = 0, which is the fallback
-    return a / (b + xp.astype(b == 0, b.dtype))
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    n_nonzero = _bool_count(u | v, w, dtype, xp)
+    # We must avoid division by zero. Because the nominator must be 0 if the
+    # denominator is 0, we can safely add 1 to the denominator in that case.
+    res = n_unequal / (n_nonzero + xp.astype(n_nonzero == 0, dtype))
+    return _bool_result(res, nan, xp)
 
 
 @xp_capabilities()
@@ -910,11 +936,12 @@ def seuclidean(u, v, V):
     return euclidean(u, v, w=1/V)
 
 
+@xp_capabilities()
 def cityblock(u, v, w=None):
     """
     Compute the City Block (Manhattan) distance.
 
-    Computes the Manhattan distance between two 1-D arrays `u` and `v`,
+    Computes the Manhattan distance between two arrays `u` and `v`,
     which is defined as
 
     .. math::
@@ -923,42 +950,43 @@ def cityblock(u, v, w=None):
 
     Parameters
     ----------
-    u : (N,) array_like
+    u : (..., N) array_like
         Input array.
-    v : (N,) array_like
+    v : (..., N) array_like
         Input array.
-    w : (N,) array_like, optional
+    w : (..., N) array_like, optional
         The weights for each value in `u` and `v`. Default is None,
         which gives each value a weight of 1.0
 
     Returns
     -------
-    cityblock : double
+    cityblock : float or array
         The City Block (Manhattan) distance between vectors `u` and `v`.
 
     Examples
     --------
     >>> from scipy.spatial import distance
     >>> distance.cityblock([1, 0, 0], [0, 1, 0])
-    2
+    2.0
     >>> distance.cityblock([1, 0, 0], [0, 2, 0])
-    3
+    3.0
     >>> distance.cityblock([1, 0, 0], [1, 1, 0])
-    1
+    1.0
 
     """
-    u = _validate_vector(u)
-    v = _validate_vector(v)
-    l1_diff = abs(u - v)
+    xp = array_namespace(u, v, w)
+    u, v, w = xp_promote(u, v, w, force_floating=True, broadcast=True, xp=xp)
+    l1_diff = xp.abs(u - v)
     if w is not None:
-        w = _validate_weights(w)
+        w = _validate_weights(w, xp=xp)
         l1_diff = w * l1_diff
-    return l1_diff.sum()
+    return xp.sum(l1_diff, axis=-1)
 
 
+@xp_capabilities()
 def mahalanobis(u, v, VI):
     """
-    Compute the Mahalanobis distance between two 1-D arrays.
+    Compute the Mahalanobis distance between two arrays.
 
     The Mahalanobis distance between 1-D arrays `u` and `v`, is defined as
 
@@ -971,16 +999,16 @@ def mahalanobis(u, v, VI):
 
     Parameters
     ----------
-    u : (N,) array_like
+    u : (..., N) array_like
         Input array.
-    v : (N,) array_like
+    v : (..., N) array_like
         Input array.
-    VI : array_like
+    VI : (..., N, N) array_like
         The inverse of the covariance matrix.
 
     Returns
     -------
-    mahalanobis : double
+    mahalanobis : float or array
         The Mahalanobis distance between vectors `u` and `v`.
 
     Examples
@@ -995,12 +1023,17 @@ def mahalanobis(u, v, VI):
     1.7320508075688772
 
     """
-    u = _validate_vector(u)
-    v = _validate_vector(v)
-    VI = np.atleast_2d(VI)
+    xp = array_namespace(u, v, VI)
+    u, v, VI = xp_promote(u, v, VI, force_floating=True, xp=xp)
+    VI = xpx.atleast_nd(VI, ndim=2, xp=xp)
+    if not VI.shape[-1] == VI.shape[-2]:
+        raise ValueError("VI must be a square matrix.")
+    if not VI.shape[-1] == u.shape[-1] == v.shape[-1]:
+        raise ValueError("VI is not compatible with the dimensions of u and v.")
+    if not broadcastable(u.shape[:-1], v.shape[:-1], VI.shape[:-2]):
+        raise ValueError("Array shapes are incompatible for broadcasting.")
     delta = u - v
-    m = np.dot(np.dot(delta, VI), delta)
-    return np.sqrt(m)
+    return xp.sqrt(xp.vecdot(delta, (VI @ delta[..., None])[..., 0]))
 
 
 @xp_capabilities()
@@ -1065,6 +1098,7 @@ def chebyshev(u, v, w=None):
     return xp.max(xp.abs(u - v), axis=-1)
 
 
+@xp_capabilities()
 def braycurtis(u, v, w=None):
     """
     Compute the Bray-Curtis distance between two vectors.
@@ -1102,19 +1136,21 @@ def braycurtis(u, v, w=None):
     0.33333333333333331
 
     """
-    u, v, w = _promote(u, v, w, xp=np)
-    l1_diff = np.abs(u - v)
-    l1_sum = np.abs(u + v)
+    xp = array_namespace(u, v, w)
+    u, v, w = _promote(u, v, w, xp=xp)
+    l1_diff = xp.abs(u - v)
+    l1_sum = xp.abs(u + v)
     if w is not None:
-        w = _validate_weights(w)
+        w = _validate_weights(w, xp=xp)
         l1_diff = w * l1_diff
         l1_sum = w * l1_sum
-    return l1_diff.sum(axis=-1) / l1_sum.sum(axis=-1)
+    return xp.sum(l1_diff, axis=-1) / xp.sum(l1_sum, axis=-1)
 
 
+@xp_capabilities()
 def canberra(u, v, w=None):
     """
-    Compute the Canberra distance between two 1-D arrays.
+    Compute the Canberra distance between two arrays.
 
     The Canberra distance is defined as
 
@@ -1125,17 +1161,17 @@ def canberra(u, v, w=None):
 
     Parameters
     ----------
-    u : (N,) array_like
+    u : (..., N) array_like
         Input array.
-    v : (N,) array_like
+    v : (..., N) array_like
         Input array.
-    w : (N,) array_like, optional
+    w : (..., N) array_like, optional
         The weights for each value in `u` and `v`. Default is None,
         which gives each value a weight of 1.0
 
     Returns
     -------
-    canberra : double
+    canberra : float or array
         The Canberra distance between vectors `u` and `v`.
 
     Notes
@@ -1152,22 +1188,22 @@ def canberra(u, v, w=None):
     1.0
 
     """
-    u = _validate_vector(u, dtype=np.float64)
-    v = _validate_vector(v, dtype=np.float64)
+    xp = array_namespace(u, v, w)
+    u, v, w = _promote(u, v, w, xp=xp)  # TODO: enable float32 for numpy?
     if w is not None:
-        w = _validate_weights(w)
-    with np.errstate(invalid='ignore'):
-        abs_uv = abs(u - v)
-        abs_u = abs(u)
-        abs_v = abs(v)
-        d = abs_uv / (abs_u + abs_v)
-        if w is not None:
-            d = w * d
-        d = np.nansum(d)
-    return d
+        w = _validate_weights(w, xp=xp)
+    abs_uv = xp.abs(u - v)
+    abs_u = xp.abs(u)
+    abs_v = xp.abs(v)
+    abs_uv_plus = abs_u + abs_v
+    d = abs_uv / xp.where(abs_uv_plus == 0, 1, abs_uv_plus)  # Avoid division by zero
+    if w is not None:
+        d = w * d
+    return xp.sum(d, axis=-1)
 
 
-def jensenshannon(p, q, base=None, *, axis=0, keepdims=False):
+@xp_capabilities()
+def jensenshannon(p, q, base=None, *, axis=_NoValue, keepdims=False):
     """
     Compute the Jensen-Shannon distance (metric) between
     two probability arrays. This is the square root
@@ -1187,9 +1223,9 @@ def jensenshannon(p, q, base=None, *, axis=0, keepdims=False):
 
     Parameters
     ----------
-    p : (N,) array_like
+    p : (..., N) array_like
         left probability vector
-    q : (N,) array_like
+    q : (..., N) array_like
         right probability vector
     base : double, optional
         the base of the logarithm used to compute the output
@@ -1200,6 +1236,11 @@ def jensenshannon(p, q, base=None, *, axis=0, keepdims=False):
         is 0.
 
         .. versionadded:: 1.7.0
+
+        .. deprecated:: 2.0.0
+            The default value for `axis` is changing to -1 in v2.2.
+            That means the distances will be computed along the last axis.
+            For 1-D inputs the result does not change.
     keepdims : bool, optional
         If this is set to `True`, the reduced axes are left in the
         result as dimensions with size one. With this option,
@@ -1240,19 +1281,25 @@ def jensenshannon(p, q, base=None, *, axis=0, keepdims=False):
     array([0.1402339, 0.0399106, 0.0201815])
 
     """
-    p = np.asarray(p)
-    q = np.asarray(q)
-    p = p / np.sum(p, axis=axis, keepdims=True)
-    q = q / np.sum(q, axis=axis, keepdims=True)
+    xp = array_namespace(p, q)
+    p, q = xp_promote(p, q, force_floating=True, broadcast=True, xp=xp)
+    if axis is _NoValue:
+        if p.ndim > 1:  # Only relevant if ndim > 1. For 1-D, -1 and 0 are the same
+            msg = ("The default value for `axis` is changing to -1 in v2.2. "
+                   "Pass `axis` explicitly to silence this warning.")
+            warnings.warn(msg, DeprecationWarning, stacklevel=2)
+        axis = 0
+    p = p / xp.sum(p, axis=axis, keepdims=True)
+    q = q / xp.sum(q, axis=axis, keepdims=True)
     m = (p + q) / 2.0
     left = rel_entr(p, m)
     right = rel_entr(q, m)
-    left_sum = np.sum(left, axis=axis, keepdims=keepdims)
-    right_sum = np.sum(right, axis=axis, keepdims=keepdims)
+    left_sum = xp.sum(left, axis=axis, keepdims=keepdims)
+    right_sum = xp.sum(right, axis=axis, keepdims=keepdims)
     js = left_sum + right_sum
     if base is not None:
-        js /= np.log(base)
-    return np.sqrt(js / 2.0)
+        js /= math.log(base)
+    return xp.sqrt(js / 2.0)
 
 
 def yule(u, v, w=None):
@@ -1367,6 +1414,7 @@ def dice(u, v, w=None):
     return (ntf + nft) / (2.0 * ntt + ntf + nft)
 
 
+@xp_capabilities()
 def rogerstanimoto(u, v, w=None):
     """
     Compute the Rogers-Tanimoto dissimilarity between two boolean 1-D arrays.
@@ -1394,7 +1442,7 @@ def rogerstanimoto(u, v, w=None):
 
     Returns
     -------
-    rogerstanimoto : double
+    rogerstanimoto : float or array
         The Rogers-Tanimoto dissimilarity between vectors
         `u` and `v`.
 
@@ -1406,19 +1454,21 @@ def rogerstanimoto(u, v, w=None):
     >>> distance.rogerstanimoto([1, 0, 0], [1, 1, 0])
     0.5
     >>> distance.rogerstanimoto([1, 0, 0], [2, 0, 0])
-    -1.0
+    0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    (nff, nft, ntf, ntt) = _nbool_correspond_all(u, v, w=w)
-    return (2.0 * (ntf + nft))/(ntt + nff + (2.0 * (ntf + nft)))
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    # nominator: R = 2 (c_TF + c_FT)
+    # denominator: c_TT + c_FF + R = c_TT + c_FF + 2 (c_TF + c_FT) = n + (c_TF + c_FT)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    return _bool_result(2 * n_unequal / (n + n_unequal), nan, xp)
 
 
+@xp_capabilities()
 def russellrao(u, v, w=None):
     """
-    Compute the Russell-Rao dissimilarity between two boolean 1-D arrays.
+    Compute the Russell-Rao dissimilarity between two boolean arrays.
 
     The Russell-Rao dissimilarity between two boolean 1-D arrays, `u` and
     `v`, is defined as
@@ -1444,7 +1494,7 @@ def russellrao(u, v, w=None):
 
     Returns
     -------
-    russellrao : double
+    russellrao : float or array
         The Russell-Rao dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1455,26 +1505,19 @@ def russellrao(u, v, w=None):
     >>> distance.russellrao([1, 0, 0], [1, 1, 0])
     0.6666666666666666
     >>> distance.russellrao([1, 0, 0], [2, 0, 0])
-    0.3333333333333333
+    0.6666666666666666
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-        n = u.shape[-1]
-    elif w is None:
-        ntt = (u * v).sum(axis=-1)
-        n = u.shape[-1]
-    else:
-        w = _validate_weights(w)
-        ntt = (u * v * w).sum(axis=-1)
-        n = w.sum(axis=-1)
-    return (n - ntt) / n
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    return _bool_result((n - ntt) / n, nan, xp)
 
 
+@xp_capabilities()
 def sokalsneath(u, v, w=None):
     """
-    Compute the Sokal-Sneath dissimilarity between two boolean 1-D arrays.
+    Compute the Sokal-Sneath dissimilarity between two boolean arrays.
 
     The Sokal-Sneath dissimilarity between `u` and `v`,
 
@@ -1499,7 +1542,7 @@ def sokalsneath(u, v, w=None):
 
     Returns
     -------
-    sokalsneath : double
+    sokalsneath : float or array
         The Sokal-Sneath dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1509,26 +1552,19 @@ def sokalsneath(u, v, w=None):
     1.0
     >>> distance.sokalsneath([1, 0, 0], [1, 1, 0])
     0.66666666666666663
-    >>> distance.sokalsneath([1, 0, 0], [2, 1, 0])
+    >>> distance.sokalsneath([1, 0, 0], [2, 0, 0])
     0.0
-    >>> distance.sokalsneath([1, 0, 0], [3, 1, 0])
-    -2.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-    elif w is None:
-        ntt = (u * v).sum(axis=-1)
-    else:
-        w = _validate_weights(w)
-        ntt = (u * v * w).sum(axis=-1)
-    (nft, ntf) = _nbool_correspond_ft_tf(u, v, w=w)
-    denom = np.array(ntt + 2.0 * (ntf + nft))
-    if not denom.any():
+    xp = array_namespace(u, v, w)
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    r = 2 * _bool_count(u ^ v, w, dtype, xp)
+    denom = ntt + r
+    if not is_lazy_array(denom) and not xp.any(denom != 0):
         raise ValueError('Sokal-Sneath dissimilarity is not defined for '
                          'vectors that are entirely false.')
-    return (2.0 * (ntf + nft)) / denom
+    return _bool_result(r / denom, nan, xp)
 
 
 _convert_to_double = partial(_convert_to_type, out_type=np.float64)

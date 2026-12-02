@@ -42,6 +42,7 @@ from ._optimize import (MemoizeJac, OptimizeResult, _call_callback_maybe_halt,
 from ._constraints import old_bound_to_new
 
 from scipy.sparse.linalg import LinearOperator
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import HAS_ILP64
 
 __all__ = ['fmin_l_bfgs_b', 'LbfgsInvHessProduct']
@@ -90,6 +91,7 @@ task_messages = {
     713 : "INVALID NBD",
 }
 
+@xp_capabilities(out_of_scope=True)
 def fmin_l_bfgs_b(func, x0, fprime=None, args=(), approx_grad=0, bounds=None, m=10,
                   factr=1e7, pgtol=1e-5, epsilon=1e-8, maxfun=15000, maxiter=15000,
                   callback=None, maxls=20):
