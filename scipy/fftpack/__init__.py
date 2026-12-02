@@ -106,6 +106,13 @@ for name in __all__:
         update_docstring=update_docstring
     )(globals()[name])
 
+from . import convolve
+
+for name in (
+    "convolve", "convolve_z", "init_convolution_kernel", "destroy_convolve_cache"
+):
+    xp_capabilities(out_of_scope=True, update_docstring=False)(getattr(convolve, name))
+
 from scipy._lib._testutils import PytestTester
 test = PytestTester(__name__)
 del PytestTester
