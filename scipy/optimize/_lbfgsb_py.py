@@ -359,6 +359,9 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None, maxcor=10,
         # approx_derivative will cause problems
         x0 = np.clip(x0, bounds.lb, bounds.ub)
 
+        if len(bounds.lb) != n:
+            raise ValueError('length of x0 != length of bounds')
+
         # _prepare_scalar_function uses a tuple of (lb, ub)
         bounds = (bounds.lb, bounds.ub)
 
@@ -377,7 +380,6 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None, maxcor=10,
     #               (1, np.inf): 1,
     #               (1, 1): 2,
     #               (-np.inf, 1): 3}
-
     if bounds is not None:
         low_bnd_finite = np.isfinite(bounds[0])
         upper_bnd_finite = np.isfinite(bounds[1])
