@@ -1715,13 +1715,8 @@ binom_cdf_wrap(const Real x, const Real n, const Real p)
 {
 
     if (std::isfinite(x)) {
-        try {
-            return boost::math::cdf(
-                boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x);
-        } catch (...) {
-            /* Boost was unable to produce a result. */
-            return NAN;
-        }
+        return boost::math::cdf(
+            boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x);
     }
     if (std::isnan(x)) {
         return NAN;
@@ -1806,13 +1801,8 @@ template<typename Real>
 Real
 binom_sf_wrap(const Real x, const Real n, const Real p)
 {
-    try {
-        return boost::math::cdf(boost::math::complement(
-            boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x));
-    } catch (...) {
-        /* Boost was unable to produce a result. */
-        return NAN;
-    }
+    return boost::math::cdf(boost::math::complement(
+        boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x));
 }
 
 float
@@ -1831,13 +1821,8 @@ template<typename Real>
 Real
 binom_isf_wrap(const Real x, const Real n, const Real p)
 {
-    try {
-        return boost::math::quantile(boost::math::complement(
-            boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x));
-    } catch (...) {
-        /* Boost was unable to produce a result. */
-        return NAN;
-    }
+    return boost::math::quantile(boost::math::complement(
+        boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x));
 }
 
 float
