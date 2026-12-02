@@ -1253,7 +1253,7 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
             if is_numpy(xp) or not as_numpy:
                 return apply(arrays, other_args, kwargs, xp, device)
 
-            result = apply(list(arrays), other_args, kwargs, np_compat, None)
+            result = apply(arrays, other_args, kwargs, np_compat, None)
             return tuple_aware_to_xp(result, xp, device=device)
 
 
