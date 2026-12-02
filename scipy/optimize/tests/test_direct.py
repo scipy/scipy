@@ -376,6 +376,49 @@ class TestDIRECTNew:
             new_result["success"], new_result["message"],
         )
 
+    @pytest.mark.parametrize("mutate_inputs", [False, True])
+    def test_evaluation_array_ownership(self, mutate_inputs):
+        bounds = [(-2.3, 1.9)] * 5
+
+        def objective(x):
+            return float(np.dot(x, x))
+
+        expected, evaluations, callbacks = _capture_direct_trace(
+            "direct_new", objective, bounds, locally_biased=True,
+        )
+        retained_evaluations = []
+        retained_callbacks = []
+
+        def retain(x, retained):
+            retained.append((x, x.copy()))
+            if mutate_inputs:
+                x.fill(np.nan)
+
+        def fun(x):
+            value = objective(x)
+            retain(x, retained_evaluations)
+            return value
+
+        result = _run_direct(
+            "direct_new", fun, bounds, locally_biased=True,
+            maxfun=70, maxiter=6, vol_tol=0., len_tol=0.,
+            callback=lambda x: retain(x, retained_callbacks),
+        )
+
+        for retained, trace in [(retained_evaluations, evaluations),
+                                (retained_callbacks, callbacks)]:
+            snapshots = np.stack([snapshot for _, snapshot in retained])
+            assert_array_equal(snapshots.view(np.uint64), trace.view(np.uint64))
+            for point, snapshot in retained:
+                assert_array_equal(
+                    point, np.full_like(snapshot, np.nan)
+                    if mutate_inputs else snapshot,
+                )
+        assert_array_equal(result.x.view(np.uint64), expected.x.view(np.uint64))
+        assert (result.fun, result.status, result.nfev, result.nit) == (
+            expected.fun, expected.status, expected.nfev, expected.nit,
+        )
+
     def test_minimize_and_callback(self):
         callback_points = []
 

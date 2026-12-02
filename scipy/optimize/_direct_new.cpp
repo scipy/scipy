@@ -197,10 +197,11 @@ struct EvaluationContext {
     py::object callback;
     std::vector<double> last_point;  // Legacy callbacks see the last sampled x.
 
-    double evaluate(const std::vector<double>& point) {
-        last_point = point;
+    double evaluate(const py::array_t<double>& point) {
+        // The objective may mutate its input; preserve the sampled coordinates.
+        last_point.assign(point.data(), point.data() + point.size());
         py::tuple call_args(args.size() + 1);
-        call_args[0] = owned_array(point);
+        call_args[0] = point;
         for (py::ssize_t i = 0; i < args.size(); ++i) {
             call_args[i + 1] = args[i];
         }
@@ -561,7 +562,6 @@ py::dict minimize(
     std::vector<std::uint64_t> center_mask(rectangles.mask_words(), 0);
     std::vector<std::uint64_t> seen(rectangles.mask_words(), 0);
     MutableDepthView center_depth{&center_level, center_mask.data()};
-    std::vector<double> physical(static_cast<std::size_t>(n));
     std::vector<SplitPair> pairs;
     pairs.reserve(static_cast<std::size_t>(n));
     std::vector<std::size_t> sorted_axes;
@@ -576,16 +576,17 @@ py::dict minimize(
     int nit = 0;
 
     auto sample = [&](const double* point) {
+        py::array_t<double> physical(n);
+        double* physical_data = physical.mutable_data();
         for (py::ssize_t i = 0; i < n; ++i) {
             const double range = upper.data()[i] - lower.data()[i];
             const double scaled_lower = lower.data()[i] / range;
-            physical[static_cast<std::size_t>(i)] =
-                (point[i] + scaled_lower) * range;
+            physical_data[i] = (point[i] + scaled_lower) * range;
         }
         double value = context.evaluate(physical);
         ++nfev;
         if (nfev == 1 || value < best_value) {
-            best_point = physical;
+            best_point = context.last_point;
         }
         if (value < best_value) {
             best_value = value;
