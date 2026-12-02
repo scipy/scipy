@@ -7,7 +7,6 @@
 #pragma once
 
 #include "Python.h"
-#include "npy_2_complexcompat.h"
 #include "sf_error.h"
 #include <math.h>
 #include <numpy/npy_math.h>
