@@ -726,6 +726,11 @@ def test_unpack_condition_args(xp):
     lower, upper = _unpack_condition_args(xp.asarray([0., 2.]))
     assert lower == 0. and upper == 2.
 
+    interval = xp.stack((amin, amax))
+    lower, upper = _unpack_condition_args(interval)
+    xp_assert_equal(lower, amin)
+    xp_assert_equal(upper, amax)
+
 
 def test_reduce_condition_args():
     """Verify reduction of array-valued borders to the current peaks."""
