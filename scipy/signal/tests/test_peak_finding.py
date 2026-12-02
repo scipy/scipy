@@ -5,7 +5,7 @@ import pytest
 
 from pytest import raises, warns
 from scipy._lib._array_api import (
-    array_namespace, make_xp_test_case, xp_assert_close, xp_assert_equal
+    array_namespace, make_xp_test_case, xp_assert_close, xp_assert_equal, is_numpy
 )
 
 from scipy.signal import (
@@ -716,15 +716,23 @@ def test_unpack_condition_args(xp):
     assert (None, 2) == _unpack_condition_args((None, 2))
     assert (3., 4.5) == _unpack_condition_args((3., 4.5))
 
-    amin = xp.arange(10)
+    amin = xp.arange(10, dtype=xp.int64)
     amax = amin + 10
     lower, upper = _unpack_condition_args((amin, amax))
     assert lower is amin and upper is amax
     lower, upper = _unpack_condition_args(amin)
     assert lower is amin and upper is None
 
-    lower, upper = _unpack_condition_args(xp.asarray([0., 2.]))
-    assert lower == 0. and upper == 2.
+    lower, upper = _unpack_condition_args(xp.asarray([0., 2.], dtype=xp.float64))
+    if is_numpy(xp):
+        lower_ref, upper_ref = np.float64(0.), np.float64(2.)
+    else:
+        lower_ref, upper_ref = (
+            xp.asarray(0., dtype=xp.float64), xp.asarray(2., dtype=xp.float64)
+        )
+
+    xp_assert_equal(lower, lower_ref)
+    xp_assert_equal(upper, upper_ref)
 
     interval = xp.stack((amin, amax))
     lower, upper = _unpack_condition_args(interval)
