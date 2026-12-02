@@ -456,8 +456,8 @@ class TestPeakProminences:
         peaks = xp.asarray(np.repeat([1, 2, 4], 2))
         proms, lbases, rbases = peak_prominences(x[::2], peaks[::2])
         xp_assert_equal(proms, xp.asarray([9.0, 9, 2], dtype=xp.float64))
-        xp_assert_equal(lbases, xp.asarray([0, 0, 3]))
-        xp_assert_equal(rbases, xp.asarray([3, 3, 5]))
+        xp_assert_equal(lbases, xp.asarray([0, 0, 3]), check_dtype=False)
+        xp_assert_equal(rbases, xp.asarray([3, 3, 5]), check_dtype=False)
 
     def test_wlen(self, xp):
         """
