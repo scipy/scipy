@@ -2,6 +2,7 @@ import pytest
 import numpy as np
 from numpy.testing import assert_allclose
 import scipy.special._ufuncs as scu
+from scipy.special import errstate, SpecialFunctionError
 from scipy.integrate import tanhsinh
 
 
@@ -80,3 +81,10 @@ def test_extreme_inputs_for_binomial_quantiles(func, dtype):
     n = 10e18
     p = 0.5
     func(dtype(p), dtype(n), dtype(p))
+
+
+def test_overflow_reported_through_errstate():
+    # Boost errors are reported through special.errstate (gh-25401)
+    with errstate(overflow='raise'):
+        with pytest.raises(SpecialFunctionError, match='overflow'):
+            scu._beta_pdf(5e-324, 0.01, 1)

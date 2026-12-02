@@ -134,9 +134,6 @@ Real ibeta_wrap(Real a, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("betainc", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("betainc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("betainc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -211,9 +208,6 @@ Real ibetac_wrap(Real a, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("betaincc", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("betaincc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("betaincc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -255,9 +249,6 @@ Real ibeta_inv_wrap(Real a, Real b, Real p)
     } catch (const std::overflow_error& e) {
         sf_error("betaincinv", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("betaincinv", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("betaincinv", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -298,9 +289,6 @@ Real ibeta_inva_wrap(Real p, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("btdtria", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("btdtria", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("btdtria", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -341,9 +329,6 @@ Real ibeta_invb_wrap(Real a, Real p, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("btdtrib", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("btdtrib", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("btdtrib", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -384,9 +369,6 @@ Real ibetac_inv_wrap(Real a, Real b, Real p)
     } catch (const std::overflow_error& e) {
         sf_error("betainccinv", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("betainccinv", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("betainccinv", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -427,9 +409,6 @@ Real erfinv_wrap(Real x)
     } catch (const std::overflow_error& e) {
         sf_error("erfinv", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("erfinv", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("erfinv", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -523,9 +502,6 @@ Real powm1_wrap(Real x, Real y)
                 }
             }
         }
-    } catch (const std::underflow_error& e) {
-        sf_error("powm1", SF_ERROR_UNDERFLOW, NULL);
-        z = 0;
     } catch (...) {
         sf_error("powm1", SF_ERROR_OTHER, NULL);
         z = NAN;
@@ -571,9 +547,6 @@ Real call_hypergeometric_pFq(Real a, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("hyp1f1", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("hyp1f1", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("hyp1f1", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -630,9 +603,6 @@ Real hyp1f1_boost_wrap(Real a, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("hyp1f1", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("hyp1f1", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("hyp1f1", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -777,10 +747,6 @@ ncx2_pdf_wrap(const Real x, const Real k, const Real l)
             sf_error("_ncx2_pdf", SF_ERROR_OVERFLOW, NULL);
             return INFINITY;
         }
-        catch (const std::underflow_error& e) {
-            sf_error("_ncx2_pdf", SF_ERROR_UNDERFLOW, NULL);
-            return 0;
-        }
         catch (...) {
             sf_error("_ncx2_pdf", SF_ERROR_OTHER, NULL);
             return NAN;
@@ -882,9 +848,6 @@ ncx2_ppf_wrap(const Real x, const Real k, const Real l)
     } catch (const std::overflow_error& e) {
         sf_error("chndtrix", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("chndtrix", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("chndtrix", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -928,9 +891,6 @@ ncx2_find_noncentrality_wrap(const Real x, const Real k, const Real p)
     } catch (const std::overflow_error& e) {
         sf_error("chndtrinc", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("chndtrinc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("chndtrinc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -974,9 +934,6 @@ ncx2_find_degrees_of_freedom_wrap(const Real x, const Real p, const Real l)
     } catch (const std::overflow_error& e) {
         sf_error("chndtridf", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("chndtridf", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("chndtridf", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -1133,9 +1090,6 @@ ncf_ppf_wrap(const Real v1, const Real v2, const Real l, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("ncfdtri", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("ncfdtri", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("ncfdtri", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -1213,9 +1167,6 @@ ncf_find_non_centrality_wrap(const Real dfn, const Real dfd, const Real p, const
     } catch (const std::domain_error& e) {
         sf_error("ncfdtrinc", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("ncfdtrinc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (const std::overflow_error& e) {
         sf_error("ncfdtrinc", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
@@ -1392,9 +1343,6 @@ nct_ppf_wrap(const Real v, const Real l, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("nctdtrit", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("nctdtrit", SF_ERROR_UNDERFLOW, NULL);
-        y = 0; 
     } catch (...) {
         /* Boost was unable to produce a result. */
         sf_error("nctdtrit", SF_ERROR_NO_RESULT, NULL);
@@ -1473,9 +1421,6 @@ nct_find_non_centrality_wrap(const Real v, const Real p, const Real x)
     } catch (const std::domain_error& e) {
         sf_error("nctdtrinc", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("nctdtrinc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("nctdtrinc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -1512,9 +1457,6 @@ nct_find_degrees_of_freedom_wrap(const Real p, const Real nc, const Real t)
     } catch (const std::domain_error& e) {
         sf_error("nctdtridf", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("nctdtridf", SF_ERROR_UNDERFLOW, NULL);
-        y = std::numeric_limits<Real>::min();
     } catch (...) {
         sf_error("nctdtridf", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -1660,9 +1602,6 @@ t_ppf_wrap(const Real v, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("stdtrit", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("stdtrit", SF_ERROR_UNDERFLOW, NULL);
-        y = 0; 
     } catch (...) {
         /* Boost was unable to produce a result. */
         sf_error("stdtrit", SF_ERROR_NO_RESULT, NULL);
@@ -1828,9 +1767,6 @@ bdtrik_wrap(const Real x, const Real n, const Real p, const Policy& policy_)
     } catch (const std::overflow_error& e) {
         sf_error("bdtrik", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("bdtrik", SF_ERROR_UNDERFLOW, NULL);
-        y = 0; 
     } catch (...) {
         sf_error("bdtrik", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -1937,9 +1873,6 @@ bdtrin_wrap(const Real k, const Real y, const Real p)
     } catch (const std::overflow_error& e) {
         sf_error("bdtrin", SF_ERROR_OVERFLOW, NULL);
         n = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("bdtrin", SF_ERROR_UNDERFLOW, NULL);
-        n = 0;
     } catch (...) {
         sf_error("bdtrin", SF_ERROR_OTHER, NULL);
         n = NAN;
@@ -2032,9 +1965,6 @@ nbdtrik_wrap(const Real x, const Real n, const Real p, const Policy& policy_)
     } catch (const std::overflow_error& e) {
         sf_error("nbdtrik", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("nbdtrik", SF_ERROR_UNDERFLOW, NULL);
-        y = 0; 
     } catch (...) {
         sf_error("nbdtrik", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -2182,9 +2112,6 @@ Real nbinom_invn_wrap(Real k, Real y, Real p)
     } catch (const std::overflow_error& e) {
         sf_error("nbdtrin", SF_ERROR_OVERFLOW, NULL);
         n = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("nbdtrin", SF_ERROR_UNDERFLOW, NULL);
-        n = 0;
     } catch (...) {
         sf_error("nbdtrin", SF_ERROR_OTHER, NULL);
         n = NAN;
@@ -2536,9 +2463,6 @@ f_ppf_wrap(const Real dfn, const Real dfd, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("fdtri", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("fdtri", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("fdtri", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -2627,9 +2551,6 @@ chdtriv_wrap(const Real p, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("chdtriv", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("chdtriv", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("chdtriv", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -2686,9 +2607,6 @@ poisson_ppf_wrap(const Real p, const Real n)
     } catch (const std::overflow_error&) {
         sf_error("pdtrik", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error&) {
-        sf_error("pdtrik", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("pdtrik", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -2756,9 +2674,6 @@ Real lgamma_p_wrap(Real a, Real z)
     } catch (const std::domain_error& e) {
         sf_error("log_gammainc", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("log_gammainc", SF_ERROR_UNDERFLOW, NULL);
-        y = -INFINITY;
     } catch (...) {
         sf_error("log_gammainc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -2815,9 +2730,6 @@ Real lgamma_q_wrap(Real a, Real z)
     } catch (const std::domain_error& e) {
         sf_error("log_gammaincc", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("log_gammaincc", SF_ERROR_UNDERFLOW, NULL);
-        y = -INFINITY;
     } catch (...) {
         sf_error("log_gammaincc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -2862,9 +2774,6 @@ Real stdtridf_wrap(Real p, Real t)
     } catch (const std::overflow_error& e) {
         sf_error("stdtridf", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("stdtridf", SF_ERROR_UNDERFLOW, NULL);
-        y = std::numeric_limits<Real>::min(); 
     } catch (...) {
         /* Boost was unable to produce a result. */
         sf_error("stdtridf", SF_ERROR_NO_RESULT, NULL);
