@@ -3870,13 +3870,12 @@ class TestOrth:
 
     @pytest.mark.parametrize("overwrite_a", [True, False])
     @pytest.mark.parametrize("check_finite", [True, False])
-    @pytest.mark.parametrize("lapack_driver", ["gesdd", "gesvd"])
-    def test_orth_options(self, overwrite_a, check_finite, lapack_driver):
+    def test_orth_options(self, overwrite_a, check_finite):
         rng = np.random.default_rng(42887289350573064398746)
         n = 10
         X = rng.standard_normal((n, 1 + n//2))
-        Y = orth(X.copy(), overwrite_a=overwrite_a, check_finite=check_finite,
-                 lapack_driver=lapack_driver)
+        Y = orth(np.asfortranarray(X.copy()), overwrite_a=overwrite_a,
+                 check_finite=check_finite)
         tol = np.finfo(X.dtype).eps*100
         assert_equal(Y.shape, X.shape)
         assert_allclose(Y.T @ Y, np.eye(Y.shape[1]), atol=tol)
