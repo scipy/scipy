@@ -2936,7 +2936,7 @@ class TestMatrixNorms:
     @pytest.mark.parametrize("dtype", _test_dtypes)
     @pytest.mark.parametrize("ord", ["fro", "nuc", 1, -1, 2, -2, np.inf, -np.inf])
     @pytest.mark.parametrize("keepdims", [True, False])
-    @pytest.mark.parametrize("n", [0, 5])
+    @pytest.mark.parametrize("n", [0, 5, 20])
     def test_shape_dtype(self, dtype, ord, keepdims, n):
         rng = np.random.default_rng(seed=123456)
         res_dtype = np.finfo(dtype).dtype if dtype != np.int64 else np.dtype("float64")

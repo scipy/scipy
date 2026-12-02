@@ -3,6 +3,7 @@
  */
 #pragma once
 
+#include <limits>
 namespace sp_linalg {
 
 
@@ -31,7 +32,7 @@ template <typename T, bool neg> inline real_of_t<T> _vector_norm_1(const T *data
     const char *base = reinterpret_cast<const char *>(data);
 
     real_of_t<T> res = 0.0;
-    for (CBLAS_INT i = 0; i < n; i++) {
+    for (npy_intp i = 0; i < n; i++) {
         const T data_ij = *reinterpret_cast<const T *>(base + i * incx);
 
         if constexpr (neg) {
@@ -62,7 +63,7 @@ template <typename T, bool neg> inline real_of_t<T> _vector_norm_2(const T *data
     const char *base = reinterpret_cast<const char *>(data);
 
     real_of_t<T> res = 0.0;
-    for (CBLAS_INT i = 0; i < n; i++) {
+    for (npy_intp i = 0; i < n; i++) {
         const T data_ij = *reinterpret_cast<const T *>(base + i * incx);
         real_of_t<T> data_ij_squared;
 
@@ -86,6 +87,41 @@ template <typename T, bool neg> inline real_of_t<T> _vector_norm_2(const T *data
     }
 }
 
+/*
+ * @brief compute the +-infinity norm of a vector
+ *
+ * @param data  Pointer to the data.
+ * @param n     The number of elements in the vector.
+ * @param incx  The increment between subsequent elements in the vector, in bytes.
+ * @param neg   Whether to compute the + or - infinity norm.
+ */
+template <typename T, bool neg> inline real_of_t<T> _vector_norm_inf(const T *data, const npy_intp n, const npy_intp incx) {
+    const char *base = reinterpret_cast<const char *>(data);
+
+    real_of_t<T> res;
+    if constexpr (neg) {
+        res = std::numeric_limits<real_of_t<T>>::infinity();
+    } else {
+        res = 0.0;
+    }
+
+    for (npy_intp i = 0; i < n; i++) {
+        const real_of_t<T> abs_data_ij = std::abs(*reinterpret_cast<const T *>(base + i * incx));
+
+        if constexpr (neg) {
+            if (abs_data_ij < res) {
+                res = abs_data_ij;
+            }
+        } else {
+            if (abs_data_ij > res) {
+                res = abs_data_ij;
+            }
+        }
+    }
+
+    return res;
+}
+
 
 /*
  * @brief compute the general p norm of vector
@@ -94,15 +130,13 @@ template <typename T, bool neg> inline real_of_t<T> _vector_norm_2(const T *data
  * @param p     The exponent used in the computation of the p norm.
  * @param n     The number of elements in the vector.
  * @param incx  The increment between subsequent elements in the vector, in bytes.
- *
- * @return the p norm
  */
 template <typename T> inline real_of_t<T> _vector_norm_general(const T *data, const f64 p, const npy_intp n, const npy_intp incx) {
     const char *base = reinterpret_cast<const char *>(data);
 
     real_of_t<T> res = 0.0;
 
-    for (CBLAS_INT i = 0; i < n; i++) {
+    for (npy_intp i = 0; i < n; i++) {
         const T data_ij = *reinterpret_cast<const T *>(base + i * incx);
         res += std::pow(std::abs(data_ij), p);
     }
@@ -124,27 +158,75 @@ template <typename T> inline real_of_t<T> _vector_norm_general(const T *data, co
 template <typename T, bool neg> inline real_of_t<T> _matrix_norm_F(const T *data, const npy_intp m, const npy_intp n, const npy_intp s0, const npy_intp s1) {
     const char *base = reinterpret_cast<const char *>(data);
 
+    auto at = [&](const char *origin, const npy_intp i, const npy_intp j, real_of_t<T> *res) {
+        const T data_ij = *reinterpret_cast<const T *>(origin + i * s0 + j * s1);
+
+        real_of_t<T> data_ij_squared;
+        if constexpr (is_complex_v<T>) {
+            data_ij_squared = std::real(data_ij) * std::real(data_ij) + std::imag(data_ij) * std::imag(data_ij);
+        } else {
+            data_ij_squared = data_ij * data_ij;
+        }
+
+        if constexpr (neg) {
+            *res += 1 / data_ij_squared;
+        } else {
+            *res += data_ij_squared;
+        }
+    };
+
+    // Setup
     real_of_t<T> res = 0.0;
-    for (CBLAS_INT i = 0; i < n; i++) {
-        for (CBLAS_INT j = 0; j < m; j++) {
-            const T data_ij = *reinterpret_cast<const T *>(base + j * s0 + i * s1);
-            real_of_t<T> data_ij_squared;
 
-            if constexpr (is_complex_v<T>) {
-                data_ij_squared = std::real(data_ij) * std::real(data_ij) + std::imag(data_ij) * std::imag(data_ij);
-            } else {
-                data_ij_squared = data_ij * data_ij;
-            }
+    const npy_intp block_size = 8;
+    const npy_intp m_blocks = m & ~(block_size - 1);
+    const npy_intp n_blocks = n & ~(block_size - 1);
 
-            if constexpr (neg) {
-                res += 1 / data_ij_squared;
-            } else {
-                res += data_ij_squared;
+    // Main blocks
+    for (npy_intp rb = 0; rb < m_blocks; rb += block_size) {
+        for (npy_intp cb = 0; cb < n_blocks; cb += block_size) {
+            const char *src_origin = base + rb * s0 + cb * s1;
+
+            for (npy_intp i = 0; i < block_size; i++) {
+                for (npy_intp j = 0; j < block_size; j++) {
+                    at(src_origin, i, j, &res);
+                }
             }
         }
     }
 
-    return std::sqrt(res);
+    // Handle remaining rows
+    if (m_blocks < m) {
+        const npy_intp m_remain = m - m_blocks;
+
+        for (npy_intp cb = 0; cb < n_blocks; cb += block_size) {
+            const char *src_origin = base + m_blocks * s0 + cb * s1;
+
+            for (npy_intp i = 0; i < m_remain; i++) {
+                for (npy_intp j = 0; j < block_size; j++) {
+                    at(src_origin, i, j, &res);
+                }
+            }
+        }
+    }
+
+    // Handle remaining column
+    if (n_blocks < n) {
+        const npy_intp n_remain = n - n_blocks;
+        const char *src_origin = base + n_blocks * s1;
+
+        for (npy_intp i = 0; i < m; i++) {
+            for (npy_intp j = 0; j < n_remain; j++) {
+                at(src_origin, i, j, &res);
+            }
+        }
+    }
+
+    if constexpr (neg) {
+        return std::sqrt(1 / res);
+    } else {
+        return std::sqrt(res);
+    }
 }
 
 
@@ -156,11 +238,75 @@ template <typename T, bool neg> inline real_of_t<T> _matrix_norm_F(const T *data
  * @param n     The number of columns.
  * @param s0    Strides along the row dimension in bytes.
  * @param s1    Strides along the column dimension in bytes.
+ * @param rwork Buffer of size `n` to use for storing intermediates in blocked implementation, put to zero internally.
  * @param neg   Whether the compute the +1 or -1 norm.
  */
-template <typename T, bool neg> inline real_of_t<T> _matrix_norm_1(const T *data, const npy_intp m, const npy_intp n, const npy_intp s0, const npy_intp s1) {
+template <typename T, bool neg> inline real_of_t<T> _matrix_norm_1(const T *data, const npy_intp m, const npy_intp n, const npy_intp s0, const npy_intp s1, real_of_t<T> *rwork) {
     const char *base = reinterpret_cast<const char *>(data);
 
+    // Setup
+    const npy_intp block_size = 8;
+    const npy_intp m_blocks = m & ~(block_size - 1);
+    const npy_intp n_blocks = n & ~(block_size - 1);
+
+    memset(rwork, 0, n * sizeof(real_of_t<T>));
+
+    // Main block
+    for (npy_intp rb = 0; rb < m_blocks; rb += block_size) {
+        for (npy_intp cb = 0; cb < n_blocks; cb += block_size) {
+            const char *src_origin = base + rb * s0 + cb * s1;
+            real_of_t<T> *rwork_origin = rwork + cb;
+
+            for (npy_intp i = 0; i < block_size; i++) { // Iterate over different columns
+                real_of_t<T> tmp = 0.0;
+
+                for (npy_intp j = 0; j < block_size; j++) { // Iterate along a column
+                    tmp += std::abs(*reinterpret_cast<const T *>(src_origin + j * s0 + i * s1));
+                }
+
+                rwork_origin[i] += tmp;
+            }
+        }
+    }
+
+    // Remaining rows
+    if (m_blocks < m) {
+        const npy_intp m_remain = m - m_blocks;
+
+        for (npy_intp cb = 0; cb < n_blocks; cb += block_size) {
+            const char *src_origin = base + m_blocks * s0 + cb * s1;
+            real_of_t<T> *rwork_origin = rwork + cb;
+
+            for (npy_intp i = 0; i < block_size; i++) {
+                real_of_t<T> tmp = 0.0;
+
+                for (npy_intp j = 0; j < m_remain; j++) {
+                    tmp += std::abs(*reinterpret_cast<const T *>(src_origin + j * s0 + i * s1));
+                }
+
+                rwork_origin[i] += tmp;
+            }
+        }
+    }
+
+    // Remaining columns
+    if (n_blocks < n) {
+        const npy_intp n_remain = n - n_blocks;
+        const char *src_origin = base + n_blocks * s1;
+        real_of_t<T> *rwork_origin = rwork + n_blocks;
+
+        for (npy_intp i = 0; i < n_remain; i++) {
+            real_of_t<T> tmp = 0.0;
+
+            for (npy_intp j = 0; j < m; j++) {
+                tmp += std::abs(*reinterpret_cast<const T *>(src_origin + j * s0 + i * s1));
+            }
+
+            rwork_origin[i] += tmp;
+        }
+    }
+
+    // Determine result
     real_of_t<T> res;
     if constexpr (neg) {
         res = std::numeric_limits<real_of_t<T>>::infinity();
@@ -168,17 +314,11 @@ template <typename T, bool neg> inline real_of_t<T> _matrix_norm_1(const T *data
         res = 0.0;
     }
 
-    for (CBLAS_INT i = 0; i < n; i++) {
-        real_of_t<T> tmp = 0.0;
-
-        for (CBLAS_INT j = 0; j < m; j++) {
-            tmp += std::abs(*reinterpret_cast<const T *>(base + j * s0 + i * s1));
-        }
-
+    for (npy_intp i = 0; i < n; i++) {
         if constexpr (neg) {
-            if (tmp < res) { res = tmp; }
+            if (rwork[i] < res) { res = rwork[i]; }
         } else {
-            if (tmp > res) { res = tmp; }
+            if (rwork[i] > res) { res = rwork[i]; }
         }
     }
 
@@ -224,9 +364,9 @@ template <typename T> BatchStatus _vector_norm(PyArrayObject *ap_av, PyArrayObje
         } else if (ord == -2) {
             res_data[idx] = _vector_norm_2<T, true>(slice_ptr_a, intn, incx);
         } else if (ord == std::numeric_limits<f64>::infinity()) {
-            res_data[idx] = _matrix_norm_1<T, false>(slice_ptr_a, 1, intn, 0, incx);
+            res_data[idx] = _vector_norm_inf<T, false>(slice_ptr_a, intn, incx);
         } else if (ord == -std::numeric_limits<f64>::infinity()) {
-            res_data[idx] = _matrix_norm_1<T, true>(slice_ptr_a, 1, intn, 0, incx);
+            res_data[idx] = _vector_norm_inf<T, true>(slice_ptr_a, intn, incx);
         } else {
             res_data[idx] = _vector_norm_general<T>(slice_ptr_a, ord, intn, incx);
         }
@@ -275,12 +415,27 @@ template <typename T> BatchStatus _matrix_norm(PyArrayObject *ap_Am, PyArrayObje
 
     std::uint64_t rwork_size = 0;
     CBLAS_INT lwork = 0;
-    if constexpr (is_complex_v<T>) { rwork_size = 17 * min_mn * min_mn; }
-    Workspace<real_of_t<T>> rwork;
-    Workspace<CBLAS_INT> iwork;
-
     if (needs_svd) {
-        rwork = alloc_workspace<real_of_t<T>>(rwork_size);
+        if constexpr (is_complex_v<T>) {
+            rwork_size = 17 * min_mn * min_mn;
+        } else {
+            rwork_size = 0;
+        }
+    } else {
+        if (ord == Matrix_norm_ord::m_one || ord == Matrix_norm_ord::m_neg_one) {
+            rwork_size = n;
+        } else if (ord == Matrix_norm_ord::m_inf || ord == Matrix_norm_ord::m_neg_inf) {
+            rwork_size = m;
+        } else {
+            rwork_size = 0;
+        }
+    }
+
+    Workspace<real_of_t<T>> rwork;
+    rwork = alloc_workspace<real_of_t<T>>(rwork_size);
+
+    Workspace<CBLAS_INT> iwork;
+    if (needs_svd) {
         iwork = alloc_workspace<CBLAS_INT>(12 * min_mn);
 
         if constexpr (!is_complex_v<T>) {
@@ -348,11 +503,11 @@ template <typename T> BatchStatus _matrix_norm(PyArrayObject *ap_Am, PyArrayObje
                 break;
 
             case Matrix_norm_ord::m_one:
-                res_ptr[idx] = _matrix_norm_1<T, false>(slice_ptr_A, intm, intn, s0, s1);
+                res_ptr[idx] = _matrix_norm_1<T, false>(slice_ptr_A, intm, intn, s0, s1, rwork.get());
                 break;
 
             case Matrix_norm_ord::m_neg_one:
-                res_ptr[idx] = _matrix_norm_1<T, true>(slice_ptr_A, intm, intn, s0, s1);
+                res_ptr[idx] = _matrix_norm_1<T, true>(slice_ptr_A, intm, intn, s0, s1, rwork.get());
                 break;
 
             case Matrix_norm_ord::m_two:
@@ -377,11 +532,11 @@ template <typename T> BatchStatus _matrix_norm(PyArrayObject *ap_Am, PyArrayObje
 
             case Matrix_norm_ord::m_inf:
                 // Effectively transpose to iterate over rows instead of columns
-                res_ptr[idx] = _matrix_norm_1<T, false>(slice_ptr_A, intn, intm, s1, s0);
+                res_ptr[idx] = _matrix_norm_1<T, false>(slice_ptr_A, intn, intm, s1, s0, rwork.get());
                 break;
 
             case Matrix_norm_ord::m_neg_inf:
-                res_ptr[idx] = _matrix_norm_1<T, true>(slice_ptr_A, intn, intm, s1, s0);
+                res_ptr[idx] = _matrix_norm_1<T, true>(slice_ptr_A, intn, intm, s1, s0, rwork.get());
                 break;
         }
 
