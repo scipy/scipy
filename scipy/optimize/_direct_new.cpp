@@ -112,11 +112,7 @@ public:
     }
 
     double minimum_value() const {
-        double minimum = std::numeric_limits<double>::infinity();
-        for (double value : values_) {
-            minimum = std::min(minimum, value);
-        }
-        return minimum;
+        return minimum_value_;
     }
 
     RectangleView operator[](std::size_t index) const {
@@ -149,6 +145,7 @@ public:
             });
         }
         values_.push_back(value);
+        minimum_value_ = std::min(minimum_value_, value);
         chunks_[index / chunk_size].points[index % chunk_size] = point;
         mutable_depth(index).assign(depth, mask_words_);
         return index;
@@ -188,6 +185,7 @@ private:
     std::size_t mask_words_;
     std::vector<Chunk> chunks_;
     std::vector<double> values_;
+    double minimum_value_ = std::numeric_limits<double>::infinity();
 };
 
 struct SplitPair {
@@ -230,8 +228,13 @@ struct EvaluationContext {
 };
 
 struct DirectScales {
+    explicit DirectScales(int dimension) : dimension(dimension) {}
+
+    int dimension;
     std::vector<double> thirds{1.0};
+    std::vector<double> lengths;
     double denominator = 1.0;
+    double length_denominator = 1.0;
 
     double third(int level) {
         while (static_cast<int>(thirds.size()) <= level) {
@@ -241,19 +244,21 @@ struct DirectScales {
         return thirds[static_cast<std::size_t>(level)];
     }
 
-    double length(int level, int n) {
+    double length(int level) {
         if (level < 0) {
             return std::numeric_limits<double>::quiet_NaN();
         }
-        const int k = level / n;
-        const int j = level % n;
-        double denominator = 1.0;
-        for (int i = 0; i < k; ++i) {
-            denominator *= 3.0;
+        while (static_cast<int>(lengths.size()) <= level) {
+            const int cached_level = static_cast<int>(lengths.size());
+            const int j = cached_level % dimension;
+            if (cached_level != 0 && j == 0) {
+                length_denominator *= 3.0;
+            }
+            const double weight =
+                std::sqrt(dimension - j + static_cast<double>(j) / 9.0) * 0.5;
+            lengths.push_back(weight / length_denominator);
         }
-        const double weight =
-            std::sqrt(n - j + static_cast<double>(j) / 9.0) * 0.5;
-        return weight / denominator;
+        return lengths[static_cast<std::size_t>(level)];
     }
 };
 
@@ -267,9 +272,14 @@ public:
     void insert(std::size_t index);
     void insert_pair(std::size_t plus_index, std::size_t minus_index);
     void erase(std::size_t index);
-    std::vector<std::size_t> select(double eps, DirectScales& scales) const;
+    const std::vector<std::size_t>& select(double eps, DirectScales& scales);
 
 private:
+    struct Candidate {
+        std::size_t index;
+        double size;
+    };
+
     int level(std::size_t index) const {
         const auto depth = rectangles_[index].depth;
         return locally_biased_
@@ -282,6 +292,9 @@ private:
     const RectangleStore& rectangles_;
     bool locally_biased_;
     std::map<int, std::vector<std::size_t>> levels_;
+    std::vector<Candidate> candidates_;
+    std::vector<bool> is_selected_;
+    std::vector<std::size_t> selected_;
 };
 
 std::size_t LevelIndex::insert_sorted_after(
@@ -373,82 +386,77 @@ void LevelIndex::erase(std::size_t index)
     }
 }
 
-std::vector<std::size_t> LevelIndex::select(
+const std::vector<std::size_t>& LevelIndex::select(
     double eps,
-    DirectScales& scales) const
+    DirectScales& scales)
 {
-    const int n = static_cast<int>(rectangles_.dimension());
-    const auto scale = [&scales, this, n](int level) {
-        return locally_biased_
-            ? scales.third(level)
-            : scales.length(level, n);
-    };
     const double minimum = rectangles_.minimum_value();
 
-    std::vector<std::pair<int, std::size_t>> candidates;
-    candidates.reserve(levels_.size());
+    candidates_.clear();
+    candidates_.reserve(levels_.size());
     for (const auto& [level, list] : levels_) {
-        candidates.emplace_back(level, list.front());
+        const double size = locally_biased_
+            ? scales.third(level) : scales.length(level);
+        candidates_.push_back({list.front(), size});
     }
-    std::vector<bool> is_selected(candidates.size(), true);
-    for (std::size_t j = candidates.size(); j-- > 0;) {
-        const auto [candidate_level, candidate_index] = candidates[j];
+    is_selected_.assign(candidates_.size(), true);
+    for (std::size_t j = candidates_.size(); j-- > 0;) {
+        const auto [candidate_index, candidate_size] = candidates_[j];
         const double candidate_value = rectangles_.value(candidate_index);
-        const double candidate_third = scale(candidate_level);
         double lower_slope = std::numeric_limits<double>::infinity();
         double greater_slope = 0.0;
 
         for (std::size_t i = 0; i < j; ++i) {
-            const auto [other_level, other_index] = candidates[i];
+            const auto [other_index, other_size] = candidates_[i];
             const double slope =
                 (rectangles_.value(other_index) - candidate_value)
-                / (scale(other_level) - candidate_third);
+                / (other_size - candidate_size);
             if (slope <= 0.0) {
-                is_selected[j] = false;
+                is_selected_[j] = false;
                 break;
             }
             lower_slope = std::min(lower_slope, slope);
         }
-        if (!is_selected[j]) {
+        if (!is_selected_[j]) {
             continue;
         }
-        for (std::size_t i = j + 1; i < candidates.size(); ++i) {
-            if (!is_selected[i]) {
+        for (std::size_t i = j + 1; i < candidates_.size(); ++i) {
+            if (!is_selected_[i]) {
                 continue;
             }
-            const auto [other_level, other_index] = candidates[i];
+            const auto [other_index, other_size] = candidates_[i];
             const double slope =
                 (rectangles_.value(other_index) - candidate_value)
-                / (scale(other_level) - candidate_third);
+                / (other_size - candidate_size);
             if (slope <= 0.0) {
-                is_selected[j] = false;
+                is_selected_[j] = false;
                 break;
             }
             greater_slope = std::max(greater_slope, slope);
         }
-        if (!is_selected[j]) {
+        if (!is_selected_[j]) {
             continue;
         }
         if (greater_slope <= lower_slope) {
             const double threshold = std::min(
                 minimum - eps * std::abs(minimum), minimum);
-            if (candidate_value - lower_slope * candidate_third > threshold) {
-                is_selected[j] = false;
+            if (candidate_value - lower_slope * candidate_size > threshold) {
+                is_selected_[j] = false;
             }
         }
         // The legacy implementation skips this rejection when logfile is null.
     }
 
-    std::vector<std::size_t> selected;
-    for (std::size_t i = 0; i < candidates.size(); ++i) {
-        if (is_selected[i]) {
-            selected.push_back(candidates[i].second);
+    selected_.clear();
+    for (std::size_t i = 0; i < candidates_.size(); ++i) {
+        if (is_selected_[i]) {
+            selected_.push_back(candidates_[i].index);
         }
     }
     if (!locally_biased_) {
-        const std::size_t n_selected = selected.size();
+        const std::size_t n_selected = selected_.size();
         for (std::size_t i = 0; i < n_selected; ++i) {
-            const std::size_t anchor = selected[i];
+            const std::size_t anchor = selected_[i];
             const auto& level_rectangles = levels_.at(level(anchor));
             for (std::size_t j = 1; j < level_rectangles.size(); ++j) {
                 const std::size_t index = level_rectangles[j];
@@ -456,11 +464,11 @@ std::vector<std::size_t> LevelIndex::select(
                     > 1e-13) {
                     break;
                 }
-                selected.push_back(index);
+                selected_.push_back(index);
             }
         }
     }
-    return selected;
+    return selected_;
 }
 
 void divide_depths(
@@ -485,16 +493,13 @@ void divide_depths(
             return a_value < b_value;
         });
 
-    for (std::size_t j = 0; j < sorted_axes.size(); ++j) {
-        const std::size_t dimension = pairs[sorted_axes[j]].axis;
-        center_depth.split(dimension, rectangles.dimension());
-        for (std::size_t i = j; i < sorted_axes.size(); ++i) {
-            const std::size_t index = pairs[sorted_axes[i]].plus_index;
-            rectangles.mutable_depth(index).split(
-                dimension, rectangles.dimension());
-            rectangles.mutable_depth(index + 1).split(
-                dimension, rectangles.dimension());
-        }
+    for (std::size_t axis_index : sorted_axes) {
+        const auto& pair = pairs[axis_index];
+        center_depth.split(pair.axis, rectangles.dimension());
+        rectangles.mutable_depth(pair.plus_index).assign(
+            center_depth, rectangles.mask_words());
+        rectangles.mutable_depth(pair.plus_index + 1).assign(
+            center_depth, rectangles.mask_words());
     }
 }
 
@@ -559,15 +564,13 @@ py::dict minimize(
     std::vector<std::uint64_t> center_mask(rectangles.mask_words(), 0);
     std::vector<std::uint64_t> seen(rectangles.mask_words(), 0);
     MutableDepthView center_depth{&center_level, center_mask.data()};
-    std::vector<double> plus(static_cast<std::size_t>(n));
-    std::vector<double> minus(static_cast<std::size_t>(n));
     std::vector<double> physical(static_cast<std::size_t>(n));
     std::vector<SplitPair> pairs;
     pairs.reserve(static_cast<std::size_t>(n));
     std::vector<std::size_t> sorted_axes;
     sorted_axes.reserve(static_cast<std::size_t>(n));
     LevelIndex levels(rectangles, locally_biased);
-    DirectScales scales;
+    DirectScales scales(static_cast<int>(n));
     double best_value = std::numeric_limits<double>::infinity();
     std::vector<double> best_point(static_cast<std::size_t>(n));
     const std::size_t initial_center_index = rectangles.initial_center_index();
@@ -598,16 +601,16 @@ py::dict minimize(
 
     auto sample_pair = [&](std::size_t parent_index, DepthView parent_depth,
                            std::size_t axis, double delta) {
-        std::copy(center.begin(), center.end(), plus.begin());
-        std::copy(center.begin(), center.end(), minus.begin());
-        plus[axis] += delta;
-        minus[axis] -= delta;
-        const double plus_value = sample(plus.data());
+        const double coordinate = center[axis];
+        center[axis] = coordinate + delta;
+        const double plus_value = sample(center.data());
         const std::size_t index = rectangles.append(
-            {parent_index, axis, plus[axis]}, parent_depth, plus_value);
-        const double minus_value = sample(minus.data());
+            {parent_index, axis, center[axis]}, parent_depth, plus_value);
+        center[axis] = coordinate - delta;
+        const double minus_value = sample(center.data());
         rectangles.append(
-            {parent_index, axis, minus[axis]}, parent_depth, minus_value);
+            {parent_index, axis, center[axis]}, parent_depth, minus_value);
+        center[axis] = coordinate;
         pairs.push_back({axis, index});
     };
 
@@ -625,7 +628,7 @@ py::dict minimize(
 
     Termination status = Termination::iteration_limit;
     for (nit = 2; nit < maxiter; ++nit) {
-        const auto selected = levels.select(eps, scales);
+        const auto& selected = levels.select(eps, scales);
         if (selected.size() > max_selected_rectangles) {
             status = Termination::division_limit;
             break;
@@ -659,7 +662,7 @@ py::dict minimize(
         const double length =
             locally_biased
                 ? scales.third(best.depth.minimum(n))
-                : scales.length(best.depth.level(), n);
+                : scales.length(best.depth.level());
         if (len_tol > 0 && length <= len_tol) {
             status = Termination::length_tolerance;
             break;
