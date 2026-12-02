@@ -706,7 +706,8 @@ def test_prominence_data(xp, wlen):
         xp_assert_equal(actual, desired)
 
 
-def test_unpack_condition_args():
+@pytest.mark.uses_xp_capabilities(False, reason="Testing a private helper")
+def test_unpack_condition_args(xp):
     """Verify parsing of condition arguments for `find_peaks`."""
     assert _unpack_condition_args(None) is None
     assert (None, None) == _unpack_condition_args((None, None))
@@ -715,12 +716,15 @@ def test_unpack_condition_args():
     assert (None, 2) == _unpack_condition_args((None, 2))
     assert (3., 4.5) == _unpack_condition_args((3., 4.5))
 
-    amin = np.arange(10)
+    amin = xp.arange(10)
     amax = amin + 10
     lower, upper = _unpack_condition_args((amin, amax))
     assert lower is amin and upper is amax
     lower, upper = _unpack_condition_args(amin)
     assert lower is amin and upper is None
+
+    lower, upper = _unpack_condition_args(xp.asarray([0., 2.]))
+    assert lower == 0. and upper == 2.
 
 
 def test_reduce_condition_args():
@@ -826,6 +830,23 @@ class TestFindPeaks:
         peaks, _ = find_peaks(x, **{condition: bounds})
         expected = xp.asarray([1] if interval else [1, 5])
         xp_assert_equal(peaks, expected, check_dtype=False)
+
+    @pytest.mark.parametrize("condition", ["height", "threshold", "prominence",
+                                           "width", "plateau_size"])
+    @pytest.mark.parametrize("bounds", [1., (None, 2.), (1., 2.), [1., 2.]])
+    @pytest.mark.xfail_xp_backends(
+        "cupy", reason="CuPy treats 0-D condition bounds as non-scalar arrays"
+    )
+    def test_0d_condition(self, xp, condition, bounds):
+        x = xp.asarray([0., 2., 0.], dtype=xp.float64)
+        if isinstance(bounds, tuple):
+            bounds = tuple(xp.asarray(b, dtype=xp.float64) if b is not None
+                           else None for b in bounds)
+        else:
+            bounds = xp.asarray(bounds, dtype=xp.float64)
+
+        peaks, _ = find_peaks(x, **{condition: bounds})
+        xp_assert_equal(peaks, xp.asarray([1]), check_dtype=False)
 
     def test_threshold_condition(self, xp):
         """
