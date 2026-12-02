@@ -902,7 +902,13 @@ if HAVE_SCPDT:
         'scipy.spatial.minkowski_distance_p',
         'scipy.spatial.minkowski_distance',
         'scipy.spatial.distance_matrix',
+        'scipy.special.mathieu_cem',
+        'scipy.special.mathieu_sem',
         'scipy.stats.tiecorrect',
+        'scipy.fft.set_backend',
+        'scipy.fft.skip_backend',
+        'scipy.fft.set_global_backend',
+        'scipy.fft.register_backend',
     ])
 
     # help pytest collection a bit: these names are either private

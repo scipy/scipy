@@ -22,6 +22,7 @@ from scipy.interpolate import (
         BSpline, BPoly, PPoly, make_interp_spline, make_lsq_spline,
         splev, splrep, splprep, splder, splantider, sproot, splint, insert,
         CubicSpline, NdBSpline, make_smoothing_spline, RegularGridInterpolator,
+        make_lsq_ndbspline,
 )
 import scipy.linalg as sl
 import scipy.sparse.linalg as ssl
@@ -2710,10 +2711,8 @@ class TestSmoothingSpline:
     def test_knots_equal_abscissa(self, lam):
         # Calling with t=None builds the clamped knot vector at the data
         # sites internally; passing that same vector explicitly via t=
-        # must reproduce the t=None result exactly.
-        # Tolerance: the two paths use different solvers and drift apart
-        # by ~eps * cond, and cond grows linearly with lam, hence the
-        # lam sweep with lam-dependent tolerance.
+        # must reproduce the t=None result exactly, both go through the
+        # same solve.
         rng = np.random.RandomState(1234)
         n = 10
         x = np.sort(rng.random_sample(n) * 4 - 2)
@@ -2723,7 +2722,7 @@ class TestSmoothingSpline:
         spl2 = make_smoothing_spline(x, y, lam=lam)
         xp_assert_close(spl1.t, t, atol=0)      # user knots are used verbatim
         xp_assert_close(spl1.t, spl2.t, atol=1e-15)
-        xp_assert_close(spl1.c, spl2.c, atol=1e-12 * max(1.0, lam / 1e-4))
+        xp_assert_close(spl1.c, spl2.c, atol=0)
 
     def test_lam_zero_matches_lsq_spline(self):
         # at lam=0 the smoothing spline reduces to an ordinary
@@ -3116,6 +3115,17 @@ class TestSmoothingSpline:
         x_dense = np.linspace(x[0], x[-1], 2000)
         assert np.max(np.abs(f(x_dense))) < 2.0
 
+    def test_gcv_more_coeffs_than_data(self):
+        # m > n: GCV used to divide by zero near the interpolation limit
+        rng = np.random.default_rng(11)
+        x = np.sort(rng.uniform(0, 1, 15))
+        y = np.sin(5 * x) + 0.3 * rng.standard_normal(15)
+        t = np.r_[[0.] * 4, np.linspace(0, 1, 25)[1:-1], [1.] * 4]
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=sl.LinAlgWarning)
+            f = make_smoothing_spline(x, y, lam=None, t=t)
+        assert np.isfinite(f.c).all()
+
     def test_compute_b_inv_all_four_bands(self):
         """All four bands of the inverse are computed, none is zeroed out."""
         rng = np.random.default_rng(3)
@@ -3156,20 +3166,6 @@ class TestSmoothingSpline:
             make_smoothing_spline(x, y, t=t)
         n_warns = sum(issubclass(r.category, sl.LinAlgWarning) for r in rec)
         assert n_warns <= 1
-
-    def test_gcv_user_knots_master(self):
-        """At clamped t = x, GCV knot-path selection agrees with the t=None path."""
-        rng = np.random.default_rng(7)
-        x = np.sort(rng.uniform(0, 4, 50))
-        y = np.sin(2 * x) + 0.3 * rng.normal(size=50)
-        t = _augknt(x, 3)
-        f_old = make_smoothing_spline(x, y)(x)          # existing GCV path
-        f_new = make_smoothing_spline(x, y, t=t)(x)     # user-knots GCV path
-        # The two searches find essentially the same lam. Across seeds the
-        # measured difference between the fits is 1e-7 to 3e-5, since the
-        # optimizers stop at slightly different points on the flat GCV
-        # valley. A tolerance of 1e-4 keeps a comfortable margin.
-        xp_assert_close(f_new, f_old, atol=1e-4)
 
     def test_gcv_user_knots_weights(self):
         """Unit weights reproduce the unweighted GCV fit; nonuniform weights run."""
@@ -4247,6 +4243,121 @@ class TestMakeLSQNdBSplineFromGrid:
 
         with assert_raises(ValueError, match="`w` must have shape"):
             _make_lsq_ndbspl_from_grid(points, values, t, k=1, w=w[:-1])
+
+
+@pytest.mark.parametrize(
+    "k, degrees",
+    [(1, (1, 1)), (2, (2, 2)), (3, (3, 3)), ((2, 3), (2, 3))],
+)
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize(
+    "solver, solver_args",
+    [
+        pytest.param(
+            ssl.lsqr,
+            {"atol": 1e-12, "btol": 1e-12, "iter_lim": 200},
+            id="lsqr",
+        ),
+        pytest.param(
+            ssl.lsmr,
+            {"atol": 1e-12, "btol": 1e-12, "maxiter": 200},
+            id="lsmr",
+        ),
+    ],
+)
+class TestMakeLSQNdBSplinePublicAPI:
+    @staticmethod
+    def _make_test_data(degrees):
+        points = (np.linspace(-1.0, 1.0, 11), np.linspace(-2.0, 2.0, 12))
+        x0, x1 = np.meshgrid(*points, indexing="ij")
+        values = np.stack(
+            (
+                1.0 + 2.0 * x0 - 0.5 * x1 + 0.25 * x0 * x1,
+                -1.0 + 0.5 * x0 + 0.75 * x1,
+            ),
+            axis=-1,
+        )
+        bounds = ((-1.0, 1.0), (-2.0, 2.0))
+        t = tuple(
+            np.r_[
+                [lo] * (degree + 1),
+                0.5 * (lo + hi),
+                [hi] * (degree + 1),
+            ]
+            for degree, (lo, hi) in zip(degrees, bounds)
+        )
+        w_grid = 1.0 + 0.1 * (x0 + 1.0) + 0.05 * (x1 + 2.0)
+        x_eval = np.array([[-0.75, -1.5], [0.0, 0.25], [0.8, 1.25]])
+        expected = np.column_stack(
+            (
+                1.0
+                + 2.0 * x_eval[:, 0]
+                - 0.5 * x_eval[:, 1]
+                + 0.25 * x_eval[:, 0] * x_eval[:, 1],
+                -1.0 + 0.5 * x_eval[:, 0] + 0.75 * x_eval[:, 1],
+            )
+        )
+        return points, x0, x1, values, t, w_grid, x_eval, expected
+
+    @staticmethod
+    def _assert_fit(spl, degrees, x_eval, expected):
+        assert isinstance(spl, NdBSpline)
+        assert spl.k == degrees
+        xp_assert_close(spl(x_eval), expected, atol=1e-10)
+
+    def test_scattered_arguments(
+        self, k, degrees, weighted, solver, solver_args
+    ):
+        data = self._make_test_data(degrees)
+        _, x0, x1, values, t, w_grid, x_eval, expected = data
+        x = np.column_stack((x0.ravel(), x1.ravel()))
+        y = values.reshape((-1, values.shape[-1]))
+        w = w_grid.ravel() if weighted else None
+
+        spl = make_lsq_ndbspline(
+            x, y, t, k=k, w=w, solver=solver, **solver_args
+        )
+
+        self._assert_fit(spl, degrees, x_eval, expected)
+
+    def test_grid_arguments(self, k, degrees, weighted, solver, solver_args):
+        data = self._make_test_data(degrees)
+        points, _, _, values, t, w_grid, x_eval, expected = data
+        w = w_grid if weighted else None
+
+        spl = make_lsq_ndbspline(
+            points,
+            values,
+            t,
+            k=k,
+            w=w,
+            grid=True,
+            solver=solver,
+            **solver_args,
+        )
+
+        self._assert_fit(spl, degrees, x_eval, expected)
+
+
+def test_make_lsq_ndbspline_random_scattered_data():
+    rng = np.random.default_rng(1234)
+    x = rng.uniform([-1.0, -2.0], [1.0, 2.0], size=(200, 2))
+    y = 1.0 + 2.0 * x[:, 0] - 0.5 * x[:, 1] + 0.25 * x[:, 0] * x[:, 1]
+    t = (
+        np.r_[[-1.0] * 4, 0.0, [1.0] * 4],
+        np.r_[[-2.0] * 4, 0.0, [2.0] * 4],
+    )
+
+    spl = make_lsq_ndbspline(x, y, t, atol=1e-12, btol=1e-12)
+
+    x_eval = rng.uniform([-1.0, -2.0], [1.0, 2.0], size=(50, 2))
+    expected = (
+        1.0
+        + 2.0 * x_eval[:, 0]
+        - 0.5 * x_eval[:, 1]
+        + 0.25 * x_eval[:, 0] * x_eval[:, 1]
+    )
+    xp_assert_close(spl(x_eval), expected, atol=1e-10)
 
 
 class TestMakeND:

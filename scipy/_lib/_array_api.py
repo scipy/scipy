@@ -473,7 +473,7 @@ def xp_result_type(*args, force_floating=False, xp):
 
     try:  # follow library's preferred promotion rules
         return xp.result_type(*args_not_none)
-    except ValueError:  # all scalars; need at least one array/dtype
+    except (ValueError, AttributeError):  # all scalars; need at least one array/dtype
         if not force_floating:
             raise
         return xp.result_type(*(args_not_none + [xp.asarray(1.0)])) # skip device check
@@ -862,7 +862,7 @@ def _make_capabilities_note(fun_name, capabilities, extra_note=None):
     {textwrap.indent(mparray_note or "", ' '*4)}
     {textwrap.indent(extra_note or "",  ' '*4)}
 
-        See :ref:`dev-arrayapi` for more information.
+        See :ref:`array-api-coverage` for more information.
 
     """
 
@@ -885,6 +885,11 @@ def xp_capabilities(
     # xpx.testing.lazy_xp_function kwargs.
     # Refer to array-api-extra documentation.
     allow_dask_compute=False, jax_jit=True,
+    # Whether to update the docstring. For instance, scipy.fftpack.fftshift is
+    # an alias for numpy.fft.fftshift. We would like to be able to
+    # record an xp_capabilities entry for it but do not want to overwrite
+    # the docstring of a NumPy function.
+    update_docstring=True,
     # Extra note to inject into the docstring
     extra_note=None,
     # Dictionary mapping method names to dictionaries of method
@@ -905,7 +910,10 @@ def xp_capabilities(
        SKIP/XFAIL markers and perform additional backend-specific
        testing, such as extra validation for Dask and JAX;
     2. It automatically adds a note to the function's docstring, containing
-       a table matching what has been tested.
+       a table matching what has been tested (except in cases where
+       ``update_docstring=False, or when the decorator is applied to
+       things (like some builtins) whose docstrings cannot be modified.)
+
 
     See Also
     --------
@@ -968,6 +976,8 @@ def xp_capabilities(
         # Don't use a wrapper, as in some cases @xp_capabilities is
         # applied to a ufunc
         capabilities_table[f] = capabilities
+        if not update_docstring:
+            return f
         doc = FunctionDoc(f)
         if not np_only or out_of_scope:
             note = _make_capabilities_note(f.__name__, sphinx_capabilities, extra_note)
@@ -975,9 +985,11 @@ def xp_capabilities(
         doc = str(doc).split("\n", 1)[1].lstrip(" \n")  # remove signature
         try:
             f.__doc__ = doc
-        except AttributeError:
-            # Can't update __doc__ on ufuncs if SciPy
-            # was compiled against NumPy < 2.2.
+        except (AttributeError, TypeError):
+            # Can't update __doc__ on ufuncs if SciPy was compiled against
+            # NumPy < 2.2 (AttributeError), nor on extension types such as
+            # Cython ``cdef class``es (TypeError: immutable type). The
+            # capabilities are still recorded in the table.
             pass
 
         return f

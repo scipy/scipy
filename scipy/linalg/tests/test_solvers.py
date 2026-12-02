@@ -164,6 +164,15 @@ class TestSolveLyapunov:
         assert res.shape == (0, 0)
         assert res.dtype == ref.dtype
 
+    @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+    def test_continuous_trsyl_scale(self, dtype):
+        """Test a right-hand side large enough that TRSYL rescales."""
+        a = np.array([[-0.5, 0.1], [0.0, -0.3]], dtype=dtype)
+        q = -1e295 * np.eye(2, dtype=dtype)
+        x = solve_continuous_lyapunov(a, q)
+        assert_allclose((a @ x + x @ a.conj().T) / 1e295, -np.eye(2),
+                        rtol=1e-12, atol=1e-12)
+
 
 class TestSolveContinuousAre:
     mat6 = _load_data('carex_6_data.npz')
@@ -622,6 +631,20 @@ class TestSolveCommonAre:
         ref = solver(A, B, Q, R, E, S)
         np.testing.assert_allclose(res, ref)
 
+    @pytest.mark.parametrize("solver", [solve_continuous_are, solve_discrete_are])
+    def test_balanced_with_nondiagonal_e_gh26555(self, solver):
+        # gh-26555 reported that balancing with an e that does not commute
+        # with the balancing scaling returned a wrong solution
+        A = np.array([[3.0, -3.0], [-1.0, -1.0]])
+        B = np.array([[3.0], [-2.0]])
+        Q = np.eye(2)
+        R = np.eye(1)
+        E = np.array([[1.0, -2.0], [0.0, 100.0]])
+
+        res = solver(A, B, Q, R, e=E)
+        ref = solver(A, B, Q, R, e=E, balanced=False)
+        assert_allclose(res, ref, rtol=1e-12)
+
 
 def test_solve_generalized_continuous_are():
     cases = [
@@ -863,6 +886,15 @@ class TestSolveSylvester:
         c = np.array([2.0, 2.0]).reshape(-1, 1)
         x = solve_sylvester(a, b, c)
         assert_array_almost_equal(x, np.array([1.0, 1.0]).reshape(-1, 1))
+
+    def test_trsyl_scale(self):
+        """Test a right-hand side large enough that TRSYL rescales."""
+        a = np.array([[-0.5, 0.1], [0.0, -0.3]])
+        b = np.array([[-0.7, 0.2], [0.0, -0.4]])
+        c = 1e295 * np.eye(2)
+        x = solve_sylvester(a, b, c)
+        assert_allclose((a @ x + x @ b) / 1e295, np.eye(2),
+                        rtol=1e-12, atol=1e-12)
 
     # Feel free to adjust this to test fewer dtypes or random selections rather than
     # the Cartesian product. It doesn't take very long to test all combinations,
