@@ -8,31 +8,24 @@ from scipy.spatial.transform import _rotation_gufuncs
 
 cimport numpy as np
 cimport cython
-from cython cimport floating
 from cython.view cimport array
-from libc.math cimport sqrt, sqrtf, sin, cos, atan2, pi
+from libc.math cimport sqrt, sin, cos, atan2, NAN, pi
 
 np.import_array()
-ctypedef unsigned char uchar
 
 # utilities for empty array initialization
 cdef inline double[:] _empty1(int n) noexcept:
     if n == 0:
         return array(shape=(1,), itemsize=sizeof(double), format=b"d")[:0]
     return array(shape=(n,), itemsize=sizeof(double), format=b"d")
-
-
 cdef inline double[:, :] _empty2(int n1, int n2) noexcept :
     if n1 == 0:
         return array(shape=(1, n2), itemsize=sizeof(double), format=b"d")[:0]
     return array(shape=(n1, n2), itemsize=sizeof(double), format=b"d")
-
-
 cdef inline double[:, :, :] _empty3(int n1, int n2, int n3) noexcept:
     if n1 == 0:
         return array(shape=(1, n2, n3), itemsize=sizeof(double), format=b"d")[:0]
     return array(shape=(n1, n2, n3), itemsize=sizeof(double), format=b"d")
-
 
 # flat implementations of numpy functions
 @cython.boundscheck(False)
@@ -44,36 +37,30 @@ cdef inline double[:] _cross3(const double[:] a, const double[:] b) noexcept:
     result[2] = a[0]*b[1] - a[1]*b[0]
     return result
 
-
 @cython.boundscheck(False)
 @cython.wraparound(False)
 cdef inline double _dot3(const double[:] a, const double[:] b) noexcept nogil:
     return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]
-
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
 cdef inline double _norm3(const double[:] elems) noexcept nogil:
     return sqrt(_dot3(elems, elems))
 
+@cython.boundscheck(False)
+@cython.wraparound(False)
+cdef inline double _normalize4(double[:] elems) noexcept nogil:
+    cdef double norm = sqrt(_dot3(elems, elems) + elems[3]*elems[3])
 
-@cython.cdivision(True)
-cdef inline floating _normalize4(floating* q) noexcept nogil:
-    """Normalize the four contiguous elements at `q` in place and return their norm."""
-    cdef floating norm
-    if floating is float:
-        norm = sqrtf(q[0]**2 + q[1]**2 + q[2]**2 + q[3]**2)
-    else:
-        norm = sqrt(q[0]**2 + q[1]**2 + q[2]**2 + q[3]**2)
-    # We explicitly use multiplication by inverse here, because the compiler otherwise vectorizes
-    # the division before -freciprocal-math discovers that this can be turned into a multiply.
-    cdef floating inv_norm = 1 / norm
-    q[0] *= inv_norm
-    q[1] *= inv_norm
-    q[2] *= inv_norm
-    q[3] *= inv_norm
+    if norm == 0:
+        return NAN
+
+    elems[0] /= norm
+    elems[1] /= norm
+    elems[2] /= norm
+    elems[3] /= norm
+
     return norm
-
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -88,6 +75,7 @@ cdef inline int _argmax4(const double[:] a) noexcept nogil:
 
     return imax
 
+ctypedef unsigned char uchar
 
 cdef double[3] _ex = [1, 0, 0]
 cdef double[3] _ey = [0, 1, 0]
@@ -100,14 +88,12 @@ cdef inline const double[:] _elementary_basis_vector(uchar axis) noexcept:
     elif axis == b'y': return _ey
     elif axis == b'z': return _ez
 
-
 @cython.boundscheck(False)
 @cython.wraparound(False)
 cdef inline int _elementary_basis_index(uchar axis) noexcept:
     if axis == b'x': return 0
     elif axis == b'y': return 1
     elif axis == b'z': return 2
-
 
 # Reduce the quaternion double coverage of the rotation group to a unique
 # canonical "positive" single cover
@@ -123,14 +109,12 @@ cdef inline void _quat_canonical_single(double[:] q) noexcept nogil:
         q[2] *= -1.0
         q[3] *= -1.0
 
-
 @cython.boundscheck(False)
 @cython.wraparound(False)
 cdef inline void _quat_canonical(double[:, :] q) noexcept:
     cdef Py_ssize_t n = q.shape[0]
     for ind in range(n):
         _quat_canonical_single(q[ind])
-
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -259,7 +243,6 @@ cdef double[:, :] _compute_euler_from_quat(
                       "all angles.", stacklevel=2)
 
     return angles
-
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -540,7 +523,6 @@ def _from_matrix_orthogonal(matrix):
     cdef Py_ssize_t i, j, k
     cdef double[:] decision = _empty1(4)
     cdef int choice
-    cdef double[4] q
     cdef int ind
 
     cdef double[:, :] quat = _empty2(num_rotations, 4)
@@ -558,22 +540,18 @@ def _from_matrix_orthogonal(matrix):
             j = (i + 1) % 3
             k = (j + 1) % 3
 
-            q[i] = 1 - decision[3] + 2 * cmatrix[ind, i, i]
-            q[j] = cmatrix[ind, j, i] + cmatrix[ind, i, j]
-            q[k] = cmatrix[ind, k, i] + cmatrix[ind, i, k]
-            q[3] = cmatrix[ind, k, j] - cmatrix[ind, j, k]
+            quat[ind, i] = 1 - decision[3] + 2 * cmatrix[ind, i, i]
+            quat[ind, j] = cmatrix[ind, j, i] + cmatrix[ind, i, j]
+            quat[ind, k] = cmatrix[ind, k, i] + cmatrix[ind, i, k]
+            quat[ind, 3] = cmatrix[ind, k, j] - cmatrix[ind, j, k]
         else:
-            q[0] = cmatrix[ind, 2, 1] - cmatrix[ind, 1, 2]
-            q[1] = cmatrix[ind, 0, 2] - cmatrix[ind, 2, 0]
-            q[2] = cmatrix[ind, 1, 0] - cmatrix[ind, 0, 1]
-            q[3] = 1 + decision[3]
+            quat[ind, 0] = cmatrix[ind, 2, 1] - cmatrix[ind, 1, 2]
+            quat[ind, 1] = cmatrix[ind, 0, 2] - cmatrix[ind, 2, 0]
+            quat[ind, 2] = cmatrix[ind, 1, 0] - cmatrix[ind, 0, 1]
+            quat[ind, 3] = 1 + decision[3]
 
         # normalize
-        _normalize4(q)
-        quat[ind, 0] = q[0]
-        quat[ind, 1] = q[1]
-        quat[ind, 2] = q[2]
-        quat[ind, 3] = q[3]
+        _normalize4(quat[ind])
 
     if is_single:
         return np.asarray(quat, dtype=float)[0]
