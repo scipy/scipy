@@ -92,7 +92,7 @@ def _toeplitz(c, r):
     return as_strided(vals[len(c)-1:], shape=out_shp, strides=(-n, n)).copy()
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(skip_backends=[("dask.array", "reshape doesn't work")])
 def circulant(c):
     """
     Construct a circulant matrix.
@@ -142,20 +142,17 @@ def circulant(c):
             [5, 4, 6],
             [6, 5, 4]]])
     """
-    c = np.atleast_1d(c)
-    batch_shape, N = c.shape[:-1], c.shape[-1]
-    # Need to use `prod(batch_shape)` instead of `-1` in case array has zero size
-    c = c.reshape(math.prod(batch_shape), N) if batch_shape else c
-    # Form an extended array that could be strided to give circulant version
-    c_ext = np.concatenate((c[..., ::-1], c[..., :0:-1]), axis=-1).ravel()
-    L = c.shape[-1]
-    n = c_ext.strides[-1]
-    if c.ndim == 1:
-        A = as_strided(c_ext[L-1:], shape=(L, L), strides=(-n, n))
-    else:
-        m = c.shape[0]
-        A = as_strided(c_ext[L-1:], shape=(m, L, L), strides=(n*(2*L-1), -n, n))
-    return A.reshape(batch_shape + (N, N)).copy()
+    xp = array_namespace(c)
+    c = xpx.atleast_nd(xp.asarray(c), ndim=1, xp=xp)
+    batch_shape, n = c.shape[:-1], c.shape[-1]
+    device = xp_device(c)
+    if n == 0:
+        return xp.empty(batch_shape + (n, n), dtype=c.dtype, device=device)
+
+    # Rows of length n + 1 in the repeated input start at successive elements of c.
+    c = xp.broadcast_to(c[..., xp.newaxis, :], batch_shape + (n + 1, n))
+    c = xp.reshape(c, batch_shape + (n, n + 1))
+    return xp.asarray(xp.flip(c, axis=-1)[..., :-1], copy=True)
 
 
 @xp_capabilities(np_only=True)

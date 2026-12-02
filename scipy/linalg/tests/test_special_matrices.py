@@ -74,8 +74,20 @@ class TestHankel:
         assert_array_equal(y, [[1, 2, 3], [2, 3, 4], [3, 4, 5]])
 
 
+@make_xp_test_case(circulant)
 class TestCirculant:
-    def test_basic(self):
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "complex64", "complex128"])
+    def test_basic(self, xp, dtype):
+        dtype = getattr(xp, dtype)
+        c = xp.asarray([1, 2, 3], dtype=dtype)
+        if xp.isdtype(dtype, "complex floating"):
+            c = c * (1 + 1j)
+        expected = xp.asarray([[1, 3, 2], [2, 1, 3], [3, 2, 1]], dtype=dtype)
+        if xp.isdtype(dtype, "complex floating"):
+            expected = expected * (1 + 1j)
+        xp_assert_equal(circulant(c), expected)
+
+    def test_list(self):
         y = circulant([1, 2, 3])
         assert_array_equal(y, [[1, 3, 2], [2, 1, 3], [3, 2, 1]])
 
