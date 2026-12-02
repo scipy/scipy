@@ -654,6 +654,12 @@ def _unpack_condition_args(interval):
             is_array_api_obj(interval)
             and not is_numpy_array(interval) and interval.ndim > 0
     ):
+        # ``find_peaks`` currently treats array values of ``interval`` with
+        # leading dimension 2 as a sequence of two values. This is done by
+        # checking if ``interval`` can be unpacked into two values below.
+        # Not all array api objects can be unpacked in such a way though, so
+        # we treat this case separately.
+        # TODO: bring more sanity to the ``find_peaks`` API.
         if interval.shape[0] == 2:
             return interval[0, ...], interval[1, ...]
         return interval, None
