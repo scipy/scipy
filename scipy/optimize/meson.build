@@ -106,6 +106,14 @@ py3.extension_module('_biteopt',
   subdir: 'scipy/optimize'
 )
 
+py3.extension_module('_direct_new',
+  ['_direct_new.cpp'],
+  dependencies: [np_dep, pybind11_dep],
+  link_args: version_link_args,
+  install: true,
+  subdir: 'scipy/optimize'
+)
+
 if use_pythran
   py3.extension_module('_group_columns',
     pythran_gen.process('_group_columns.py'),
