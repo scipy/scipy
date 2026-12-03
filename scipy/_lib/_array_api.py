@@ -1297,6 +1297,79 @@ def xp_spacing(x, xp=None):
     return xp.nextafter(x, xp.copysign(xp.inf, x)) - x
 
 
+def enter_numpy_sandwich(*args, sequence_args=()):
+    """Returns args converted to NumPy along with target xp backend and device.
+
+    Helper for the NumPy sandwich pattern for baseline ``xp``
+    support. The sandwich converts inputs to NumPy arrays, keeps track
+    of the desired output backend and device, and converts back after
+    calculation is finished. Python scalars and non-array objects are
+    left unconverted in order to ensure proper NEP-50 support.
+
+    Parameters
+    ----------
+    *args : tuple, optional
+    sequence_args : tuple of int, optional
+        Indices for args which contain a sequence of arrays whose array
+        members must participate individually in ``array_namespace`` and
+        ``xp_result_device`` and which should be converted to NumPy arrays
+        if needed.
+
+    Returns
+    -------
+    converted_args : tuple
+        Input args with arrays and array members of sequences corresponding
+        to ``sequence_args`` converted to NumPy ``ndarray``.
+    xp : ModuleType
+    device : object
+
+    Examples
+    --------
+    >>> import jax.numpy as jnp
+    >>> from scipy._lib._array_api import enter_numpy_sandwich
+    >>> x = jnp.ones(3, dtype=jnp.float32)
+
+    With `sequence_args`, `(1, 2)` is treated as a sequence of two scalars.
+
+    >>> enter_numpy_sandwich(x, (1, 2), sequence_args=(1,))[0]
+    (array([1., 1., 1.], dtype=float32), (1, 2))
+
+    Without `sequence_args`, `(1, 2)` is treated as NumPy array-like.
+
+    >>> enter_numpy_sandwich(x, (1, 2))[0]
+    Traceback (most recent call last):
+        ...
+    TypeError: Multiple namespaces for array inputs
+
+    """
+    array_inputs = []
+    for i, arg in enumerate(args):
+        if arg is None:
+            continue
+        if i in sequence_args:
+            array_inputs.extend(arg)
+        else:
+            array_inputs.append(arg)
+
+    xp = array_namespace(*array_inputs)
+    device = xp_result_device(*array_inputs)
+    if is_numpy(xp):
+        return args, xp, device
+
+    converted = list(args)
+    for i, arg in enumerate(args):
+        if arg is None:
+            continue
+        if i in sequence_args:
+            converted[i] = tuple(
+                np.asarray(x) if is_array_api_obj(x) else x for x in arg
+            )
+        elif is_array_api_obj(arg):
+            converted[i] = np.asarray(arg)
+
+    return tuple(converted), xp, device
+
+
 def tuple_aware_to_xp(x, xp, *, device=None):
     """Convert array x to xp array and tuple of arrays to tuple of xp arrays."""
     if isinstance(x, tuple):
