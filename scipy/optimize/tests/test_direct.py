@@ -16,7 +16,8 @@ def _run_direct(solver, fun, bounds, **kwargs):
     )
 
 
-def _capture_direct_trace(solver, fun, bounds, *, locally_biased, **options):
+def _capture_direct_trace(solver, fun, bounds, *, locally_biased,
+                          callback_counts=None, **options):
     evaluations = []
     callbacks = []
 
@@ -26,6 +27,8 @@ def _capture_direct_trace(solver, fun, bounds, *, locally_biased, **options):
 
     def traced_callback(x):
         callbacks.append(np.array(x, dtype=np.float64, copy=True))
+        if callback_counts is not None:
+            callback_counts.append(len(evaluations))
 
     result = _run_direct(
         solver, traced_fun, bounds, locally_biased=locally_biased,
@@ -68,30 +71,52 @@ class TestDirectNew:
 
     def _assert_trace_matches_legacy(self, fun, bounds, *, locally_biased,
                                      **options):
+        callback_counts = [[], []]
         legacy, new = [
             _capture_direct_trace(
                 solver, fun, bounds, locally_biased=locally_biased, **options,
+                callback_counts=counts,
             )
-            for solver in ("direct", "direct_new")
+            for solver, counts in zip(("direct", "direct_new"), callback_counts)
         ]
         legacy_result, legacy_trace, legacy_callbacks = legacy
         new_result, new_trace, new_callbacks = new
 
         # C++ can continue past the legacy sample-storage capacity.
         storage_exhausted = legacy_result.status == -4
-        compared_trace = (new_trace[:len(legacy_trace)]
-                          if storage_exhausted else new_trace)
-        compared_callbacks = (new_callbacks[:len(legacy_callbacks)]
-                              if storage_exhausted else new_callbacks)
+        collapsed_pairs = np.flatnonzero(np.all(
+            legacy_trace[1::2].view(np.uint64)
+            == legacy_trace[2::2].view(np.uint64), axis=1,
+        ))
+        precision_exhausted = len(collapsed_pairs) > 0
+        if precision_exhausted:
+            # Retirement changes selection only after a pair has collapsed.
+            prefix = 1 + 2*collapsed_pairs[0]
+            legacy_trace = legacy_trace[:prefix]
+            new_trace = new_trace[:prefix]
+            callback_prefix = np.count_nonzero(
+                np.asarray(callback_counts[0]) <= prefix
+            )
+            legacy_callbacks = legacy_callbacks[:callback_prefix]
+            new_callbacks = new_callbacks[:callback_prefix]
+            assert callback_counts[0][:callback_prefix] == (
+                callback_counts[1][:callback_prefix]
+            )
+        elif storage_exhausted:
+            new_trace = new_trace[:len(legacy_trace)]
+            new_callbacks = new_callbacks[:len(legacy_callbacks)]
         assert_array_equal(
-            legacy_trace.view(np.uint64), compared_trace.view(np.uint64),
+            legacy_trace.view(np.uint64), new_trace.view(np.uint64),
         )
         assert_array_equal(
-            legacy_callbacks.view(np.uint64), compared_callbacks.view(np.uint64),
+            legacy_callbacks.view(np.uint64), new_callbacks.view(np.uint64),
         )
-        # The legacy implementation may return a stale x on capacity errors.
+        # Legacy may return a stale x on capacity errors.
         assert new_result.fun <= legacy_result.fun
-        if storage_exhausted:
+        if precision_exhausted:
+            assert new_result.fun == fun(new_result.x)
+            assert new_result.status in (1, 2, 3, 4, 5, 6, -6)
+        elif storage_exhausted:
             assert new_result.nfev > legacy_result.nfev
             assert new_result.nit >= legacy_result.nit
             assert new_result.status in (1, 2, 3, 4, 5, -6)
@@ -157,6 +182,115 @@ class TestDirectNew:
     def test_maxdiv_wrong_type(self, maxdiv):
         with pytest.raises(ValueError, match="maxdiv must be of type int"):
             direct_new(lambda x: 0., [(0., 1.)], maxdiv=maxdiv)
+
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    def test_precision_limit(self, locally_biased):
+        samples = []
+        callbacks = []
+        upper = np.nextafter(1., np.inf)
+
+        def fun(x):
+            samples.append(x.copy())
+            return -x[0]
+
+        result = direct_new(
+            fun, [(1., upper)], locally_biased=locally_biased,
+            maxfun=1000, maxiter=1000, vol_tol=0., len_tol=0.,
+            callback=lambda x: callbacks.append(x.copy()),
+        )
+
+        assert result.status == 6
+        assert not result.success
+        assert "floating-point precision" in result.message
+        assert 3 < result.nfev == len(samples) < 1000
+        assert 2 < result.nit < 1000
+        assert len(callbacks) == result.nit - 2
+        assert_array_equal(result.x, [upper])
+        assert result.fun == -upper
+        samples = np.asarray(samples).view(np.uint64)
+        assert np.all(samples[1::2] != samples[2::2])
+
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    @pytest.mark.parametrize("other_axis", [False, True])
+    def test_precision_limit_allows_remaining_movement(
+        self, locally_biased, other_axis,
+    ):
+        upper = np.nextafter(1., np.inf)
+        if other_axis:
+            bounds = [(1., upper), (0., 1.)]
+
+            def fun(x):
+                return -x[0] + (x[1] - 0.5)**2
+        else:
+            bounds = [(1., np.nextafter(upper, np.inf))]
+
+            def fun(x):
+                return -x[0]
+
+        result = direct_new(
+            fun, bounds, locally_biased=locally_biased,
+            maxfun=1000, maxiter=3, vol_tol=0., len_tol=0.,
+        )
+
+        assert result.status == 2
+        assert result.nfev > 2*len(bounds) + 1
+
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    def test_precision_limit_deep_subdivision(self, locally_biased):
+        samples = []
+
+        def fun(x):
+            samples.append(x.copy())
+            return abs(x[0] - 0.5)
+
+        result = direct_new(
+            fun, [(0., 1.)], locally_biased=locally_biased, eps=0.,
+            maxfun=100000, maxiter=100, vol_tol=0., len_tol=0.,
+        )
+
+        assert result.status == 2
+        assert not result.success
+        assert result.nit == 100
+        assert result.nfev == len(samples) < 100000
+        assert_array_equal(result.x, samples[0])
+        assert result.fun == 0.
+
+    def test_precision_retirement_rosenbrock(self):
+        result = direct_new(
+            rosen, [(-2., 2.)] * 2, maxfun=1000000, maxiter=1000,
+            vol_tol=0., len_tol=0.,
+        )
+
+        assert result.fun == 0.
+        assert_array_equal(result.x, [1., 1.])
+        assert result.status == 2
+
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    def test_precision_retirement_keeps_shorter_axes(self, locally_biased):
+        samples = []
+        callback_counts = []
+        upper = np.nextafter(1., np.inf)
+
+        def fun(x):
+            samples.append(x.copy())
+            return -x[0] - x[1]
+
+        result = direct_new(
+            fun, [(1., upper), (0., 1.)], locally_biased=locally_biased,
+            maxfun=10000, maxiter=12, vol_tol=0., len_tol=0.,
+            callback=lambda x: callback_counts.append(len(samples)),
+        )
+
+        assert result.status == 2
+        assert result.x[0] == upper
+        assert result.x[1] > 0.99
+        assert result.nfev == len(samples)
+        samples = np.asarray(samples).view(np.uint64)
+        assert np.all(np.any(samples[1::2] != samples[2::2], axis=1))
+        changes = np.diff(callback_counts)
+        if locally_biased:
+            assert np.any(changes == 0)
+        assert changes[-1] > 0
 
     @pytest.mark.parametrize("target,maxiter", [(0.2, 1), (0.28, 8)])
     @pytest.mark.parametrize("locally_biased", [True, False])

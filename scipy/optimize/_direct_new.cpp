@@ -21,6 +21,7 @@ enum class Termination {
     target_reached = 3,
     volume_tolerance = 4,
     length_tolerance = 5,
+    precision_limit = 6,
     division_limit = -6,
 };
 
@@ -263,6 +264,9 @@ public:
     void insert(std::size_t index);
     void insert_pair(std::size_t plus_index);
     void erase(std::size_t index);
+    bool empty() const {
+        return levels_.empty();
+    }
     const std::vector<std::size_t>& select(double eps, DirectScales& scales);
 
 private:
@@ -575,13 +579,31 @@ py::dict minimize(
     int nfev = 0;
     int nit = 0;
 
+    auto physical_coordinate = [&](std::size_t axis, double coordinate) {
+        const double range = upper.data()[axis] - lower.data()[axis];
+        const double scaled_lower = lower.data()[axis] / range;
+        return (coordinate + scaled_lower) * range;
+    };
+
+    auto can_refine_axis = [&](std::size_t axis, double delta) {
+        const double coordinate = center[axis];
+        const double physical = physical_coordinate(axis, coordinate);
+        const double plus = coordinate + delta;
+        const double minus = coordinate - delta;
+        // Descendant centers can move beyond the immediate sample pair,
+        // up to the side's half-width, before physical rounding collapses.
+        const double half_width = 1.5 * delta;
+        return (plus != coordinate || minus != coordinate)
+            && (physical_coordinate(axis, coordinate + half_width) != physical
+                || physical_coordinate(axis, coordinate - half_width)
+                    != physical);
+    };
+
     auto sample = [&](const double* point) {
         py::array_t<double> physical(n);
         double* physical_data = physical.mutable_data();
         for (py::ssize_t i = 0; i < n; ++i) {
-            const double range = upper.data()[i] - lower.data()[i];
-            const double scaled_lower = lower.data()[i] / range;
-            physical_data[i] = (point[i] + scaled_lower) * range;
+            physical_data[i] = physical_coordinate(i, point[i]);
         }
         double value = context.evaluate(physical);
         ++nfev;
@@ -597,14 +619,18 @@ py::dict minimize(
     };
 
     auto sample_pair = [&](std::size_t parent_index, DepthView parent_depth,
-                           std::size_t axis, double delta) {
+                           std::size_t axis, double delta, double parent_value) {
         const double coordinate = center[axis];
+        const double physical = physical_coordinate(axis, coordinate);
+        const bool collapsed =
+            physical_coordinate(axis, coordinate + delta) == physical
+            && physical_coordinate(axis, coordinate - delta) == physical;
         center[axis] = coordinate + delta;
-        const double plus_value = sample(center.data());
+        const double plus_value = collapsed ? parent_value : sample(center.data());
         const std::size_t index = rectangles.append(
             {parent_index, axis, center[axis]}, parent_depth, plus_value);
         center[axis] = coordinate - delta;
-        const double minus_value = sample(center.data());
+        const double minus_value = collapsed ? parent_value : sample(center.data());
         rectangles.append(
             {parent_index, axis, center[axis]}, parent_depth, minus_value);
         center[axis] = coordinate;
@@ -613,7 +639,8 @@ py::dict minimize(
 
     const double initial_value = sample(center.data());
     for (py::ssize_t i = 0; i < n; ++i) {
-        sample_pair(initial_center_index, center_depth, i, 1.0 / 3.0);
+        sample_pair(
+            initial_center_index, center_depth, i, 1.0 / 3.0, initial_value);
     }
     divide_depths(center_depth, rectangles, pairs, sorted_axes);
     for (const auto& pair : pairs) {
@@ -636,10 +663,23 @@ py::dict minimize(
             const int min_depth = parent_depth.minimum(n);
             const double delta = scales.third(min_depth + 1);
             rectangles.center(index, center, seen);
+            bool can_refine = false;
+            for (py::ssize_t axis = 0; axis < n; ++axis) {
+                const double axis_delta = parent_depth.is_shorter(axis)
+                    ? scales.third(min_depth + 2) : delta;
+                if (can_refine_axis(axis, axis_delta)) {
+                    can_refine = true;
+                    break;
+                }
+            }
+            if (!can_refine) {
+                continue;
+            }
             pairs.clear();
             for (py::ssize_t axis = 0; axis < n; ++axis) {
                 if (!parent_depth.is_shorter(static_cast<std::size_t>(axis))) {
-                    sample_pair(index, parent_depth, axis, delta);
+                    sample_pair(
+                        index, parent_depth, axis, delta, rectangles.value(index));
                 }
             }
             divide_depths(
@@ -674,6 +714,10 @@ py::dict minimize(
             status = Termination::evaluation_limit;
             break;
         }
+        if (levels.empty()) {
+            status = Termination::precision_limit;
+            break;
+        }
 
         context.invoke_callback();
     }
@@ -705,6 +749,10 @@ py::dict minimize(
         break;
     case Termination::division_limit:
         message = "Maximum number of levels has been reached.";
+        break;
+    case Termination::precision_limit:
+        message = "No hyperrectangles can be refined further at "
+            "floating-point precision.";
         break;
     }
 

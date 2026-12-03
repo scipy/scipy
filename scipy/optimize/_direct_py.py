@@ -360,7 +360,8 @@ def direct_new(
         value ``fun``, evaluation count ``nfev``, iteration count ``nit``,
         termination code ``status``, boolean ``success``, and termination
         ``message``. Reaching an evaluation, iteration, or division limit
-        reports ``success=False``.
+        reports ``success=False``. Precision exhaustion also reports
+        ``success=False`` with status 6.
 
     See Also
     --------
@@ -372,6 +373,16 @@ def direct_new(
     `direct`, using compact, dynamically growing storage. Unlike `direct`,
     it has no artificial memory cap. The default division limit preserves
     the original limit of 5000 selected rectangles per iteration.
+
+    Hyperrectangles are removed from further selection when subdivision
+    cannot produce distinct samples along any axis at floating-point
+    precision, either in normalized or physical coordinates. Their sampled
+    values remain available, and exploration continues in other rectangles.
+    When both samples round to the center, its objective value is reused
+    without additional evaluations, while preserving child geometry for
+    possible later refinement. If no rectangles remain eligible for refinement,
+    the solver stops with status 6, even with zero stopping tolerances. This
+    resolution limit does not establish global convergence.
 
     Objective functions and callbacks receive independent, writable arrays
     that they may retain or modify without changing the solver's state.
