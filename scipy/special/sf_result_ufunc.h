@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cfenv>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -196,13 +195,8 @@ inline int get_loop(
     return -1;
 }
 
-/** Clear the floating point exception flags NumPy checks, if any is set. */
-inline void clear_fpe() {
-    constexpr int flags = FE_DIVBYZERO | FE_OVERFLOW | FE_UNDERFLOW | FE_INVALID;
-    if (std::fetestexcept(flags) != 0) {
-        std::feclearexcept(flags);
-    }
-}
+/** Clear the floating point exception flags NumPy checks, through NumPy's PyUFunc_getfperr. */
+inline void clear_fpe() { static_cast<void>(wrap_PyUFunc_getfperr()); }
 
 /** Redirects this thread's sf_error calls into a bit set while the scope lasts. */
 class sink_scope {
