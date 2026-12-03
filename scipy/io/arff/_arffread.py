@@ -7,6 +7,8 @@ import numpy as np
 import csv
 import ctypes
 
+from scipy._lib._array_api import xp_capabilities
+
 """A module to read arff files."""
 
 __all__ = ['MetaData', 'loadarff', 'ArffError', 'ParseArffError']
@@ -664,6 +666,7 @@ def read_header(ofile):
     return relation, attributes
 
 
+@xp_capabilities(out_of_scope=True)
 class MetaData:
     """
     Small container to keep useful information on an ARFF dataset.
@@ -746,6 +749,7 @@ class MetaData:
         return attr_types
 
 
+@xp_capabilities(out_of_scope=True)
 def loadarff(f):
     """
     Read an arff file.

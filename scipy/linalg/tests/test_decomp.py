@@ -10,7 +10,9 @@ from numpy.testing import (assert_equal, assert_almost_equal,
 import pytest
 from pytest import raises as assert_raises
 
-from scipy._lib._array_api import make_xp_test_case, xp_assert_close
+from scipy._lib._array_api import (make_xp_test_case, xp_assert_close,
+                                   make_xp_pytest_param, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close, xp_device)
 from scipy.linalg import (eig, eigvals, lu, svd, svdvals, cholesky, qr,
                           schur, rsf2csf, lu_solve, lu_factor, solve, diagsvd,
                           hessenberg, rq, eig_banded, eigvals_banded, eigh,
@@ -129,6 +131,18 @@ class TestEigVals:
 
 
 class TestEig:
+
+    @pytest.mark.parametrize('batch', [(), (64,)])
+    def test_nonfinite_conjugate_pair_bound(self, batch):
+        # ?geev can return info = 0 with NaN imaginary parts for non-finite
+        # input; a NaN in the last position was taken as the start of a
+        # conjugate pair, reading and writing one column past the slice.
+        a = np.full(batch + (1, 1), -np.inf)
+        try:
+            w, v = eig(a, check_finite=False)
+        except LinAlgError:
+            pytest.skip("this LAPACK raises for non-finite input")
+        assert_equal(v.imag, 0)
 
     @pytest.mark.parametrize('generalized', [False, True])
     def test_field_view_strides(self, generalized):
@@ -1039,6 +1053,26 @@ class TestEigTridiagonal:
 
 
 class TestEigh:
+    def test_compiled_range_validation(self):
+        # The output shapes follow il/iu, so the compiled entry has to check
+        # them itself; the ev driver with range 'I' read past its workspace.
+        a = np.array([[2.0, 1.0], [1.0, 3.0]])
+        inf = np.inf
+        # _eigh(a, overwrite_a, eigvals_only, range, lower, vl, vu, il, iu, driver)
+        with pytest.raises(ValueError, match="compute all eigenvalues"):
+            _batched_linalg._eigh(a, False, False, 2, False, -inf, inf, 0, 20, 1)
+        with pytest.raises(ValueError, match="not in"):
+            _batched_linalg._eigh(a, False, False, 2, False, -inf, inf, 0, 2, 3)
+        with pytest.raises(ValueError, match="not in"):
+            _batched_linalg._eigh(a, False, False, 2, False, -inf, inf, 1, 0, 3)
+        with pytest.raises(ValueError, match="single matrix"):
+            _batched_linalg._eigh(np.stack([a, a]), False, True, 1, False,
+                                  0.0, 2.5, 0, 0, 3)
+        w, _, m, _ = _batched_linalg._eigh(a, False, False, 2, False,
+                                           -inf, inf, 0, 1, 3)
+        assert m == 2
+        assert_allclose(w, np.linalg.eigvalsh(a))
+
     @pytest.mark.parametrize('driver', ['ev', 'evd', 'evr', 'evx', 'gv', 'gvd', 'gvx'])
     def test_field_view_strides(self, driver):
         # A complex128 field of an aligned structured array has a 24-byte element
@@ -4114,3 +4148,33 @@ class TestCDF2RDF:
         ])
         w, v = np.linalg.eig(X)
         assert_raises(ValueError, cdf2rdf, w, v)
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    eig_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
+    eigvals_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
+    eigh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
+    eigvalsh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
+    hessenberg: (([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]],),
+                 dict(calc_q=True)),
+}
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, batch_shape, xp):
+    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+    args_np = tuple(np.asarray(arg) for arg in args)
+    args_np = (
+        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
+        *args_np[1:],
+    )
+
+    ref = func(*args_np, **kwargs)
+    args_xp = tuple_aware_to_xp(args_np, xp)
+    res = func(*args_xp, **kwargs)
+    ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
+
+    tuple_aware_xp_assert_close(res, ref)
