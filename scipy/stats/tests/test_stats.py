@@ -2135,10 +2135,9 @@ class TestRegression:
         xp_assert_close(result.stderr, xp.asarray(2.3957814497838803e-3))
 
     def test_regress_alternative(self, xp):
-        # test alternative parameter
-        x = xp.linspace(0, 100, 100)
-        y = 0.2 * xp.linspace(0, 100, 100) + 10  # slope is greater than zero
-        y = y + xp.sin(xp.linspace(0, 20, 100))
+        # Exact centered moments make the correlation independent of reduction order.
+        x = xp.asarray([-2., -1., 1., 2.])
+        y = xp.asarray([-1., -2., 2., 1.])
 
         with pytest.raises(ValueError, match="`alternative` must be 'less'..."):
             stats.linregress(x, y, alternative="ekki-ekki")
