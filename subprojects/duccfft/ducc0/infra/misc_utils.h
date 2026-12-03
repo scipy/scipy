@@ -82,22 +82,21 @@ template<typename T> auto calcShare(size_t nshares, size_t myshare, const T &end
 template<typename shp> shp noncritical_shape(const shp &in, size_t elemsz)
   {
   constexpr size_t critstride = 4096; // must be a power of 2
+  size_t nelem = 1;
+  for (auto s:in) nelem *= s;
+  if (nelem==0) return in;  // shortcut for zero-sized array
+
   auto ndim = in.size();
   shp res(in);
   size_t stride = elemsz;
   for (size_t i=0, xi=ndim-1; i+1<ndim; ++i, --xi)
     {
     size_t tstride = stride*in[xi];
-    if ((tstride&(critstride-1))==0)
+    if (((tstride&(critstride-1))==0) && (in[xi]>1))
        res[xi] += 3;
     stride *= res[xi];
     }
   return res;
-  }
-template<typename shp> size_t noncritical_size(const shp &in, size_t elemsz)
-  {
-  shp tmp = noncritical_shape(in, elemsz);
-  return reduce(tmp.begin, tmp.end(), size_t(1), multiplies<size_t>());
   }
 
 #ifdef __GLIBC__
@@ -137,7 +136,6 @@ inline bool set_heap_trim_limit(double /*gbytes*/)
 
 using detail_misc_utils::calcShare;
 using detail_misc_utils::noncritical_shape;
-using detail_misc_utils::noncritical_size;
 using detail_misc_utils::preallocate_memory;
 using detail_misc_utils::set_heap_trim_limit;
 
