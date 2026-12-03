@@ -1400,7 +1400,7 @@ def enter_numpy_sandwich(*args, sequence_args=()):
             converted[i] = np.asarray(arg)
 
     return tuple(converted), xp, device
-  
+
 
 def tuple_aware_to_xp(x, xp, *, device=None):
     """Convert array x to xp array and tuple of arrays to tuple of xp arrays."""
