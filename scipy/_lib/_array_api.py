@@ -63,6 +63,7 @@ __all__ = [
     'xp_unsupported_param_msg', 'xp_vector_norm', 'xp_capabilities',
     'xp_result_type', 'xp_result_device', 'xp_promote',
     'make_xp_test_case', 'make_xp_pytest_marks', 'make_xp_pytest_param',
+    'tuple_aware_to_xp', 'tuple_aware_xp_assert_close',
 ]
 
 
@@ -1294,3 +1295,20 @@ def xp_spacing(x, xp=None):
         return xp.spacing(x)
 
     return xp.nextafter(x, xp.copysign(xp.inf, x)) - x
+
+
+def tuple_aware_to_xp(x, xp, *, device=None):
+    """Convert array x to xp array and tuple of arrays to tuple of xp arrays."""
+    if isinstance(x, tuple):
+        return tuple(xp.asarray(x_i, device=device) for x_i in x)
+    return xp.asarray(x, device=device)
+
+
+def tuple_aware_xp_assert_close(actual, desired, **kwargs):
+    # like xp_assert_close, but can handle tuples of arrays.
+    assert isinstance(actual, tuple) == isinstance(desired, tuple)
+
+    if not isinstance(desired, tuple):
+        actual, desired = (actual,), (desired,)
+    for actual_i, desired_i in zip(actual, desired):
+        xp_assert_close(actual_i, desired_i, **kwargs)
