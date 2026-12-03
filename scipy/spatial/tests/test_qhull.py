@@ -12,6 +12,8 @@ from scipy.spatial import cKDTree as KDTree
 from scipy.spatial import Voronoi
 
 import itertools
+import threading
+import pickle
 
 def sorted_tuple(x):
     return tuple(sorted(x))
@@ -427,7 +429,6 @@ class TestDelaunay:
     """
     def test_transform_single_init(self):
         # racing threads used to each compute their own transform
-        import threading
         rng = np.random.default_rng(1234)
         tri = qhull.Delaunay(rng.random((100, 2)))
         barrier = threading.Barrier(4)
@@ -446,7 +447,6 @@ class TestDelaunay:
 
     def test_pickle_lazy_lock(self):
         # the lock must not break pickling
-        import pickle
         rng = np.random.default_rng(1234)
         tri = qhull.Delaunay(rng.random((30, 2)))
         tri2 = pickle.loads(pickle.dumps(tri))
