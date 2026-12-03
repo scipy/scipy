@@ -40,9 +40,10 @@ from scipy._lib._array_api import _asarray as xp_asarray
 from ._optimize import (MemoizeJac, OptimizeResult, _call_callback_maybe_halt,
                         _wrap_callback, _check_unknown_options,
                         _prepare_scalar_function)
-from ._constraints import old_bound_to_new
+from ._constraints import Bounds, standardize_bounds
 
 from scipy.sparse.linalg import LinearOperator
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import HAS_ILP64
 
 __all__ = ['fmin_l_bfgs_b', 'LbfgsInvHessProduct']
@@ -91,6 +92,7 @@ task_messages = {
     713 : "INVALID NBD",
 }
 
+@xp_capabilities(out_of_scope=True)
 def fmin_l_bfgs_b(func, x0, fprime=None, args=(), approx_grad=0, bounds=None, m=10,
                   factr=1e7, pgtol=1e-5, epsilon=1e-8, maxfun=15000, maxiter=15000,
                   callback=None, maxls=20):
@@ -257,6 +259,9 @@ def fmin_l_bfgs_b(func, x0, fprime=None, args=(), approx_grad=0, bounds=None, m=
             'callback': callback,
             'maxls': maxls}
 
+    if bounds is not None:
+        bounds = standardize_bounds(bounds, x0, "l-bfgs-b")
+
     res = _minimize_lbfgsb(fun, x0, args=args, jac=jac, bounds=bounds,
                            **opts)
     d = {'grad': res['jac'],
@@ -339,25 +344,27 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None, maxcor=10,
     x0 = np.asarray(x0).ravel()
     n, = x0.shape
 
-    # historically old-style bounds were/are expected by lbfgsb.
-    # That's still the case but we'll deal with new-style from here on,
-    # it's easier
+    # Code only deals with Bounds instances
     if bounds is None:
         pass
-    elif len(bounds) != n:
-        raise ValueError('length of x0 != length of bounds')
+    elif not isinstance(bounds, Bounds):
+        raise TypeError("`bounds` must be a Bounds instance")
     else:
-        bounds = np.array(old_bound_to_new(bounds))
-
         # check bounds
-        if (bounds[0] > bounds[1]).any():
+        if (bounds.lb > bounds.ub).any():
             raise ValueError(
                 "LBFGSB - one of the lower bounds is greater than an upper bound."
             )
 
         # initial vector must lie within the bounds. Otherwise ScalarFunction and
         # approx_derivative will cause problems
-        x0 = np.clip(x0, bounds[0], bounds[1])
+        x0 = np.clip(x0, bounds.lb, bounds.ub)
+
+        if len(bounds.lb) != n:
+            raise ValueError('length of x0 != length of bounds')
+
+        # _prepare_scalar_function uses a tuple of (lb, ub)
+        bounds = (bounds.lb, bounds.ub)
 
     # _prepare_scalar_function can use bounds=None to represent no bounds
     sf = _prepare_scalar_function(fun, x0, jac=jac, args=args, epsilon=eps,
@@ -374,24 +381,34 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None, maxcor=10,
 
     int_dtype = np.int64 if HAS_ILP64 else np.int32
 
-    nbd = np.zeros(n, dtype=int_dtype)
-    low_bnd = np.zeros(n, dtype=np.float64)
-    upper_bnd = np.zeros(n, dtype=np.float64)
-    bounds_map = {(-np.inf, np.inf): 0,
-                  (1, np.inf): 1,
-                  (1, 1): 2,
-                  (-np.inf, 1): 3}
-
+    # Kept for reference
+    # bounds_map = {(-np.inf, np.inf): 0,
+    #               (1, np.inf): 1,
+    #               (1, 1): 2,
+    #               (-np.inf, 1): 3}
     if bounds is not None:
-        for i in range(0, n):
-            L, U = bounds[0, i], bounds[1, i]
-            if not np.isinf(L):
-                low_bnd[i] = L
-                L = 1
-            if not np.isinf(U):
-                upper_bnd[i] = U
-                U = 1
-            nbd[i] = bounds_map[L, U]
+        low_bnd_finite = np.isfinite(bounds[0])
+        upper_bnd_finite = np.isfinite(bounds[1])
+
+        low_bnd = np.where(
+            low_bnd_finite, bounds[0], 0.0
+        ).astype(np.float64, copy=False)
+
+        upper_bnd = np.where(
+            upper_bnd_finite, bounds[1], 0.0
+        ).astype(np.float64, copy=False)
+
+        nbd = np.select(
+            [low_bnd_finite & upper_bnd_finite,
+             low_bnd_finite & ~upper_bnd_finite,
+             ~low_bnd_finite & upper_bnd_finite],
+            [2, 1, 3],
+            default=0  # no finite bounds
+        ).astype(int_dtype, copy=False)
+    else:
+        nbd = np.zeros(n, dtype=int_dtype)
+        low_bnd = np.zeros(n, dtype=np.float64)
+        upper_bnd = np.zeros(n, dtype=np.float64)
 
     if not maxls > 0:
         raise ValueError('maxls must be positive.')

@@ -551,6 +551,7 @@ def _wrap_scalar_function_maxfun_validation(function, args, maxfun):
     return ncalls, function_wrapper
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None, maxfun=None,
          full_output=0, disp=1, retall=0, callback=None, initial_simplex=None):
     """
@@ -1217,6 +1218,7 @@ def _result_dtype(x0_dtype, f_dtype):
             return np.float64
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_bfgs(f, x0, fprime=None, args=(), gtol=1e-5, norm=np.inf,
               epsilon=_epsilon, maxiter=None, full_output=0, disp=1,
               retall=0, callback=None, xrtol=0, c1=1e-4, c2=0.9,
@@ -1567,6 +1569,7 @@ def _print_success_message_or_warn(warnflag, message, warntype=None):
         warnings.warn(message, warntype or OptimizeWarning, stacklevel=3)
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_cg(f, x0, fprime=None, args=(), gtol=1e-5, norm=np.inf,
             epsilon=_epsilon, maxiter=None, full_output=0, disp=1, retall=0,
             callback=None, c1=1e-4, c2=0.4):
@@ -1932,6 +1935,7 @@ def _minimize_cg(fun, x0, args=(), jac=None, callback=None,
     return result
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_ncg(f, x0, fprime, fhess_p=None, fhess=None, args=(), avextol=1e-5,
              epsilon=_epsilon, maxiter=None, full_output=0, disp=1, retall=0,
              callback=None, c1=1e-4, c2=0.9):
@@ -2246,6 +2250,7 @@ def _minimize_newtoncg(fun, x0, args=(), jac=None, hess=None, hessp=None,
         return terminate(0, msg)
 
 
+@xp_capabilities(out_of_scope=True)
 def fminbound(func, x1, x2, args=(), xtol=1e-5, maxfun=500,
               full_output=0, disp=1):
     """Bounded minimization for scalar functions.
@@ -2671,6 +2676,7 @@ class Brent:
             return self.xmin
 
 
+@xp_capabilities(out_of_scope=True)
 def brent(func, args=(), brack=None, tol=1.48e-8, full_output=0, maxiter=500):
     """
     Given a function of one variable and a possible bracket, return
@@ -2808,6 +2814,7 @@ def _minimize_scalar_brent(func, brack=None, args=(), xtol=1.48e-8,
                           success=success, message=message)
 
 
+@xp_capabilities(out_of_scope=True)
 def golden(func, args=(), brack=None, tol=_epsilon,
            full_output=0, maxiter=5000):
     """
@@ -3005,6 +3012,7 @@ def _minimize_scalar_golden(func, brack=None, args=(),
                           success=success, message=message)
 
 
+@xp_capabilities(out_of_scope=True)
 def bracket(func, xa=0.0, xb=1.0, args=(), grow_limit=110.0, maxiter=1000):
     """
     Bracket the minimum of a function.
@@ -3322,6 +3330,7 @@ def _linesearch_powell(func, p, xi, tol=1e-3,
             return res.fun, p + xi, xi
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_powell(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None,
                 maxfun=None, full_output=0, disp=1, retall=0, callback=None,
                 direc=None):
