@@ -6,6 +6,7 @@
 
 import warnings
 import numpy as np
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from .lapack import (
     get_lapack_funcs, _normalize_lapack_dtype, _normalize_lapack_dtype1,
@@ -281,7 +282,10 @@ def _solve_triangular_signature(ab, b, overwrite_ab=False, overwrite_b=False,
     return ("(i, i),(i)->(i)" if np.ndim(b) <= 1 else "(i, i),(i,j)->(i,j)")
 
 
-@_apply_over_batch(('a', 2), ('b', '1|2'), signature=_solve_triangular_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), ('b', '1|2'), signature=_solve_triangular_signature, as_numpy=True
+)
 def solve_triangular(a, b, trans=0, lower=False, unit_diagonal=False,
                      overwrite_b=False, check_finite=True):
     """
@@ -395,6 +399,7 @@ def _solve_triangular(a1, b1, trans=0, lower=False, unit_diagonal=False,
     raise ValueError(f'illegal value in {-info}-th argument of internal trtrs')
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_banded(l_and_u, ab, b, overwrite_ab=False, overwrite_b=False,
                  check_finite=True):
     """
@@ -484,7 +489,7 @@ def _solve_banded_signature(nlower, nupper, ab, b, overwrite_ab,
 
 
 @_apply_over_batch(('nlower', 0), ('nupper', 0), ('ab', 2), ('b', '1|2'),
-                   signature=_solve_banded_signature, ignore_dtypes=2)
+                   signature=_solve_banded_signature, ignore_dtypes=2, as_numpy=True)
 def _solve_banded(nlower, nupper, ab, b, overwrite_ab, overwrite_b, check_finite):
     a1 = _asarray_validated(ab, check_finite=check_finite, as_inexact=True)
     b1 = _asarray_validated(b, check_finite=check_finite, as_inexact=True)
@@ -542,7 +547,10 @@ def _solveh_banded_signature(ab, b, overwrite_ab=False, overwrite_b=False,
     return ("(i, j),(j)->(j)" if np.ndim(b) <= 1 else "(i, j),(j,k)->(j,k)")
 
 
-@_apply_over_batch(('a', 2), ('b', '1|2'), signature=_solveh_banded_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('ab', 2), ('b', '1|2'), signature=_solveh_banded_signature, as_numpy=True
+)
 def solveh_banded(ab, b, overwrite_ab=False, overwrite_b=False, lower=False,
                   check_finite=True):
     """
@@ -685,6 +693,7 @@ def solveh_banded(ab, b, overwrite_ab=False, overwrite_b=False, lower=False,
     return x
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_toeplitz(c_or_cr, b, check_finite=True):
     r"""Solve the equation ``T @ x = b`` for ``x``, where ``T`` is a Toeplitz
     matrix defined by `c_or_cr`.
@@ -760,17 +769,20 @@ def solve_toeplitz(c_or_cr, b, check_finite=True):
     # If numerical stability of this algorithm is a problem, a future
     # developer might consider implementing other O(N^2) Toeplitz solvers,
     # such as GKO (https://www.jstor.org/stable/2153371) or Bareiss.
-    c, r = c_or_cr if isinstance(c_or_cr, tuple) else (c_or_cr, np.conjugate(c_or_cr))
-    return _solve_toeplitz(c, r, b, check_finite)
+    conjugate_r = not isinstance(c_or_cr, tuple)
+    c, r = (c_or_cr, c_or_cr) if conjugate_r else c_or_cr
+    return _solve_toeplitz(c, r, b, check_finite, conjugate_r=conjugate_r)
 
 
-def _solve_toeplitz_signature(c, r, b, check_finite):
+def _solve_toeplitz_signature(c, r, b, check_finite, conjugate_r=False):
     return "(i),(i),(i)->(i)" if np.ndim(b) <= 1 else "(i),(i),(i,j)->(i,j)"
 
 
 @_apply_over_batch(('c', 1), ('r', 1), ('b', '1|2'),
-                   signature=_solve_toeplitz_signature)
-def _solve_toeplitz(c, r, b, check_finite):
+                   signature=_solve_toeplitz_signature, as_numpy=True)
+def _solve_toeplitz(c, r, b, check_finite, conjugate_r):
+    if conjugate_r:
+        r = np.conjugate(r)
     r, c, b, _, _ = _validate_args_for_toeplitz_ops(
         (c, r), b, check_finite, keep_b_shape=True)
 
@@ -1719,6 +1731,7 @@ def _matrix_balance_signature(*args, **kwargs):
             else "(i,i)->(i,i),(i,i)")
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def matrix_balance(A, permute=True, scale=True, separate=False,
                    overwrite_a=False):
     """
@@ -1828,7 +1841,7 @@ def matrix_balance(A, permute=True, scale=True, separate=False,
         return res[0], (res[1], res[2])
 
 
-@_apply_over_batch(('A', 2), signature=_matrix_balance_signature)
+@_apply_over_batch(('A', 2), signature=_matrix_balance_signature, as_numpy=True)
 def _matrix_balance(A, permute, scale, separate, overwrite_a):
     A = np.atleast_2d(_asarray_validated(A, check_finite=True))
     dtype_int = np.int64 if HAS_ILP64 else np.int32
@@ -1958,6 +1971,7 @@ def _validate_args_for_toeplitz_ops(c_or_cr, b, check_finite, keep_b_shape,
     return r, c, b, b.dtype, b_shape
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def matmul_toeplitz(c_or_cr, x, check_finite=False, workers=None):
     r"""Efficient Toeplitz Matrix-Matrix Multiplication using FFT.
 
@@ -2086,18 +2100,29 @@ def matmul_toeplitz(c_or_cr, x, check_finite=False, workers=None):
     """
 
     from ..fft import fft, ifft, rfft, irfft
-    c, r = c_or_cr if isinstance(c_or_cr, tuple) else (c_or_cr, np.conjugate(c_or_cr))
+    conjugate_r = not isinstance(c_or_cr, tuple)
+    c, r = (c_or_cr, c_or_cr) if conjugate_r else c_or_cr
 
-    return _matmul_toeplitz(c, r, x, workers, check_finite, fft, ifft, rfft, irfft)
+    return _matmul_toeplitz(
+        c, r, x, workers, check_finite, fft, ifft, rfft, irfft, conjugate_r
+    )
 
 
-def _matmul_toeplitz_signature(c, r, x, workers, check_finite, fft, ifft, rfft, irfft):
+def _matmul_toeplitz_signature(
+        c, r, x, workers, check_finite, fft, ifft, rfft, irfft, conjugate_r=False
+):
     return "(i),(j),(j)->(i)" if np.ndim(x) <= 1 else "(i),(j),(j,k)->(i,k)"
 
 
-@_apply_over_batch(('c', 1), ('r', 1), ('x', '1|2'),
-                   signature=_matmul_toeplitz_signature)
-def _matmul_toeplitz(c, r, x, workers, check_finite, fft, ifft, rfft, irfft):
+@_apply_over_batch(
+    ('c', 1), ('r', 1), ('x', '1|2'), signature=_matmul_toeplitz_signature,
+    as_numpy=True,
+)
+def _matmul_toeplitz(
+        c, r, x, workers, check_finite, fft, ifft, rfft, irfft, conjugate_r=False
+):
+    if conjugate_r:
+        r = np.conjugate(r)
     r, c, x, dtype, x_shape = _validate_args_for_toeplitz_ops((c, r), x, check_finite,
                                                               keep_b_shape=False,
                                                               enforce_square=False)
