@@ -319,10 +319,11 @@ class TestUpfirdn:
         atol = rtol = xp.finfo(dtype_xp).eps * 1e2
         xp_assert_close(y, y_expected, atol=atol, rtol=rtol)
 
-    @pytest.mark.parametrize('mode', ['reflect', 'antireflect'])
-    def test_single_sample_reflect(self, mode, xp):
+    @pytest.mark.parametrize('mode', ['reflect', 'antireflect', 'smooth', 'line'])
+    def test_single_sample(self, mode, xp):
         # gh-26968: with a one-sample input the reflection period is zero,
         # which crashed the process with an integer division by zero.
+        # 'smooth' read past the end of the input, and 'line' returned NaN.
         if is_cupy(xp):
             pytest.skip(reason="only mode='constant' supported by CuPy")
         y = _pad_test(np.asarray([2.0]), npre=3, npost=3, mode=mode)

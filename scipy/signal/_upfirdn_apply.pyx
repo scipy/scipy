@@ -141,8 +141,12 @@ cdef DTYPE_t _extend_left(DTYPE_t *x, np.intp_t idx, np.intp_t len_x,
         idx = (-idx - 1) % len_x
         return x[len_x - idx - 1]
     elif mode == MODE_SMOOTH:
+        if len_x == 1:
+            return x[0]
         return x[0] + idx * (x[1] - x[0])
     elif mode == MODE_LINE:
+        if len_x == 1:
+            return x[0]
         lin_slope = (x[len_x - 1] - x[0]) / (len_x - 1)
         return x[0] + idx * lin_slope
     elif mode == MODE_ANTISYMMETRIC:
@@ -206,8 +210,12 @@ cdef DTYPE_t _extend_right(DTYPE_t *x, np.intp_t idx, np.intp_t len_x,
     elif mode == MODE_PERIODIC:
         return x[idx % len_x]
     elif mode == MODE_SMOOTH:
+        if len_x == 1:
+            return x[0]
         return x[len_x - 1] + (idx - len_x + 1) * (x[len_x - 1] - x[len_x - 2])
     elif mode == MODE_LINE:
+        if len_x == 1:
+            return x[0]
         lin_slope = (x[len_x - 1] - x[0]) / (len_x - 1)
         return x[len_x - 1] + (idx - len_x + 1) * lin_slope
     elif mode == MODE_CONSTANT_EDGE:
