@@ -497,14 +497,9 @@ const std::vector<std::size_t>& LevelIndex<T>::select(
             if (candidate_value - lower_slope * candidate_size > threshold) {
                 is_selected_[j] = false;
             }
+        } else {
+            is_selected_[j] = false;
         }
-        // Compatibility with DIRsubrout.c: commenting out fprintf made
-        // `goto L60` conditional on `if (logfile)`. With SciPy's null logfile,
-        // candidates with greater_slope > lower_slope are not rejected.
-        // The intended rejection below would change evaluation traces:
-        // else {
-        //     is_selected_[j] = false;
-        // }
     }
 
     selected_.clear();
@@ -800,7 +795,8 @@ py::dict minimize(
             status = Termination::target_reached;
             break;
         }
-        if (nfev > maxfun) {
+        // Legacy allocation arithmetic rounds odd evaluation budgets down.
+        if (nfev > maxfun - maxfun % 2) {
             status = Termination::evaluation_limit;
             break;
         }

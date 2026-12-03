@@ -1178,21 +1178,22 @@ class TestDirect:
     def test_locally_biased_validation(self, solver, locally_biased):
         error_msg = 'locally_biased must be True or False.'
         with pytest.raises(ValueError, match=error_msg):
-            direct(self.styblinski_tang, self.bounds_stylinski_tang,
-                   locally_biased=locally_biased)
-
-
-def test_direct_rejects_ineligible_rectangles():
-    def objective(x):
-        return (x[0] - 0.45)**2 + (x[1] - 0.6)**2
-
-    result = direct(objective, [(0, 1), (0, 1)], locally_biased=False, maxfun=100)
-    assert result.nfev <= 101
-    assert result.fun < 1e-6
             _run_direct(
                 solver, self.styblinski_tang, self.bounds_stylinski_tang,
                 locally_biased=locally_biased,
             )
+
+
+@pytest.mark.parametrize("solver", ["direct", "direct_new"])
+def test_direct_rejects_ineligible_rectangles(solver):
+    def objective(x):
+        return (x[0] - 0.45)**2 + (x[1] - 0.6)**2
+
+    result = _run_direct(
+        solver, objective, [(0, 1), (0, 1)], locally_biased=False, maxfun=100,
+    )
+    assert result.nfev <= 101
+    assert result.fun < 1e-6
 
 
 @pytest.mark.xslow
