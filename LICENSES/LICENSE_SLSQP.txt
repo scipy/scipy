@@ -1,0 +1,35 @@
+SLSQP library is a C translation of the Fortran77 code of the SLSQP algorithm.
+The original Fortran code is available at  http://www.netlib.org/toms/733 written
+by Dieter Kraft, see:
+
+  ALGORITHM 733, COLLECTED ALGORITHMS FROM ACM.
+  TRANSACTIONS ON MATHEMATICAL SOFTWARE,
+  VOL. 20, NO. 3, SEPTEMBER, 1994, PP. 262-281.
+  https://doi.org/10.1145/192115.192124
+
+The original Fortran code is released for use under BSD license for SciPy, with the
+following statement from the original license holder, ACM publications:
+
+    https://web.archive.org/web/20170106155705/http://permalink.gmane.org/gmane.comp.python.scientific.devel/6725
+    ------
+    From: Deborah Cotton <cotton@hq.acm.org>
+    Date: Fri, 14 Sep 2007 12:35:55 -0500
+    Subject: RE: Algorithm License requested
+    To: Alan Isaac
+
+    Prof. Issac,
+
+    In that case, then because the author consents to [the ACM] releasing
+    the code currently archived at http://www.netlib.org/toms/733 under the
+    BSD license, the ACM hereby releases this code under the BSD license.
+
+    Regards,
+
+    Deborah Cotton, Copyright & Permissions
+    ACM Publications
+    2 Penn Plaza, Suite 701**
+    New York, NY 10121-0701
+    permissions@acm.org
+    212.869.7440 ext. 652
+    Fax. 212.869.0481
+    ------

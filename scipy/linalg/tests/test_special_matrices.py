@@ -1,6 +1,6 @@
 import pytest
 import numpy as np
-from numpy import arange, array, eye, copy, sqrt
+from numpy import array, eye, sqrt
 from numpy.testing import (assert_equal, assert_array_equal,
                            assert_array_almost_equal, assert_allclose)
 from pytest import raises as assert_raises
@@ -15,28 +15,47 @@ from scipy.linalg import (toeplitz, hankel, circulant, hadamard, leslie, dft,
 from numpy.linalg import cond
 from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api import (make_xp_test_case, xp_assert_equal, xp_size,
-                                   make_xp_pytest_param,
+                                   make_xp_pytest_param, xp_copy,
                                    xp_assert_close, is_lazy_array)
 
 
+@make_xp_test_case(toeplitz)
 class TestToeplitz:
 
-    def test_basic(self):
+    def test_basic(self, xp):
+        y = toeplitz(xp.asarray([1, 2, 3]))
+        xp_assert_equal(y, xp.asarray([[1, 2, 3], [2, 1, 2], [3, 2, 1]]))
+        y = toeplitz(xp.asarray([1, 2, 3]), xp.asarray([1, 4, 5]))
+        xp_assert_equal(y, xp.asarray([[1, 4, 5], [2, 1, 4], [3, 2, 1]]))
+        y = toeplitz(xp.asarray([1, 2]), xp.asarray([[1, 3, 4], [1, 5, 6]]))
+        xp_assert_equal(y, xp.asarray([[[1, 3, 4], [2, 1, 3]],
+                                       [[1, 5, 6], [2, 1, 5]]]))
+
+    def test_list(self):
         y = toeplitz([1, 2, 3])
         assert_array_equal(y, [[1, 2, 3], [2, 1, 2], [3, 2, 1]])
         y = toeplitz([1, 2, 3], [1, 4, 5])
         assert_array_equal(y, [[1, 4, 5], [2, 1, 4], [3, 2, 1]])
 
-    def test_complex_01(self):
-        data = (1.0 + arange(3.0)) * (1.0 + 1.0j)
-        x = copy(data)
+    def test_empty(self, xp):
+        y = toeplitz(xp.asarray([1., 2.]), xp.asarray([]))
+        xp_assert_equal(y, xp.empty((2, 0)))
+
+    def test_bool(self, xp):
+        y = toeplitz(xp.asarray([True, False]))
+        xp_assert_equal(y, xp.asarray([[True, False], [False, True]]))
+
+    @pytest.mark.skip_xp_backends("dask.array", reason="dask/dask#11883")
+    def test_complex_01(self, xp):
+        data = (1.0 + xp.arange(3.0)) * (1.0 + 1.0j)
+        x = xp_copy(data)
         t = toeplitz(x)
         # Calling toeplitz should not change x.
-        assert_array_equal(x, data)
+        xp_assert_equal(x, data)
         # According to the docstring, x should be the first column of t.
         col0 = t[:, 0]
-        assert_array_equal(col0, data)
-        assert_array_equal(t[0, 1:], data[1:].conj())
+        xp_assert_equal(col0, data)
+        xp_assert_equal(t[0, 1:], xp.conj(data[1:]))
 
     def test_scalar_00(self):
         """Scalar arguments still produce a 2D array."""
@@ -45,31 +64,42 @@ class TestToeplitz:
         t = toeplitz(10, 20)
         assert_array_equal(t, [[10]])
 
-    def test_scalar_01(self):
-        c = array([1, 2, 3])
+    def test_scalar_01(self, xp):
+        c = xp.asarray([1, 2, 3])
         t = toeplitz(c, 1)
-        assert_array_equal(t, [[1], [2], [3]])
+        xp_assert_equal(t, xp.asarray([[1], [2], [3]]))
 
-    def test_scalar_02(self):
-        c = array([1, 2, 3])
-        t = toeplitz(c, array(1))
-        assert_array_equal(t, [[1], [2], [3]])
+    def test_scalar_02(self, xp):
+        c = xp.asarray([1, 2, 3])
+        t = toeplitz(c, xp.asarray(1))
+        xp_assert_equal(t, xp.asarray([[1], [2], [3]]))
 
-    def test_scalar_03(self):
-        c = array([1, 2, 3])
-        t = toeplitz(c, array([1]))
-        assert_array_equal(t, [[1], [2], [3]])
+    def test_scalar_03(self, xp):
+        c = xp.asarray([1, 2, 3])
+        t = toeplitz(c, xp.asarray([1]))
+        xp_assert_equal(t, xp.asarray([[1], [2], [3]]))
 
-    def test_scalar_04(self):
-        r = array([10, 2, 3])
+    def test_scalar_04(self, xp):
+        r = xp.asarray([10, 2, 3])
         t = toeplitz(1, r)
-        assert_array_equal(t, [[1, 2, 3]])
+        xp_assert_equal(t, xp.asarray([[1, 2, 3]]))
 
 
+@make_xp_test_case(hankel)
 class TestHankel:
-    def test_basic(self):
-        y = hankel([1, 2, 3])
-        assert_array_equal(y, [[1, 2, 3], [2, 3, 0], [3, 0, 0]])
+    def test_basic(self, xp):
+        y = hankel(xp.asarray([1, 2, 3]))
+        xp_assert_equal(y, xp.asarray([[1, 2, 3], [2, 3, 0], [3, 0, 0]]))
+        y = hankel(xp.asarray([1, 2]), xp.asarray([[2, 3, 4], [2, 5, 6]]))
+        xp_assert_equal(y, xp.asarray([[[1, 2, 3], [2, 3, 4]],
+                                       [[1, 2, 5], [2, 5, 6]]]))
+
+    def test_empty(self, xp):
+        xp_assert_equal(hankel(xp.asarray([])), xp.empty((0, 0)))
+        y = hankel(xp.asarray([1., 2.]), xp.asarray([]))
+        xp_assert_equal(y, xp.empty((2, 0)))
+
+    def test_list(self):
         y = hankel([1, 2, 3], [3, 4, 5])
         assert_array_equal(y, [[1, 2, 3], [2, 3, 4], [3, 4, 5]])
 

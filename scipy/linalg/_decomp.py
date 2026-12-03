@@ -20,6 +20,7 @@ import numpy as np
 from numpy import (array, isfinite, inexact, nonzero, asarray, argsort, empty,
                     iscomplex, zeros, einsum, eye, inf)
 # Local imports
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
 from ._misc import LinAlgError, _datacopied
 from scipy.linalg._misc import norm   # noqa: F401  (backwards compat)
@@ -637,7 +638,8 @@ def _eig_banded_signature(a_band, lower=False, eigvals_only=False,
     return "(i,j)->float(j,)" if eigvals_only else "(i,j)->float(j,),(j,j)"
 
 
-@_apply_over_batch(('a_band', 2), signature=_eig_banded_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a_band', 2), signature=_eig_banded_signature, as_numpy=True)
 def eig_banded(a_band, lower=False, eigvals_only=False, overwrite_a_band=False,
                select='a', select_range=None, max_ev=0, check_finite=True):
     """
@@ -1040,7 +1042,8 @@ def eigvalsh(a, b=None, *, lower=True, overwrite_a=False,
                 driver=driver)
 
 
-@_apply_over_batch(('a_band', 2), signature='(i,j)->float(j,)')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a_band', 2), signature='(i,j)->float(j,)', as_numpy=True)
 def eigvals_banded(a_band, lower=False, overwrite_a_band=False,
                    select='a', select_range=None, check_finite=True):
     """
@@ -1135,7 +1138,9 @@ def eigvals_banded(a_band, lower=False, overwrite_a_band=False,
                       select_range=select_range, check_finite=check_finite)
 
 
-@_apply_over_batch(('d', 1), ('e', 1), signature='(i),(j)->(i)', zero_size_fill=None)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('d', 1), ('e', 1), signature='(i),(j)->(i)',
+                   zero_size_fill=None, as_numpy=True)
 def eigvalsh_tridiagonal(d, e, select='a', select_range=None,
                          check_finite=True, tol=0., lapack_driver='auto'):
     """
@@ -1223,8 +1228,9 @@ def eigh_tridiagonal_signature(d, e, eigvals_only=False, select='a',
     return "(i,),(j,)->(i,)" if eigvals_only else "(i,),(j,)->(i,),(i,i)"
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 @_apply_over_batch(('d', 1), ('e', 1), signature=eigh_tridiagonal_signature,
-                   zero_size_fill=None)
+                   zero_size_fill=None, as_numpy=True)
 def eigh_tridiagonal(d, e, eigvals_only=False, select='a', select_range=None,
                      check_finite=True, tol=0., lapack_driver='auto'):
     """
@@ -1421,7 +1427,8 @@ def _hessenberg_signature(a, calc_q=False, overwrite_a=False, check_finite=True)
     return "(i,i)->(i,i),(i,i)" if calc_q else "(i,i)->(i,i)"
 
 
-@_apply_over_batch(('a', 2), signature=_hessenberg_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), signature=_hessenberg_signature, as_numpy=True)
 def hessenberg(a, calc_q=False, overwrite_a=False, check_finite=True):
     """
     Compute Hessenberg form of a matrix.

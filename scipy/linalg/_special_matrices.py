@@ -4,7 +4,7 @@ import numpy as np
 from numpy.lib.stride_tricks import as_strided
 from scipy._lib._util import _apply_over_batch, _validate_int
 from scipy._lib._array_api import (
-    array_namespace, is_lazy_array, xp_capabilities, xp_promote, xp_device
+    array_namespace, is_lazy_array, is_numpy, xp_capabilities, xp_promote, xp_device
 )
 import scipy._external.array_api_extra as xpx
 
@@ -20,7 +20,30 @@ __all__ = ['toeplitz', 'circulant', 'hankel',
 # -----------------------------------------------------------------------------
 
 
-@xp_capabilities(np_only=True)
+def _concat(a, b, xp):
+    if a.shape[:-1] != b.shape[:-1]:
+        batch_shape = np.broadcast_shapes(a.shape[:-1], b.shape[:-1])
+        a = xp.broadcast_to(a, batch_shape + a.shape[-1:])
+        b = xp.broadcast_to(b, batch_shape + b.shape[-1:])
+    return xp.concat((a, b), axis=-1)
+
+
+def _windows(vals, start, step, m, n, xp):
+    # Return A with A[..., i, j] = vals[..., start + i*step + j].
+    shape = vals.shape[:-1] + (m, n)
+    if is_numpy(xp):
+        # A strided view avoids allocating an (m, n) index array.
+        s = vals.strides[-1]
+        return as_strided(vals[..., start:], shape=shape,
+                          strides=vals.strides[:-1] + (step*s, s)).copy()
+    device = xp_device(vals)
+    i = start + step*xp.arange(m, device=device)
+    idx = i[:, xp.newaxis] + xp.arange(n, device=device)
+    A = xp.take(vals, xp.reshape(idx, (-1,)), axis=-1)
+    return xp.reshape(A, shape)
+
+
+@xp_capabilities()
 def toeplitz(c, r=None):
     r"""
     Construct a Toeplitz matrix.
@@ -74,22 +97,18 @@ def toeplitz(c, r=None):
            [ 4.-1.j,  2.+3.j,  1.+0.j]])
 
     """
-    c = np.atleast_1d(c)
+    xp = array_namespace(c, r)
+    c, r = xp_promote(c, r, xp=xp)
+    c = xpx.atleast_nd(c, ndim=1, xp=xp)
     if r is None:
-        r = c.conjugate()
+        r = xp.conj(c) if xp.isdtype(c.dtype, 'complex floating') else c
     else:
-        r = np.atleast_1d(r)
-    return _toeplitz(c, r)
-
-
-@_apply_over_batch(("c", 1), ("r", 1), signature="(i),(j)->(i,j)")
-def _toeplitz(c, r):
-    # Form a 1-D array containing a reversed c followed by r[1:] that could be
-    # strided to give us toeplitz matrix.
-    vals = np.concatenate((c[::-1], r[1:]))
-    out_shp = len(c), len(r)
-    n = vals.strides[0]
-    return as_strided(vals[len(c)-1:], shape=out_shp, strides=(-n, n)).copy()
+        r = xpx.atleast_nd(r, ndim=1, xp=xp)
+    m, n = c.shape[-1], r.shape[-1]
+    # Form an array containing a reversed c followed by r[1:] (r may be
+    # empty) that could be strided to give us toeplitz matrix.
+    vals = _concat(xp.flip(c, axis=-1), r[..., min(1, n):], xp)
+    return _windows(vals, m - 1, -1, m, n, xp)
 
 
 @xp_capabilities(skip_backends=[("dask.array", "reshape doesn't work")])
@@ -155,8 +174,7 @@ def circulant(c):
     return xp.asarray(xp.flip(c, axis=-1)[..., :-1], copy=True)
 
 
-@xp_capabilities(np_only=True)
-@_apply_over_batch(("c", 1), ("r", 1), signature="(i),(j)->(i,j)")
+@xp_capabilities()
 def hankel(c, r=None):
     r"""
     Construct a Hankel matrix.
@@ -167,6 +185,11 @@ def hankel(c, r=None):
     replaced by the last element of `c` to ensure that anti-diagonals
     remain constant. If `r` is not given, then `r = zeros_like(c)` is
     assumed.
+
+    The documentation is written assuming array arguments are of specified
+    "core" shapes. However, array argument(s) of this function may have additional
+    "batch" dimensions prepended to the core shape. In this case, the array is treated
+    as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
 
     Parameters
     ----------
@@ -201,19 +224,16 @@ def hankel(c, r=None):
            [4, 7, 7, 8, 9]])
 
     """
-    c = np.asarray(c)
+    xp = array_namespace(c, r)
+    c, r = xp_promote(c, r, xp=xp)
     if r is None:
-        r = np.zeros_like(c)
-    else:
-        r = np.asarray(r)
+        r = xp.zeros_like(c)
 
-    # Form a 1-D array of values to be used in the matrix, containing `c`
-    # followed by r[1:].
-    vals = np.concatenate((c, r[1:]))
-    # Stride on concatenated array to get hankel matrix
-    out_shp = len(c), len(r)
-    n = vals.strides[0]
-    return as_strided(vals, shape=out_shp, strides=(n, n)).copy()
+    m, n = c.shape[-1], r.shape[-1]
+    # Form an array of values to be used in the matrix, containing `c`
+    # followed by r[1:] (r may be empty).
+    vals = _concat(c, r[..., min(1, n):], xp)
+    return _windows(vals, 0, 1, m, n, xp)
 
 
 def hadamard(n, dtype=int):
