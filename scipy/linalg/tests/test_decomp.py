@@ -4157,6 +4157,7 @@ _ALTERNATIVE_BACKEND_CASES = {
     eigvalsh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
     hessenberg: (([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]],),
                  dict(calc_q=True)),
+    qz: (([[2., 1.], [1., -3.]], [[2., 0.5], [0., 1.]]), {}),
 }
 
 
