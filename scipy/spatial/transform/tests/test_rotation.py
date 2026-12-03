@@ -342,6 +342,48 @@ def test_as_matrix_from_generic_input(xp):
     xp_assert_close(mat[2, ...], expected2)
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_cython_as_matrix_dtypes(dtype):
+    # Analytical quaternions matching test_as_matrix_from_generic_input (normalized)
+    quats = np.array([
+        [0.0, 0.0, 1.0, 1.0],
+        [0.0, 1.0, 0.0, 1.0],
+        [1.0, 2.0, 3.0, 4.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, -1.0],
+    ], dtype=np.float64)
+    quats /= np.linalg.norm(quats, axis=1, keepdims=True)
+    quats = quats.astype(dtype)
+
+    mat = cython_backend.as_matrix(quats)
+    assert mat.dtype == np.dtype(dtype)
+    assert_equal(mat.shape, (5, 3, 3))
+
+    expected = np.array([
+        [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+        [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
+        [[0.4, -2.0, 2.2], [2.8, 1.0, 0.4], [-1.0, 2.0, 2.0]] / np.float64(3.0),
+        np.eye(3),
+        np.eye(3),
+    ], dtype=dtype)
+
+    atol = 1e-6 if dtype == np.float32 else 1e-15
+    xp_assert_close(mat, expected, atol=atol)
+
+    # Read-only input array
+    ro_quats = quats.copy()
+    ro_quats.flags.writeable = False
+    mat_ro = cython_backend.as_matrix(ro_quats)
+    assert mat_ro.dtype == np.dtype(dtype)
+    xp_assert_close(mat_ro, expected, atol=atol)
+
+    # Empty (0-length) input array
+    empty_quats = np.empty((0, 4), dtype=dtype)
+    empty_mat = cython_backend.as_matrix(empty_quats)
+    assert empty_mat.dtype == np.dtype(dtype)
+    assert_equal(empty_mat.shape, (0, 3, 3))
+
+
 @make_xp_test_case((Rotation, "from_matrix"))
 @pytest.mark.parametrize("ndim", list(range(1, 6)))
 def test_from_single_nd_matrix(xp, ndim: int):
