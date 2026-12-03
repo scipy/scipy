@@ -3873,9 +3873,12 @@ class TestOrth:
     def test_orth_options(self, overwrite_a, check_finite):
         rng = np.random.default_rng(42887289350573064398746)
         n = 10
-        X = rng.standard_normal((n, 1 + n//2))
-        Y = orth(np.asfortranarray(X.copy()), overwrite_a=overwrite_a,
-                 check_finite=check_finite)
+        X_ref = rng.standard_normal((n, 1 + n//2))
+        X = np.asfortranarray(X)
+        Y = orth(X, overwrite_a=overwrite_a, check_finite=check_finite)
+        
+        assert np.all(X == X_ref) != overwrite_a
+            
         tol = np.finfo(X.dtype).eps*100
         assert_equal(Y.shape, X.shape)
         assert_allclose(Y.T @ Y, np.eye(Y.shape[1]), atol=tol)
