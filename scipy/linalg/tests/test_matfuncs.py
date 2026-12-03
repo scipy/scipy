@@ -1295,7 +1295,7 @@ _ALTERNATIVE_BACKEND_CASES = {
 @pytest.mark.parametrize("func", [
     make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
 ])
-@pytest.mark.parametrize("batch_shape", [(), (2,)])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
 def test_alternative_backends(func, batch_shape, xp):
     args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
     args_np = tuple(np.asarray(arg) for arg in args)
