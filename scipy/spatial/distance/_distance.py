@@ -2403,8 +2403,8 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
             symmetric = xp.all(D == D.T)
             zero_diagonal = xp.all(xp.linalg.diagonal(D) == 0)
         else:
-            symmetric = xp.all(D - D.T <= tol)
-            zero_diagonal = xp.all(xp.linalg.diagonal(D) <= tol)
+            symmetric = xp.all(xp.abs(D - D.T) <= tol)
+            zero_diagonal = xp.all(xp.abs(xp.linalg.diagonal(D)) <= tol)
         valid = symmetric & zero_diagonal
 
         if report_error and not valid:

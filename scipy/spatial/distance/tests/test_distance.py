@@ -2116,6 +2116,13 @@ class TestIsValidDM:
         else:
             assert not is_valid_dm(D)
 
+    @pytest.mark.parametrize("diagonal, expected", [
+        (-0.5, False), (-0.25, True), (0.25, True), (0.5, False),
+    ])
+    def test_is_valid_dm_diagonal_tolerance(self, diagonal, expected, xp):
+        D = xp.asarray([[diagonal, 1], [1, diagonal]], dtype=xpx.default_dtype(xp))
+        assert is_valid_dm(D, tol=0.25) == expected
+
     @pytest.mark.parametrize("error", [True, False])
     def test_is_valid_dm_asymmetric(self, error, xp):
         y = np.random.rand(10)
