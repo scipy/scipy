@@ -10,6 +10,8 @@ from scipy.linalg import solve_continuous_lyapunov, solve_discrete_lyapunov
 from scipy.linalg import solve_continuous_are, solve_discrete_are
 from scipy.linalg import block_diag, solve, LinAlgError
 from scipy.linalg.lapack import _ensure_dtype_cdsz
+from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
+                                   xp_assert_close, xp_device)
 
 
 # dtypes for testing size-0 case following precedent set in gh-20295
@@ -942,3 +944,38 @@ class TestSolveSylvester:
         x = solve_sylvester(a, b, q)
         assert_allclose(a @ x + x @ b, q, atol=atol)
         assert x.dtype == dtype
+
+
+_A = [[-0.4, 0.1], [0.2, -0.3]]
+_B = [[1.], [0.5]]
+_Q = [[2., 0.1], [0.1, 1.]]
+_R = [[1.]]
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    solve_sylvester: ((_A, _R, _B), {}),
+    solve_continuous_lyapunov: ((_A, _Q), {}),
+    solve_discrete_lyapunov: ((_A, _Q), {}),
+    solve_continuous_are: ((_A, _B, _Q, _R), {}),
+    solve_discrete_are: ((_A, _B, _Q, _R), {}),
+}
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, batch_shape, xp):
+    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+    args_np = tuple(np.asarray(arg) for arg in args)
+    args_np = (
+        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
+        *args_np[1:],
+    )
+
+    ref = func(*args_np, **kwargs)
+    args_xp = tuple_aware_to_xp(args_np, xp)
+    res = func(*args_xp, **kwargs)
+    ref = xp.asarray(ref, device=xp_device(args_xp[0]))
+
+    xp_assert_close(res, ref)
