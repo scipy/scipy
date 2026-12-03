@@ -234,9 +234,8 @@ class Rectangle:
             self.mins, self.maxes, x, force_floating=True, broadcast=True, xp=xp
         )
         delta = xp.maximum(mins - x, x - maxes)
-        zero = xp.zeros_like(delta)
-        delta = xp.maximum(zero, delta)
-        return minkowski(zero, delta, p)
+        delta = xp.clip(delta, 0, None)
+        return minkowski(0, delta, p)
 
     def max_distance_point(self, x, p=2.0):
         """
@@ -259,7 +258,7 @@ class Rectangle:
             self.mins, self.maxes, x, force_floating=True, broadcast=True, xp=xp
         )
         delta = xp.maximum(maxes - x, x - mins)
-        return minkowski(xp.zeros_like(delta), delta, p)
+        return minkowski(0, delta, p)
 
     def min_distance_rectangle(self, other, p=2.0):
         """
@@ -283,9 +282,8 @@ class Rectangle:
             force_floating=True, broadcast=True, xp=xp
         )
         delta = xp.maximum(mins - other_maxes, other_mins - maxes)
-        zero = xp.zeros_like(delta)
-        delta = xp.maximum(zero, delta)
-        return minkowski(zero, delta, p)
+        delta = xp.clip(delta, 0, None)
+        return minkowski(0, delta, p)
 
     def max_distance_rectangle(self, other, p=2.0):
         """
@@ -309,7 +307,7 @@ class Rectangle:
             force_floating=True, broadcast=True, xp=xp
         )
         delta = xp.maximum(maxes - other_mins, other_maxes - mins)
-        return minkowski(xp.zeros_like(delta), delta, p)
+        return minkowski(0, delta, p)
 
 
 # `cKDTree` is a Cython extension type, which cannot carry a Python decorator
