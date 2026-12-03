@@ -225,7 +225,7 @@ def geometric_slerp(
 
     # for points that violate equation for n-sphere
     for coord in [start, end]:
-        if xp.abs(xp_vector_norm(coord) - 1.0) > 1e-9:
+        if not xp.abs(xp_vector_norm(coord) - 1.0) <= 1e-9:
             raise ValueError("start and end are not"
                              " on a unit n-sphere")
 

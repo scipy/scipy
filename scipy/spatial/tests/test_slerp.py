@@ -181,9 +181,9 @@ class TestGeometricSlerp:
         # simple to use the unit circle to deduce expected values;
         # for larger dimensions, pad with constants so that the
         # data is N-D but simpler to reason about
-        actual = geometric_slerp(start=xp.asarray(start),
-                                 end=xp.asarray(end),
-                                 t=xp.linspace(0, 1, 4))
+        actual = geometric_slerp(start=xp.asarray(start, dtype=xp.float64),
+                                 end=xp.asarray(end, dtype=xp.float64),
+                                 t=xp.linspace(0, 1, 4, dtype=xp.float64))
         xp_assert_close(actual, xp.asarray(expected, dtype=xp.float64),
                         atol=1e-16)
 
@@ -244,6 +244,8 @@ class TestGeometricSlerp:
         # same thing in 4-D
         (np.array([1 + 1e-6, 0, 0, 0]),
          np.array([0, 1 - 1e-6, 0, 0])),
+        # NaN coordinates are not on the n-sphere
+        (np.array([np.nan, 0]), np.array([0, 1])),
         ])
     def test_unit_sphere_enforcement(self, xp, start, end):
         # geometric_slerp() should raise on input that clearly
@@ -376,9 +378,9 @@ class TestGeometricSlerp:
         # stability for angles approaching pi between
         # the start and end points
         angle = np.pi - k
-        ts = xp.linspace(0, 1, 100)
-        P = xp.asarray([1, 0, 0, 0])
-        Q = xp.asarray([math.cos(angle), math.sin(angle), 0, 0])
+        ts = xp.linspace(0, 1, 100, dtype=xp.float64)
+        P = xp.asarray([1, 0, 0, 0], dtype=xp.float64)
+        Q = xp.asarray([math.cos(angle), math.sin(angle), 0, 0], dtype=xp.float64)
         # the test should only be enforced for cases where
         # geometric_slerp determines that the input is actually
         # on the unit sphere
@@ -446,9 +448,9 @@ class TestGeometricSlerp:
         ([0, 1], [math.sqrt(2)/2, math.sqrt(2)/2], (-300/45), [math.sqrt(3)/2, 0.5]),
     ])
     def test_extrapolation_basic(self, xp, start, end, t, expected):
-        actual_path = geometric_slerp(start=xp.asarray(start),
-                                      end=xp.asarray(end),
-                                      t=xp.asarray(t))
+        actual_path = geometric_slerp(start=xp.asarray(start, dtype=xp.float64),
+                                      end=xp.asarray(end, dtype=xp.float64),
+                                      t=xp.asarray(t, dtype=xp.float64))
         xp_assert_close(actual_path, xp.asarray(expected, dtype=xp.float64),
                         atol=2e-16)
 
