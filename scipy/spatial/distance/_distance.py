@@ -2302,7 +2302,7 @@ def squareform(X, force="no", checks=True):
                          f"array. A {len(s)}-dimensional array is not permitted")
 
 
-@xp_capabilities(jax_jit=False, allow_dask_compute=2)
+@xp_capabilities()
 def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     """
     Return True if input array satisfies basic distance matrix properties
@@ -2386,6 +2386,8 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     """
     xp = array_namespace(D)
     D = _asarray(D, order='C', xp=xp)
+    if (throw or warning) and is_lazy_array(D):
+        raise ValueError("`throw` and `warning` cannot be used with lazy arrays.")
     name_str = f"'{name}' " if name else ""
     valid = True
     try:

@@ -2062,8 +2062,11 @@ class TestNumObsDM:
 
 @make_xp_test_case(is_valid_dm)
 class TestIsValidDM:
+    @pytest.mark.parametrize("throw, warning", [(True, False), (False, True),
+                                               (True, True)])
     @pytest.mark.parametrize("name", ["D", "custom", None, ""])
     @pytest.mark.parametrize("D, tol, message", [
+        ([[0, 0], [0, 0]], 0, None),
         ([0], 0, "must have shape=2 (i.e. be two-dimensional)."),
         ([[0, 1], [2, 0]], 0, "must be symmetric."),
         ([[1, 0], [0, 0]], 0, "diagonal must be zero."),
@@ -2072,15 +2075,22 @@ class TestIsValidDM:
         ([[1, 0], [0, 0]], 0.5,
          "diagonal must be close to zero within tolerance 0.50000."),
     ])
-    def test_is_valid_dm_messages(self, D, tol, message, name, xp):
+    def test_is_valid_dm_messages(self, D, tol, message, name, throw, warning, xp):
         D = xp.asarray(D, dtype=xpx.default_dtype(xp))
-        prefix = f"Distance matrix '{name}' " if name else "Distance matrix "
-        match = f"^{re.escape(prefix + message)}$"
-        with pytest.raises(ValueError, match=match):
-            is_valid_dm(D, tol=tol, name=name, throw=True)
-
-        with pytest.warns(UserWarning, match=match):
-            assert not is_valid_dm(D, tol=tol, name=name, warning=True)
+        lazy = is_lazy_array(D)
+        if lazy:
+            message = "`throw` and `warning` cannot be used with lazy arrays."
+        elif message is None:
+            assert is_valid_dm(D, tol=tol, name=name, throw=throw, warning=warning)
+            return
+        else:
+            prefix = f"Distance matrix '{name}' " if name else "Distance matrix "
+            message = prefix + message
+        match = re.escape(message)
+        context = (pytest.raises(ValueError, match=match) if lazy or throw
+                   else pytest.warns(UserWarning, match=match))
+        with context:
+            assert not is_valid_dm(D, tol=tol, name=name, throw=throw, warning=warning)
 
     @pytest.mark.parametrize("shape", [(5,), (3, 3, 3)])
     @pytest.mark.parametrize("error", [True, False])
