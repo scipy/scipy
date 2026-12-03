@@ -1036,8 +1036,8 @@ def fiedler(a):
     return xp.abs(a[..., :, xp.newaxis] - a[..., xp.newaxis, :])
 
 
-@xp_capabilities(np_only=True)
-@_apply_over_batch(("a", 1), signature="(i)->(i-1,i-1)", zero_size_fill=None)
+@xp_capabilities(extra_note="With JAX and Dask, a zero leading coefficient "
+                            "gives NaN entries instead of raising.")
 def fiedler_companion(a):
     """Returns a Fiedler companion matrix.
 
@@ -1098,30 +1098,52 @@ def fiedler_companion(a):
     array([7.+0.j, 5.+0.j, 3.+0.j, 1.+0.j])
 
     """
-    a = np.atleast_1d(a)
+    xp = array_namespace(a)
+    a = xp_promote(a, force_floating=True, xp=xp)
+    a = xpx.atleast_nd(a, ndim=1, xp=xp)
+    n = a.shape[-1] - 1
+    batch_shape = a.shape[:-1]
+    device = xp_device(a)
 
-    if a.size <= 2:
-        if a.size == 2:
-            return np.array([[-(a/a[0])[-1]]])
-        if a.size == 1:
-            return np.empty((0, 0), dtype=a.dtype)
-        return np.array([], dtype=a.dtype)
+    if n == 0:
+        return xp.empty(batch_shape + (0, 0), dtype=a.dtype, device=device)
+    if n < 0:
+        return xp.empty(batch_shape + (0,), dtype=a.dtype, device=device)
 
-    if a[0] == 0.:
+    a0 = a[..., :1]
+    invalid = a0 == 0
+    if is_lazy_array(invalid):
+        # Lazy backends can't raise based on values; return NaN instead.
+        a0 = xp.where(invalid, xp.nan, a0)
+    elif xp.any(invalid):
         raise ValueError('Leading coefficient is zero.')
 
-    a = a/a[0]
-    n = a.size - 1
-    c = np.zeros((n, n), dtype=a.dtype)
-    # subdiagonals
-    c[range(3, n, 2), range(1, n-2, 2)] = 1.
-    c[range(2, n, 2), range(1, n-1, 2)] = -a[3::2]
-    # superdiagonals
-    c[range(0, n-2, 2), range(2, n, 2)] = 1.
-    c[range(0, n-1, 2), range(1, n, 2)] = -a[2::2]
-    c[[0, 1], 0] = [-a[1], 1]
+    shape = batch_shape + (n, n)
+    if 0 in batch_shape:
+        # Avoid setting items of size-0 arrays (dask/dask#11800).
+        return xp.empty(shape, dtype=a.dtype, device=device)
 
-    return c
+    if n == 1:
+        return xp.reshape(-(a[..., 1:] / a0), shape)
+
+    a = -(a / a0)
+    c = xp.zeros(batch_shape + (n*n,), dtype=a.dtype, device=device)
+
+    # In the flattened matrix, (i, j) is at index i*n + j, so every other
+    # element of a diagonal is a slice with step 2*(n + 1).
+    step = 2*(n + 1)
+    # subdiagonals
+    if n > 3:
+        c = xpx.at(c)[..., 3*n + 1::step].set(1., xp=xp)
+    if n > 2:
+        c = xpx.at(c)[..., 2*n + 1::step].set(a[..., 3::2], xp=xp)
+    # superdiagonals
+    c = xpx.at(c)[..., 2:(n - 2)*n:step].set(1., xp=xp)
+    c = xpx.at(c)[..., 1::step].set(a[..., 2::2], xp=xp)
+    c = xpx.at(c)[..., 0].set(a[..., 1], xp=xp)
+    c = xpx.at(c)[..., n].set(1., xp=xp)
+
+    return xp.reshape(c, shape)
 
 
 def _convolution_matrix_signature(a, n, mode='full'):
