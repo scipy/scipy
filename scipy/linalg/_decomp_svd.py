@@ -189,17 +189,17 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         max_mn, min_mn = (m, n) if m > n else (n, m)
         if full_matrices:
             if not HAS_ILP64 and max_mn*max_mn > np.iinfo(np.int32).max:
-                raise ValueError(f"Indexing a matrix size {max_mn} x {max_mn} "
-                                  "would incur integer overflow in LAPACK. "
-                                  "Instead, either use using numpy.linalg.svd or build"
-                                  "SciPy with ILP64 support.")
+                raise ValueError(f"scipy.linalg.svd: the {max_mn} x {max_mn} matrix "
+                                 f"of singular vectors would have {max_mn*max_mn} "
+                                 "elements, more than what a 32-bit integer can "
+                                 "index, hence an ILP64-enabled LAPACK is required.")
         else:
             sz = max(m * min_mn, n * min_mn)
             if not HAS_ILP64 and max(m * min_mn, n * min_mn) > np.iinfo(np.int32).max:
-                raise ValueError(f"Indexing a matrix of {sz} elements would "
-                                  "incur an in integer overflow in LAPACK. "
-                                  "Instead, either use using numpy.linalg.svd or build"
-                                  "SciPy with ILP64 support.")
+                raise ValueError("scipy.linalg.svd: the matrix of singular vectors "
+                                 f"would have {sz} elements, more than what a 32-bit "
+                                 "integer can index, hence an ILP64-enabled LAPACK is "
+                                 "required.")
 
     res = _batched_linalg._svd(
         a1, lapack_driver, compute_uv, full_matrices, overwrite_a
@@ -365,7 +365,7 @@ def diagsvd(s, M, N):
 
 # Orthonormal decomposition
 
-@_apply_over_batch(('A', 2), signature="(i,j)->(i,j)")
+# Don't add batch support as output shape is rank dependent
 def orth(A, rcond=None):
     """
     Construct an orthonormal basis for the range of A using SVD.
@@ -390,6 +390,11 @@ def orth(A, rcond=None):
     svd : Singular value decomposition of a matrix
     null_space : Matrix null space
 
+    Notes
+    -----
+    This function does not support batched input arrays as the output would be ragged
+    unless all input matrices have the same effective rank.
+
     Examples
     --------
     >>> import numpy as np
@@ -404,6 +409,9 @@ def orth(A, rcond=None):
            [0., 0.]])
 
     """
+    A = np.atleast_2d(A)
+    if A.ndim != 2:
+        raise ValueError("Input array must be two-dimensional.")
     u, s, vh = svd(A, full_matrices=False)
     M, N = u.shape[0], vh.shape[1]
     if rcond is None:
@@ -414,7 +422,7 @@ def orth(A, rcond=None):
     return Q
 
 
-@_apply_over_batch(('A', 2), signature="(m,n)->(n,n)", zero_size_fill=None)
+# Don't add batch support as output shape is rank dependent
 def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
                lapack_driver='gesdd'):
     """
@@ -452,6 +460,11 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
     svd : Singular value decomposition of a matrix
     orth : Matrix range
 
+    Notes
+    -----
+    This function does not support batched input arrays as the output would be ragged
+    unless all input matrices have the same effective rank.
+
     Examples
     --------
     1-D null space:
@@ -482,6 +495,10 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
            [  6.92087741e-17,   1.00000000e+00]])
 
     """
+    A = _asarray_validated(A, check_finite=check_finite)
+    A = np.atleast_2d(A)
+    if A.ndim != 2:
+        raise ValueError("Input array must be two-dimensional.")
     M, N = A.shape
     full = M <= N
     u, s, vh = svd(A, full_matrices=full, overwrite_a=overwrite_a,

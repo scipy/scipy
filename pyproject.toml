@@ -155,19 +155,18 @@ coverage = [
     "pytest-cov",
 ]
 openblas32 = [
-    "scipy-openblas32==0.3.34.237.0",
+    "scipy-openblas32==0.3.34.237.2",
     'pkgconf==3.0.7.post0; sys_platform == "win32"',
 ]
 openblas64 = [
-    "scipy-openblas64==0.3.34.237.0",
+    "scipy-openblas64==0.3.34.237.2",
     'pkgconf==3.0.7.post0; sys_platform == "win32"',
 ]
 bench = [
     "asv==0.6.6",
     # 0.2.2-0.3.0 run a class's setup() before its setup_cache()
     "asv_runner>=0.3.1",
-    "pyfftw",
-    "cffi", 
+    "cffi",
 ]
 
 doc = [

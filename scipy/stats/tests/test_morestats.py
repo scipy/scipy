@@ -7,6 +7,7 @@ import warnings
 from functools import partial
 
 import numpy as np
+from numpy.exceptions import AxisError
 from numpy.random import RandomState
 from numpy.testing import (assert_almost_equal,
                            assert_array_almost_equal, assert_array_less,
@@ -2292,7 +2293,6 @@ class TestWilcoxon:
         with pytest.raises(ValueError, match=message):
             stats.wilcoxon(x, y[:-1], _no_deco=True)
 
-        AxisError = getattr(np, 'AxisError', None) or np.exceptions.AxisError
         message = "source: axis 3 is out of bounds for array of dimension 1"
         with pytest.raises(AxisError, match=message):
             stats.wilcoxon(x, y, axis=3)
@@ -3052,7 +3052,6 @@ class TestBoxcoxNormplot:
 class TestYeojohnson_llf:
 
     def test_array_like(self):
-        # array_like not applicable with SCIPY_ARRAY_API=1
         x = stats.norm.rvs(size=100, loc=0, random_state=54321)
         lmbda = 1
         llf = stats.yeojohnson_llf(lmbda, x)
