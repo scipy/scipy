@@ -341,14 +341,15 @@ def laplacian(
     if normed and np.issubdtype(csgraph.dtype, np.integer):
         csgraph = csgraph.astype(np.float64)
 
-    # Only promote when the requested dtype can represent every input value.
-    # np.promote_types(uint64, int64) selects float64, which may silently
-    # round large integer edge weights.
-    if dtype is not None:
+    # Widen integer arithmetic only for a safely representable integer dtype.
+    # In particular, do not cast int64 to float64 before summing: NumPy's
+    # safe casting rule permits this conversion despite loss of precision.
+    if dtype is not None and np.issubdtype(csgraph.dtype, np.integer):
         requested_dtype = np.dtype(dtype)
-        if np.can_cast(csgraph.dtype, requested_dtype, casting="safe"):
-            if requested_dtype != csgraph.dtype:
-                csgraph = csgraph.astype(requested_dtype)
+        if (np.issubdtype(requested_dtype, np.integer)
+                and requested_dtype != csgraph.dtype
+                and np.can_cast(csgraph.dtype, requested_dtype, casting="safe")):
+            csgraph = csgraph.astype(requested_dtype)
 
     if form == "array":
         create_lap = (

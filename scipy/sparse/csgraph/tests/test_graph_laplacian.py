@@ -423,3 +423,17 @@ def test_copy_false_preserves_in_place_path_when_no_promotion():
     result = csgraph.laplacian(graph, dtype=np.int64, copy=False)
     assert np.shares_memory(result, graph)
     assert_array_equal(graph, [[4, -4], [-4, 4]])
+
+
+@pytest.mark.parametrize("factory", [np.array, sparse.csr_array, sparse.coo_array])
+@pytest.mark.parametrize("form", ["array", "function", "lo"])
+def test_float_output_does_not_round_integer_degrees_early(factory, form):
+    # int64 -> float64 is considered safe by NumPy, even though the first
+    # weight is not exactly representable. Its degree is representable.
+    graph = factory(np.array([[0, 2**53 + 1, 1], [2**53 + 1, 0, 0],
+                              [1, 0, 0]], dtype=np.int64))
+    operator, degree = csgraph.laplacian(graph, dtype=np.float64, form=form,
+                                        return_diag=True)
+    assert degree[0] == 2**53 + 2
+    result = _apply_laplacian_operator(operator, np.eye(3, dtype=np.int64))
+    assert result[0, 0] == 2**53 + 2
