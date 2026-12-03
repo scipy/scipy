@@ -2386,41 +2386,24 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     """
     xp = array_namespace(D)
     D = _asarray(D, order='C', xp=xp)
+    name_str = f"'{name}' " if name else ""
     valid = True
     try:
         if D.ndim != 2:
-            if name:
-                raise ValueError(f"Distance matrix '{name}' must have shape=2 "
-                                 "(i.e. be two-dimensional).")
-            else:
-                raise ValueError('Distance matrix must have shape=2 (i.e. '
-                                 'be two-dimensional).')
+            raise ValueError(f"Distance matrix {name_str}must have shape=2 "
+                             "(i.e. be two-dimensional).")
         if tol == 0.0:
             if not xp.all(D == D.T):
-                if name:
-                    raise ValueError(f"Distance matrix '{name}' must be symmetric.")
-                else:
-                    raise ValueError('Distance matrix must be symmetric.')
+                raise ValueError(f"Distance matrix {name_str}must be symmetric.")
             if not xp.all(xp.linalg.diagonal(D) == 0):
-                if name:
-                    raise ValueError(f"Distance matrix '{name}' diagonal must be zero.")
-                else:
-                    raise ValueError('Distance matrix diagonal must be zero.')
+                raise ValueError(f"Distance matrix {name_str}diagonal must be zero.")
         else:
             if not xp.all(D - D.T <= tol):
-                if name:
-                    raise ValueError(f'Distance matrix \'{name}\' must be '
-                                     f'symmetric within tolerance {tol:5.5f}.')
-                else:
-                    raise ValueError('Distance matrix must be symmetric within '
-                                     f'tolerance {tol:5.5f}.')
+                raise ValueError(f"Distance matrix {name_str}must be "
+                                 f"symmetric within tolerance {tol:5.5f}.")
             if not xp.all(xp.linalg.diagonal(D) <= tol):
-                if name:
-                    raise ValueError(f'Distance matrix \'{name}\' diagonal must be '
-                                     f'close to zero within tolerance {tol:5.5f}.')
-                else:
-                    raise ValueError(('Distance matrix \'{}\' diagonal must be close '
-                                      'to zero within tolerance {:5.5f}.').format(*tol))
+                raise ValueError(f"Distance matrix {name_str}diagonal must be "
+                                 f"close to zero within tolerance {tol:5.5f}.")
     except Exception as e:
         if throw:
             raise

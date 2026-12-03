@@ -34,6 +34,7 @@
 
 from functools import wraps, partial
 import os.path
+import re
 import sys
 import platform
 import sysconfig
@@ -2061,6 +2062,26 @@ class TestNumObsDM:
 
 @make_xp_test_case(is_valid_dm)
 class TestIsValidDM:
+    @pytest.mark.parametrize("name", ["D", "custom", None, ""])
+    @pytest.mark.parametrize("D, tol, message", [
+        ([0], 0, "must have shape=2 (i.e. be two-dimensional)."),
+        ([[0, 1], [2, 0]], 0, "must be symmetric."),
+        ([[1, 0], [0, 0]], 0, "diagonal must be zero."),
+        ([[0, 1], [2, 0]], 0.5,
+         "must be symmetric within tolerance 0.50000."),
+        ([[1, 0], [0, 0]], 0.5,
+         "diagonal must be close to zero within tolerance 0.50000."),
+    ])
+    def test_is_valid_dm_messages(self, D, tol, message, name, xp):
+        D = xp.asarray(D, dtype=xpx.default_dtype(xp))
+        prefix = f"Distance matrix '{name}' " if name else "Distance matrix "
+        match = f"^{re.escape(prefix + message)}$"
+        with pytest.raises(ValueError, match=match):
+            is_valid_dm(D, tol=tol, name=name, throw=True)
+
+        with pytest.warns(UserWarning, match=match):
+            assert not is_valid_dm(D, tol=tol, name=name, warning=True)
+
     @pytest.mark.parametrize("shape", [(5,), (3, 3, 3)])
     @pytest.mark.parametrize("error", [True, False])
     def test_is_valid_dm_improper_shape(self, shape, error, xp):
