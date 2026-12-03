@@ -1302,6 +1302,7 @@ def jensenshannon(p, q, base=None, *, axis=_NoValue, keepdims=False):
     return xp.sqrt(js / 2.0)
 
 
+@xp_capabilities()
 def yule(u, v, w=None):
     """
     Compute the Yule dissimilarity between two boolean vectors.
@@ -1328,7 +1329,7 @@ def yule(u, v, w=None):
 
     Returns
     -------
-    yule : double
+    yule : float or array
         The Yule dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1340,14 +1341,17 @@ def yule(u, v, w=None):
     0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    (nff, nft, ntf, ntt) = _nbool_correspond_all(u, v, w=w)
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    ntf = _bool_count(u & ~v, w, dtype, xp)
+    nft = _bool_count(~u & v, w, dtype, xp)
+    nff = _bool_count(~u & ~v, w, dtype, xp)
     half_R = ntf * nft
-    with np.errstate(divide='ignore', invalid='ignore'):
-        res = np.where(half_R == 0, 0.0, 2.0 * half_R / (ntt * nff + half_R))
-    return res if res.ndim > 0 else res[()]
+    # Inputs with half_R = 0 have a dissimilarity of 0. Adding 1 to their denominator
+    # keeps the result at 0 and avoids dividing by zero.
+    res = 2 * half_R / (ntt * nff + half_R + xp.astype(half_R == 0, dtype))
+    return _bool_result(res, nan, xp)
 
 
 def dice(u, v, w=None):
