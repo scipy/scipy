@@ -583,9 +583,7 @@ class Test_rectangle:
         dtype = getattr(xp, dtype)
         rect = Rectangle(xp.asarray([3, -1], dtype=dtype),
                          xp.asarray([1, 2], dtype=dtype))
-        if is_numpy(xp):
-            dtype = xp.float64
-        elif xp.isdtype(dtype, "integral"):
+        if xp.isdtype(dtype, "integral"):
             dtype = xpx.default_dtype(xp)
         xp_assert_equal(rect.maxes, xp.asarray([3, 2], dtype=dtype))
         xp_assert_equal(rect.mins, xp.asarray([1, -1], dtype=dtype))
@@ -593,13 +591,14 @@ class Test_rectangle:
         xp_assert_equal(rect.volume(), xp.asarray(6, dtype=dtype)[()])
         point = xp.asarray([4, 2], dtype=dtype)
         other = Rectangle(point, xp.asarray([5, -1], dtype=dtype))
-        minimum = xp.asarray(1, dtype=dtype)[()]
-        maximum = xp.asarray(3*np.sqrt(2), dtype=dtype)[()]
+        distance_dtype = xp.float64 if is_numpy(xp) else dtype
+        minimum = xp.asarray(1, dtype=distance_dtype)[()]
+        maximum = xp.asarray(3*np.sqrt(2), dtype=distance_dtype)[()]
         xp_assert_close(rect.min_distance_point(point), minimum)
         xp_assert_close(rect.max_distance_point(point), maximum)
         xp_assert_close(rect.min_distance_rectangle(other), minimum)
         xp_assert_close(rect.max_distance_rectangle(other),
-                        xp.asarray(5, dtype=dtype)[()])
+                        xp.asarray(5, dtype=distance_dtype)[()])
         less, greater = rect.split(0, 2)
         xp_assert_equal(less.maxes, xp.asarray([2, 2], dtype=dtype))
         xp_assert_equal(greater.mins, xp.asarray([2, -1], dtype=dtype))

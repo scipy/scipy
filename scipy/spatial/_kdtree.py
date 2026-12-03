@@ -6,8 +6,7 @@ import os
 import numpy as np
 from ._ckdtree import cKDTree, cKDTreeNode
 from .distance import minkowski
-from .distance._distance import _promote
-from scipy._lib._array_api import array_namespace, xp_capabilities
+from scipy._lib._array_api import array_namespace, xp_capabilities, xp_promote
 from scipy._external import array_api_extra as xpx
 
 from scipy._lib.deprecation import _NoValue
@@ -155,7 +154,9 @@ class Rectangle:
         """Construct a hyperrectangle."""
         xp = array_namespace(maxes, mins)
         self._xp = xp
-        maxes, mins = _promote(maxes, mins, xp=xp)
+        maxes, mins = xp_promote(
+            maxes, mins, force_floating=True, broadcast=True, xp=xp
+        )
         self.maxes = xp.maximum(maxes, mins)
         self.mins = xp.minimum(maxes, mins)
         self.m, = self.maxes.shape
@@ -229,7 +230,9 @@ class Rectangle:
             Minimum distance.
         """
         xp = self._xp
-        mins, maxes, x = _promote(self.mins, self.maxes, x, xp=xp)
+        mins, maxes, x = xp_promote(
+            self.mins, self.maxes, x, force_floating=True, broadcast=True, xp=xp
+        )
         delta = xp.maximum(mins - x, x - maxes)
         zero = xp.zeros_like(delta)
         delta = xp.maximum(zero, delta)
@@ -252,7 +255,9 @@ class Rectangle:
             Maximum distance.
         """
         xp = self._xp
-        mins, maxes, x = _promote(self.mins, self.maxes, x, xp=xp)
+        mins, maxes, x = xp_promote(
+            self.mins, self.maxes, x, force_floating=True, broadcast=True, xp=xp
+        )
         delta = xp.maximum(maxes - x, x - mins)
         return minkowski(xp.zeros_like(delta), delta, p)
 
@@ -273,8 +278,9 @@ class Rectangle:
             Minimum distance between the two hyperrectangles.
         """
         xp = self._xp
-        mins, maxes, other_mins, other_maxes = _promote(
-            self.mins, self.maxes, other.mins, other.maxes, xp=xp
+        mins, maxes, other_mins, other_maxes = xp_promote(
+            self.mins, self.maxes, other.mins, other.maxes,
+            force_floating=True, broadcast=True, xp=xp
         )
         delta = xp.maximum(mins - other_maxes, other_mins - maxes)
         zero = xp.zeros_like(delta)
@@ -298,8 +304,9 @@ class Rectangle:
             Maximum distance between the two hyperrectangles.
         """
         xp = self._xp
-        mins, maxes, other_mins, other_maxes = _promote(
-            self.mins, self.maxes, other.mins, other.maxes, xp=xp
+        mins, maxes, other_mins, other_maxes = xp_promote(
+            self.mins, self.maxes, other.mins, other.maxes,
+            force_floating=True, broadcast=True, xp=xp
         )
         delta = xp.maximum(maxes - other_mins, other_maxes - mins)
         return minkowski(xp.zeros_like(delta), delta, p)
