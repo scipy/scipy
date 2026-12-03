@@ -2165,6 +2165,7 @@ def shapiro(x, *, axis=None):
     """
     # `x` is an array and axis=-1 due to _axis_nan_policy decorator
     xp = array_namespace(x)
+    x = xp_promote(x, force_floating=True, xp=xp)
 
     N = x.shape[-1]
     if N < 3:
@@ -2173,7 +2174,6 @@ def shapiro(x, *, axis=None):
     y = xp.sort(x, axis=-1)
     y -= x[..., N//2:N//2+1]  # subtract the median (or a nearby value); see gh-15777
 
-    y = xp_promote(y, force_floating=True, xp=xp)
     w, pw = _swilk(y, xp=xp)
     if N > 5000:
         warnings.warn("scipy.stats.shapiro: For N > 5000, computed p-value "

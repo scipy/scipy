@@ -180,6 +180,17 @@ class TestShapiro:
         xp_assert_close(shapiro_test.statistic, xp.asarray(W_expected, **dtype))
         xp_assert_close(shapiro_test.pvalue, xp.asarray(p_expected, **dtype))
 
+    def test_integer_input(self, xp):
+        # Integer input is sorted and reduced in its own dtype, so subtracting
+        # the median could overflow or wrap around. Integer input must give the
+        # same result as the equivalent floating-point input.
+        for dtype, data in [('uint8', [200, 250, 240, 255, 230, 220]),
+                            ('int8', [-120, 100, 110, -100, 0, 5])]:
+            res_int = stats.shapiro(xp.asarray(data, dtype=getattr(xp, dtype)))
+            res_float = stats.shapiro(xp.asarray(data, dtype=xp.float64))
+            xp_assert_close(res_int.statistic, res_float.statistic)
+            xp_assert_close(res_int.pvalue, res_float.pvalue)
+
     @skip_xp_backends('jax.numpy', reason='lazy backend -> limited input validation')
     @skip_xp_backends('dask.array', reason='lazy backend -> limited input validation')
     @pytest.mark.parametrize('x', ([], [1], [1, 2]))
