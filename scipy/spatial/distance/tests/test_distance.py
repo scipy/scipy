@@ -2068,6 +2068,7 @@ class TestIsValidDM:
     @pytest.mark.parametrize("D, tol, message", [
         ([[0, 0], [0, 0]], 0, None),
         ([0], 0, "must have shape=2 (i.e. be two-dimensional)."),
+        ([[0, 1, 2], [1, 0, 3]], 0, "must be square."),
         ([[0, 1], [2, 0]], 0, "must be symmetric."),
         ([[1, 0], [0, 0]], 0, "diagonal must be zero."),
         ([[0, 1], [2, 0]], 0.5,

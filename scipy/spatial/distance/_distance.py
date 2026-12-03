@@ -2308,7 +2308,7 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     Return True if input array satisfies basic distance matrix properties
     (symmetry and zero diagonal).
 
-    This function checks whether the input is a 2-dimensional square NumPy array
+    This function checks whether the input is a 2-dimensional square array
     with a zero diagonal and symmetry within a specified tolerance. These are
     necessary properties for a distance matrix but not sufficient -- in particular,
     this function does **not** check the triangle inequality, which is required
@@ -2327,21 +2327,24 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
         tolerance is used to determine whether diagonal entries are effectively zero.
     throw : bool, optional
         If True, raises an exception when the input is invalid.
+        Not supported for lazy arrays.
     name : str, optional
         The name of the variable to check. This is used in exception messages when
         `throw` is True to identify the offending variable.
     warning : bool, optional
         If True, a warning message is raised instead of throwing an exception.
+        Not supported for lazy arrays.
 
     Returns
     -------
-    valid : bool
+    valid : bool or scalar array
         True if the input satisfies the symmetry and zero-diagonal conditions.
 
     Raises
     ------
     ValueError
-        If `throw` is True and `D` is not a valid distance matrix.
+        If `throw` is True and `D` is not a valid distance matrix, or if
+        `throw` or `warning` is True and `D` is a lazy array.
     UserWarning
         If `warning` is True and `D` is not a valid distance matrix.
 
@@ -2386,33 +2389,40 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     """
     xp = array_namespace(D)
     D = _asarray(D, order='C', xp=xp)
-    if (throw or warning) and is_lazy_array(D):
+    report_error = throw or warning
+    if report_error and is_lazy_array(D):
         raise ValueError("`throw` and `warning` cannot be used with lazy arrays.")
-    name_str = f"'{name}' " if name else ""
-    valid = True
-    try:
-        if D.ndim != 2:
-            raise ValueError(f"Distance matrix {name_str}must have shape=2 "
-                             "(i.e. be two-dimensional).")
+    valid = False
+    message = None
+    if D.ndim != 2:
+        message = "must have shape=2 (i.e. be two-dimensional)"
+    elif D.shape[0] != D.shape[1]:
+        message = "must be square"
+    else:
         if tol == 0.0:
-            if not xp.all(D == D.T):
-                raise ValueError(f"Distance matrix {name_str}must be symmetric.")
-            if not xp.all(xp.linalg.diagonal(D) == 0):
-                raise ValueError(f"Distance matrix {name_str}diagonal must be zero.")
+            symmetric = xp.all(D == D.T)
+            zero_diagonal = xp.all(xp.linalg.diagonal(D) == 0)
         else:
-            if not xp.all(D - D.T <= tol):
-                raise ValueError(f"Distance matrix {name_str}must be "
-                                 f"symmetric within tolerance {tol:5.5f}.")
-            if not xp.all(xp.linalg.diagonal(D) <= tol):
-                raise ValueError(f"Distance matrix {name_str}diagonal must be "
-                                 f"close to zero within tolerance {tol:5.5f}.")
-    except Exception as e:
+            symmetric = xp.all(D - D.T <= tol)
+            zero_diagonal = xp.all(xp.linalg.diagonal(D) <= tol)
+        valid = symmetric & zero_diagonal
+
+        if report_error and not valid:
+            if not symmetric:
+                message = "must be symmetric"
+            else:
+                zero = "zero" if tol == 0.0 else "close to zero"
+                message = f"diagonal must be {zero}"
+            if tol != 0.0:
+                message += f" within tolerance {tol:5.5f}"
+
+    if report_error and message is not None:
+        name_str = f"'{name}' " if name else ""
+        message = f"Distance matrix {name_str}{message}."
         if throw:
-            raise
-        if warning:
-            warnings.warn(str(e), stacklevel=2)
-        valid = False
-    return valid
+            raise ValueError(message)
+        warnings.warn(message, stacklevel=2)
+    return valid if is_lazy_array(D) else bool(valid)
 
 
 @xp_capabilities()
