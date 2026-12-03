@@ -5,7 +5,7 @@ import pytest
 from scipy.linalg import block_diag
 from scipy.sparse import csc_array
 from numpy.testing import (assert_array_almost_equal,
-                           assert_array_less, assert_)
+                           assert_array_less, assert_, assert_allclose)
 from scipy.optimize import (NonlinearConstraint,
                             LinearConstraint,
                             Bounds,
@@ -165,6 +165,28 @@ class MaratosGradInFunc:
             hess = _constr_hess(self.constr_hess)
 
         return NonlinearConstraint(fun, 1, 1, jac, hess)
+
+
+def test_maratos_outputs():
+    # gh26960 checks that the values returned by the three Maratos classes agree
+
+    x = np.array([0.6, -0.8])
+    orig = Maratos()
+
+    args = (1, 2)
+    mtas = [
+        (MaratosTestArgs(*args), args),
+        (MaratosGradInFunc(), tuple())
+    ]
+
+    for mta, _args in mtas:
+        assert_allclose(mta.fun(x, *_args), orig.fun(x))
+        assert_allclose(mta.grad(x, *_args), orig.grad(x))
+        assert_allclose(mta.hess(x, *_args), orig.hess(x))
+
+        assert_allclose(mta.constr.fun(x), orig.constr.fun(x))
+        assert_allclose(mta.constr.jac(x), orig.constr.jac(x))
+        assert_allclose(mta.constr.hess(x, [2, 1]), orig.constr.hess(x, [2, 1]))
 
 
 class HyperbolicIneq:
