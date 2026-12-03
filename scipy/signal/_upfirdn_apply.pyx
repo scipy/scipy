@@ -125,6 +125,8 @@ cdef DTYPE_t _extend_left(DTYPE_t *x, np.intp_t idx, np.intp_t len_x,
             else:
                 return x[len_x - 1 - (idx - len_x)]
     elif mode == MODE_REFLECT:
+        if len_x == 1:
+            return x[0]
         if (-idx) < (len_x - 1):
             return x[-idx]
         else:
@@ -153,6 +155,8 @@ cdef DTYPE_t _extend_left(DTYPE_t *x, np.intp_t idx, np.intp_t len_x,
             else:
                 return x[len_x - 1 - (idx - len_x)]
     elif mode == MODE_ANTIREFLECT:
+        if len_x == 1:
+            return x[0]
         if (-idx) < len_x:
             return x[0] - (x[-idx] - x[0])
         else:
@@ -189,6 +193,8 @@ cdef DTYPE_t _extend_right(DTYPE_t *x, np.intp_t idx, np.intp_t len_x,
             else:
                 return x[len_x - 1 - (idx - len_x)]
     elif mode == MODE_REFLECT:
+        if len_x == 1:
+            return x[0]
         if idx < (2 * len_x - 1):
             return x[len_x - 2 - (idx - len_x)]
         else:
@@ -216,6 +222,8 @@ cdef DTYPE_t _extend_right(DTYPE_t *x, np.intp_t idx, np.intp_t len_x,
             else:
                 return -x[len_x - 1 - (idx - len_x)]
     elif mode == MODE_ANTIREFLECT:
+        if len_x == 1:
+            return x[0]
         if idx < (2 * len_x - 1):
             return x[len_x - 1] - (x[len_x - 2 - (idx - len_x)] - x[len_x - 1])
         else:
