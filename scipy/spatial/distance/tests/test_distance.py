@@ -1479,7 +1479,7 @@ class TestDice:
         xp_assert_duplication_weight(dice, x, y)
         xp_assert_split_weight(dice, x, y)
 
-    @pytest.mark.filterwarnings("ignore:invalid value")  # TODO: unify handling 
+    @pytest.mark.filterwarnings("ignore:invalid value")  # TODO: unify handling
     def test_dice_all_false(self, xp):
         x = xp.asarray([False, False, False])
         xp_assert_equal(dice(x, x), xp.asarray(xp.nan))
