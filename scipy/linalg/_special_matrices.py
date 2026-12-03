@@ -1166,20 +1166,7 @@ def fiedler_companion(a):
     return xp.reshape(c, shape)
 
 
-def _convolution_matrix_signature(a, n, mode='full'):
-    if mode == 'full':
-        return f"(m)->(m+{n}-1,{n})"
-    elif mode == 'same':  # avoid commas in max(m, n), etc..., due to signature parsing
-        return f"(m)->(m if m > {n} else {n},{n})"
-    elif mode == 'valid':
-        return f"(m)->(m-{n}+1 if m > {n} else {n}-m+1,{n})"
-    else:
-        raise ValueError("'mode' argument must be one of ('full', 'valid', 'same')")
-
-
-@xp_capabilities(np_only=True)
-@_apply_over_batch(("a", 1), signature=_convolution_matrix_signature,
-                   zero_size_fill=None)
+@xp_capabilities()
 def convolution_matrix(a, n, mode='full'):
     """
     Construct a convolution matrix.
@@ -1339,9 +1326,11 @@ def convolution_matrix(a, n, mode='full'):
     """
     n = _validate_int(n, 'n', minimum=1)
 
-    a = np.asarray(a)
+    xp = array_namespace(a)
+    a = xp.asarray(a)
+    m = a.shape[-1]
 
-    if a.size == 0:
+    if m == 0:
         raise ValueError('len(a) must be at least 1.')
 
     if mode not in ('full', 'valid', 'same'):
@@ -1349,21 +1338,22 @@ def convolution_matrix(a, n, mode='full'):
             "'mode' argument must be one of ('full', 'valid', 'same')")
 
     # create zero padded versions of the array
-    az = np.pad(a, (0, n-1), 'constant')
-    raz = np.pad(a[::-1], (0, n-1), 'constant')
+    zeros = xp.zeros(a.shape[:-1] + (n-1,), dtype=a.dtype, device=xp_device(a))
+    az = xp.concat((a, zeros), axis=-1)
+    raz = xp.concat((xp.flip(a, axis=-1), zeros), axis=-1)
 
     if mode == 'same':
-        trim = min(n, len(a)) - 1
+        trim = min(n, m) - 1
         tb = trim//2
         te = trim - tb
-        col0 = az[tb:len(az)-te]
-        row0 = raz[-n-tb:len(raz)-tb]
+        col0 = az[..., tb:az.shape[-1]-te]
+        row0 = raz[..., -n-tb:raz.shape[-1]-tb]
     elif mode == 'valid':
-        tb = min(n, len(a)) - 1
+        tb = min(n, m) - 1
         te = tb
-        col0 = az[tb:len(az)-te]
-        row0 = raz[-n-tb:len(raz)-tb]
+        col0 = az[..., tb:az.shape[-1]-te]
+        row0 = raz[..., -n-tb:raz.shape[-1]-tb]
     else:  # 'full'
         col0 = az
-        row0 = raz[-n:]
+        row0 = raz[..., -n:]
     return toeplitz(col0, row0)
