@@ -7,6 +7,7 @@ from numpy.testing import (assert_equal, assert_almost_equal,
 import pytest
 from pytest import raises as assert_raises
 
+from scipy._lib._testutils import IS_WASM
 import scipy.spatial._qhull as qhull
 from scipy.spatial import cKDTree as KDTree
 from scipy.spatial import Voronoi
@@ -427,6 +428,7 @@ class TestDelaunay:
     Check that triangulation works.
 
     """
+    @pytest.mark.skipif(IS_WASM, reason="can't start thread")
     def test_transform_single_init(self):
         # racing threads used to each compute their own transform
         rng = np.random.default_rng(1234)
