@@ -1206,7 +1206,10 @@ def _result_dtype(x0_dtype, f_dtype):
     """
     Determines float precision of a minimization
     """
-    x0bytes = x0_dtype.itemsize
+    # ScalarFunction upcasts a non-floating x0 to float64, so a non-floating
+    # x0_dtype (e.g. int32) must not be treated as if it were that many
+    # low-precision bytes.
+    x0bytes = x0_dtype.itemsize if np.issubdtype(x0_dtype, np.floating) else 8
     fbytes = f_dtype.itemsize
     b = min(x0bytes, fbytes)
     match b:
