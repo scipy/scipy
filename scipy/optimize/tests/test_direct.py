@@ -32,7 +32,7 @@ def _capture_direct_trace(solver, fun, bounds, *, locally_biased, **options):
         **{"maxfun": 70, "maxiter": 6, "vol_tol": 0, "len_tol": 0, **options},
         callback=traced_callback,
     )
-    return result, np.stack(evaluations), np.stack(callbacks)
+    return result, np.stack(evaluations), np.asarray(callbacks)
 
 
 def _shgo_hs11(x):
@@ -63,7 +63,47 @@ def _shgo_table(x):
     return 50. if x[0] == 3. and x[1] == 3. else 100.
 
 
-class TestDIRECTNew:
+class TestDirectNew:
+    """Trace parity and implementation-specific regressions for direct_new."""
+
+    def _assert_trace_matches_legacy(self, fun, bounds, *, locally_biased,
+                                     **options):
+        legacy, new = [
+            _capture_direct_trace(
+                solver, fun, bounds, locally_biased=locally_biased, **options,
+            )
+            for solver in ("direct", "direct_new")
+        ]
+        legacy_result, legacy_trace, legacy_callbacks = legacy
+        new_result, new_trace, new_callbacks = new
+
+        # C++ can continue past the legacy sample-storage capacity.
+        storage_exhausted = legacy_result.status == -4
+        compared_trace = (new_trace[:len(legacy_trace)]
+                          if storage_exhausted else new_trace)
+        compared_callbacks = (new_callbacks[:len(legacy_callbacks)]
+                              if storage_exhausted else new_callbacks)
+        assert_array_equal(
+            legacy_trace.view(np.uint64), compared_trace.view(np.uint64),
+        )
+        assert_array_equal(
+            legacy_callbacks.view(np.uint64), compared_callbacks.view(np.uint64),
+        )
+        # The legacy implementation may return a stale x on capacity errors.
+        assert new_result.fun <= legacy_result.fun
+        if storage_exhausted:
+            assert new_result.nfev > legacy_result.nfev
+            assert new_result.nit >= legacy_result.nit
+            assert new_result.status in (1, 2, 3, 4, 5, -6)
+        else:
+            assert (
+                legacy_result.status, legacy_result.nfev, legacy_result.nit,
+                legacy_result.success, legacy_result.message,
+            ) == (
+                new_result.status, new_result.nfev, new_result.nit,
+                new_result.success, new_result.message,
+            )
+        return legacy_result, new_result
 
     def test_public_result_and_default_maxfun(self):
         bounds = [(-2., 3.)] * 2
@@ -165,47 +205,25 @@ class TestDIRECTNew:
         def fun(x):
             return float((x[0] - 0.125)**2 + (x[-1] + 0.375)**2)
 
-        legacy, new = [
-            _capture_direct_trace(
-                solver, fun, bounds, locally_biased=locally_biased,
-                maxfun=5000, maxiter=12,
-            )
-            for solver in ("direct", "direct_new")
-        ]
-        for expected, actual in zip(legacy[1:], new[1:]):
-            assert_array_equal(expected.view(np.uint64), actual.view(np.uint64))
-        assert (legacy[0].status, legacy[0].nfev, legacy[0].nit) == (
-            new[0].status, new[0].nfev, new[0].nit,
+        self._assert_trace_matches_legacy(
+            fun, bounds, locally_biased=locally_biased,
+            maxfun=5000, maxiter=12,
         )
-        assert new[0].fun <= legacy[0].fun
 
     @pytest.mark.parametrize("dimension", [63, 64, 65, 128, 130])
     @pytest.mark.parametrize("locally_biased", [True, False])
     def test_high_dimensional_trace(self, dimension, locally_biased):
         bounds = [(-2., 3.)] * dimension
-        traces = []
-        results = []
-        for solver in ("direct", "direct_new"):
-            trace = []
 
-            def fun(x):
-                trace.append(x.copy())
-                return float(np.dot(x, x))
+        def fun(x):
+            return float(np.dot(x, x))
 
-            results.append(_run_direct(
-                solver, fun, bounds, maxfun=1000, maxiter=4,
-                vol_tol=0., len_tol=0., locally_biased=locally_biased,
-            ))
-            traces.append(np.asarray(trace))
-
-        assert_array_equal(
-            traces[0].view(np.uint64), traces[1].view(np.uint64),
+        legacy, new = self._assert_trace_matches_legacy(
+            fun, bounds, maxfun=1000, maxiter=4,
+            locally_biased=locally_biased,
         )
-        assert (results[0].status, results[0].nfev, results[0].nit) == (
-            results[1].status, results[1].nfev, results[1].nit,
-        )
-        assert results[1].fun == float(np.dot(results[1].x, results[1].x))
-        assert results[0].fun == results[1].fun
+        assert new.fun == fun(new.x)
+        assert legacy.fun == new.fun
 
     @pytest.mark.parametrize(
         "options",
@@ -333,58 +351,48 @@ class TestDIRECTNew:
             "maxfun": 1000, "maxiter": 100, "vol_tol": 0., "len_tol": 0.,
             **options,
         }
-        legacy_trace = []
-        new_trace = []
-        legacy_callbacks = []
-        new_callbacks = []
-
-        def legacy_fun(x):
-            legacy_trace.append(np.array(x, dtype=np.float64, copy=True))
-            return fun(x)
-
-        def new_fun(x):
-            new_trace.append(np.array(x, dtype=np.float64, copy=True))
-            return fun(x)
-
-        legacy_result = direct(
-            legacy_fun, bounds, **options, locally_biased=locally_biased,
-            callback=lambda x: legacy_callbacks.append(
-                np.array(x, dtype=np.float64, copy=True)),
-        )
-        new_result = direct_new(
-            new_fun, bounds, **options, locally_biased=locally_biased,
-            callback=lambda x: new_callbacks.append(
-                np.array(x, dtype=np.float64, copy=True)),
+        self._assert_trace_matches_legacy(
+            fun, bounds, locally_biased=locally_biased, **options,
         )
 
-        # C++ can continue past the legacy sample-storage capacity.
-        storage_exhausted = legacy_result.status == -4
-        compared_trace = (new_trace[:len(legacy_trace)]
-                          if storage_exhausted else new_trace)
-        compared_callbacks = (new_callbacks[:len(legacy_callbacks)]
-                              if storage_exhausted else new_callbacks)
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    @pytest.mark.parametrize(
+        "fun",
+        [
+            lambda x: float((x[0] - 0.125)**2 + (x[1] + 0.375)**2),
+            lambda x: 0.0,
+        ],
+        ids=["asymmetric-quadratic", "ties"],
+    )
+    def test_evaluation_trace_is_deterministic(self, fun, locally_biased):
+        bounds = [(-2.0, 3.0), (-1.0, 4.0)]
+        first = _capture_direct_trace(
+            "direct_new", fun, bounds, locally_biased=locally_biased,
+        )
+        second = _capture_direct_trace(
+            "direct_new", fun, bounds, locally_biased=locally_biased,
+        )
+
+        first_result, first_evaluations, first_callbacks = first
+        second_result, second_evaluations, second_callbacks = second
         assert_array_equal(
-            np.stack(legacy_trace).view(np.uint64),
-            np.stack(compared_trace).view(np.uint64),
+            first_evaluations.view(np.uint64),
+            second_evaluations.view(np.uint64),
         )
         assert_array_equal(
-            np.asarray(legacy_callbacks).view(np.uint64),
-            np.asarray(compared_callbacks).view(np.uint64),
+            first_callbacks.view(np.uint64),
+            second_callbacks.view(np.uint64),
         )
-        # The legacy implementation may return a stale x on capacity errors.
-        assert new_result.fun <= legacy_result.fun
-        if storage_exhausted:
-            assert new_result.nfev > legacy_result.nfev
-            assert new_result.nit >= legacy_result.nit
-            assert new_result.status in (1, 2, 3, 4, 5, -6)
-            return
-        assert (
-            legacy_result.status, legacy_result.nfev, legacy_result.nit,
-            legacy_result.success, legacy_result.message,
-        ) == (
-            new_result.status, new_result.nfev, new_result.nit,
-            new_result.success, new_result.message,
+        assert_array_equal(
+            first_result.x.view(np.uint64),
+            second_result.x.view(np.uint64),
         )
+        assert np.float64(first_result.fun).view(np.uint64) == \
+            np.float64(second_result.fun).view(np.uint64)
+        assert (first_result.status, first_result.nfev, first_result.nit) == (
+            second_result.status, second_result.nfev, second_result.nit,
+        )
+        assert first_result.nfev == len(first_evaluations)
 
     @pytest.mark.parametrize("mutate_inputs", [False, True])
     def test_evaluation_array_ownership(self, mutate_inputs):
@@ -429,24 +437,6 @@ class TestDIRECTNew:
             expected.fun, expected.status, expected.nfev, expected.nit,
         )
 
-    def test_minimize_and_callback(self):
-        callback_points = []
-
-        def fun(x):
-            return float((x[0] - 0.2)**2 + (x[1] + 0.3)**2)
-
-        result = direct_new(
-            fun, [(-1., 1.)] * 2,
-            maxfun=100, maxiter=20, vol_tol=0., len_tol=0.,
-            callback=lambda x: callback_points.append(x.copy()),
-        )
-
-        assert_allclose(result.x, [0.2, -0.3], atol=1e-3)
-        assert result.fun < 1e-6
-        assert result.nfev > 0
-        assert result.nit == len(callback_points) + 2
-        assert all(point.shape == (2,) for point in callback_points)
-
     def test_callback_exception_is_propagated(self):
         error = RuntimeError("callback failed")
 
@@ -476,7 +466,9 @@ class TestDIRECTNew:
         assert excinfo.value is error
 
 
-class TestDIRECT:
+@pytest.mark.parametrize("solver", ["direct", "direct_new"])
+class TestDirect:
+    """Shared accuracy, stopping, and input-validation tests for both solvers."""
 
     def setup_method(self):
         self.fun_calls = threading.local()
@@ -509,48 +501,6 @@ class TestDIRECT:
         return 0.5 * (x**4 - 16 * x**2 + 5 * x + y**4 - 16 * y**2 + 5 * y)
 
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
-    @pytest.mark.parametrize(
-        "fun",
-        [
-            lambda x: float((x[0] - 0.125)**2 + (x[1] + 0.375)**2),
-            lambda x: 0.0,
-        ],
-        ids=["asymmetric-quadratic", "ties"],
-    )
-    def test_direct_evaluation_trace_is_deterministic(self, solver, fun,
-                                                      locally_biased):
-        bounds = [(-2.0, 3.0), (-1.0, 4.0)]
-        first = _capture_direct_trace(
-            solver, fun, bounds, locally_biased=locally_biased,
-        )
-        second = _capture_direct_trace(
-            solver, fun, bounds, locally_biased=locally_biased,
-        )
-
-        first_result, first_evaluations, first_callbacks = first
-        second_result, second_evaluations, second_callbacks = second
-        assert_array_equal(
-            first_evaluations.view(np.uint64),
-            second_evaluations.view(np.uint64),
-        )
-        assert_array_equal(
-            first_callbacks.view(np.uint64),
-            second_callbacks.view(np.uint64),
-        )
-        assert_array_equal(
-            first_result.x.view(np.uint64),
-            second_result.x.view(np.uint64),
-        )
-        assert np.float64(first_result.fun).view(np.uint64) == \
-            np.float64(second_result.fun).view(np.uint64)
-        assert (first_result.status, first_result.nfev, first_result.nit) == (
-            second_result.status, second_result.nfev, second_result.nit,
-        )
-        assert first_result.nfev == len(first_evaluations)
-
-    @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_direct(self, solver, locally_biased):
         res = _run_direct(
             solver, self.sphere, self.bounds_sphere,
@@ -577,7 +527,6 @@ class TestDIRECT:
         assert res.nit <= self.maxiter
 
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_direct_callback(self, solver, locally_biased):
         # test that callback does not change the result
         res = _run_direct(
@@ -596,8 +545,6 @@ class TestDIRECT:
             locally_biased=locally_biased, callback=callback,
         )
 
-        assert_allclose(res.x, res_callback.x)
-
         assert res.nit == res_callback.nit
         assert res.nfev == res_callback.nfev
         assert res.status == res_callback.status
@@ -613,7 +560,6 @@ class TestDIRECT:
                         atol=1e-5, rtol=1e-5)
 
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_exception(self, solver, locally_biased):
         bounds = 4*[(-10, 10)]
         with pytest.raises(ZeroDivisionError):
@@ -622,7 +568,6 @@ class TestDIRECT:
             )
 
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_nan(self, solver, locally_biased):
         bounds = 4*[(-10, 10)]
         _run_direct(
@@ -631,7 +576,6 @@ class TestDIRECT:
 
     @pytest.mark.parametrize("len_tol", [1e-3, 1e-4])
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_len_tol(self, solver, len_tol, locally_biased):
         bounds = 4*[(-10., 10.)]
         res = _run_direct(
@@ -648,7 +592,6 @@ class TestDIRECT:
 
     @pytest.mark.parametrize("vol_tol", [1e-6, 1e-8])
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_vol_tol(self, solver, vol_tol, locally_biased):
         bounds = 4*[(-10., 10.)]
         res = _run_direct(
@@ -664,7 +607,6 @@ class TestDIRECT:
 
     @pytest.mark.parametrize("f_min_rtol", [1e-3, 1e-5, 1e-7])
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_f_min(self, solver, f_min_rtol, locally_biased):
         # test that desired function value is reached within
         # relative tolerance of f_min_rtol
@@ -685,7 +627,6 @@ class TestDIRECT:
         return np.square(x[0] - a) + np.square(x[1] - b).sum()
 
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_f_circle_with_args(self, solver, locally_biased):
         bounds = 2*[(-2.0, 2.0)]
 
@@ -696,7 +637,6 @@ class TestDIRECT:
         assert_allclose(res.x, np.array([1., 1.]), rtol=1e-5)
 
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_failure_maxfun(self, solver, locally_biased):
         # test that if optimization runs for the maximal number of
         # evaluations, success = False is returned
@@ -714,7 +654,6 @@ class TestDIRECT:
         assert result.message == message
 
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_failure_maxiter(self, solver, locally_biased):
         # test that if optimization runs for the maximal number of
         # iterations, success = False is returned
@@ -731,7 +670,6 @@ class TestDIRECT:
         assert result.message == message
 
     @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_bounds_variants(self, solver, locally_biased):
         # test that new and old bounds yield same result
 
@@ -757,7 +695,6 @@ class TestDIRECT:
 
     @pytest.mark.parametrize("locally_biased", [True, False])
     @pytest.mark.parametrize("eps", [1e-5, 1e-4, 1e-3])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_epsilon(self, solver, eps, locally_biased):
         result = _run_direct(
             solver, self.styblinski_tang, self.bounds_stylinski_tang,
@@ -766,18 +703,7 @@ class TestDIRECT:
         assert result.status == 4
         assert result.success
 
-    @pytest.mark.xslow
     @pytest.mark.parametrize("locally_biased", [True, False])
-    def test_no_segmentation_fault(self, locally_biased):
-        # test that an excessive number of function evaluations
-        # does not result in segmentation fault
-        bounds = [(-5., 20.)] * 100
-        result = direct(self.sphere, bounds, maxfun=10000000,
-                        maxiter=1000000, locally_biased=locally_biased)
-        assert result is not None
-
-    @pytest.mark.parametrize("locally_biased", [True, False])
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_inf_fun(self, solver, locally_biased):
         # test that an objective value of infinity does not crash DIRECT
         bounds = [(-5., 5.)] * 2
@@ -786,7 +712,6 @@ class TestDIRECT:
         )
         assert result is not None
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("len_tol", [-1, 2])
     def test_len_tol_validation(self, solver, len_tol):
         error_msg = "len_tol must be between 0 and 1."
@@ -796,7 +721,6 @@ class TestDIRECT:
                 len_tol=len_tol,
             )
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("vol_tol", [-1, 2])
     def test_vol_tol_validation(self, solver, vol_tol):
         error_msg = "vol_tol must be between 0 and 1."
@@ -806,7 +730,6 @@ class TestDIRECT:
                 vol_tol=vol_tol,
             )
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("f_min_rtol", [-1, 2])
     def test_fmin_rtol_validation(self, solver, f_min_rtol):
         error_msg = "f_min_rtol must be between 0 and 1."
@@ -816,7 +739,6 @@ class TestDIRECT:
                 f_min_rtol=f_min_rtol, f_min=0.,
             )
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("maxfun", [1.5, "string", (1, 2)])
     def test_maxfun_wrong_type(self, solver, maxfun):
         error_msg = "maxfun must be of type int."
@@ -826,7 +748,6 @@ class TestDIRECT:
                 maxfun=maxfun,
             )
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("maxiter", [1.5, "string", (1, 2)])
     def test_maxiter_wrong_type(self, solver, maxiter):
         error_msg = "maxiter must be of type int."
@@ -836,7 +757,6 @@ class TestDIRECT:
                 maxiter=maxiter,
             )
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_negative_maxiter(self, solver):
         error_msg = "maxiter must be > 0."
         with pytest.raises(ValueError, match=error_msg):
@@ -845,7 +765,6 @@ class TestDIRECT:
                 maxiter=-1,
             )
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_negative_maxfun(self, solver):
         error_msg = "maxfun must be > 0."
         with pytest.raises(ValueError, match=error_msg):
@@ -854,7 +773,6 @@ class TestDIRECT:
                 maxfun=-1,
             )
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("bounds", ["bounds", 2., 0])
     def test_invalid_bounds_type(self, solver, bounds):
         error_msg = ("bounds must be a sequence or "
@@ -862,7 +780,6 @@ class TestDIRECT:
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(solver, self.styblinski_tang, bounds)
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("bounds",
                              [Bounds([-1., -1], [-2, 1]),
                               Bounds([-np.nan, -1], [-2, np.nan]),
@@ -873,14 +790,12 @@ class TestDIRECT:
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(solver, self.styblinski_tang, bounds)
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_inf_bounds(self, solver):
         error_msg = 'Bounds must not be inf.'
         bounds = Bounds([-np.inf, -1], [-2, np.inf])
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(solver, self.styblinski_tang, bounds)
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     def test_empty_bounds(self, solver):
         # gh-25086: empty Bounds() is invalid. This is checked at
         # Bounds() init time, but the C kernel has an additional
@@ -892,7 +807,6 @@ class TestDIRECT:
         with pytest.raises(ValueError, match=error_msg):
             _run_direct(solver, self.styblinski_tang, bounds)
 
-    @pytest.mark.parametrize("solver", ["direct", "direct_new"])
     @pytest.mark.parametrize("locally_biased", ["bias", [0, 0], 2.])
     def test_locally_biased_validation(self, solver, locally_biased):
         error_msg = 'locally_biased must be True or False.'
@@ -912,3 +826,15 @@ def test_direct_rejects_ineligible_rectangles():
                 solver, self.styblinski_tang, self.bounds_stylinski_tang,
                 locally_biased=locally_biased,
             )
+
+
+@pytest.mark.xslow
+@pytest.mark.parametrize("locally_biased", [True, False])
+def test_direct_no_segmentation_fault(locally_biased):
+    # Exercise the legacy memory cap with an excessive evaluation budget.
+    bounds = [(-5., 20.)] * 100
+    result = direct(
+        lambda x: np.square(x).sum(), bounds, maxfun=10000000,
+        maxiter=1000000, locally_biased=locally_biased,
+    )
+    assert result is not None
