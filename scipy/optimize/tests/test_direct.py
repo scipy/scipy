@@ -66,6 +66,239 @@ def _shgo_table(x):
     return 50. if x[0] == 3. and x[1] == 3. else 100.
 
 
+class TestDirectNewSinglePrecision:
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    @pytest.mark.parametrize("bounds_class", [False, True])
+    def test_dtype_accuracy_and_determinism(self, locally_biased, bounds_class):
+        bounds = [(-2.3, 1.9), (-1., 2.)]
+        if bounds_class:
+            bounds = Bounds(*np.asarray(bounds).T)
+        target = np.array([0.125, -0.375], dtype=np.float32)
+        runs = []
+        for _ in range(2):
+            samples = []
+            callbacks = []
+
+            def fun(x):
+                assert x.dtype == np.float32
+                samples.append(x.copy())
+                return np.sum((x - target)**2)
+
+            def callback(x):
+                assert x.dtype == np.float32
+                callbacks.append(x.copy())
+
+            result = direct_new(
+                fun, bounds, dtype=np.float32, locally_biased=locally_biased,
+                maxfun=5000, maxiter=100, len_tol=1e-4, vol_tol=0.,
+                callback=callback,
+            )
+            assert result.x.dtype == np.float32
+            assert result.nfev == len(samples)
+            assert_allclose(result.x, target, atol=5e-3, rtol=0.)
+            best = min(samples, key=lambda x: np.sum((x - target)**2))
+            assert_array_equal(result.x.view(np.uint32), best.view(np.uint32))
+            assert result.fun == float(np.sum((result.x - target)**2))
+            runs.append((result, np.asarray(samples), np.asarray(callbacks)))
+
+        first, second = runs
+        assert_array_equal(first[1].view(np.uint32), second[1].view(np.uint32))
+        assert_array_equal(first[2].view(np.uint32), second[2].view(np.uint32))
+        assert (first[0].fun, first[0].status, first[0].nit) == (
+            second[0].fun, second[0].status, second[0].nit,
+        )
+
+    def test_sampling_uses_float32_arithmetic(self):
+        samples = []
+        lower, upper = np.float32(-2.3), np.float32(1.9)
+
+        def fun(x):
+            samples.append(x.copy())
+            return np.float32(0.)
+
+        result = direct_new(
+            fun, [(lower, upper)], dtype="float32", maxiter=1,
+        )
+        midpoint = np.float32(0.5)
+        delta = np.float32(1.) / np.float32(3.)
+        normalized = np.array(
+            [midpoint, midpoint + delta, midpoint - delta], dtype=np.float32,
+        )
+        width = upper - lower
+        expected = (normalized + lower/width)*width
+        assert_array_equal(
+            np.asarray(samples).ravel().view(np.uint32),
+            expected.view(np.uint32),
+        )
+        assert result.x.dtype == np.float32
+
+    @pytest.mark.parametrize("array_scalar", [False, True])
+    def test_float32_objective_results(self, array_scalar):
+        def fun(x):
+            value = np.sum(x*x)
+            return np.asarray(value) if array_scalar else value
+
+        result = direct_new(
+            fun, [(-1., 1.)], dtype=np.float32, maxiter=5,
+        )
+        assert result.fun == 0.
+        assert_array_equal(result.x, np.array([0.], dtype=np.float32))
+
+    def test_mutation_and_retention(self):
+        samples = []
+        retained = []
+        callbacks = []
+
+        def fun(x):
+            assert x.dtype == np.float32
+            assert x.flags.owndata and x.flags.writeable
+            samples.append(x.copy())
+            value = np.sum((x - np.float32(0.2))**2)
+            retained.append(x)
+            x.fill(100.)
+            return value
+
+        def callback(x):
+            assert x.dtype == np.float32
+            assert x.flags.owndata and x.flags.writeable
+            callbacks.append(x)
+            x.fill(-100.)
+
+        result = direct_new(
+            fun, [(0.1, 0.3)], dtype=np.float32, maxiter=8,
+            vol_tol=0., len_tol=0., callback=callback,
+        )
+        best = min(samples, key=lambda x: np.sum((x - np.float32(0.2))**2))
+        assert_array_equal(result.x.view(np.uint32), best.view(np.uint32))
+        assert result.fun == float(np.sum((result.x - np.float32(0.2))**2))
+        assert callbacks
+        assert all(np.all(x == 100.) for x in retained)
+        assert all(np.all(x == -100.) for x in callbacks)
+        assert all(not np.shares_memory(result.x, x) for x in retained)
+
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    def test_precision_exhaustion(self, locally_biased):
+        lower = np.float32(1.)
+        upper = np.nextafter(lower, np.float32(np.inf))
+        samples = []
+
+        def fun(x):
+            samples.append(x.copy())
+            return -x[0]
+
+        result = direct_new(
+            fun, [(lower, upper)], dtype=np.float32,
+            locally_biased=locally_biased, maxfun=1000, maxiter=1000,
+            vol_tol=0., len_tol=0.,
+        )
+        assert result.status == 6
+        assert not result.success
+        assert result.nfev == len(samples) < 1000
+        assert result.nit < 1000
+        assert_array_equal(result.x, [upper])
+        assert result.fun == float(-upper)
+
+    @pytest.mark.parametrize("option,status", [("vol_tol", 4), ("len_tol", 5)])
+    def test_stopping_tolerances(self, option, status):
+        options = {"vol_tol": 0., "len_tol": 0., option: 0.01}
+        result = direct_new(
+            lambda x: np.sum(x*x), [(-1., 1.)] * 2, dtype=np.float32,
+            maxfun=10000, **options,
+        )
+        assert result.status == status
+        assert result.success
+
+    @pytest.mark.parametrize("vol_tol,nit", [(1e-40, 9), (1e-44, 10)])
+    def test_subnormal_volume_does_not_stop_early(self, vol_tol, nit):
+        result = direct_new(
+            lambda x: np.sum(x*x), [(-1., 1.)] * 10, dtype=np.float32,
+            maxfun=100000, maxiter=100, vol_tol=vol_tol, len_tol=0.,
+        )
+        assert result.status == 4
+        assert result.nit == nit
+        assert result.fun == 0.
+
+    @pytest.mark.parametrize(
+        "bounds",
+        [
+            [(1., 1. + 1e-10)],
+            [(-3e38, 3e38)],
+            [(0., 1e40)],
+        ],
+    )
+    def test_unrepresentable_bounds(self, bounds):
+        def fun(x):
+            pytest.fail("invalid float32 bounds reached the objective")
+
+        with pytest.raises(ValueError, match="bounds|Bounds"):
+            direct_new(fun, bounds, dtype=np.float32)
+
+    @pytest.mark.parametrize(
+        "option,value",
+        [("eps", 1e-50), ("vol_tol", 1e-50), ("len_tol", 1e-50),
+         ("f_min_rtol", 1e-50), ("f_min", 1e40)],
+    )
+    def test_unrepresentable_options(self, option, value):
+        with pytest.raises(ValueError, match=option):
+            direct_new(
+                lambda x: 0., [(0., 1.)], dtype=np.float32, **{option: value},
+            )
+
+    @pytest.mark.parametrize(
+        "value",
+        [0., 1e40, 0, False, np.float64(0), np.float16(0), np.int32(0),
+         np.array(0., dtype=np.float64), np.array([0.], dtype=np.float32)],
+    )
+    def test_rejects_non_float32_objective(self, value):
+        calls = 0
+
+        def fun(x):
+            nonlocal calls
+            calls += 1
+            return np.float32(0.) if calls == 1 else value
+
+        with pytest.raises(ValueError, match="objective must return a float32"):
+            direct_new(fun, [(0., 1.)], dtype=np.float32, maxiter=1)
+        assert calls == 2
+        assert direct_new(
+            lambda x: np.float32(0.), [(0., 1.)], dtype=np.float32, maxiter=1,
+        ).fun == 0.
+
+    @pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+    @pytest.mark.parametrize("array_scalar", [False, True])
+    def test_nonfinite_objective(self, value, array_scalar):
+        value = np.asarray(value, dtype=np.float32) if array_scalar else (
+            np.float32(value)
+        )
+        result = direct_new(
+            lambda x: value, [(0., 1.)], dtype=np.float32, maxiter=1,
+        )
+        assert result.x.dtype == np.float32
+        assert result.fun == (np.inf if np.isnan(value) else value)
+
+    @pytest.mark.parametrize("dtype", [np.float16, np.int32, np.complex64])
+    def test_unsupported_dtype(self, dtype):
+        with pytest.raises(ValueError, match="dtype"):
+            direct_new(lambda x: 0., [(0., 1.)], dtype=dtype)
+
+    def test_single_precision_requires_opt_in(self):
+        bounds = Bounds(np.array([0.], dtype=np.float32),
+                        np.array([1.], dtype=np.float32))
+        samples = []
+
+        def fun(x):
+            samples.append(x.copy())
+            return np.sum(x*x)
+
+        default = direct_new(fun, bounds, maxiter=5)
+        explicit = direct_new(fun, bounds, dtype=np.float64, maxiter=5)
+        assert all(x.dtype == np.float64 for x in samples)
+        assert_array_equal(default.x.view(np.uint64), explicit.x.view(np.uint64))
+        assert (default.fun, default.status, default.nfev, default.nit) == (
+            explicit.fun, explicit.status, explicit.nfev, explicit.nit,
+        )
+
+
 class TestDirectNew:
     """Trace parity and implementation-specific regressions for direct_new."""
 

@@ -3,12 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <limits>
 #include <map>
 #include <memory>
 #include <numeric>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace py = pybind11;
@@ -76,12 +78,13 @@ private:
     std::uint64_t* shorter_;
 };
 
+template <typename T>
 class RectangleStore {
 public:
     struct Point {
         std::size_t parent;
         std::size_t axis;
-        double coordinate;
+        T coordinate;
     };
 
     explicit RectangleStore(std::size_t dimension)
@@ -103,11 +106,11 @@ public:
         return values_.size();
     }
 
-    double value(std::size_t index) const {
+    T value(std::size_t index) const {
         return values_[index];
     }
 
-    double minimum_value() const {
+    T minimum_value() const {
         return minimum_value_;
     }
 
@@ -127,7 +130,7 @@ public:
         };
     }
 
-    std::size_t append(Point point, DepthView depth, double value) {
+    std::size_t append(Point point, DepthView depth, T value) {
         const std::size_t index = size();
         if (index % chunk_size == 0) {
             // Chunked storage keeps depth views valid as rectangles are added.
@@ -144,9 +147,9 @@ public:
         return index;
     }
 
-    void center(std::size_t index, std::vector<double>& result,
+    void center(std::size_t index, std::vector<T>& result,
                 std::vector<std::uint64_t>& seen) const {
-        std::fill(result.begin(), result.end(), 0.5);
+        std::fill(result.begin(), result.end(), T(0.5));
         std::fill(seen.begin(), seen.end(), std::uint64_t{0});
         std::size_t remaining = dimension_;
         // Center histories are immutable, unlike rectangle depths. Copy the
@@ -177,8 +180,8 @@ private:
     std::size_t dimension_;
     std::size_t mask_words_;
     std::vector<Chunk> chunks_;
-    std::vector<double> values_;
-    double minimum_value_ = std::numeric_limits<double>::infinity();
+    std::vector<T> values_;
+    T minimum_value_ = std::numeric_limits<T>::infinity();
 };
 
 struct SplitPair {
@@ -186,19 +189,22 @@ struct SplitPair {
     std::size_t plus_index;
 };
 
-py::array_t<double> owned_array(const std::vector<double>& values) {
-    py::array_t<double> result(values.size());
+template <typename T>
+py::array_t<T> owned_array(const std::vector<T>& values) {
+    py::array_t<T> result(values.size());
     std::copy(values.begin(), values.end(), result.mutable_data());
     return result;
 }
 
+template <typename T>
 struct EvaluationContext {
     py::object func;
     py::tuple args;
     py::object callback;
-    std::vector<double> last_point;  // Legacy callbacks see the last sampled x.
+    std::vector<T> last_point;  // Legacy callbacks see the last sampled x.
+    py::object scalar_type = py::none();
 
-    double evaluate(const py::array_t<double>& point) {
+    T evaluate(const py::array_t<T>& point) {
         // The objective may mutate its input; preserve the sampled coordinates.
         last_point.assign(point.data(), point.data() + point.size());
         py::tuple call_args(args.size() + 1);
@@ -211,7 +217,25 @@ struct EvaluationContext {
         if (result == nullptr) {
             throw py::error_already_set();
         }
-        return py::reinterpret_steal<py::object>(result).cast<double>();
+        const auto value = py::reinterpret_steal<py::object>(result);
+        if constexpr (std::is_same_v<T, float>) {
+            if (py::isinstance(value, scalar_type)) {
+                return value.cast<T>();
+            }
+            if (py::isinstance<py::array>(value)) {
+                const auto array = py::reinterpret_borrow<py::array>(value);
+                if (array.ndim() == 0 && array.dtype().is(py::dtype::of<T>())) {
+                    T scalar;
+                    std::memcpy(&scalar, array.data(), sizeof(scalar));
+                    return scalar;
+                }
+            }
+            throw py::value_error(
+                "With dtype=float32, the objective must return a float32 scalar "
+                "or a zero-dimensional float32 array.");
+        } else {
+            return value.cast<T>();
+        }
     }
 
     void invoke_callback() const {
@@ -221,44 +245,56 @@ struct EvaluationContext {
     }
 };
 
+template <typename T>
 struct DirectScales {
     explicit DirectScales(int dimension) : dimension(dimension) {}
 
     int dimension;
-    std::vector<double> thirds{1.0};
-    std::vector<double> lengths;
-    double denominator = 1.0;
-    double length_denominator = 1.0;
+    std::vector<T> thirds{T(1)};
+    std::vector<T> lengths;
+    T denominator = T(1);
+    T length_denominator = T(1);
 
-    double third(int level) {
+    T third(int level) {
         while (static_cast<int>(thirds.size()) <= level) {
-            denominator *= 3.0;
-            thirds.push_back(1.0 / denominator);
+            if constexpr (std::is_same_v<T, float>) {
+                thirds.push_back(thirds.back() / T(3));
+            } else {
+                denominator *= T(3);
+                thirds.push_back(T(1) / denominator);
+            }
         }
         return thirds[static_cast<std::size_t>(level)];
     }
 
-    double length(int level) {
+    T length(int level) {
         if (level < 0) {
-            return std::numeric_limits<double>::quiet_NaN();
+            return std::numeric_limits<T>::quiet_NaN();
         }
         while (static_cast<int>(lengths.size()) <= level) {
             const int cached_level = static_cast<int>(lengths.size());
             const int j = cached_level % dimension;
-            if (cached_level != 0 && j == 0) {
-                length_denominator *= 3.0;
+            if constexpr (std::is_same_v<T, double>) {
+                if (cached_level != 0 && j == 0) {
+                    length_denominator *= T(3);
+                }
             }
-            const double weight =
-                std::sqrt(dimension - j + static_cast<double>(j) / 9.0) * 0.5;
-            lengths.push_back(weight / length_denominator);
+            const T weight =
+                std::sqrt(T(dimension - j) + T(j) / T(9)) * T(0.5);
+            if constexpr (std::is_same_v<T, float>) {
+                lengths.push_back(weight * third(cached_level / dimension));
+            } else {
+                lengths.push_back(weight / length_denominator);
+            }
         }
         return lengths[static_cast<std::size_t>(level)];
     }
 };
 
+template <typename T>
 class LevelIndex {
 public:
-    LevelIndex(const RectangleStore& rectangles, bool locally_biased)
+    LevelIndex(const RectangleStore<T>& rectangles, bool locally_biased)
         : rectangles_(rectangles), locally_biased_(locally_biased) {}
 
     void insert(std::size_t index);
@@ -267,12 +303,12 @@ public:
     bool empty() const {
         return levels_.empty();
     }
-    const std::vector<std::size_t>& select(double eps, DirectScales& scales);
+    const std::vector<std::size_t>& select(T eps, DirectScales<T>& scales);
 
 private:
     struct Candidate {
         std::size_t index;
-        double size;
+        T size;
     };
 
     int level(std::size_t index) const {
@@ -284,7 +320,7 @@ private:
     std::size_t insert_sorted_after(
         std::vector<std::size_t>& list, std::size_t index, std::size_t start);
 
-    const RectangleStore& rectangles_;
+    const RectangleStore<T>& rectangles_;
     bool locally_biased_;
     std::map<int, std::vector<std::size_t>> levels_;
     std::vector<Candidate> candidates_;
@@ -292,13 +328,14 @@ private:
     std::vector<std::size_t> selected_;
 };
 
-std::size_t LevelIndex::insert_sorted_after(
+template <typename T>
+std::size_t LevelIndex<T>::insert_sorted_after(
     std::vector<std::size_t>& list,
     std::size_t index,
     std::size_t start)
 {
     auto position = std::find(list.begin(), list.end(), start);
-    const double value = rectangles_.value(index);
+    const T value = rectangles_.value(index);
     while (position + 1 != list.end()) {
         if (value < rectangles_.value(*(position + 1))) {
             break;
@@ -310,12 +347,13 @@ std::size_t LevelIndex::insert_sorted_after(
     return predecessor;
 }
 
-void LevelIndex::insert_pair(std::size_t plus_index)
+template <typename T>
+void LevelIndex<T>::insert_pair(std::size_t plus_index)
 {
     const std::size_t minus_index = plus_index + 1;
     auto& list = levels_[level(plus_index)];
-    const double plus_value = rectangles_.value(plus_index);
-    const double minus_value = rectangles_.value(minus_index);
+    const T plus_value = rectangles_.value(plus_index);
+    const T minus_value = rectangles_.value(minus_index);
     if (list.empty()) {
         if (minus_value < plus_value) {
             list = {minus_index, plus_index};
@@ -326,7 +364,7 @@ void LevelIndex::insert_pair(std::size_t plus_index)
     }
 
     const std::size_t head = list.front();
-    const double head_value = rectangles_.value(head);
+    const T head_value = rectangles_.value(head);
     std::size_t position = head;
     if (minus_value < plus_value) {
         if (minus_value < head_value) {
@@ -355,7 +393,8 @@ void LevelIndex::insert_pair(std::size_t plus_index)
     }
 }
 
-void LevelIndex::insert(std::size_t index)
+template <typename T>
+void LevelIndex<T>::insert(std::size_t index)
 {
     auto& list = levels_[level(index)];
     if (list.empty()) {
@@ -367,7 +406,8 @@ void LevelIndex::insert(std::size_t index)
     }
 }
 
-void LevelIndex::erase(std::size_t index)
+template <typename T>
+void LevelIndex<T>::erase(std::size_t index)
 {
     auto level_it = levels_.find(level(index));
     auto& list = level_it->second;
@@ -378,32 +418,33 @@ void LevelIndex::erase(std::size_t index)
     }
 }
 
-const std::vector<std::size_t>& LevelIndex::select(
-    double eps,
-    DirectScales& scales)
+template <typename T>
+const std::vector<std::size_t>& LevelIndex<T>::select(
+    T eps,
+    DirectScales<T>& scales)
 {
-    const double minimum = rectangles_.minimum_value();
+    const T minimum = rectangles_.minimum_value();
 
     candidates_.clear();
     candidates_.reserve(levels_.size());
     for (const auto& [level, list] : levels_) {
-        const double size = locally_biased_
+        const T size = locally_biased_
             ? scales.third(level) : scales.length(level);
         candidates_.push_back({list.front(), size});
     }
     is_selected_.assign(candidates_.size(), true);
     for (std::size_t j = candidates_.size(); j-- > 0;) {
         const auto [candidate_index, candidate_size] = candidates_[j];
-        const double candidate_value = rectangles_.value(candidate_index);
-        double lower_slope = std::numeric_limits<double>::infinity();
-        double greater_slope = 0.0;
+        const T candidate_value = rectangles_.value(candidate_index);
+        T lower_slope = std::numeric_limits<T>::infinity();
+        T greater_slope = T(0);
 
         for (std::size_t i = 0; i < j; ++i) {
             const auto [other_index, other_size] = candidates_[i];
-            const double slope =
+            const T slope =
                 (rectangles_.value(other_index) - candidate_value)
                 / (other_size - candidate_size);
-            if (slope <= 0.0) {
+            if (slope <= T(0)) {
                 is_selected_[j] = false;
                 break;
             }
@@ -417,10 +458,10 @@ const std::vector<std::size_t>& LevelIndex::select(
                 continue;
             }
             const auto [other_index, other_size] = candidates_[i];
-            const double slope =
+            const T slope =
                 (rectangles_.value(other_index) - candidate_value)
                 / (other_size - candidate_size);
-            if (slope <= 0.0) {
+            if (slope <= T(0)) {
                 is_selected_[j] = false;
                 break;
             }
@@ -430,7 +471,7 @@ const std::vector<std::size_t>& LevelIndex::select(
             continue;
         }
         if (greater_slope <= lower_slope) {
-            const double threshold = std::min(
+            const T threshold = std::min(
                 minimum - eps * std::abs(minimum), minimum);
             if (candidate_value - lower_slope * candidate_size > threshold) {
                 is_selected_[j] = false;
@@ -459,7 +500,7 @@ const std::vector<std::size_t>& LevelIndex::select(
             for (std::size_t j = 1; j < level_rectangles.size(); ++j) {
                 const std::size_t index = level_rectangles[j];
                 if (rectangles_.value(index) - rectangles_.value(anchor)
-                    > 1e-13) {
+                    > T(1e-13)) {
                     break;
                 }
                 selected_.push_back(index);
@@ -469,9 +510,10 @@ const std::vector<std::size_t>& LevelIndex::select(
     return selected_;
 }
 
+template <typename T>
 void divide_depths(
     MutableDepthView center_depth,
-    RectangleStore& rectangles,
+    RectangleStore<T>& rectangles,
     const std::vector<SplitPair>& pairs,
     std::vector<std::size_t>& sorted_axes)
 {
@@ -482,10 +524,10 @@ void divide_depths(
         [&pairs, &rectangles](std::size_t a, std::size_t b) {
             const std::size_t a_index = pairs[a].plus_index;
             const std::size_t b_index = pairs[b].plus_index;
-            const double a_value =
+            const T a_value =
                 std::min(rectangles.value(a_index),
                          rectangles.value(a_index + 1));
-            const double b_value =
+            const T b_value =
                 std::min(rectangles.value(b_index),
                          rectangles.value(b_index + 1));
             return a_value < b_value;
@@ -501,19 +543,20 @@ void divide_depths(
     }
 }
 
+template <typename T>
 py::dict minimize(
     py::object func,
-    py::array_t<double, py::array::c_style | py::array::forcecast> lower,
-    py::array_t<double, py::array::c_style | py::array::forcecast> upper,
+    py::array_t<T, py::array::c_style | py::array::forcecast> lower,
+    py::array_t<T, py::array::c_style | py::array::forcecast> upper,
     py::tuple args,
-    double eps,
+    T eps,
     int maxfun,
     int maxiter,
     py::object locally_biased_arg,
-    double f_min,
-    double f_min_rtol,
-    double vol_tol,
-    double len_tol,
+    T f_min,
+    T f_min_rtol,
+    T vol_tol,
+    T len_tol,
     py::object callback,
     int maxdiv)
 {
@@ -542,6 +585,14 @@ py::dict minimize(
             || !std::isfinite(upper.data()[i])) {
             throw py::value_error("bounds must be finite and satisfy lower < upper");
         }
+        if constexpr (std::is_same_v<T, float>) {
+            const T range = upper.data()[i] - lower.data()[i];
+            if (!std::isfinite(range)
+                || !std::isfinite(lower.data()[i] / range)) {
+                throw py::value_error(
+                    "bounds normalization cannot be represented in float32");
+            }
+        }
     }
     if (maxfun < 1 || maxiter < 1) {
         throw py::value_error("maxfun and maxiter must be positive");
@@ -557,11 +608,14 @@ py::dict minimize(
         throw py::value_error("invalid DIRECT tolerance");
     }
 
-    EvaluationContext context{
+    EvaluationContext<T> context{
         std::move(func), std::move(args), std::move(callback), {},
     };
-    std::vector<double> center(static_cast<std::size_t>(n), 0.5);
-    RectangleStore rectangles(static_cast<std::size_t>(n));
+    if constexpr (std::is_same_v<T, float>) {
+        context.scalar_type = py::dtype::of<T>().attr("type");
+    }
+    std::vector<T> center(static_cast<std::size_t>(n), T(0.5));
+    RectangleStore<T> rectangles(static_cast<std::size_t>(n));
     int center_level = 0;
     std::vector<std::uint64_t> center_mask(rectangles.mask_words(), 0);
     std::vector<std::uint64_t> seen(rectangles.mask_words(), 0);
@@ -570,42 +624,49 @@ py::dict minimize(
     pairs.reserve(static_cast<std::size_t>(n));
     std::vector<std::size_t> sorted_axes;
     sorted_axes.reserve(static_cast<std::size_t>(n));
-    LevelIndex levels(rectangles, locally_biased);
-    DirectScales scales(static_cast<int>(n));
-    double best_value = std::numeric_limits<double>::infinity();
-    std::vector<double> best_point(static_cast<std::size_t>(n));
+    LevelIndex<T> levels(rectangles, locally_biased);
+    DirectScales<T> scales(static_cast<int>(n));
+    T best_value = std::numeric_limits<T>::infinity();
+    std::vector<T> best_point(static_cast<std::size_t>(n));
     const std::size_t initial_center_index = rectangles.initial_center_index();
     std::size_t best_index = initial_center_index;
     int nfev = 0;
     int nit = 0;
 
-    auto physical_coordinate = [&](std::size_t axis, double coordinate) {
-        const double range = upper.data()[axis] - lower.data()[axis];
-        const double scaled_lower = lower.data()[axis] / range;
-        return (coordinate + scaled_lower) * range;
+    auto physical_coordinate = [&](std::size_t axis, T coordinate) {
+        const T range = upper.data()[axis] - lower.data()[axis];
+        const T scaled_lower = lower.data()[axis] / range;
+        const T physical = (coordinate + scaled_lower) * range;
+        if constexpr (std::is_same_v<T, float>) {
+            if (!std::isfinite(physical)) {
+                throw py::value_error(
+                    "bounds transformation cannot be represented in float32");
+            }
+        }
+        return physical;
     };
 
-    auto can_refine_axis = [&](std::size_t axis, double delta) {
-        const double coordinate = center[axis];
-        const double physical = physical_coordinate(axis, coordinate);
-        const double plus = coordinate + delta;
-        const double minus = coordinate - delta;
+    auto can_refine_axis = [&](std::size_t axis, T delta) {
+        const T coordinate = center[axis];
+        const T physical = physical_coordinate(axis, coordinate);
+        const T plus = coordinate + delta;
+        const T minus = coordinate - delta;
         // Descendant centers can move beyond the immediate sample pair,
         // up to the side's half-width, before physical rounding collapses.
-        const double half_width = 1.5 * delta;
+        const T half_width = T(1.5) * delta;
         return (plus != coordinate || minus != coordinate)
             && (physical_coordinate(axis, coordinate + half_width) != physical
                 || physical_coordinate(axis, coordinate - half_width)
                     != physical);
     };
 
-    auto sample = [&](const double* point) {
-        py::array_t<double> physical(n);
-        double* physical_data = physical.mutable_data();
+    auto sample = [&](const T* point) {
+        py::array_t<T> physical(n);
+        T* physical_data = physical.mutable_data();
         for (py::ssize_t i = 0; i < n; ++i) {
             physical_data[i] = physical_coordinate(i, point[i]);
         }
-        double value = context.evaluate(physical);
+        T value = context.evaluate(physical);
         ++nfev;
         if (nfev == 1 || value < best_value) {
             best_point = context.last_point;
@@ -619,35 +680,35 @@ py::dict minimize(
     };
 
     auto sample_pair = [&](std::size_t parent_index, DepthView parent_depth,
-                           std::size_t axis, double delta, double parent_value) {
-        const double coordinate = center[axis];
-        const double physical = physical_coordinate(axis, coordinate);
+                           std::size_t axis, T delta, T parent_value) {
+        const T coordinate = center[axis];
+        const T physical = physical_coordinate(axis, coordinate);
         const bool collapsed =
             physical_coordinate(axis, coordinate + delta) == physical
             && physical_coordinate(axis, coordinate - delta) == physical;
         center[axis] = coordinate + delta;
-        const double plus_value = collapsed ? parent_value : sample(center.data());
+        const T plus_value = collapsed ? parent_value : sample(center.data());
         const std::size_t index = rectangles.append(
             {parent_index, axis, center[axis]}, parent_depth, plus_value);
         center[axis] = coordinate - delta;
-        const double minus_value = collapsed ? parent_value : sample(center.data());
+        const T minus_value = collapsed ? parent_value : sample(center.data());
         rectangles.append(
             {parent_index, axis, center[axis]}, parent_depth, minus_value);
         center[axis] = coordinate;
         pairs.push_back({axis, index});
     };
 
-    const double initial_value = sample(center.data());
+    const T initial_value = sample(center.data());
     for (py::ssize_t i = 0; i < n; ++i) {
         sample_pair(
-            initial_center_index, center_depth, i, 1.0 / 3.0, initial_value);
+            initial_center_index, center_depth, i, T(1) / T(3), initial_value);
     }
     divide_depths(center_depth, rectangles, pairs, sorted_axes);
     for (const auto& pair : pairs) {
         levels.insert_pair(pair.plus_index);
     }
     const std::size_t center_index = rectangles.append(
-        {initial_center_index, 0, 0.5}, center_depth, initial_value);
+        {initial_center_index, 0, T(0.5)}, center_depth, initial_value);
     levels.insert(center_index);
 
     Termination status = Termination::iteration_limit;
@@ -661,11 +722,11 @@ py::dict minimize(
             const auto parent_depth = rectangles.depth(index);
             levels.erase(index);
             const int min_depth = parent_depth.minimum(n);
-            const double delta = scales.third(min_depth + 1);
+            const T delta = scales.third(min_depth + 1);
             rectangles.center(index, center, seen);
             bool can_refine = false;
             for (py::ssize_t axis = 0; axis < n; ++axis) {
-                const double axis_delta = parent_depth.is_shorter(axis)
+                const T axis_delta = parent_depth.is_shorter(axis)
                     ? scales.third(min_depth + 2) : delta;
                 if (can_refine_axis(axis, axis_delta)) {
                     can_refine = true;
@@ -691,12 +752,12 @@ py::dict minimize(
         }
 
         const auto best_depth = rectangles.depth(best_index);
-        const double volume = scales.third(best_depth.level());
+        const T volume = scales.third(best_depth.level());
         if (vol_tol > 0 && volume <= vol_tol) {
             status = Termination::volume_tolerance;
             break;
         }
-        const double length =
+        const T length =
             locally_biased
                 ? scales.third(best_depth.minimum(n))
                 : scales.length(best_depth.level());
@@ -704,7 +765,7 @@ py::dict minimize(
             status = Termination::length_tolerance;
             break;
         }
-        const double denominator = f_min == 0.0 ? 1.0 : std::abs(f_min);
+        const T denominator = f_min == T(0) ? T(1) : std::abs(f_min);
         if (std::isfinite(f_min)
             && (best_value - f_min) / denominator <= f_min_rtol) {
             status = Termination::target_reached;
@@ -769,11 +830,63 @@ py::dict minimize(
     return result;
 }
 
+template <typename T>
+T cast_option(double value, const char* name) {
+    if constexpr (std::is_same_v<T, float>) {
+        if (std::isfinite(value)
+            && std::abs(value) > std::numeric_limits<T>::max()) {
+            throw py::value_error(
+                std::string(name) + " cannot be represented in float32");
+        }
+        const T converted = static_cast<T>(value);
+        if (value != 0 && converted == T(0)) {
+            throw py::value_error(
+                std::string(name) + " cannot be represented in float32");
+        }
+        return converted;
+    } else {
+        return value;
+    }
+}
+
+py::dict minimize_dispatch(
+    py::object func,
+    py::array lower,
+    py::array upper,
+    py::tuple args,
+    double eps,
+    int maxfun,
+    int maxiter,
+    py::object locally_biased,
+    double f_min,
+    double f_min_rtol,
+    double vol_tol,
+    double len_tol,
+    py::object callback,
+    int maxdiv)
+{
+    const bool single = lower.dtype().is(py::dtype::of<float>());
+    if (single != upper.dtype().is(py::dtype::of<float>())) {
+        throw py::type_error("lower and upper bounds must have matching dtypes");
+    }
+    auto run = [&](auto scalar) {
+        using T = decltype(scalar);
+        return minimize<T>(
+            std::move(func), lower, upper, std::move(args),
+            cast_option<T>(eps, "eps"), maxfun, maxiter,
+            std::move(locally_biased), cast_option<T>(f_min, "f_min"),
+            cast_option<T>(f_min_rtol, "f_min_rtol"),
+            cast_option<T>(vol_tol, "vol_tol"),
+            cast_option<T>(len_tol, "len_tol"), std::move(callback), maxdiv);
+    };
+    return single ? run(float{}) : run(double{});
+}
+
 }  // namespace
 
 PYBIND11_MODULE(_direct_new, module) {
     module.def(
-        "minimize", &minimize,
+        "minimize", &minimize_dispatch,
         py::arg("func"), py::arg("lower"), py::arg("upper"),
         py::arg("args") = py::tuple(), py::arg("eps") = 1e-4,
         py::arg("maxfun") = 1000, py::arg("maxiter") = 1000,
@@ -782,6 +895,8 @@ PYBIND11_MODULE(_direct_new, module) {
         py::arg("len_tol") = 1e-6, py::arg("callback") = py::none(),
         py::arg("maxdiv") = 5000,
         "Experimental C++ DIRECT implementation.\n\n"
+        "Float32 bounds select single-precision arithmetic; other bounds\n"
+        "are converted to float64.\n"
         "maxdiv is the maximum number of rectangles selected for division per\n"
         "iteration (positive integer, default 5000). Exceeding it returns\n"
         "status -6 before any rectangles in that iteration are divided.\n"

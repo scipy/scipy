@@ -3,6 +3,7 @@ from typing import (  # noqa: UP035
 )
 
 import numpy as np
+from numpy.typing import DTypeLike
 from scipy.optimize._optimize import OptimizeResult
 from ._constraints import old_bound_to_new, Bounds
 from ._direct import direct as _direct  # pyrefly: ignore[missing-module-attribute]
@@ -299,6 +300,7 @@ def direct_new(
     len_tol: float = 1e-6,
     callback: Callable[[np.ndarray], object] | None = None,
     maxdiv: int = 5000,
+    dtype: DTypeLike = np.float64,
 ) -> OptimizeResult:
     """Find the global minimum using the C++ DIRECT implementation.
 
@@ -352,6 +354,13 @@ def direct_new(
         exceeds this limit, stop with status -6 before dividing any of
         those rectangles. Increasing this limit can increase runtime and
         memory usage.
+    dtype : {numpy.float32, numpy.float64}, optional
+        Arithmetic precision of the solver, objective and callback input
+        arrays, and the returned ``x``. Default is `numpy.float64`, regardless
+        of the bounds' dtype. Single precision requires explicitly selecting
+        `numpy.float32`. In single precision, the objective must return a
+        `numpy.float32` scalar or a zero-dimensional float32 array.
+        Bounds and options must be representable in the selected precision.
 
     Returns
     -------
@@ -387,6 +396,15 @@ def direct_new(
     Objective functions and callbacks receive independent, writable arrays
     that they may retain or modify without changing the solver's state.
 
+    Single precision uses float32 coordinates, geometric scales, objective
+    values, and selection arithmetic. The objective's own arithmetic is under
+    the user's control. The legacy absolute tie tolerance of 1e-13 is retained;
+    single- and double-precision runs need not follow the same evaluation trace.
+    In single precision, objective return values of other types, including
+    Python floats and integers, raise `ValueError` rather than being converted.
+    For example, a constant objective can return ``np.float32(0)``.
+    Positive options that round to zero raise `ValueError`.
+
     Examples
     --------
     >>> import numpy as np
@@ -396,12 +414,25 @@ def direct_new(
     array([0., 0.])
     >>> result.fun
     0.0
+    >>> result = direct_new(
+    ...     lambda x: np.dot(x, x), [(-1., 1.)] * 2, dtype=np.float32)
+    >>> result.x.dtype
+    dtype('float32')
     """
+    dtype = np.dtype(dtype)
+    if dtype not in (np.dtype(np.float32), np.dtype(np.float64)):
+        raise ValueError("dtype must be numpy.float32 or numpy.float64.")
     lb, ub, maxfun = _validate_direct_inputs(
         bounds, maxfun, maxiter, locally_biased, f_min_rtol, vol_tol, len_tol,
     )
     if not isinstance(maxdiv, int):
         raise ValueError("maxdiv must be of type int.")
+    if dtype == np.dtype(np.float32):
+        limit = np.finfo(dtype).max
+        if np.any(np.abs(lb) > limit) or np.any(np.abs(ub) > limit):
+            raise ValueError("bounds cannot be represented in float32.")
+        lb = np.ascontiguousarray(lb, dtype=dtype)
+        ub = np.ascontiguousarray(ub, dtype=dtype)
 
     return OptimizeResult(**_direct_new(
         func, lb, ub, args=args, eps=eps, maxfun=maxfun, maxiter=maxiter,
