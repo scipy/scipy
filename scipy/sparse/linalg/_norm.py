@@ -49,7 +49,7 @@ def norm(x, ord=None, axis=None):
     _multi_svd_norm, are not yet available for sparse array.
 
     This docstring is modified based on numpy.linalg.norm.
-    https://github.com/numpy/numpy/blob/main/numpy/linalg/linalg.py
+    https://github.com/numpy/numpy/blob/main/numpy/linalg/_linalg.py
 
     The following norms can be calculated:
 
@@ -101,22 +101,22 @@ def norm(x, ord=None, axis=None):
     >>> norm(b, 'fro')
     7.745966692414834
     >>> norm(b, np.inf)
-    9
+    9.0
     >>> norm(b, -np.inf)
-    2
+    2.0
     >>> norm(b, 1)
-    7
+    7.0
     >>> norm(b, -1)
-    6
+    6.0
     >>> norm(b, 0, axis=1)
-    array([3, 2, 3])
+    array([3, 2, 3], dtype=int32)
 
     The matrix 2-norm or the spectral norm is the largest singular
     value, computed approximately and with limitations.
 
     >>> b = diags_array([-1, 1], offsets=[0, 1], shape=(9, 10))
     >>> norm(b, 2)
-    1.9753...
+    1.975376681190275
     """
     x = convert_pydata_sparse_to_scipy(x, target_format="csr")
     if not issparse(x):
