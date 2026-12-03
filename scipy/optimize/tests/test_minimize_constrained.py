@@ -107,7 +107,7 @@ class MaratosTestArgs:
 
         if self.constr_jac is None:
             def jac(x):
-                return [[4*x[0], 4*x[1]]]
+                return [[2*x[0], 2*x[1]]]
         else:
             jac = self.constr_jac
 
@@ -154,7 +154,7 @@ class MaratosGradInFunc:
 
         if self.constr_jac is None:
             def jac(x):
-                return [[4*x[0], 4*x[1]]]
+                return [[2*x[0], 2*x[1]]]
         else:
             jac = self.constr_jac
 
@@ -174,19 +174,25 @@ def test_maratos_outputs():
     orig = Maratos()
 
     args = (1, 2)
-    mtas = [
-        (MaratosTestArgs(*args), args),
-        (MaratosGradInFunc(), tuple())
-    ]
+    mta = MaratosTestArgs(*args)
+    assert_allclose(mta.fun(x, *args), orig.fun(x))
+    assert_allclose(mta.grad(x, *args), orig.grad(x))
+    assert_allclose(mta.hess(x, *args), orig.hess(x))
 
-    for mta, _args in mtas:
-        assert_allclose(mta.fun(x, *_args), orig.fun(x))
-        assert_allclose(mta.grad(x, *_args), orig.grad(x))
-        assert_allclose(mta.hess(x, *_args), orig.hess(x))
+    assert_allclose(mta.constr.fun(x), orig.constr.fun(x))
+    assert_allclose(mta.constr.jac(x), orig.constr.jac(x))
+    assert_allclose(mta.constr.hess(x, [2, 1]), orig.constr.hess(x, [2, 1]))
 
-        assert_allclose(mta.constr.fun(x), orig.constr.fun(x))
-        assert_allclose(mta.constr.jac(x), orig.constr.jac(x))
-        assert_allclose(mta.constr.hess(x, [2, 1]), orig.constr.hess(x, [2, 1]))
+    mta = MaratosGradInFunc()
+    f, g = mta.fun(x)
+    assert_allclose(f, orig.fun(x))
+    assert_allclose(g, orig.grad(x))
+    assert mta.grad
+    assert_allclose(mta.hess(x), orig.hess(x))
+
+    assert_allclose(mta.constr.fun(x), orig.constr.fun(x))
+    assert_allclose(mta.constr.jac(x), orig.constr.jac(x))
+    assert_allclose(mta.constr.hess(x, [2, 1]), orig.constr.hess(x, [2, 1]))
 
 
 class HyperbolicIneq:
