@@ -106,7 +106,13 @@ class TestHankel:
 
 @make_xp_test_case(circulant)
 class TestCirculant:
-    @pytest.mark.parametrize("dtype", ["float32", "float64", "complex64", "complex128"])
+    @pytest.mark.parametrize("dtype", [
+        "float32", "float64",
+        pytest.param("complex64", marks=pytest.mark.skip_xp_backends(
+            "dask.array", reason="dask/dask#11883")),
+        pytest.param("complex128", marks=pytest.mark.skip_xp_backends(
+            "dask.array", reason="dask/dask#11883")),
+    ])
     def test_basic(self, xp, dtype):
         dtype = getattr(xp, dtype)
         c = xp.asarray([1, 2, 3], dtype=dtype)
@@ -115,6 +121,15 @@ class TestCirculant:
         expected = xp.asarray([[1, 3, 2], [2, 1, 3], [3, 2, 1]], dtype=dtype)
         if xp.isdtype(dtype, "complex floating"):
             expected = expected * (1 + 1j)
+        xp_assert_equal(circulant(c), expected)
+
+    def test_scalar(self, xp):
+        xp_assert_equal(circulant(xp.asarray(10)), xp.asarray([[10]]))
+
+    @pytest.mark.parametrize("shape", [(0,), (2, 0), (2, 3, 0), (2, 0, 3)])
+    def test_empty(self, xp, shape):
+        c = xp.empty(shape, dtype=xp.int32)
+        expected = xp.empty(shape + (shape[-1],), dtype=c.dtype)
         xp_assert_equal(circulant(c), expected)
 
     def test_list(self):

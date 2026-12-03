@@ -111,7 +111,7 @@ def toeplitz(c, r=None):
     return _windows(vals, m - 1, -1, m, n, xp)
 
 
-@xp_capabilities(skip_backends=[("dask.array", "reshape doesn't work")])
+@xp_capabilities()
 def circulant(c):
     """
     Construct a circulant matrix.
@@ -163,15 +163,10 @@ def circulant(c):
     """
     xp = array_namespace(c)
     c = xpx.atleast_nd(xp.asarray(c), ndim=1, xp=xp)
-    batch_shape, n = c.shape[:-1], c.shape[-1]
-    device = xp_device(c)
-    if n == 0:
-        return xp.empty(batch_shape + (n, n), dtype=c.dtype, device=device)
-
-    # Rows of length n + 1 in the repeated input start at successive elements of c.
-    c = xp.broadcast_to(c[..., xp.newaxis, :], batch_shape + (n + 1, n))
-    c = xp.reshape(c, batch_shape + (n, n + 1))
-    return xp.asarray(xp.flip(c, axis=-1)[..., :-1], copy=True)
+    n = c.shape[-1]
+    c = xp.flip(c, axis=-1)
+    vals = xp.concat((c, c[..., :max(0, n - 1)]), axis=-1)
+    return _windows(vals, n - 1, -1, n, n, xp)
 
 
 @xp_capabilities()
