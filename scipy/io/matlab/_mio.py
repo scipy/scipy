@@ -12,6 +12,7 @@ from ._miobase import _get_matfile_version, docfiller
 from ._mio4 import MatFile4Reader, MatFile4Writer
 from ._mio5 import MatFile5Reader, MatFile5Writer
 from scipy._lib.deprecation import _NoValue
+from scipy._lib._array_api import xp_capabilities
 
 __all__ = ['loadmat', 'savemat', 'whosmat']
 
@@ -79,6 +80,7 @@ def mat_reader_factory(file_name, appendmat=True, **kwargs):
         raise TypeError(f'Did not recognize version {mjv}')
 
 
+@xp_capabilities(out_of_scope=True)
 def loadmat(file_name, mdict=None, appendmat=True, *, spmatrix=_NoValue, **kwargs):
     """
     Load MATLAB file.
@@ -293,6 +295,7 @@ def loadmat(file_name, mdict=None, appendmat=True, *, spmatrix=_NoValue, **kwarg
     return mdict
 
 
+@xp_capabilities(out_of_scope=True)
 def savemat(file_name, mdict,
             appendmat=True,
             format='5',
@@ -364,6 +367,7 @@ def savemat(file_name, mdict,
 
 
 @docfiller
+@xp_capabilities(out_of_scope=True)
 def whosmat(file_name, appendmat=True, **kwargs):
     """
     List variables inside a MATLAB file.

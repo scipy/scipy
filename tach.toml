@@ -72,7 +72,7 @@ depends_on = ["scipy._lib", "scipy.sparse"]
 
 [[modules]]
 path = "scipy.io.wavfile"
-depends_on = []
+depends_on = ["scipy._lib"]
 
 [[modules]]
 path = "scipy.linalg"
@@ -230,7 +230,6 @@ exclude = [
     "pkg_resources",
     "pooch",
     "psutil",
-    "pyfftw",
     "_pytest",
     "pytest",
     "pytest_fail_slow",

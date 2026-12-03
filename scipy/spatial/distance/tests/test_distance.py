@@ -49,8 +49,7 @@ import scipy.spatial.distance
 from scipy.linalg import block_diag
 from scipy.spatial.distance import (
     squareform, pdist, cdist, num_obs_y, num_obs_dm, is_valid_dm, is_valid_y)
-from scipy.spatial.distance._distance import (
-    _validate_vector, _validate_weights, _METRICS_NAMES)
+from scipy.spatial.distance._distance import _validate_weights, _METRICS_NAMES
 
 from scipy.spatial.distance import (braycurtis, canberra, chebyshev, cityblock,
                                     correlation, cosine, dice, euclidean,
@@ -66,6 +65,7 @@ from scipy._lib._array_api import (
     array_namespace,
     make_xp_pytest_param,
     xp_device,
+    xp_result_type,
 )
 from scipy._lib._array_api_no_0d import xp_assert_close, xp_assert_equal
 
@@ -282,14 +282,16 @@ def _take(xp, a, index, axis):
 def xp_assert_ones_weight(fn, *arrays, rest = (), axis = 0, **kwargs):
     """Test invariance to weighting by ones."""
     xp = array_namespace(*arrays)
-    w = xp.ones(arrays[0].shape[axis], device=xp_device(arrays[0]))
+    dtype = xp_result_type(*arrays, force_floating=True, xp=xp)
+    w = xp.ones(arrays[0].shape[axis], dtype=dtype, device=xp_device(arrays[0]))
     xp_assert_close(fn(*arrays, *rest, w=w, **kwargs), fn(*arrays, *rest, **kwargs))
 
 
 def xp_assert_scaling_weight(fn, *arrays, rest = (), axis = 0, **kwargs):
     """Test invariance to weight scaling."""
     xp = array_namespace(*arrays)
-    w = xp.ones(arrays[0].shape[axis], device=xp_device(arrays[0]))
+    dtype = xp_result_type(*arrays, force_floating=True, xp=xp)
+    w = xp.ones(arrays[0].shape[axis], dtype=dtype, device=xp_device(arrays[0]))
     expected = fn(*arrays, *rest, w=w, **kwargs)
     for scale in (101.0, 0.101):
         xp_assert_close(fn(*arrays, *rest, w=w * scale, **kwargs), expected)
@@ -298,7 +300,8 @@ def xp_assert_scaling_weight(fn, *arrays, rest = (), axis = 0, **kwargs):
 def xp_assert_zero_weight(fn, *arrays, rest = (), axis = 0, seed = 0, **kwargs):
     """Test invariance to additional zero-weighted elements."""
     xp = array_namespace(*arrays)
-    w = xp.ones(arrays[0].shape[axis], device=xp_device(arrays[0]))
+    dtype = xp_result_type(*arrays, force_floating=True, xp=xp)
+    w = xp.ones(arrays[0].shape[axis], dtype=dtype, device=xp_device(arrays[0]))
     expected = fn(*arrays, *rest, **kwargs)
     rng = np.random.default_rng(seed)
     n = w.shape[0]
@@ -315,7 +318,8 @@ def xp_assert_zero_weight(fn, *arrays, rest = (), axis = 0, seed = 0, **kwargs):
 def xp_assert_duplication_weight(fn, *arrays, rest = (), axis = 0, **kwargs):
     """Test invariance to duplication of the input at half weight."""
     xp = array_namespace(*arrays)
-    w = xp.ones(arrays[0].shape[axis], device=xp_device(arrays[0]))
+    dtype = xp_result_type(*arrays, force_floating=True, xp=xp)
+    w = xp.ones(arrays[0].shape[axis], dtype=dtype, device=xp_device(arrays[0]))
     expected = fn(*arrays, *rest, w=w, **kwargs)
     doubled = [xp.concat([a, a], axis=axis) for a in arrays]
     xp_assert_close(fn(*doubled, *rest, w=xp.concat([w, w]) / 2.0, **kwargs), expected)
@@ -326,7 +330,8 @@ def xp_assert_split_weight(fn, *arrays, rest = (), axis = 0, seed = 0, **kwargs)
     xp = array_namespace(*arrays)
     device = xp_device(arrays[0])
     n = arrays[0].shape[axis]
-    w = xp.ones(n, device=device)
+    dtype = xp_result_type(*arrays, force_floating=True, xp=xp)
+    w = xp.ones(n, dtype=dtype, device=device)
     expected = fn(*arrays, *rest, w=w, **kwargs)
     rng = np.random.default_rng(seed)
     # Draw index from a geometric distribution to get longer tails
@@ -463,11 +468,9 @@ wcdist_no_const = _weight_checked(cdist, default_axis=1,
 wpdist = _weight_checked(pdist, default_axis=1, squeeze=False, n_args=1)
 wpdist_no_const = _weight_checked(pdist, default_axis=1, squeeze=False,
                                   const_test=False, n_args=1)
-wrogerstanimoto = _weight_checked(rogerstanimoto)
 wyule = _weight_checked(yule)
 wdice = _weight_checked(dice)
 wsokalsneath = _weight_checked(sokalsneath)
-wrussellrao = _weight_checked(russellrao)
 
 
 class TestCdist:
@@ -1465,38 +1468,76 @@ class TestDice:
         xp_assert_close(m2, 0.5, rtol=0, atol=1e-10)
 
 
+@make_xp_test_case(rogerstanimoto)
 class TestRogersTanimoto:
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 4),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 4 / 5),  # mtica example 2
+    ])
+    def test_rogerstanimoto(self, xp, x, y, expected, dtype):
+        dtype = getattr(xp, dtype)
+        x = xp.asarray(x, dtype=dtype)
+        y = xp.asarray(y, dtype=dtype)
+        dtype = xp_result_type(x, force_floating=True, xp=xp)
+        xp_assert_close(rogerstanimoto(x, y), xp.asarray(expected, dtype=dtype))
+
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 4),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 4 / 5),  # mtica example 2
+    ])
+    def test_rogerstanimoto_array_like(self, x, y, expected):
+        xp_assert_close(rogerstanimoto(x, y), np.asarray(expected))
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    def test_weight_invariance(self, xp, dtype):
+        rng = np.random.default_rng(42)
+        x = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        y = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        xp_assert_ones_weight(rogerstanimoto, x, y)
+        xp_assert_scaling_weight(rogerstanimoto, x, y)
+        xp_assert_zero_weight(rogerstanimoto, x, y)
+        xp_assert_duplication_weight(rogerstanimoto, x, y)
+        xp_assert_split_weight(rogerstanimoto, x, y)
+
+    def test_non_01_input(self, xp):
+        x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
+        xp_assert_close(rogerstanimoto(x, y), xp.asarray(1 / 2))
+
+    def test_nan_propagates(self, xp):
+        u, v = xp.asarray([xp.nan, 1.0, 0.0]), xp.asarray([1.0, 1.0, 0.0])
+        xp_assert_equal(rogerstanimoto(u, v), xp.asarray(xp.nan))
+        xp_assert_equal(rogerstanimoto(v, u), xp.asarray(xp.nan))
+        # Weights also propagate NaNs
+        u = xp.asarray([1.0, 1.0, 0.0])
+        w = xp.asarray([xp.nan, 1.0, 1.0])
+        xp_assert_equal(rogerstanimoto(u, u, w=w), xp.asarray(xp.nan))
+
+    def test_complex_raises(self, xp):
+        x = xp.asarray([1, 0, 1], dtype=xp.complex128)
+        y = xp.asarray([1, 1, 0])
+        with pytest.raises(TypeError, match="must be real"):
+            rogerstanimoto(x, y)
+        with pytest.raises(TypeError, match="must be real"):
+            rogerstanimoto(y, x)
+        with pytest.raises(TypeError, match="must be real"):
+            rogerstanimoto(y, y, w=x)
+
     def test_pdist_rogerstanimoto_mtica1(self):
-        m = wrogerstanimoto(np.array([1, 0, 1, 1, 0]),
+        m = rogerstanimoto(np.array([1, 0, 1, 1, 0]),
                             np.array([1, 1, 0, 1, 1]))
-        m2 = wrogerstanimoto(np.array([1, 0, 1, 1, 0], dtype=bool),
+        m2 = rogerstanimoto(np.array([1, 0, 1, 1, 0], dtype=bool),
                              np.array([1, 1, 0, 1, 1], dtype=bool))
         xp_assert_close(m, 3 / 4, rtol=0, atol=1e-10)
         xp_assert_close(m2, 3 / 4, rtol=0, atol=1e-10)
 
     def test_pdist_rogerstanimoto_mtica2(self):
-        m = wrogerstanimoto(np.array([1, 0, 1]),
+        m = rogerstanimoto(np.array([1, 0, 1]),
                             np.array([1, 1, 0]))
-        m2 = wrogerstanimoto(np.array([1, 0, 1], dtype=bool),
+        m2 = rogerstanimoto(np.array([1, 0, 1], dtype=bool),
                              np.array([1, 1, 0], dtype=bool))
         xp_assert_close(m, 4 / 5, rtol=0, atol=1e-10)
         xp_assert_close(m2, 4 / 5, rtol=0, atol=1e-10)
-
-    def test_pdist_russellrao_mtica1(self):
-        m = wrussellrao(np.array([1, 0, 1, 1, 0]),
-                        np.array([1, 1, 0, 1, 1]))
-        m2 = wrussellrao(np.array([1, 0, 1, 1, 0], dtype=bool),
-                         np.array([1, 1, 0, 1, 1], dtype=bool))
-        xp_assert_close(m, 3 / 5, rtol=0, atol=1e-10)
-        xp_assert_close(m2, 3 / 5, rtol=0, atol=1e-10)
-
-    def test_pdist_russellrao_mtica2(self):
-        m = wrussellrao(np.array([1, 0, 1]),
-                        np.array([1, 1, 0]))
-        m2 = wrussellrao(np.array([1, 0, 1], dtype=bool),
-                         np.array([1, 1, 0], dtype=bool))
-        xp_assert_close(m, 2 / 3, rtol=0, atol=1e-10)
-        xp_assert_close(m2, 2 / 3, rtol=0, atol=1e-10)
 
 
 @make_xp_test_case(euclidean)
@@ -2126,29 +2167,123 @@ class TestIsValidY:
                     is_valid_y(xp.asarray(rng.random(i)), throw=True)
 
 
+@make_xp_test_case(russellrao)
 class TestRussellrao:
-    def test_pdist_russellrao_mtica1(self):
-        m = wrussellrao(np.array([1, 0, 1, 1, 0]),
-                        np.array([1, 1, 0, 1, 1]))
-        m2 = wrussellrao(np.array([1, 0, 1, 1, 0], dtype=bool),
-                         np.array([1, 1, 0, 1, 1], dtype=bool))
-        xp_assert_close(m, 3 / 5, rtol=0, atol=1e-10)
-        xp_assert_close(m2, 3 / 5, rtol=0, atol=1e-10)
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 5),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 2 / 3),  # mtica example 2
+    ])
+    def test_russellrao(self, xp, x, y, expected, dtype):
+        dtype = getattr(xp, dtype)
+        x = xp.asarray(x, dtype=dtype)
+        y = xp.asarray(y, dtype=dtype)
+        dtype = xp_result_type(x, force_floating=True, xp=xp)
+        xp_assert_close(russellrao(x, y), xp.asarray(expected, dtype=dtype))
 
-    def test_pdist_russellrao_mtica2(self):
-        m = wrussellrao(np.array([1, 0, 1]),
-                        np.array([1, 1, 0]))
-        m2 = wrussellrao(np.array([1, 0, 1], dtype=bool),
-                         np.array([1, 1, 0], dtype=bool))
-        xp_assert_close(m, 2 / 3, rtol=0, atol=1e-10)
-        xp_assert_close(m2, 2 / 3, rtol=0, atol=1e-10)
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 5),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 2 / 3),  # mtica example 2
+    ])
+    def test_russellrao_array_like(self, x, y, expected):
+        xp_assert_close(russellrao(x, y), np.asarray(expected))
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    def test_weight_invariance(self, xp, dtype):
+        rng = np.random.default_rng(42)
+        x = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        y = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        xp_assert_ones_weight(russellrao, x, y)
+        xp_assert_scaling_weight(russellrao, x, y)
+        xp_assert_zero_weight(russellrao, x, y)
+        xp_assert_duplication_weight(russellrao, x, y)
+        xp_assert_split_weight(russellrao, x, y)
+
+    def test_non_01_input(self, xp):
+        x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
+        xp_assert_close(russellrao(x, y), xp.asarray(1 / 3))
+
+    def test_nan_propagates(self, xp):
+        u, v = xp.asarray([xp.nan, 1.0, 0.0]), xp.asarray([1.0, 1.0, 0.0])
+        xp_assert_equal(russellrao(u, v), xp.asarray(xp.nan))
+        xp_assert_equal(russellrao(v, u), xp.asarray(xp.nan))
+        # Weights also propagate NaNs
+        u = xp.asarray([1.0, 1.0, 0.0])
+        w = xp.asarray([xp.nan, 1.0, 1.0])
+        xp_assert_equal(russellrao(u, u, w=w), xp.asarray(xp.nan))
+
+    def test_complex_raises(self, xp):
+        x = xp.asarray([1, 0, 1], dtype=xp.complex128)
+        y = xp.asarray([1, 1, 0])
+        with pytest.raises(TypeError, match="must be real"):
+            russellrao(x, y)
+        with pytest.raises(TypeError, match="must be real"):
+            russellrao(y, x)
+        with pytest.raises(TypeError, match="must be real"):
+            russellrao(y, y, w=x)
 
 
+@make_xp_test_case(sokalsneath)
 class TestSokalsneath:
-    def test_sokalsneath_all_false(self):
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 4),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 4 / 5),  # mtica example 2
+    ])
+    def test_sokalsneath(self, xp, x, y, expected, dtype):
+        dtype = getattr(xp, dtype)
+        x = xp.asarray(x, dtype=dtype)
+        y = xp.asarray(y, dtype=dtype)
+        dtype = xp_result_type(x, force_floating=True, xp=xp)
+        xp_assert_close(sokalsneath(x, y), xp.asarray(expected, dtype=dtype))
+
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 4),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 4 / 5),  # mtica example 2
+    ])
+    def test_sokalsneath_array_like(self, x, y, expected):
+        xp_assert_close(sokalsneath(x, y), np.asarray(expected))
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    def test_weight_invariance(self, xp, dtype):
+        rng = np.random.default_rng(42)
+        x = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        y = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        xp_assert_ones_weight(sokalsneath, x, y)
+        xp_assert_scaling_weight(sokalsneath, x, y)
+        xp_assert_zero_weight(sokalsneath, x, y)
+        xp_assert_duplication_weight(sokalsneath, x, y)
+        xp_assert_split_weight(sokalsneath, x, y)
+
+    @pytest.mark.skip_xp_backends(eager_only=True, reason="lazy arrays cannot raise")
+    def test_sokalsneath_all_false(self, xp):
         # Regression test for ticket #876
-        with pytest.raises(ValueError):
-            sokalsneath([False, False, False], [False, False, False])
+        x = xp.asarray([False, False, False])
+        with pytest.raises(ValueError, match="entirely false"):
+            sokalsneath(x, x)
+
+    def test_non_01_input(self, xp):
+        x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
+        xp_assert_close(sokalsneath(x, y), xp.asarray(1 / 2))
+
+    def test_nan_propagates(self, xp):
+        u, v = xp.asarray([xp.nan, 1.0, 0.0]), xp.asarray([1.0, 1.0, 0.0])
+        xp_assert_equal(sokalsneath(u, v), xp.asarray(xp.nan))
+        xp_assert_equal(sokalsneath(v, u), xp.asarray(xp.nan))
+        # Weights also propagate NaNs
+        u = xp.asarray([1.0, 1.0, 0.0])
+        w = xp.asarray([xp.nan, 1.0, 1.0])
+        xp_assert_equal(sokalsneath(u, u, w=w), xp.asarray(xp.nan))
+
+    def test_complex_raises(self, xp):
+        x = xp.asarray([1, 0, 1], dtype=xp.complex128)
+        y = xp.asarray([1, 1, 0])
+        with pytest.raises(TypeError, match="must be real"):
+            sokalsneath(x, y)
+        with pytest.raises(TypeError, match="must be real"):
+            sokalsneath(y, x)
+        with pytest.raises(TypeError, match="must be real"):
+            sokalsneath(y, y, w=x)
 
     def test_pdist_sokalsneath_mtica1(self):
         m = sokalsneath(np.array([1, 0, 1, 1, 0]),
@@ -2319,37 +2454,6 @@ def test_Xdist_non_negative_weights(metric):
 
 
 @pytest.mark.uses_xp_capabilities(False)
-def test_validate_vector(xp):
-    x = [1, 2, 3]  # Check list inputs are converted to arrays
-    y = _validate_vector(x)
-    xp_assert_equal(y, np.asarray(x), xp=array_namespace(np.empty(0)))
-
-    x = xp.asarray([1, 2, 3])
-    y = _validate_vector(x)
-    xp_assert_equal(y, x)
-
-    y = _validate_vector(x, dtype=xp.float64)
-    xp_assert_equal(y, xp.asarray([1, 2, 3], dtype=xp.float64))
-    assert y.dtype == xp.float64
-
-    x = xp.asarray([1])
-    y = _validate_vector(x)
-    assert y.ndim == 1
-    xp_assert_equal(y, x)
-
-    x = 1
-    with pytest.raises(ValueError, match="Input vector should be 1-D"):
-        _validate_vector(x)
-
-    x = xp.reshape(xp.arange(5), (1, -1, 1))
-    with pytest.raises(ValueError, match="Input vector should be 1-D"):
-        _validate_vector(x)
-
-    x = [[1, 2], [3, 4]]
-    with pytest.raises(ValueError, match="Input vector should be 1-D"):
-        _validate_vector(x)
-
-@pytest.mark.uses_xp_capabilities(False)
 def test_validate_weights(xp):
     w = xp.asarray([1.0, -1.0, 2.0])
     if is_lazy_array(w):  # Lazy backends return NaN for a negative weight
@@ -2513,7 +2617,7 @@ def test_gh_23109():
 
 @make_xp_test_case(jaccard)
 class TestJaccard:
-    @pytest.mark.parametrize("dtype", ["int64", "bool"])
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
     @pytest.mark.parametrize("x, y, expected", [
         ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 5),  # mtica example 1
         ([1, 0, 1], [1, 1, 0], 2 / 3),  # mtica example 2
@@ -2522,7 +2626,8 @@ class TestJaccard:
         dtype = getattr(xp, dtype)
         x = xp.asarray(x, dtype=dtype)
         y = xp.asarray(y, dtype=dtype)
-        xp_assert_close(jaccard(x, y), xp.asarray(expected))
+        dtype = xp_result_type(x, force_floating=True, xp=xp)
+        xp_assert_close(jaccard(x, y), xp.asarray(expected, dtype=dtype))
 
     @pytest.mark.parametrize("x, y, expected", [
         ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 5),  # mtica example 1
@@ -2549,30 +2654,24 @@ class TestJaccard:
         xp_assert_close(jaccard(x, y, w=xp.asarray([1.0, 2.0, 3.0])),
                         xp.asarray([0.0, 1.0]))
 
-    @pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
-    @pytest.mark.parametrize("weights", [True, False])
-    def test_jaccard_nd(self, weights, u_shape, v_shape, w_shape):
-        # We need to test this separate from other metrics because jaccard casts its
-        # inputs to bool, which turns the random floats of test_distance_nd all True
-        rng = np.random.default_rng(6738657865438)
-        ref_func = _apply_over_batch(('u', 1), ('v', 1), ('w', 1))(jaccard)
-        u = rng.integers(2, size=u_shape)
-        v = rng.integers(2, size=v_shape)
-        w = rng.random(w_shape) if weights else None
-        # Broadcast arguments for the reference function
-        if weights:
-            _u, _v, _w = np.broadcast_arrays(u, v, w)
-        else:
-            (_u, _v), _w = np.broadcast_arrays(u, v), None
-        xp_assert_close(jaccard(u, v, w=w), ref_func(_u, _v, w=_w))
-        # check error is raised for non-broadcastable inputs
-        if weights:
-            w = rng.random((7, 7, 7))
-        else:
-            v = rng.integers(5, size=(7, 7, 7))
-        with pytest.raises(ValueError,
-                           match="Array shapes are incompatible for broadcasting."):
-            jaccard(u, v, w=w)
+    def test_nan_propagates(self, xp):
+        u, v = xp.asarray([xp.nan, 1.0, 0.0]), xp.asarray([1.0, 1.0, 0.0])
+        xp_assert_equal(jaccard(u, v), xp.asarray(xp.nan))
+        xp_assert_equal(jaccard(v, u), xp.asarray(xp.nan))
+        # Weights also propagate NaNs
+        u = xp.asarray([1.0, 1.0, 0.0])
+        w = xp.asarray([xp.nan, 1.0, 1.0])
+        xp_assert_equal(jaccard(u, u, w=w), xp.asarray(xp.nan))
+
+    def test_complex_raises(self, xp):
+        x = xp.asarray([1, 0, 1], dtype=xp.complex128)
+        y = xp.asarray([1, 1, 0])
+        with pytest.raises(TypeError, match="must be real"):
+            jaccard(x, y)
+        with pytest.raises(TypeError, match="must be real"):
+            jaccard(y, x)
+        with pytest.raises(TypeError, match="must be real"):
+            jaccard(y, y, w=x)
 
     def test_non_01_input(self, xp):
         eps = np.finfo(float).eps
@@ -2779,7 +2878,7 @@ class TestChebyshev:
         make_xp_pytest_param(cosine, None),
         make_xp_pytest_param(hamming, None),
         make_xp_pytest_param(cityblock, None),
-        # jaccard requires bool and is tested in TestJaccard.test_jaccard_nd
+        # boolean similarities are tested in test_bool_distance_nd
         # mahalanobis uses a VI matrix instead of a w vector. Tested in TestMahalanobis
         make_xp_pytest_param(chebyshev, None),
         make_xp_pytest_param(canberra, None),
@@ -2787,9 +2886,6 @@ class TestChebyshev:
         make_xp_pytest_param(braycurtis, None),
         (yule, None),
         (dice, None),
-        (rogerstanimoto, None),
-        (russellrao, None),
-        (sokalsneath, None),
     ],
 )
 @pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
@@ -2820,6 +2916,39 @@ def test_distance_nd(func, p, weights, u_shape, v_shape, w_shape):
     else:
         v = rng.random(5)
 
-    with pytest.raises(ValueError,
-                       match="Array shapes are incompatible for broadcasting."):
+    with pytest.raises(ValueError, match="incompatible for broadcasting"):
+        func(u, v, w=w)
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(jaccard),
+    make_xp_pytest_param(rogerstanimoto),
+    make_xp_pytest_param(russellrao),
+    make_xp_pytest_param(sokalsneath),
+])
+@pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
+@pytest.mark.parametrize("weights", [True, False])
+def test_bool_distance_nd(func, weights, u_shape, v_shape, w_shape, xp):
+    # Boolean metrics cast their inputs to bool, which turns the random floats of
+    # test_distance_nd all True. We test them with random 0/1 inputs instead.
+    rng = np.random.default_rng(6738657865438)
+    ref_func = _apply_over_batch(('u', 1), ('v', 1), ('w', 1))(func)
+    u = rng.integers(2, size=u_shape)
+    v = rng.integers(2, size=v_shape)
+    w = rng.random(w_shape) if weights else None
+    # Broadcast arguments for the reference function
+    if weights:
+        _u, _v, _w = np.broadcast_arrays(u, v, w)
+    else:
+        (_u, _v), _w = np.broadcast_arrays(u, v), None
+    u, v = xp.asarray(u), xp.asarray(v)
+    w = xp.asarray(w) if weights else None
+    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
+    xp_assert_close(func(u, v, w=w), xp.asarray(ref_func(_u, _v, w=_w), dtype=dtype))
+    # check error is raised for non-broadcastable inputs
+    if weights:
+        w = xp.asarray(rng.random((7, 7, 7)))
+    else:
+        v = xp.asarray(rng.integers(5, size=(7, 7, 7)))
+    with pytest.raises(ValueError, match="incompatible for broadcasting"):
         func(u, v, w=w)

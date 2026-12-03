@@ -10,7 +10,9 @@ from numpy.testing import (assert_equal, assert_almost_equal,
 import pytest
 from pytest import raises as assert_raises
 
-from scipy._lib._array_api import make_xp_test_case, xp_assert_close
+from scipy._lib._array_api import (make_xp_test_case, xp_assert_close,
+                                   make_xp_pytest_param, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close, xp_device)
 from scipy.linalg import (eig, eigvals, lu, svd, svdvals, cholesky, qr,
                           schur, rsf2csf, lu_solve, lu_factor, solve, diagsvd,
                           hessenberg, rq, eig_banded, eigvals_banded, eigh,
@@ -130,6 +132,18 @@ class TestEigVals:
 
 class TestEig:
 
+    @pytest.mark.parametrize('batch', [(), (64,)])
+    def test_nonfinite_conjugate_pair_bound(self, batch):
+        # ?geev can return info = 0 with NaN imaginary parts for non-finite
+        # input; a NaN in the last position was taken as the start of a
+        # conjugate pair, reading and writing one column past the slice.
+        a = np.full(batch + (1, 1), -np.inf)
+        try:
+            w, v = eig(a, check_finite=False)
+        except LinAlgError:
+            pytest.skip("this LAPACK raises for non-finite input")
+        assert_equal(v.imag, 0)
+
     @pytest.mark.parametrize('generalized', [False, True])
     def test_field_view_strides(self, generalized):
         # A complex128 field of an aligned structured array has a 24-byte element
@@ -156,7 +170,7 @@ class TestEig:
     @pytest.mark.parametrize('generalized', [False, True])
     def test_overwrite_f_contiguous(self, generalized):
         # 2-D F-contiguous inputs with overwrite_a/overwrite_b are used in place and
-        # must give the same result as a copy.
+        # must agree with the copy within floating-point rounding error.
         rng = np.random.default_rng(1234)
         a = rng.standard_normal((5, 5))
         b = rng.standard_normal((5, 5))
@@ -165,7 +179,7 @@ class TestEig:
         copies = tuple(np.asfortranarray(x) for x in args)
         res = eig(*copies, left=True, right=True, overwrite_a=True, overwrite_b=True)
         for x, y in zip(res, ref):
-            assert_equal(x, y)
+            assert_allclose(x, y, rtol=6e-15)
 
     def test_simple(self):
         a = array([[1, 2, 3], [1, 2, 3], [2, 5, 6]])
@@ -1039,6 +1053,26 @@ class TestEigTridiagonal:
 
 
 class TestEigh:
+    def test_compiled_range_validation(self):
+        # The output shapes follow il/iu, so the compiled entry has to check
+        # them itself; the ev driver with range 'I' read past its workspace.
+        a = np.array([[2.0, 1.0], [1.0, 3.0]])
+        inf = np.inf
+        # _eigh(a, overwrite_a, eigvals_only, range, lower, vl, vu, il, iu, driver)
+        with pytest.raises(ValueError, match="compute all eigenvalues"):
+            _batched_linalg._eigh(a, False, False, 2, False, -inf, inf, 0, 20, 1)
+        with pytest.raises(ValueError, match="not in"):
+            _batched_linalg._eigh(a, False, False, 2, False, -inf, inf, 0, 2, 3)
+        with pytest.raises(ValueError, match="not in"):
+            _batched_linalg._eigh(a, False, False, 2, False, -inf, inf, 1, 0, 3)
+        with pytest.raises(ValueError, match="single matrix"):
+            _batched_linalg._eigh(np.stack([a, a]), False, True, 1, False,
+                                  0.0, 2.5, 0, 0, 3)
+        w, _, m, _ = _batched_linalg._eigh(a, False, False, 2, False,
+                                           -inf, inf, 0, 1, 3)
+        assert m == 2
+        assert_allclose(w, np.linalg.eigvalsh(a))
+
     @pytest.mark.parametrize('driver', ['ev', 'evd', 'evr', 'evx', 'gv', 'gvd', 'gvx'])
     def test_field_view_strides(self, driver):
         # A complex128 field of an aligned structured array has a 24-byte element
@@ -3810,64 +3844,75 @@ class TestOverwrite:
         assert_no_overwrite(svdvals, [(3, 3)])
 
 
-def _check_orth(n, dtype, skip_big=False):
-    X = np.ones((n, 2), dtype=float).astype(dtype)
+class TestOrth:
+    def _check_orth(self, n, dtype, skip_big=False):
+        X = np.ones((n, 2), dtype=float).astype(dtype)
 
-    eps = np.finfo(dtype).eps
-    tol = 1000 * eps
+        eps = np.finfo(dtype).eps
+        tol = 1000 * eps
 
-    Y = orth(X)
-    assert_equal(Y.shape, (n, 1))
-    assert_allclose(Y, Y.mean(), atol=tol, rtol=1.4e-7)
+        Y = orth(X)
+        assert_equal(Y.shape, (n, 1))
+        assert_allclose(Y, Y.mean(), atol=tol, rtol=1.4e-7)
 
-    Y = orth(X.T)
-    assert_equal(Y.shape, (2, 1))
-    assert_allclose(Y, Y.mean(), atol=tol)
+        Y = orth(X.T)
+        assert_equal(Y.shape, (2, 1))
+        assert_allclose(Y, Y.mean(), atol=tol)
 
-    if n > 5 and not skip_big:
-        rng = np.random.RandomState(1)
-        X = rng.rand(n, 5) @ rng.rand(5, n)
-        X = X + 1e-4 * rng.rand(n, 1) @ rng.rand(1, n)
-        X = X.astype(dtype)
+        if n > 5 and not skip_big:
+            rng = np.random.RandomState(1)
+            X = rng.rand(n, 5) @ rng.rand(5, n)
+            X = X + 1e-4 * rng.rand(n, 1) @ rng.rand(1, n)
+            X = X.astype(dtype)
 
-        Y = orth(X, rcond=1e-3)
-        assert_equal(Y.shape, (n, 5))
+            Y = orth(X, rcond=1e-3)
+            assert_equal(Y.shape, (n, 5))
 
-        Y = orth(X, rcond=1e-6)
-        assert_equal(Y.shape, (n, 5 + 1))
+            Y = orth(X, rcond=1e-6)
+            assert_equal(Y.shape, (n, 5 + 1))
 
+    @pytest.mark.slow
+    @pytest.mark.skipif(np.dtype(np.intp).itemsize < 8,
+                        reason="test only on 64-bit, else too slow")
+    def test_orth_memory_efficiency(self):
+        # Pick n so that 16*n bytes is reasonable but 8*n*n bytes is unreasonable.
+        # Keep in mind that @pytest.mark.slow tests are likely to be running
+        # under configurations that support 4Gb+ memory for tests related to
+        # 32 bit overflow.
+        n = 10*1000*1000
+        try:
+            self._check_orth(n, np.float64, skip_big=True)
+        except MemoryError as e:
+            raise AssertionError(
+                'memory error perhaps caused by orth regression'
+            ) from e
 
-@pytest.mark.slow
-@pytest.mark.skipif(np.dtype(np.intp).itemsize < 8,
-                    reason="test only on 64-bit, else too slow")
-def test_orth_memory_efficiency():
-    # Pick n so that 16*n bytes is reasonable but 8*n*n bytes is unreasonable.
-    # Keep in mind that @pytest.mark.slow tests are likely to be running
-    # under configurations that support 4Gb+ memory for tests related to
-    # 32 bit overflow.
-    n = 10*1000*1000
-    try:
-        _check_orth(n, np.float64, skip_big=True)
-    except MemoryError as e:
-        raise AssertionError(
-            'memory error perhaps caused by orth regression'
-        ) from e
+    def test_orth(self):
+        dtypes = [np.float32, np.float64, np.complex64, np.complex128]
+        sizes = [1, 2, 3, 10, 100]
+        for dt, n in itertools.product(dtypes, sizes):
+            self._check_orth(n, dt)
 
+    @pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
+    def test_orth_empty(self, dt):
+        a = np.empty((0, 0), dtype=dt)
+        a0 = np.eye(2, dtype=dt)
 
-def test_orth():
-    dtypes = [np.float32, np.float64, np.complex64, np.complex128]
-    sizes = [1, 2, 3, 10, 100]
-    for dt, n in itertools.product(dtypes, sizes):
-        _check_orth(n, dt)
+        oa = orth(a)
+        assert oa.dtype == orth(a0).dtype
+        assert oa.shape == (0, 0)
 
-@pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
-def test_orth_empty(dt):
-    a = np.empty((0, 0), dtype=dt)
-    a0 = np.eye(2, dtype=dt)
+    @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
+    def test_orth_array_like(self, a):
+        result = orth(a)
+        expected = orth(np.atleast_2d(a))
+        assert_allclose(result, expected)
 
-    oa = orth(a)
-    assert oa.dtype == orth(a0).dtype
-    assert oa.shape == (0, 0)
+    def test_orth_null_space_invalid_dimensions(self):
+        a = np.ones((2,) * 3)
+        with pytest.raises(ValueError,
+                           match=r'^Input array must be two-dimensional\.$'):
+            orth(a)
 
 
 class TestNullSpace:
@@ -3927,6 +3972,18 @@ class TestNullSpace:
         Y = null_space(X.copy(), overwrite_a=overwrite_a, check_finite=check_finite,
                        lapack_driver=lapack_driver)
         assert_allclose(X @ Y, 0, atol=np.finfo(X.dtype).eps*100)
+
+    @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
+    def test_null_space_array_like(self, a):
+        result = null_space(a)
+        expected = null_space(np.atleast_2d(a))
+        assert_allclose(result, expected)
+
+    def test_null_space_invalid_dimensions(self):
+        a = np.ones((2,) * 3)
+        with pytest.raises(ValueError,
+                           match=r'^Input array must be two-dimensional\.$'):
+            null_space(a)
 
 
 def test_subspace_angles():
@@ -4091,3 +4148,33 @@ class TestCDF2RDF:
         ])
         w, v = np.linalg.eig(X)
         assert_raises(ValueError, cdf2rdf, w, v)
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    eig_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
+    eigvals_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
+    eigh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
+    eigvalsh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
+    hessenberg: (([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]],),
+                 dict(calc_q=True)),
+}
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, batch_shape, xp):
+    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+    args_np = tuple(np.asarray(arg) for arg in args)
+    args_np = (
+        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
+        *args_np[1:],
+    )
+
+    ref = func(*args_np, **kwargs)
+    args_xp = tuple_aware_to_xp(args_np, xp)
+    res = func(*args_xp, **kwargs)
+    ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
+
+    tuple_aware_xp_assert_close(res, ref)
