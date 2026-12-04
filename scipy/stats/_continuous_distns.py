@@ -8140,7 +8140,7 @@ class t_gen(rv_continuous):
     References
     ----------
     .. [1] "Student's t-distribution", Wikipedia,
-           https://en.wikipedia.org/wiki/Student%27s_t-distribution#Probability_density_function
+           https://en.wikipedia.org/wiki/Student's_t-distribution#Probability_density_function
 
     %(example)s
 
