@@ -69,8 +69,7 @@ def norm(x, ord=None, axis=None):
     =====  ============================
 
     ``ord=0`` is only supported for vector norms, i.e. when `axis` is an
-    integer or `x` is 1-D. It counts the nonzero entries, so strictly
-    speaking it is not a norm.
+    integer or `x` is 1-D.
 
     The Frobenius norm is given by [1]_:
 
