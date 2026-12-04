@@ -8772,8 +8772,8 @@ class powerlaw_gen(rv_continuous):
 
     `powerlaw` is a special case of `beta` with ``b=1``.
 
-    For the density in [1]_ with bounds :math:`L` and :math:`U` and
-    power :math:`p`, use ``a=p``, ``loc=L``, and ``scale=U-L``.
+    With the bounds :math:`a, b` and power :math:`p` in [1]_, use
+    ``powerlaw(p, loc=a, scale=b-a)``.
 
     References
     ----------
@@ -10309,6 +10309,7 @@ class truncexpon_gen(rv_continuous):
     ----------
     .. [1] N. L. Johnson, S. Kotz, and N. Balakrishnan. Continuous Univariate
            Distributions, Vol. 1, 2nd ed., Wiley, 1994, p. 554, Eq. (19.149).
+           https://djvu.online/jpg/G/I/p/GIpGFve5Mnr8K/574.webp
 
     %(example)s
 
@@ -10422,11 +10423,15 @@ class truncnorm_gen(rv_continuous):
     and scaled distribution is truncated.
 
     .. note::
-        Given truncation points ``a_trunc`` and ``b_trunc`` on the original
-        scale, use the standardized bounds :math:`\alpha` and
-        :math:`\beta` in [1]_ as SciPy's ``a`` and ``b``::
+        If ``a_trunc`` and ``b_trunc`` are the abscissae at which we wish
+        to truncate the distribution (as opposed to the number of standard
+        deviations from ``loc``), then we can calculate the distribution
+        parameters ``a`` and ``b`` as follows::
 
             a, b = (a_trunc - loc) / scale, (b_trunc - loc) / scale
+
+        These are the standardized bounds :math:`\alpha` and
+        :math:`\beta` in [1]_.
 
         This is a common point of confusion. For additional clarification,
         please see the example below.
