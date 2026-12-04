@@ -682,9 +682,7 @@ class _TestCommon:
         for dtype in self.checked_dtypes:
             check(dtype)
 
-    @pytest.mark.parametrize("op", [operator.eq, operator.ne, operator.lt,
-                                    operator.gt, operator.le, operator.ge])
-    def test_comparison_nan(self, op):
+    def test_comparison_nan(self):
         # gh-26991: a stored NaN compares like NumPy's NaN, including when
         # the result is computed by negating the opposite comparison.
         if self.datsp.format not in ['bsr', 'csc', 'csr']:
@@ -695,11 +693,16 @@ class _TestCommon:
         datsp2 = self.spcreator(dat2)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", SparseEfficiencyWarning)
-            for other, other_dense in [(datsp, dat), (datsp2, dat2)]:
-                assert_array_equal_dtype(op(datsp, other).toarray(),
-                                         op(dat, other_dense))
-            for val in [0.0, 2.0, -2.0]:
-                assert_array_equal_dtype(op(datsp, val).toarray(), op(dat, val))
+            for op in [operator.eq, operator.ne, operator.lt,
+                       operator.gt, operator.le, operator.ge]:
+                for other, other_dense in [(datsp, dat), (datsp2, dat2)]:
+                    assert_array_equal_dtype(op(datsp, other).toarray(),
+                                             op(dat, other_dense),
+                                             err_msg=f"op={op.__name__}")
+                for val in [0.0, 2.0, -2.0]:
+                    assert_array_equal_dtype(op(datsp, val).toarray(),
+                                             op(dat, val),
+                                             err_msg=f"op={op.__name__}")
 
     def test_empty(self):
         # create empty matrices
