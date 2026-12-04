@@ -8,6 +8,7 @@ from pytest import raises as assert_raises
 
 from scipy.fft import fft
 from scipy.signal import windows, get_window, resample
+from scipy.signal.windows import _windows
 from scipy.signal.windows._windows import _WIN_FUNC_DATA, _WIN_FUNCS
 from scipy._lib._array_api import (
     xp_assert_close, xp_assert_equal, array_namespace, is_torch, is_jax, is_cupy,
@@ -882,7 +883,11 @@ class TestGetWindow:
 
     @make_xp_test_case(windows.dpss)
     def test_dpss(self, xp):
-        win1 = windows.get_window(('dpss', 3), 64, fftbins=False, xp=xp)
+        # use _windows.get_window to avoid the get_window that was
+        # wrapped with lazy_xp_function. get_window does not
+        # support the lazy computation for 'dpss' since windows.dpss
+        # does not support it.
+        win1 = _windows.get_window(('dpss', 3), 64, fftbins=False, xp=xp)
         win2 = windows.dpss(64, 3, xp=xp)
         xp_assert_equal(win1, win2)
 
