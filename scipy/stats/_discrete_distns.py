@@ -925,7 +925,19 @@ class logser_gen(rv_discrete):
     where :math:`p` is the probability of a single success
     and :math:`1-p` is the probability of a single failure.
 
+    Fisher et al. [1]_ describe the distribution using expected species
+    counts. Dividing each count by the expected total number of species gives
+    the probabilities above. The paper's :math:`x` is SciPy's :math:`p`.
+
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] R. A. Fisher, A. S. Corbet, and C. B. Williams. The relation between
+           the number of species and the number of individuals in a random
+           sample of an animal population. Journal of Animal Ecology, 12(1),
+           42–58, 1943. Part 3, p. 55, Eq. (4).
+           https://www.math.mcgill.ca/~dstephens/556-2008/Papers/Fisher1943.pdf#page=15
 
     %(example)s
 
