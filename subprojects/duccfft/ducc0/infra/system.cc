@@ -60,10 +60,48 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #elif defined(__unix__)
 #include <unistd.h>
 #endif
+#ifdef __GLIBC__
+#include <malloc.h>
+#include <string.h>
+#include <unistd.h>
+#endif
 
 namespace DUCC0_NAMESPACE {
 
 namespace detail_system {
+
+#ifdef __GLIBC__
+bool preallocate_memory(double gbytes)
+  {
+  mallopt(M_MMAP_MAX, 0);  // never do mmap() for memory allocation
+  mallopt(M_TRIM_THRESHOLD, -1);  // never give memory back to OS
+  auto nbytes = size_t(1e9*gbytes);
+  void *blob = malloc(nbytes);
+  if (blob==nullptr) return false;
+  memset(blob, 42, nbytes);
+  // this is just to confuse the compiler sufficiently that it does not
+  // eliminate all the memory operations ...
+  double sum=0;
+  for (size_t iblock=0; iblock<nbytes; iblock+=4096)
+    sum +=((char *)blob)[iblock];
+  sleep(int(sum*1e-300));
+  free(blob);
+  return true;
+  }
+
+bool set_heap_trim_limit(double gbytes)
+  {
+  auto nbytes = size_t(1e9*gbytes);
+  mallopt(M_MMAP_THRESHOLD, nbytes);  // never do mmap() on smaller allocations
+  mallopt(M_TRIM_THRESHOLD, nbytes);
+  return true;
+  }
+#else
+bool preallocate_memory(double /*gbytes*/)
+  { return false; }
+bool set_heap_trim_limit(double /*gbytes*/)
+  { return false; }
+#endif
 
 const CacheInfo &cache_info()
   {

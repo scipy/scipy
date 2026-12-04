@@ -71,6 +71,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <typeindex>
 #include "ducc0/infra/cpp17_compat.h"
 #include "ducc0/infra/useful_macros.h"
+#include "ducc0/infra/misc_utils.h"
 #include "ducc0/math/cmplx.h"
 #include "ducc0/infra/error_handling.h"
 #include "ducc0/infra/aligned_array.h"
@@ -120,15 +121,6 @@ template <typename Tfs> class cfftp1: public cfftpass<Tfs>
 // Compile-time generated radix codelets and the SoA single-transform driver
 // ---------------------------------------------------------------------------
 
-/* static_for<N>(f) calls f(integral_constant<size_t,I>()) for I=0..N-1. The
-   lambdas must be inlined unconditionally: in large functions GCC left them
-   out of line, which forced the codelets' temporaries onto the stack and made
-   the scalar radix-7 pass 7x slower. */
-#if defined(__GNUC__)
-#define DUCC0_LAMBDA_INLINE __attribute__((always_inline))
-#else
-#define DUCC0_LAMBDA_INLINE
-#endif
 /* GCC 14.2 (manylinux_2_28 image, compiler of the official wheels) crashes
    on some static_for lambdas with -Wall -Wextra ("internal compiler error:
    in cxx_eval_indirect_ref"); for it, the code avoids them. */
@@ -137,14 +129,6 @@ template <typename Tfs> class cfftp1: public cfftpass<Tfs>
 #else
 #define DUCC0_GCC142_ICE 0
 #endif
-
-template<typename F, size_t... I> DUCC0_ALWAYS_INLINE void static_for_impl(F &f, index_sequence<I...>)
-  { (f(integral_constant<size_t,I>()), ...); }
-template<size_t N, typename F> DUCC0_ALWAYS_INLINE void static_for(F &&f)
-  { static_for_impl(f, make_index_sequence<N>()); }
-// f(j) for j<n: unrolled with compile-time j if N>0 (then N==n), else a loop
-template<size_t N, typename F> DUCC0_ALWAYS_INLINE void xfor(size_t n, F &&f)
-  { if constexpr (N>0) static_for<N>(f); else for (size_t j=0; j<n; ++j) f(j); }
 
 /* The virtual exec() of a pass class D (CRTP): calls D::exec_<fwd>() with the
    pointers cast to the data type that ti names, the scalar type or the SIMD
@@ -360,40 +344,6 @@ template<bool fwd, typename Tfs, typename C, size_t M>
     });
   }
 
-//FIXME: we should move this to simd.h at some point
-#if (defined(__GNUC__) && (__GNUC__>=12)) || defined(__clang__)
-template<auto F, typename Tfv, size_t... P> DUCC0_ALWAYS_INLINE Tfv shuf_impl
-  (const Tfv &a, const Tfv &b, index_sequence<P...>)
-  {
-  typedef typename Tfv::value_type G __attribute__((vector_size(sizeof(Tfv))));
-  return __builtin_bit_cast(Tfv, __builtin_shufflevector(__builtin_bit_cast(G, a),
-    __builtin_bit_cast(G, b), F(P)...));
-  }
-#endif
-/* Lane shuffles on SIMD types: lane P of the result is lane F(P) of the
-   concatenation of a and b. The index patterns are constexpr functions, not
-   lambdas, because clang does not accept constants of an enclosing lambda
-   inside a lambda used as template argument. */
-template<auto F, typename Tfv> DUCC0_ALWAYS_INLINE Tfv shuf(const Tfv &a, const Tfv &b)
-  {
-#if (defined(__GNUC__) && (__GNUC__>=12)) || defined(__clang__)
-  return shuf_impl<F>(a, b, make_index_sequence<Tfv::size()>());
-#else
-  constexpr size_t n = Tfv::size();
-  Tfv res;
-  for (size_t p=0; p<n; ++p) res[p] = (F(p)<n) ? a[F(p)] : b[F(p)-n];
-  return res;
-#endif
-  }
-constexpr size_t sh_even(size_t i) { return 2*i; }
-constexpr size_t sh_odd(size_t i) { return 2*i+1; }
-template<size_t n> constexpr size_t sh_zip_lo(size_t i) { return (i&1) ? n+i/2 : i/2; }
-template<size_t n> constexpr size_t sh_zip_hi(size_t i) { return (i&1) ? n+n/2+i/2 : n/2+i/2; }
-template<size_t n> constexpr size_t sh_rev(size_t i) { return n-1-i; }
-template<size_t b, size_t n> constexpr size_t sh_tr_lo(size_t p) { return (p&b) ? p-b+n : p; }
-template<size_t b, size_t n> constexpr size_t sh_tr_hi(size_t p) { return (p&b) ? p+n : p+b; }
-template<size_t J, size_t M, size_t R, size_t n> constexpr size_t sh_gather(size_t t)
-  { return ((J+R*t)/n==M) ? n+(J+R*t)%n : t; }
 // vlen consecutive complex numbers in memory <-> one SIMD complex number
 template<typename Tfv, typename Tfs> DUCC0_ALWAYS_INLINE Cmplx<Tfv> vload(const Cmplx<Tfs> *p)
   {
@@ -409,78 +359,13 @@ template<typename Tfv, typename Tfs> DUCC0_ALWAYS_INLINE void vstore(const Cmplx
   storeu(shuf<sh_zip_lo<vlen>>(x.r, x.i), q);
   storeu(shuf<sh_zip_hi<vlen>>(x.r, x.i), q+vlen);
   }
-/* the R x vl block of reals at p, transposed: x[j] lane t = p[j+R*t]; for
-   R==0 the runtime size n, through a buffer */
-template<size_t R, typename Tfv, typename Tfs, size_t L> DUCC0_ALWAYS_INLINE void vgather(const Tfs *p, array<Tfv,L> &x, size_t n=R)
-  {
-  constexpr size_t vl = Tfv::size();
-  if constexpr (R==0)
-    {
-    array<Tfs,L*vl> b;
-    for (size_t t=0; t<vl; ++t) for (size_t j=0; j<n; ++j) b[j*vl+t] = p[j+n*t];
-    for (size_t j=0; j<n; ++j) x[j] = loadu<Tfv>(&b[j*vl]);
-    return;
-    }
-  array<Tfv,R> v;
-  static_for<R>([&](auto m) DUCC0_LAMBDA_INLINE{ v[m] = loadu<Tfv>(p+m*vl); });
-  static_for<R>([&](auto j) DUCC0_LAMBDA_INLINE
-    {
-    constexpr size_t J = decltype(j)::value;
-    static_for<R>([&](auto m) DUCC0_LAMBDA_INLINE  // collect the lanes lying in v[m]
-      {
-      constexpr size_t M = decltype(m)::value;
-      x[j] = shuf<sh_gather<J,M,R,vl>>(M==0 ? v[0] : x[j], v[m]);
-      });
-    });
-  }
-// the inverse: p[j+R*t] = x[j] lane t
-template<size_t J, size_t M, size_t R, size_t n> constexpr size_t sh_scatter(size_t p)
-  { return ((M*n+p)%R==J) ? n+(M*n+p)/R : p; }
-template<size_t R, typename Tfv, typename Tfs, size_t L> DUCC0_ALWAYS_INLINE void vscatter(const array<Tfv,L> &x, Tfs *p, size_t n=R)
-  {
-  constexpr size_t vl = Tfv::size();
-  if constexpr (R==0)
-    {
-    array<Tfs,L*vl> b;
-    for (size_t j=0; j<n; ++j) storeu(x[j], &b[j*vl]);
-    for (size_t t=0; t<vl; ++t) for (size_t j=0; j<n; ++j) p[j+n*t] = b[j*vl+t];
-    return;
-    }
-  static_for<R>([&](auto m) DUCC0_LAMBDA_INLINE
-    {
-    constexpr size_t M = decltype(m)::value;
-    Tfv v = x[0];
-    static_for<R>([&](auto j) DUCC0_LAMBDA_INLINE  // collect the lanes going to memory vector m
-      { v = shuf<sh_scatter<decltype(j)::value,M,R,vl>>(v, x[j]); });
-    storeu(v, p+M*vl);
-    });
-  }
-// transpose a vlen x vlen block of numbers held in vlen SIMD values (real or complex)
-template<size_t vlen, typename Tfv> DUCC0_ALWAYS_INLINE void transpose(array<Tfv,vlen> &v)
-  {
-  static_for<countr_zero(vlen)>([&](auto sc) DUCC0_LAMBDA_INLINE
-    {
-    constexpr size_t b = size_t(1)<<decltype(sc)::value;
-    static_for<vlen>([&](auto ic) DUCC0_LAMBDA_INLINE
-      {
-      constexpr size_t i = decltype(ic)::value;
-      if constexpr ((i&b)==0)
-        {
-        auto a=v[i], c=v[i+b];
-        v[i]   = shuf<sh_tr_lo<b,vlen>>(a,c);
-        v[i+b] = shuf<sh_tr_hi<b,vlen>>(a,c);
-        }
-      });
-    });
-  }
 template<size_t vlen, typename Tfv> DUCC0_ALWAYS_INLINE void transpose(array<Cmplx<Tfv>,vlen> &v)
   {
   array<Tfv,vlen> re, im;
   static_for<vlen>([&](auto k) DUCC0_LAMBDA_INLINE{ re[k]=v[k].r; im[k]=v[k].i; });
-  transpose(re); transpose(im);
+  DUCC0_NAMESPACE::transpose(re); DUCC0_NAMESPACE::transpose(im);
   static_for<vlen>([&](auto k) DUCC0_LAMBDA_INLINE{ v[k]={re[k],im[k]}; });
   }
-
 
 /* Radix-R pass, with the DFT of length R generated at compile time, or, for
    R0==0, of an odd length R known at run time (primes 17..109 inside

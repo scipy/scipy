@@ -67,8 +67,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 namespace DUCC0_NAMESPACE {
 
-using namespace std;
-
 // replacements for std::type_identity and std::countr_zero (C++20)
 template<typename T> struct type_identity { using type = T; };
 template<typename T> using type_identity_t = typename type_identity<T>::type;
@@ -79,7 +77,7 @@ template<typename I> constexpr int countr_zero(I arg)
   return (arg==0) ? int(sizeof(I)*8) : res;
   }
 
-inline constexpr size_t dynamic_extent = numeric_limits<size_t>::max();
+inline constexpr size_t dynamic_extent = std::numeric_limits<size_t>::max();
 template<class T, size_t Extent=dynamic_extent> class span
   {
   public:
@@ -95,9 +93,9 @@ template<class T, size_t Extent=dynamic_extent> class span
   public:
     template<typename R> constexpr span(R&& r)
       : data_(r.data()), size_(r.size()) {}
-    template<typename U, size_t N> constexpr span(array<U,N> &arr) noexcept
+    template<typename U, size_t N> constexpr span(std::array<U,N> &arr) noexcept
       : data_(arr.data()), size_(arr.size()) {}
-    template<typename U, size_t N> constexpr span(const array<U,N> &arr) noexcept
+    template<typename U, size_t N> constexpr span(const std::array<U,N> &arr) noexcept
       : data_(arr.data()), size_(arr.size()) {}
     constexpr iterator begin() const noexcept { return data_; }
     constexpr iterator end() const noexcept
@@ -123,9 +121,9 @@ class latch
   {
   private:
     std::atomic<size_t> num_left_;
-    mutex mut_;
-    condition_variable completed_;
-    using lock_t = unique_lock<mutex>;
+    std::mutex mut_;
+    std::condition_variable completed_;
+    using lock_t = std::unique_lock<std::mutex>;
 
   public:
     explicit latch(size_t n): num_left_(n) {}

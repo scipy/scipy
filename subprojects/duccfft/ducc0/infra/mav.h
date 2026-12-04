@@ -65,6 +65,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <iterator>
 #include <limits>
 #include <tuple>
+#include <type_traits>
 #include "ducc0/infra/cpp17_compat.h"
 #include "ducc0/infra/useful_macros.h"
 #include "ducc0/infra/type_concepts.h"
@@ -943,6 +944,8 @@ template<typename Ttuple, typename Func>
     }
   }
 
+struct NoReduction { void reduceWith(NoReduction) {} };
+
 template<typename ReduceType, typename Ttuple, typename Func>
   DUCC0_NOINLINE ReduceType applyReduceHelper_block(size_t idim,
     const vector<size_t> &shp, const vector<vector<ptrdiff_t>> &str,
@@ -1038,10 +1041,11 @@ template<typename ReduceType, typename Func, typename Ttuple>
         local_rt.reduceWith(applyReduceHelper<ReduceType>(idim, locshp, str,
           block0, block1, locptrs, func, last_contiguous));
         });
-      {
-      LockGuard lock(mut);
-      rt.reduceWith(local_rt);
-      }
+      if constexpr (!is_same_v<ReduceType, NoReduction>)  // when not reducing, we don't need this
+        {
+        LockGuard lock(mut);
+        rt.reduceWith(local_rt);
+        }
       });
     }
   return rt;
@@ -1065,7 +1069,6 @@ template<typename ReduceType, typename Func, typename... Targs>
     last_contiguous);
   }
 
-struct NoReduction { void reduceWith(NoReduction) {} };
 template<typename Func, typename... Targs>
   void mav_apply(Func &&func, size_t nthreads, const Targs &... args)
   {
@@ -1200,7 +1203,7 @@ using detail_mav::PAGE_IN;
 using detail_mav::page_in_memory;
 using detail_mav::fmav_info;
 using detail_mav::mav_info;
-//using detail_mav::dynamic_rank;
+using detail_mav::dynamic_rank;
 using detail_mav::slice;
 using detail_mav::MAXIDX;
 using detail_mav::cfmav;

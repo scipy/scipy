@@ -505,7 +505,7 @@ template <DUCC0_SIMDLIKE Tsimd, typename Titer> DUCC0_NOINLINE void copy_input(c
         {
         array<Tsimd,vlen> v;
         for (size_t j1=0; j1<vlen; ++j1) v[j1] = loadu<Tsimd>(ptr+it.iofs(j0*vlen+j1,i));
-        transpose(v);
+        DUCC0_NAMESPACE::transpose(v);
         for (size_t k=0; k<vlen; ++k) dst[j0*vstr+i+k] = v[k];
         }
   for (; i<len; ++i)
@@ -579,7 +579,7 @@ template<DUCC0_SIMDLIKE Tsimd, typename Titer> DUCC0_NOINLINE void copy_output(c
         {
         array<Tsimd,vlen> v;
         for (size_t k=0; k<vlen; ++k) v[k] = src[j0*vstr+i+k];
-        transpose(v);
+        DUCC0_NAMESPACE::transpose(v);
         for (size_t j1=0; j1<vlen; ++j1) storeu(v[j1], ptr+it.oofs(j0*vlen+j1,i));
         }
   for (; i<len; ++i)

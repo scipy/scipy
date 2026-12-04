@@ -60,6 +60,9 @@ namespace DUCC0_NAMESPACE {
 
 namespace detail_system {
 
+bool preallocate_memory(double gbytes);
+bool set_heap_trim_limit(double gbytes);
+
 /** Data cache sizes in bytes as seen by one core, read once from the OS
     (Linux: sysfs, else sysconf; macOS: sysctl; elsewhere, and for values the
     OS does not report, those of a Zen 4 core: 32 KB, 1 MB, 16 MB).
@@ -74,6 +77,8 @@ const CacheInfo &cache_info();
 
 } // end of namespace detail_system
 
+using detail_system::preallocate_memory;
+using detail_system::set_heap_trim_limit;
 using detail_system::CacheInfo;
 using detail_system::cache_info;
 
