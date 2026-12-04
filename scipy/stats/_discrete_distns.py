@@ -518,12 +518,22 @@ class geom_gen(rv_discrete):
     where :math:`p` is the probability of a single success
     and :math:`1-p` is the probability of a single failure.
 
+    As in [1]_, :math:`k` counts trials up to and including the first
+    success. At :math:`p = 1`, the first trial succeeds with certainty,
+    so all probability mass is at :math:`k = 1`.
+
     Note that when drawing random samples, the probability of observations that exceed
     ``np.iinfo(np.int64).max`` increases rapidly as $p$ decreases below $10^{-17}$. For
     $p < 10^{-20}$, almost all observations would exceed the maximum ``int64``; however,
     the output dtype is always ``int64``, so these values are clipped to the maximum.
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] S. H. Chan. Introduction to Probability for Data Science.
+           Michigan Publishing, 2021. Section 3.5.3, Definition 3.10.
+           https://probability4datascience.com/eBook/ch03-5.html#s3
 
     %(example)s
     """
