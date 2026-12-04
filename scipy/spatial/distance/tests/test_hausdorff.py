@@ -1,13 +1,16 @@
+import copy
+
 import numpy as np
-from numpy.testing import (assert_allclose,
-                           assert_array_equal,
-                           assert_equal)
+from numpy.testing import assert_allclose, assert_equal
 import pytest
 from scipy.spatial.distance import directed_hausdorff
 from scipy.spatial import distance
 from scipy._lib._util import check_random_state
+from scipy._lib._array_api import make_xp_test_case
+from scipy._lib._array_api_no_0d import xp_assert_close, xp_assert_equal
 
 
+@make_xp_test_case(directed_hausdorff)
 class TestHausdorff:
     # Test various properties of the directed Hausdorff code.
 
@@ -30,67 +33,81 @@ class TestHausdorff:
         self.path_1_4d = np.insert(self.path_1, 3, 5, axis=1)
         self.path_2_4d = np.insert(self.path_2, 3, 27, axis=1)
 
-    def test_symmetry(self):
+    def test_symmetry(self, xp):
         # Ensure that the directed (asymmetric) Hausdorff distance is
         # actually asymmetric
-
-        forward = directed_hausdorff(self.path_1, self.path_2)[0]
-        reverse = directed_hausdorff(self.path_2, self.path_1)[0]
+        path_1, path_2 = xp.asarray(self.path_1), xp.asarray(self.path_2)
+        forward = directed_hausdorff(path_1, path_2)[0]
+        reverse = directed_hausdorff(path_2, path_1)[0]
         assert forward != reverse
 
-    def test_brute_force_comparison_forward(self):
+    def test_brute_force_comparison_forward(self, xp):
         # Ensure that the algorithm for directed_hausdorff gives the
         # same result as the simple / brute force approach in the
         # forward direction.
-        actual = directed_hausdorff(self.path_1, self.path_2)[0]
+        actual = directed_hausdorff(xp.asarray(self.path_1),
+                                    xp.asarray(self.path_2))[0]
         # brute force over rows:
         expected = max(np.amin(distance.cdist(self.path_1, self.path_2),
                                axis=1))
-        assert_allclose(actual, expected)
+        xp_assert_close(actual, xp.asarray(expected))
 
-    def test_brute_force_comparison_reverse(self):
+    def test_brute_force_comparison_reverse(self, xp):
         # Ensure that the algorithm for directed_hausdorff gives the
         # same result as the simple / brute force approach in the
         # reverse direction.
-        actual = directed_hausdorff(self.path_2, self.path_1)[0]
+        actual = directed_hausdorff(xp.asarray(self.path_2),
+                                    xp.asarray(self.path_1))[0]
         # brute force over columns:
         expected = max(np.amin(distance.cdist(self.path_1, self.path_2),
                                axis=0))
-        assert_allclose(actual, expected)
+        xp_assert_close(actual, xp.asarray(expected))
 
-    def test_degenerate_case(self):
+    def test_degenerate_case(self, xp):
         # The directed Hausdorff distance must be zero if both input
         # data arrays match.
-        actual = directed_hausdorff(self.path_1, self.path_1)[0]
-        assert_allclose(actual, 0.0)
+        path_1 = xp.asarray(self.path_1)
+        actual = directed_hausdorff(path_1, path_1)[0]
+        xp_assert_close(actual, xp.asarray(0.0, dtype=xp.float64))
 
-    def test_2d_data_forward(self):
+    def test_2d_data_forward(self, xp):
         # Ensure that 2D data is handled properly for a simple case
         # relative to brute force approach.
-        actual = directed_hausdorff(self.path_1[..., :2],
-                                    self.path_2[..., :2])[0]
+        actual = directed_hausdorff(xp.asarray(self.path_1[..., :2]),
+                                    xp.asarray(self.path_2[..., :2]))[0]
         expected = max(np.amin(distance.cdist(self.path_1[..., :2],
                                               self.path_2[..., :2]),
                                axis=1))
-        assert_allclose(actual, expected)
+        xp_assert_close(actual, xp.asarray(expected))
 
-    def test_4d_data_reverse(self):
+    def test_4d_data_reverse(self, xp):
         # Ensure that 4D data is handled properly for a simple case
         # relative to brute force approach.
-        actual = directed_hausdorff(self.path_2_4d, self.path_1_4d)[0]
+        actual = directed_hausdorff(xp.asarray(self.path_2_4d),
+                                    xp.asarray(self.path_1_4d))[0]
         # brute force over columns:
         expected = max(np.amin(distance.cdist(self.path_1_4d, self.path_2_4d),
                                axis=0))
-        assert_allclose(actual, expected)
+        xp_assert_close(actual, xp.asarray(expected))
 
-    def test_indices(self):
+    def test_indices(self, xp):
         # Ensure that correct point indices are returned -- they should
         # correspond to the Hausdorff pair
-        path_simple_1 = np.array([[-1,-12],[0,0], [1,1], [3,7], [1,2]])
-        path_simple_2 = np.array([[0,0], [1,1], [4,100], [10,9]])
-        actual = directed_hausdorff(path_simple_2, path_simple_1)[1:]
-        expected = (2, 3)
-        assert_array_equal(actual, expected)
+        path_simple_1 = xp.asarray([[-1,-12],[0,0], [1,1], [3,7], [1,2]])
+        path_simple_2 = xp.asarray([[0,0], [1,1], [4,100], [10,9]])
+        actual = directed_hausdorff(path_simple_2, path_simple_1)
+        xp_assert_equal(actual[1], xp.asarray(2, dtype=xp.int64))
+        xp_assert_equal(actual[2], xp.asarray(3, dtype=xp.int64))
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64"])
+    def test_dtype(self, xp, dtype):
+        dtype = getattr(xp, dtype)
+        u = xp.asarray(self.path_1, dtype=dtype)
+        v = xp.asarray(self.path_2, dtype=dtype)
+        expected = max(np.amin(distance.cdist(self.path_1, self.path_2),
+                               axis=1))
+        xp_assert_close(directed_hausdorff(u, v)[0],
+                        xp.asarray(expected, dtype=dtype))
 
     def test_random_state(self):
         # ensure that the global random state is not modified because
@@ -113,12 +130,12 @@ class TestHausdorff:
         new_global_state = rs2.get_state()
         assert_equal(new_global_state, old_global_state)
 
-    def test_invalid_dimensions(self):
+    def test_invalid_dimensions(self, xp):
         # Ensure that a ValueError is raised when the number of columns
         # is not the same
         rng = np.random.default_rng(189048172503940875434364128139223470523)
-        A = rng.random((3, 2))
-        B = rng.random((3, 5))
+        A = xp.asarray(rng.random((3, 2)))
+        B = xp.asarray(rng.random((3, 5)))
         msg = r"need to have the same number of columns"
         with pytest.raises(ValueError, match=msg):
             directed_hausdorff(A, B)
@@ -160,22 +177,26 @@ class TestHausdorff:
          # not guaranteed)
          (0.0, 0, 2)),
     ])
-    def test_subsets(self, A, B, seed, expected, num_parallel_threads):
+    def test_subsets(self, A, B, seed, expected, num_parallel_threads, xp):
         # verify fix for gh-11332
+        A = xp.asarray(A, dtype=xp.float64)
+        B = xp.asarray(B, dtype=xp.float64)
+        seed = copy.deepcopy(seed)
         actual = directed_hausdorff(u=A, v=B, seed=seed)
         # check distance
-        assert_allclose(actual[0], expected[0])
+        xp_assert_close(actual[0], xp.asarray(expected[0], dtype=xp.float64))
         starting_seed = seed
         if hasattr(seed, 'bit_generator'):
             starting_seed = seed.bit_generator._seed_seq.entropy
         # check indices
         if num_parallel_threads == 1 or starting_seed != 77098:
-            assert actual[1:] == expected[1:]
+            assert (int(actual[1]), int(actual[2])) == expected[1:]
 
         if not isinstance(seed, np.random.RandomState):
             # Check that new `rng` keyword is also accepted
             actual = directed_hausdorff(u=A, v=B, rng=seed)
-            assert_allclose(actual[0], expected[0])
+            xp_assert_close(actual[0],
+                            xp.asarray(expected[0], dtype=xp.float64))
 
 
 @pytest.mark.xslow

@@ -40,6 +40,7 @@ from functools import partial
 import numpy as np
 
 from scipy._lib._array_api import (_asarray, array_namespace, is_array_api_obj,
+                                   enter_numpy_sandwich,
                                    is_lazy_array, is_numpy, is_numpy_array, np_compat,
                                    xp_promote, xp_capabilities, xp_device,
                                    xp_result_type)
@@ -301,6 +302,7 @@ def _validate_seuclidean_kwargs(X, m, n, **kwargs):
 
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 @_transition_to_rng('seed', position_num=2, replace_doc=False)
 def directed_hausdorff(u, v, rng=0):
     """
@@ -421,13 +423,17 @@ def directed_hausdorff(u, v, rng=0):
     (3, 3)
 
     """
+    (u, v), xp, device = enter_numpy_sandwich(u, v)
+    dtype = np.finfo(xp_result_type(u, v, force_floating=True, xp=np)).dtype
     u = np.asarray(u, dtype=np.float64, order='c')
     v = np.asarray(v, dtype=np.float64, order='c')
     if u.shape[1] != v.shape[1]:
         raise ValueError('u and v need to have the same '
                          'number of columns')
-    result = _hausdorff.directed_hausdorff(u, v, rng)
-    return result
+    d, i, j = _hausdorff.directed_hausdorff(u, v, rng)
+    return (xp.asarray(np.asarray(d, dtype=dtype), device=device)[()],
+            xp.asarray(i, device=device)[()],
+            xp.asarray(j, device=device)[()])
 
 
 @xp_capabilities()
