@@ -2125,7 +2125,7 @@ def taylor(M, nbar=4, sll=30, norm=True, sym=True, *, xp=None, device=None):
     return _truncate(w, needs_trunc)
 
 
-@xp_capabilities(np_only=True, reason='banded linear algebra is numpy-only')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
          *, xp=None, device=None):
     """
@@ -2340,21 +2340,18 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     # the main diagonal = ([M-1-2*t]/2)**2 cos(2PIW), t=[0,1,2,...,M-1]
     # and the first off-diagonal = t(M-t)/2, t=[1,2,...,M-1]
     # [see Percival and Walden, 1993]
-    d = ((M - 1 - 2 * nidx) / 2.) ** 2 * xp.cos(xp.asarray(2 * xp.pi * W))
+    d = ((M - 1 - 2 * nidx) / 2.) ** 2 * math.cos(2 * math.pi * W)
     e = nidx[1:] * (M - nidx[1:]) / 2.
 
-    # only calculate the highest Kmax eigenvalues
-    w, windows = linalg.eigh_tridiagonal(
+        # only calculate the highest Kmax eigenvalues
+    _, windows = linalg.eigh_tridiagonal(
         d, e, select='i', select_range=(M - Kmax, M - 1))
-    w = w[::-1]
-    windows = windows[:, ::-1].T
+    windows = xp.flip(windows, axis=1).T
 
     # By convention (Percival and Walden, 1993 pg 379)
     # * symmetric tapers (k=0,2,4,...) should have a positive average.
-    fix_even = (windows[::2, ...].sum(axis=1) < 0)
-    for i, f in enumerate(fix_even):
-        if f:
-            windows[2 * i] *= -1
+    fix_even = xp.sum(windows, axis=1) < 0
+
     # * antisymmetric tapers should begin with a positive lobe
     #   (this depends on the definition of "lobe", here we'll take the first
     #   point above the numerical noise, which should be good enough for
@@ -2362,38 +2359,43 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     #   algorithm that uses max(abs(w)), which is susceptible to numerical
     #   noise problems)
     thresh = max(1e-7, 1. / M)
-    for i, w in enumerate(windows[1::2, ...]):
-        if w[w * w > thresh][0] < 0:
-            windows[2 * i + 1] *= -1
+    first = xp.min(xp.where(windows * windows > thresh, nidx, float(M)),
+                   axis=1, keepdims=True)
+    fix_odd = xp.any((nidx == first) & (windows < 0), axis=1)
+
+    even = xp.arange(Kmax, device=device) % 2 == 0
+    fix = xp.where(even, fix_even, fix_odd)
+    windows = xp.where(fix[:, None], -windows, windows)
 
     # Now find the eigenvalues of the original spectral concentration problem
     # Use the autocorr sequence technique from Percival and Walden, 1993 pg 390
     if return_ratios:
-        dpss_rxx = _fftautocorr(xp.asarray(windows))
-        r = 4 * W * xpx.sinc(xp.asarray(2 * W * nidx), xp=xp)
-        r[0] = 2 * W
+        dpss_rxx = _fftautocorr(windows, xp)
+        r = 4 * W * xpx.sinc(2 * W * nidx, xp=xp)
+        r = xp.where(nidx == 0, 2 * W, r)
         ratios = xp.matmul(dpss_rxx, r)
         if singleton:
             ratios = ratios[0]
         ratios = xp.asarray(ratios, device=device)
+
     # Deal with sym and Kmax=None
     if norm != 2:
-        windows /= windows.max()
+        windows = windows / xp.max(windows)
         if M % 2 == 0:
             if norm == 'approximate':
                 correction = M**2 / float(M**2 + NW)
             else:
-                s = sp_fft.rfft(windows[0])
+                s = sp_fft.rfft(windows[0, :])
                 shift = -(1 - 1./M) * xp.arange(1, M//2 + 1, dtype=xp.float64,
                                                 device=device)
-                s[1:] *= 2 * xp.exp(-1j * xp.pi * shift)
-                correction = M / s.real.sum()
-            windows *= correction
+                s = xp.concat((s[:1], s[1:] * 2 * xp.exp(-1j * xp.pi * shift)))
+                correction = M / xp.sum(xp.real(s))
+            windows = windows * correction
     # else we're already l2 normed, so do nothing
     if needs_trunc:
         windows = windows[:, :-1]
     if singleton:
-        windows = windows[0]
+        windows = windows[0, :]
     windows = xp.asarray(windows, device=device)
     return (windows, ratios) if return_ratios else windows
 
@@ -2502,12 +2504,12 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     return _truncate(w, needs_trunc)
 
 
-def _fftautocorr(x):
+def _fftautocorr(x, xp):
     """Compute the autocorrelation of a real array and crop the result."""
     N = x.shape[-1]
     use_N = sp_fft.next_fast_len(2*N-1)
     x_fft = sp_fft.rfft(x, use_N, axis=-1)
-    cxy = sp_fft.irfft(x_fft * x_fft.conj(), n=use_N)[:, :N]
+    cxy = sp_fft.irfft(x_fft * xp.conj(x_fft), n=use_N)[:, :N]
     # Or equivalently (but in most cases slower):
     # cxy = xp.asarray([xp.convolve(xx, yy[::-1], mode='full')
     #                   for xx, yy in zip(x, x)])[:, N-1:2*N-1]
