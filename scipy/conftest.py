@@ -885,7 +885,6 @@ if HAVE_SCPDT:
         'scipy.special.sinc',           # sinc is from numpy
         'scipy.optimize.show_options',  # does not have much to doctest
         'scipy.signal.normalize',       # manipulates warnings (XXX temp skip)
-        'scipy.sparse.linalg.norm',     # XXX temp skip
         # these below test things which inherit from np.ndarray
         # cross-ref https://github.com/numpy/numpy/issues/28019
         'scipy.io.matlab.MatlabObject.strides',
