@@ -351,23 +351,61 @@ template<typename T>
 void copy_strided_to_f(T *dst, const T *src, const npy_intp m, const npy_intp n, const npy_intp s0, const npy_intp s1, const npy_intp ld) noexcept
 {
     const char *base = reinterpret_cast<const char *>(src);
-    // Walk the source along its smaller stride. The magnitudes are unsigned: NumPy accepts any
-    // stride for a dimension of length 1, INT64_MIN included, and std::abs of it is undefined.
-    std::uint64_t abs_s0 = s0 < 0 ? 0 - static_cast<std::uint64_t>(s0) : static_cast<std::uint64_t>(s0);
-    std::uint64_t abs_s1 = s1 < 0 ? 0 - static_cast<std::uint64_t>(s1) : static_cast<std::uint64_t>(s1);
-    if (abs_s1 <= abs_s0) {
-        for (npy_intp i = 0; i < m; i++) {
-            const char *src_row = base + i * s0;
-            for (npy_intp j = 0; j < n; j++) {
-                dst[i + j * ld] = *reinterpret_cast<const T *>(src_row + j * s1);
+
+    // For larger matrices (n >= 8), the array is partitioned as:
+    // [       |   ]
+    // [   A   |   ]
+    // [       | C ]
+    // [-------|   ]
+    // [   B   |   ]
+    //
+    // where A is the largest (k*8)x(k*8) block, for some k <= n/8
+    // and if exist, B is the bottom edge, C is the right pane.
+    // Perform strided reads and sequential writes.
+
+    const npy_intp block_size = 8;
+    const npy_intp m_max = m & ~(block_size - 1); // Round down to multiple of 8
+    const npy_intp n_max = n & ~(block_size - 1);
+
+    // Main 8x8 blocks: reverse pattern (sequential writes, strided reads)
+    for (npy_intp rb = 0; rb < m_max; rb += block_size) {
+        for (npy_intp cb = 0; cb < n_max; cb += block_size) {
+            const char *src_origin = base + rb * s0 + cb * s1;
+            T *dst_origin = dst + rb + cb * ld; // F-ordered; row + ldb * column
+
+            for (npy_intp i = 0; i < block_size; i++) { // column index
+                for (npy_intp j = 0; j < block_size; j++) { // row index
+                    dst_origin[j + i * ld] = *reinterpret_cast<const T *>(src_origin + j * s0 + i * s1);
+                }
             }
         }
     }
-    else {
-        for (npy_intp j = 0; j < n; j++) {
-            const char *src_col = base + j * s1;
-            T *dst_col = dst + j * ld;
-            for (npy_intp i = 0; i < m; i++) {
+
+    // Handle B and C blocks if present
+    if (m_max < m) {
+        // Bottom edge (remainder rows, cols of A)
+        const npy_intp m_remain = m - m_max;
+        for (npy_intp cb = 0; cb < n_max; cb += block_size) {
+            const char *src_origin = base + m_max * s0 + cb * s1;
+            T *dst_origin = dst + m_max + cb * ld;
+
+            for (npy_intp i = 0; i < block_size; i++) {
+                for (npy_intp j = 0; j < m_remain; j++) {
+                    dst_origin[j + i * ld] = *reinterpret_cast<const T *>(src_origin + j * s0 + i * s1);
+                }
+            }
+        }
+    }
+
+    if (n_max < n) {
+        // Right edge + corner (remainder cols, all rows)
+        // Merged to maintain sequential writes pattern
+        const npy_intp n_remain = n - n_max;
+        for (npy_intp j = 0; j < n_remain; j++) {
+            const char *src_col = base + (n_max + j) * s1;
+            T *dst_col = dst + (n_max + j) * ld;
+
+            for (int i = 0; i < m; i++) {
                 dst_col[i] = *reinterpret_cast<const T *>(src_col + i * s0);
             }
         }
@@ -382,15 +420,57 @@ void copy_strided_to_f(T *dst, const T *src, const npy_intp m, const npy_intp n,
  * `dst` is m-by-n, C-ordered
  *
  * The default is to have src and dst of the same size (ldb=-1 means ldb=m)
+ *
+ * See `copy_strided_to_f` for an explanation about the blocking performed
+ * in this function.
  */
 template<typename T>
 void copy_slice_F_to_C(T* dst, const T* src, const npy_intp m, const npy_intp n, npy_intp ldb=-1) {
+    if (ldb == -1) { ldb = m; }
 
-    if (ldb == -1) {ldb = m;}
+    const npy_intp block_size = 8;
+    const npy_intp m_max = m & ~(block_size - 1); // Round down to multiple of 8
+    const npy_intp n_max = n & ~(block_size - 1);
 
-    for (npy_intp i = 0; i < m; i++) {
-        for (npy_intp j = 0; j < n; j++) {
-            dst[i*n + j] = src[i + j*ldb];
+    // Main block
+    for (npy_intp rb = 0; rb < m_max; rb += block_size) {
+        for (npy_intp cb = 0; cb < n_max; cb += block_size) {
+            const T *src_origin = src + rb + cb * ldb;
+            T *dst_origin = dst + n * rb + cb;
+
+            for (npy_intp i = 0; i < block_size; i++) { // row index
+                for (npy_intp j = 0; j < block_size; j++) { // column index
+                    dst_origin[i * n + j] = src_origin[i + j * ldb];
+                }
+            }
+        }
+    }
+
+    // Bottom rows
+    if (m_max < m) {
+        const npy_intp m_remain = m - m_max;
+        for (npy_intp cb = 0; cb < n_max; cb += block_size) {
+            const T *src_origin = src + m_max + cb * ldb;
+            T *dst_origin = dst + n * m_max + cb;
+
+            for (npy_intp i = 0; i < m_remain; i++) {
+                for (npy_intp j = 0; j < block_size; j++) {
+                    dst_origin[i * n + j] = src_origin[i + j * ldb];
+                }
+            }
+        }
+    }
+
+    // Remaining columns
+    if (n_max < n) {
+        const npy_intp n_remain = n - n_max;
+        for (npy_intp i = 0; i < m; i++) {
+            const T *src_row = src + i + n_max * ldb;
+            T *dst_row = dst + n * i + n_max;
+
+            for (npy_intp j = 0; j < n_remain; j++) {
+                dst_row[j] = src_row[j * ldb];
+            }
         }
     }
 }
