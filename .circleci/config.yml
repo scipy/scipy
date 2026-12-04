@@ -268,7 +268,7 @@ jobs:
     resource_class: medium.gen3
     steps:
       - attach_workspace:
-          at: /tmp/build
+          at: ~/
 
       - add_ssh_keys:
           fingerprints:
@@ -286,7 +286,7 @@ jobs:
             (git checkout --orphan tmp && git branch -D gh-pages || true);
             git checkout --orphan gh-pages;
             git reset --hard;
-            cp -R /tmp/build/html/. .;
+            cp -R ~/html/. .;
             touch .nojekyll;
             git config --global user.email "scipy-circleci-bot@nomail";
             git config --global user.name "scipy-circleci-bot";
@@ -294,6 +294,9 @@ jobs:
             git add . > /dev/null;
             git commit -m "Docs build of $CIRCLE_SHA1";
             git push --set-upstream origin gh-pages --force
+
+      # Note: don't use persist_to_workspace here on the ~/ directory:
+      # doing so will leak the key in ~/.ssh.
 
 workflows:
   version: 2
