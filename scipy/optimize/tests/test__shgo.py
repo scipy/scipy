@@ -10,7 +10,8 @@ import pytest
 from scipy._lib._testutils import IS_WASM
 from pytest import raises as assert_raises, warns
 from scipy.optimize import (shgo, Bounds, minimize_scalar, minimize, rosen,
-                            rosen_der, rosen_hess, NonlinearConstraint, OptimizeWarning)
+                            rosen_der, rosen_hess, LinearConstraint,
+                            NonlinearConstraint, OptimizeWarning)
 from scipy.optimize._constraints import new_constraint_to_old
 from scipy.optimize._shgo import SHGO
 from scipy.optimize.tests.test_minimize_constrained import MaratosTestArgs
@@ -1226,3 +1227,103 @@ def test_gh16971():
 
     assert s.minimizer_kwargs['method'].lower() == 'cobyla'
     assert s.minimizer_kwargs['options']['catol'] == 0.05
+
+
+def test_gh26977_feasible_samples_before_triangulation():
+    # gh-26977: feasible samples must be evaluated even when too few exist to
+    # form a Delaunay simplex (<= dim + 1 in >=2D, or 1 in 1D).
+    def objective(z):
+        return (z[0] - 0.25) ** 2 + (z[1] - 0.15) ** 2
+
+    budget = LinearConstraint([1, 1], float("-inf"), 0.2)
+    res = shgo(
+        objective,
+        [(0, 1)] * 2,
+        constraints=budget,
+        sampling_method="sobol",
+        options={"infty_constraints": False},
+    )
+    assert res.success
+    assert res.nfev > 0
+    assert_allclose(res.x, [0.15, 0.05], atol=1e-6)
+    assert_allclose(res.fun, 0.02, atol=1e-6)
+
+    # 1D case with a single feasible sample (cannot form a 1D edge)
+    res_1d = shgo(
+        lambda z: (z[0] - 0.5) ** 2,
+        [(0, 1)],
+        constraints=LinearConstraint([1], float("-inf"), 0.2),
+        n=4,
+        sampling_method="sobol",
+        options={"infty_constraints": False},
+    )
+    assert res_1d.success
+    assert res_1d.nfev > 0
+    assert_allclose(res_1d.x, [0.2], atol=1e-6)
+    assert_allclose(res_1d.fun, 0.09, atol=1e-6)
+
+
+def test_gh26977_feasible_samples_retained_across_iters():
+    # gh-26977: feasible samples from earlier iterations must be retained
+    # until the first triangulation is constructed.
+    def objective(z):
+        return (z[0] - 0.25) ** 2 + (z[1] - 0.15) ** 2
+
+    calls = [0]
+
+    def custom_sampler(n, d):
+        calls[0] += 1
+        if calls[0] == 1:
+            return np.array([[0.0, 0.0], [0.1, 0.0], [0.9, 0.9], [0.8, 0.8]])
+        return np.array([[0.0, 0.1], [0.1, 0.1], [0.9, 0.9], [0.8, 0.8]])
+
+    budget = LinearConstraint([1, 1], float("-inf"), 0.2)
+    shc = SHGO(
+        objective,
+        [(0, 1)] * 2,
+        constraints=budget,
+        n=4,
+        iters=2,
+        sampling_method=custom_sampler,
+        options={"infty_constraints": False, "minimize_every_iter": False},
+    )
+    shc.iterate()
+    assert not hasattr(shc, "Tri")
+    assert shc.n_prc == 0
+    assert shc.HC.V.nfev == 2
+
+    shc.iterate()
+    assert hasattr(shc, "Tri")
+    assert shc.n_prc == 4
+    assert shc.Tri.points.shape == (4, 2)
+    assert shc.HC.V.nfev == 4
+    assert len(shc.HC.V[(0.0, 0.0)].nn) > 0
+
+    shc.find_minima()
+    assert_allclose(shc.res.x, [0.15, 0.05], atol=1e-6)
+    assert_allclose(shc.res.fun, 0.02, atol=1e-6)
+
+
+def test_gh26977_duplicate_feasible_samples_deduplicated():
+    # gh-26977: deduplicating retained feasible samples prevents QhullError
+    # when repeated batches yield fewer than dim + 2 distinct points.
+    def objective(z):
+        return (z[0] - 0.25) ** 2 + (z[1] - 0.15) ** 2
+
+    def dup_sampler(n, d):
+        return np.array([[0.0, 0.0], [0.1, 0.0], [0.9, 0.9], [0.8, 0.8]])
+
+    budget = LinearConstraint([1, 1], float("-inf"), 0.2)
+    res = shgo(
+        objective,
+        [(0, 1)] * 2,
+        constraints=budget,
+        n=4,
+        iters=2,
+        sampling_method=dup_sampler,
+        options={"infty_constraints": False, "minimize_every_iter": False},
+    )
+    assert res.success
+    assert res.nfev > 0
+    assert_allclose(res.x, [0.15, 0.05], atol=1e-6)
+    assert_allclose(res.fun, 0.02, atol=1e-6)
