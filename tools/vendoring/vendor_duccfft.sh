@@ -6,7 +6,7 @@ set -o nounset
 set -o errexit
 
 REPO_URL="https://gitlab.mpcdf.mpg.de/mtr/ducc.git"
-COMMIT_HASH="39e4f4f5b3eb712d972277401e24a11b9489d7f6"
+COMMIT_HASH="2806c485a215fa9be1594f4c1ea36423202a741d"
 
 # XXX: run this from the repo top level like `./tools/vendoring/vendor_duccfft.sh`
 ROOT_DIR="subprojects/duccfft/ducc0"

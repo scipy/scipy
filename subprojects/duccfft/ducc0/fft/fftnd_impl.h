@@ -64,6 +64,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <vector>
 #include <complex>
 #include <algorithm>
+#include <mutex>
 #include "ducc0/infra/useful_macros.h"
 #include "ducc0/infra/error_handling.h"
 #include "ducc0/infra/threading.h"
@@ -189,7 +190,11 @@ template<typename T> shared_ptr<T> get_plan(size_t length, bool vectorize=false)
   static array<entry, nmax> cache{{{0,0,nullptr}}};
   static array<size_t, nmax> last_access{{0}};
   static size_t access_counter = 0;
-  static Mutex mut;
+  // CAUTION: we have to use "real" mutexes/lock_guards here to safeguard
+  // against concurrent calls from the outside world.
+  // Ducc's own LockGuard/Mutex classes may be no-ops if the code
+  // is compiled with DUCC0_NO_LOWLEVEL_THREADING.
+  static std::mutex mut;
 
   auto find_in_cache = [&]() -> shared_ptr<T>
     {
@@ -211,7 +216,7 @@ template<typename T> shared_ptr<T> get_plan(size_t length, bool vectorize=false)
     };
 
   {
-  LockGuard lock(mut);
+  std::lock_guard<std::mutex> lock(mut);
 
   auto p = find_in_cache();
   if (p) return p;
@@ -223,7 +228,7 @@ template<typename T> shared_ptr<T> get_plan(size_t length, bool vectorize=false)
   if (plan->footprint() > budget)
     return plan;
   {
-  LockGuard lock(mut);
+  std::lock_guard<std::mutex> lock(mut);
 
   auto p = find_in_cache();
   if (p) return p;

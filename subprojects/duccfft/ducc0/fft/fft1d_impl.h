@@ -199,29 +199,38 @@ struct ct_cs { long double c, s; };
    (|x|<=pi/4) is summed from the smallest term: at most 1.6 ulp in double. */
 DUCC0_CONSTEVAL ct_cs ct_sincos(size_t num, size_t den)
   {
-  constexpr long double hsqrt2=0.5L*1.414213562373095048801688724209698L;
-  constexpr long double hsqrt3=0.8660254037844386467637231707529362L;
   num %= den;
-  if (num==0) return { 1L, 0L };
-  if (2*num==den) return { -1L, 0L };
-  if (4*num==den) return { 0L, 1L };
-  if (4*num==3*den) return { -1L, 0L };
-  if (8*num==den) return { hsqrt2, hsqrt2 };
-  if (8*num==3*den) return { -hsqrt2, hsqrt2 };
-  if (8*num==5*den) return { -hsqrt2, -hsqrt2 };
-  if (8*num==7*den) return { hsqrt2, -hsqrt2 };
+  // hardcoded, maximum accuracy values for common cases
+  constexpr long double hsqrt2=0.5L*1.414213562373095048801688724209698L;
+  auto xnum = (2*num>den) ? den-num : num; // mirror to first half if necessary
+  auto sfct = (2*num>den) ? -1.L : 1.L; // if mirrored, negate the sine value
+  if (num==0)       return { 1.L, 0.L};
+  if (2*num==  den) return {-1.L, 0.L};
+  if (4*xnum==  den) return { 0.L, 1.L*sfct};
+  if (8*xnum==  den) return { hsqrt2, hsqrt2*sfct};
+  if (8*xnum==3*den) return {-hsqrt2, hsqrt2*sfct};
   if (den==3)
-    {
-    if (num==1) return { -0.5L,  hsqrt3 };
-    if (num==2) return { -0.5L, -hsqrt3 };
-    }
+    return {-.5L, 0.8660254037844386467637231707529362L*sfct};
   if (den==5)
     {
-    if (num==1) return { 0.3090169943749474241022934171828191L, 0.9510565162951535721164393333793821L};
-    if (num==4) return { 0.3090169943749474241022934171828191L,-0.9510565162951535721164393333793821L};
-    if (num==2) return {-0.8090169943749474241022934171828191L, 0.5877852522924731291687059546390728L};
-    if (num==3) return {-0.8090169943749474241022934171828191L,-0.5877852522924731291687059546390728L};
+    if (xnum==1) return { 0.3090169943749474241022934171828191L, 0.9510565162951535721164393333793821L*sfct};
+    if (xnum==2) return {-0.8090169943749474241022934171828191L, 0.5877852522924731291687059546390728L*sfct};
     }
+  if (den==7)
+    {
+    if (xnum==1) return { 0.6234898018587335305250048840042398L, 0.7818314824680298087084445266740578L*sfct};
+    if (xnum==2) return {-0.2225209339563144042889025644967948L, 0.9749279121818236070181316829939312L*sfct};
+    if (xnum==3) return {-0.9009688679024191262361023195074451L, 0.433883739117558120475768332848359L*sfct};
+    }
+  if (den==11)
+    {
+    if (xnum== 1) return { 0.8412535328311811688618116489193677L, 0.5406408174555975821076359543186917L*sfct};
+    if (xnum== 2) return { 0.4154150130018864255292741492296232L, 0.9096319953545183714117153830790285L*sfct};
+    if (xnum== 3) return {-0.1423148382732851404437926686163697L, 0.9898214418809327323760920377767188L*sfct};
+    if (xnum== 4) return {-0.6548607339452850640569250724662936L, 0.7557495743542582837740358439723444L*sfct};
+    if (xnum== 5) return {-0.9594929736144973898903680570663277L, 0.2817325568414296977114179153466169L*sfct};
+    }
+  // nothing found in the tables, use compile-time algorithm
   size_t q = (8*num+den)/(2*den);
   constexpr long double pi = 3.141592653589793238462643383279502884197L; //std::numbers::pi_v<long double>
   long double x = pi/2*(ptrdiff_t(4*num)-ptrdiff_t(q*den))/den,
