@@ -2343,7 +2343,7 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     d = ((M - 1 - 2 * nidx) / 2.) ** 2 * math.cos(2 * math.pi * W)
     e = nidx[1:] * (M - nidx[1:]) / 2.
 
-        # only calculate the highest Kmax eigenvalues
+    # only calculate the highest Kmax eigenvalues
     _, windows = linalg.eigh_tridiagonal(
         d, e, select='i', select_range=(M - Kmax, M - 1))
     windows = xp.flip(windows, axis=1).T
