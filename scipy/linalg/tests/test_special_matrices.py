@@ -709,6 +709,15 @@ class TestConvolutionMatrix:
         y2 = A @ xp.asarray(v)
         xp_assert_close(y2, xp.asarray(y1))
 
+    def test_array_like(self):
+        A = convolution_matrix([-1, 4, -2], 5, mode='same')
+        expected = np.asarray([[4, -1, 0, 0, 0],
+                               [-2, 4, -1, 0, 0],
+                               [0, -2, 4, -1, 0],
+                               [0, 0, -2, 4, -1],
+                               [0, 0, 0, -2, 4]])
+        xp_assert_close(A, expected)
+
 
 @pytest.mark.parametrize('dtype', [None, 'float32', 'float64'])
 @pytest.mark.parametrize('f, args, kwargs', [
