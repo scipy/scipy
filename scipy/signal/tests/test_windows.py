@@ -714,8 +714,13 @@ class TestDPSS:
         # Test against hardcoded data
         for k, v in dpss_data.items():
             win, ratios = windows.dpss(*k, return_ratios=True, xp=xp)
-            xp_assert_close(win, v[0], atol=1e-7, err_msg=k)
-            xp_assert_close(ratios, v[1], rtol=1e-5, atol=1e-7, err_msg=k)
+            xp_assert_close(
+                win, xp.asarray(v[0], dtype=xp.float64), atol=1e-7, err_msg=k
+            )
+            xp_assert_close(
+                ratios, xp.asarray(v[1], dtype=xp.float64),
+                rtol=1e-5, atol=1e-7, err_msg=k,
+            )
 
     def test_unity(self, xp):
         # Test unity value handling (gh-2221)
