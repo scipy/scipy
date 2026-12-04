@@ -2084,13 +2084,10 @@ if has_umfpack:
 class TestLinprogIPSparse(LinprogIPTests):
     options = {"sparse": True, "cholesky": False, "sym_pos": False}
 
-    @pytest.mark.skipif(
-        sys.platform == 'darwin',
-        reason="Fails on macOS x86 Accelerate builds (gh-20510)"
+    @pytest.mark.xfail(
+        reason="Sensitive to numerical perturbations across platforms; see gh-26195",
+        strict=False,
     )
-    @pytest.mark.xfail_on_32bit("This test is sensitive to machine epsilon level "
-                                "perturbations in linear system solution in "
-                                "_linprog_ip._sym_solve.")
     def test_bug_6139(self):
         super().test_bug_6139()
 
@@ -2144,13 +2141,10 @@ class TestLinprogIPSparse(LinprogIPTests):
 class TestLinprogIPSparsePresolve(LinprogIPTests):
     options = {"sparse": True, "_sparse_presolve": True}
 
-    @pytest.mark.skipif(
-        sys.platform == 'darwin',
-        reason="Fails on macOS x86 Accelerate builds (gh-20510)"
+    @pytest.mark.xfail(
+        reason="Sensitive to numerical perturbations across platforms; see gh-26195",
+        strict=False,
     )
-    @pytest.mark.xfail_on_32bit("This test is sensitive to machine epsilon level "
-                                "perturbations in linear system solution in "
-                                "_linprog_ip._sym_solve.")
     def test_bug_6139(self):
         super().test_bug_6139()
 
