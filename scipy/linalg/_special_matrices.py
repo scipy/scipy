@@ -111,7 +111,7 @@ def toeplitz(c, r=None):
     return _windows(vals, m - 1, -1, m, n, xp)
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities()
 def circulant(c):
     """
     Construct a circulant matrix.
@@ -161,20 +161,12 @@ def circulant(c):
             [5, 4, 6],
             [6, 5, 4]]])
     """
-    c = np.atleast_1d(c)
-    batch_shape, N = c.shape[:-1], c.shape[-1]
-    # Need to use `prod(batch_shape)` instead of `-1` in case array has zero size
-    c = c.reshape(math.prod(batch_shape), N) if batch_shape else c
-    # Form an extended array that could be strided to give circulant version
-    c_ext = np.concatenate((c[..., ::-1], c[..., :0:-1]), axis=-1).ravel()
-    L = c.shape[-1]
-    n = c_ext.strides[-1]
-    if c.ndim == 1:
-        A = as_strided(c_ext[L-1:], shape=(L, L), strides=(-n, n))
-    else:
-        m = c.shape[0]
-        A = as_strided(c_ext[L-1:], shape=(m, L, L), strides=(n*(2*L-1), -n, n))
-    return A.reshape(batch_shape + (N, N)).copy()
+    xp = array_namespace(c)
+    c = xpx.atleast_nd(xp.asarray(c), ndim=1, xp=xp)
+    n = c.shape[-1]
+    c = xp.flip(c, axis=-1)
+    vals = xp.concat((c, c[..., :max(0, n - 1)]), axis=-1)
+    return _windows(vals, n - 1, -1, n, n, xp)
 
 
 @xp_capabilities()
