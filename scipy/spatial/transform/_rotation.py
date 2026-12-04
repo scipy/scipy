@@ -2361,6 +2361,8 @@ class Rotation:
         # deprecate `num`.
         if num is not None and shape is not None:
             raise ValueError("Only one of `num` or `shape` can be specified.")
+        # to preserve existing output, don't change to new kwarg until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
         with warnings.catch_warnings():
             message = "Positional use of `rng`"
             warnings.filterwarnings("ignore", message=message,

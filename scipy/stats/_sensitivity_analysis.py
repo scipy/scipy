@@ -79,6 +79,8 @@ def sample_A_B(
        :doi:`10.1016/j.cpc.2009.09.018`, 2010.
     """
     d = len(dists)
+    # to preserve existing output, don't change to new argument until
+    # SPEC 7 deprecations expire (nominally SciPy 2.4)
     with warnings.catch_warnings():
         message = "Use of keyword argument `seed` is deprecated"
         warnings.filterwarnings("ignore", message=message,

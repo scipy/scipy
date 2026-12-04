@@ -1088,6 +1088,8 @@ class DifferentialEvolutionSolver:
         rng = self.random_number_generator
 
         # Create an array for population of candidate solutions.
+        # to preserve existing output, don't change to new argument until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
         with warnings.catch_warnings():
             message = "Use of keyword argument `seed` is deprecated"
             warnings.filterwarnings("ignore", message=message,

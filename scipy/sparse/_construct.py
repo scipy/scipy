@@ -1896,6 +1896,8 @@ def rand(m, n, density=0.01, format="coo", dtype=None, rng=None):
     prefixes = (os.path.dirname(__file__),)
     warn(msg, category=DeprecationWarning, skip_file_prefixes=prefixes)
 
+    # to preserve existing output, don't change to new kwarg until
+    # SPEC 7 deprecations expire (nominally SciPy 2.4)
     with warnings.catch_warnings():
         message = "Positional use of `rng`"
         warnings.filterwarnings("ignore", message=message,

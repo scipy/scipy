@@ -1342,6 +1342,8 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
         estimates = xpx.at(estimates)[i].set(sum_product(integrands, dA, log))
 
         # Get a new, independently-scrambled QRNG for next time
+        # to preserve existing output, don't change to new argument until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
         with warnings.catch_warnings():
             message = "Use of keyword argument `seed` is deprecated"
             warnings.filterwarnings("ignore", message=message,

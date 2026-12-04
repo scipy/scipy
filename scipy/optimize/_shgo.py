@@ -733,6 +733,8 @@ class SHGO:
             self.iterate_complex = self.iterate_delaunay
             # Sampling method used
             if sampling_method in ['halton', 'sobol']:
+                # to preserve existing output, don't change to new argument until
+                # SPEC 7 deprecations expire (nominally SciPy 2.4)
                 with warnings.catch_warnings():
                     message = "Use of keyword argument `seed` is deprecated"
                     warnings.filterwarnings("ignore", message=message,

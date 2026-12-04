@@ -1276,7 +1276,7 @@ class LinprogCommonTests:
 
     def test_optimize_result(self):
         # check all fields in OptimizeResult
-        c, A_ub, b_ub, A_eq, b_eq, bounds = very_random_gen(389234982354865)
+        c, A_ub, b_ub, A_eq, b_eq, bounds = very_random_gen()
         res = linprog(c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq,
                       bounds=bounds, method=self.method, options=self.options)
         assert_(res.success)
