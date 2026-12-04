@@ -3016,8 +3016,12 @@ class truncweibull_min_gen(rv_continuous):
             )
 
     def _munp(self, n, c, a, b):
+        # Use the upper incomplete gamma function: when a**c is large,
+        # both gammainc terms round to 1 and their difference cancels
+        # catastrophically (gh-26957). gammaincc keeps the small tail
+        # values, so the difference stays accurate.
         gamma_fun = sc.gamma(n/c + 1.) * (
-            sc.gammainc(n/c + 1., pow(b, c)) - sc.gammainc(n/c + 1., pow(a, c))
+            sc.gammaincc(n/c + 1., pow(a, c)) - sc.gammaincc(n/c + 1., pow(b, c))
             )
         denum = (np.exp(-pow(a, c)) - np.exp(-pow(b, c)))
         return gamma_fun / denum

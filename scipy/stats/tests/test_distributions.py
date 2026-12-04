@@ -8019,6 +8019,23 @@ class TestTruncWeibull:
         m4_expected, _ = quad(lambda x: xnpdf(x, 4), a, b)
         assert_allclose(m4, m4_expected)
 
+    def test_munp_large_a(self):
+        # gh-26957: _munp used the lower incomplete gamma function, whose
+        # terms both round to 1 when a**c is large, so the difference
+        # cancelled catastrophically and the mean fell outside [a, b].
+        cases = [(2., 6., 7.), (2., 7., 8.), (1., 40., 45.)]
+        for c, a, b in cases:
+            def xnpdf(x, n, c=c, a=a, b=b):
+                return x**n*stats.truncweibull_min.pdf(x, c, a, b)
+
+            for n in range(5):
+                m = stats.truncweibull_min.moment(n, c, a, b)
+                m_expected, _ = quad(lambda x: xnpdf(x, n), a, b)
+                assert_allclose(m, m_expected)
+
+            mean = stats.truncweibull_min.mean(c, a, b)
+            assert a < mean <= b
+
     def test_reference_values(self):
         a = 1.
         b = 3.
