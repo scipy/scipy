@@ -1327,3 +1327,83 @@ def test_gh26977_duplicate_feasible_samples_deduplicated():
     assert res.nfev > 0
     assert_allclose(res.x, [0.15, 0.05], atol=1e-6)
     assert_allclose(res.fun, 0.02, atol=1e-6)
+
+
+def test_gh26977_degenerate_feasible_samples():
+    # gh-26977: distinct but affinely dependent feasible samples must not
+    # fail with an unhandled QhullError when initial triangulation is flat.
+    batches = iter([
+        [[0, 0], [0.05, 0], [0.9, 0.9], [0.8, 0.8]],
+        [[0.1, 0], [0.15, 0], [0.9, 0.9], [0.8, 0.8]],
+    ])
+
+    def sampler(n, d):
+        return np.array(next(batches))
+
+    res = shgo(
+        lambda z: (z[0] - 0.25) ** 2 + (z[1] - 0.15) ** 2,
+        [(0, 1)] * 2,
+        constraints=LinearConstraint([1, 1], -np.inf, 0.2),
+        sampling_method=sampler,
+        n=4,
+        iters=2,
+        options={
+            "infty_constraints": False,
+            "minimize_every_iter": False,
+        },
+    )
+
+    assert res.success
+    assert_allclose(res.x, [0.15, 0.05], atol=1e-6)
+    assert_allclose(res.fun, 0.02, atol=1e-6)
+
+
+def test_gh26977_triangulation_recovery_after_degenerate_batch():
+    # gh-26977: a failed initial triangulation on collinear feasible samples
+    # must preserve state and recover once non-collinear samples arrive.
+    batches = iter([
+        [[0, 0], [0.05, 0], [0.9, 0.9], [0.8, 0.8]],
+        [[0.1, 0], [0.15, 0], [0.9, 0.9], [0.8, 0.8]],
+        [[0, 0.05], [0.05, 0.05], [0.9, 0.9], [0.8, 0.8]],
+    ])
+
+    def sampler(n, d):
+        return np.array(next(batches))
+
+    shc = SHGO(
+        lambda z: (z[0] - 0.25) ** 2 + (z[1] - 0.15) ** 2,
+        [(0, 1)] * 2,
+        constraints=LinearConstraint([1, 1], -np.inf, 0.2),
+        sampling_method=sampler,
+        n=4,
+        iters=3,
+        options={
+            "infty_constraints": False,
+            "minimize_every_iter": False,
+        },
+    )
+
+    # Iteration 1: 2 feasible points (< dim + 2)
+    shc.iterate()
+    assert not hasattr(shc, "Tri")
+    assert shc.n_prc == 0
+    assert shc.HC.V.nfev == 2
+
+    # Iteration 2: 4 distinct collinear feasible points (initial Tri fails)
+    shc.iterate()
+    assert not hasattr(shc, "Tri")
+    assert shc.n_prc == 0
+    assert shc.qhull_incremental is True
+    assert shc.HC.V.nfev == 4
+
+    # Iteration 3: 6 feasible points spanning 2D (Tri succeeds)
+    shc.iterate()
+    assert hasattr(shc, "Tri")
+    assert shc.n_prc == 6
+    assert shc.Tri.points.shape == (6, 2)
+    assert shc.HC.V.nfev == 6
+    assert len(shc.HC.V[(0.0, 0.0)].nn) > 0
+
+    shc.find_minima()
+    assert_allclose(shc.res.x, [0.15, 0.05], atol=1e-6)
+    assert_allclose(shc.res.fun, 0.02, atol=1e-6)

@@ -1126,8 +1126,20 @@ class SHGO:
                 self.points = {}
         else:
             if self.C.shape[0] > self.dim + 1:  # Ensure a simplex can be built
-                self.delaunay_triangulation(n_prc=self.n_prc)
-                self.n_prc = self.C.shape[0]
+                initial_constrained = (
+                    not hasattr(self, 'Tri')
+                    and not self.infty_cons_sampl
+                    and self.g_cons is not None
+                )
+                incremental = self.qhull_incremental
+                try:
+                    self.delaunay_triangulation(n_prc=self.n_prc)
+                except spatial.QhullError:
+                    if not initial_constrained:
+                        raise
+                    self.qhull_incremental = incremental
+                else:
+                    self.n_prc = self.C.shape[0]
 
         if self.disp:
             logging.info('Triangulation completed, evaluating all '
