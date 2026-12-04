@@ -4,6 +4,8 @@ from numpy.testing import assert_allclose, assert_equal
 from pytest import raises as assert_raises
 
 from numpy import array, transpose, zeros_like, empty
+from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
+                                   xp_assert_close, xp_device)
 from scipy.linalg import (cholesky, cholesky_banded, cho_solve_banded,
      cho_factor, cho_solve, LinAlgError)
 
@@ -466,3 +468,35 @@ class TestChoFactor:
 
         assert np.shares_memory(a, c) == a_inplace
         assert np.all(a == a_ref) != a_inplace
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    cholesky_banded: (([[0., 2.], [4., 5.]],), {}),
+    cho_solve: (([[2., 1.], [0., 2.]], [1., 2.]), {}),
+    cho_solve_banded: (([[0., 1.], [2., 2.]], [1., 2.]), {}),
+}
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, batch_shape, xp):
+    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+    args_np = tuple(np.asarray(arg) for arg in args)
+    args_np = (
+        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
+        *args_np[1:],
+    )
+
+    args_xp = tuple_aware_to_xp(args_np, xp)
+    device = xp_device(args_xp[0])
+
+    if func.__name__ in ("cho_solve", "cho_solve_banded"):
+        args_np = ((args_np[0], False), *args_np[1:])
+        args_xp = ((args_xp[0], False), *args_xp[1:])
+
+    ref = func(*args_np, **kwargs)
+    res = func(*args_xp, **kwargs)
+
+    xp_assert_close(res, xp.asarray(ref, device=device))

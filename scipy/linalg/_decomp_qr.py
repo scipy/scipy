@@ -1,6 +1,7 @@
 """QR decomposition functions."""
 import numpy as np
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from scipy._lib.deprecation import _NoValue
 
@@ -250,7 +251,8 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
         return (Q,) + Rj
 
 
-@_apply_over_batch(('a', 2), ('c', '1|2'))
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), ('c', '1|2'), as_numpy=True)
 def qr_multiply(a, c, mode='right', pivoting=False, conjugate=False,
                 overwrite_a=False, overwrite_c=False):
     """
@@ -417,7 +419,10 @@ def _rq_signature(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=Fa
         return "(i,j)->(i,j)"
 
 
-@_apply_over_batch(('a', 2), signature=_rq_signature, zero_size_fill=None)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), signature=_rq_signature, zero_size_fill=None, as_numpy=True
+)
 def rq(a, overwrite_a=False, lwork=_NoValue, mode='full', check_finite=True):
     """
     Compute RQ decomposition of a matrix.

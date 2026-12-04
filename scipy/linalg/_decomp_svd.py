@@ -517,7 +517,10 @@ def _subspace_angles_signature(A, B):
     return f"(i,j),(i,k)->float({min(n,k)},)"
 
 
-@_apply_over_batch(('A', 2), ('B', 2), signature=_subspace_angles_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('A', 2), ('B', 2), signature=_subspace_angles_signature, as_numpy=True
+)
 def subspace_angles(A, B):
     r"""
     Compute the subspace angles between two matrices.

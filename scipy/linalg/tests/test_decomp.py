@@ -4157,6 +4157,14 @@ _ALTERNATIVE_BACKEND_CASES = {
     eigvalsh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
     hessenberg: (([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]],),
                  dict(calc_q=True)),
+    qz: (([[2., 1.], [1., -3.]], [[2., 0.5], [0., 1.]]), {}),
+    subspace_angles: (([[1., 0.], [0., 1.], [0., 0.], [0., 0.]],
+                       [[1., 0.], [0., 2.], [1., 0.], [0., 1.]]), {}),
+    qr_multiply: (([[1., 2.], [3., 4.], [5., 7.]], [1., 2., 3.]),
+                  dict(pivoting=True)),
+    rq: (([[1., 2., 3.], [4., 5., 7.]],), dict(mode="economic")),
+    schur: (([[0., 2., 2.], [0., 1., 2.], [1., 0., 1.]],), {}),
+    rsf2csf: (([[1., -2.], [2., 1.]], [[1., 0.], [0., 1.]]), {}),
 }
 
 
@@ -4165,6 +4173,8 @@ _ALTERNATIVE_BACKEND_CASES = {
 ])
 @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
 def test_alternative_backends(func, batch_shape, xp):
+    if func.__name__ == "qr_multiply" and batch_shape == (0,):
+        pytest.skip("qr_multiply does not support zero-size batches")
     args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
     args_np = tuple(np.asarray(arg) for arg in args)
     args_np = (
