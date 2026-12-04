@@ -6267,3 +6267,37 @@ def test_broadcast_to(container):
 
         with pytest.raises(ValueError, match="cannot be broadcast"):
             container([[0, 1, 2]])._broadcast_to(shape=(3, 2))
+
+
+@pytest.mark.parametrize(
+    "container", [csr_array, csc_array, coo_array, dia_array, bsr_array]
+)
+@pytest.mark.parametrize("dtype", [np.int8, np.uint8, np.bool_])
+def test_ufuncs_small_dtypes(container, dtype):
+    # gh-26858: element-wise ufuncs should not fail on int8, uint8, bool
+    # where numpy promotes to unsupported float16
+    arr = np.array([[0, 1], [1, 0]], dtype=dtype)
+    s = container(arr)
+    # Test sqrt
+    res = s.sqrt()
+    assert res.dtype == np.float32
+    assert_array_equal(res.toarray(), np.sqrt(arr).astype(np.float32))
+
+    # Test round on bool
+    if dtype == np.bool_:
+        res_round = round(s)
+        assert res_round.dtype == np.float32
+        assert_array_equal(res_round.toarray(), np.around(arr).astype(np.float32))
+
+    # Test other ufuncs that promote to float16
+    for f in ["sin", "tan", "arcsin", "arctan", "sinh", "tanh",
+              "arcsinh", "arctanh", "rint", "expm1", "log1p",
+              "deg2rad", "rad2deg", "sqrt"]:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            res_f = getattr(s, f)()
+        assert res_f.dtype == np.float32
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            expected = getattr(np, f)(arr).astype(np.float32)
+        assert_allclose(res_f.toarray(), expected, atol=1e-5)
