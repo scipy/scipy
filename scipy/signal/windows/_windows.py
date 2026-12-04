@@ -2350,6 +2350,9 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
 
     # By convention (Percival and Walden, 1993 pg 379)
     # * symmetric tapers (k=0,2,4,...) should have a positive average.
+    # It's a little wasteful to calculate this sum for every taper and not
+    # just the symmetric tapers, but in most cases eigh_tridiagonal
+    # should dominate the runtime.
     fix_even = xp.sum(windows, axis=1) < 0
 
     # * antisymmetric tapers should begin with a positive lobe
@@ -2359,9 +2362,17 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     #   algorithm that uses max(abs(w)), which is susceptible to numerical
     #   noise problems)
     thresh = max(1e-7, 1. / M)
-    first = xp.min(xp.where(windows * windows > thresh, nidx, float(M)),
-                   axis=1, keepdims=True)
-    fix_odd = xp.any((nidx == first) & (windows < 0), axis=1)
+    above_thresh = windows * windows > thresh
+    # Find the first index in each taper where the squared magnitude exceeds
+    # the threshold, masking out other indices with infinity. Again, it's a
+    # little wasteful to do this for all tapers instead of just the antisymmetric
+    # ones, but these parts of ``dpss`` are rarely the bottleneck.
+    first_above_thresh = xp.min(
+        xp.where(above_thresh, nidx, math.inf), axis=1, keepdims=True
+    )
+    # If the first sample above the threshold in an antisymmetric taper is negative,
+    # we'll need to flip the sign of the taper.
+    fix_odd = xp.any((nidx == first_above_thresh) & (windows < 0), axis=1)
 
     even = xp.arange(Kmax, device=device) % 2 == 0
     fix = xp.where(even, fix_even, fix_odd)
