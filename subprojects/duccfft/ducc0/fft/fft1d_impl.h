@@ -199,7 +199,29 @@ struct ct_cs { long double c, s; };
    (|x|<=pi/4) is summed from the smallest term: at most 1.6 ulp in double. */
 DUCC0_CONSTEVAL ct_cs ct_sincos(size_t num, size_t den)
   {
+  constexpr long double hsqrt2=0.5L*1.414213562373095048801688724209698L;
+  constexpr long double hsqrt3=0.8660254037844386467637231707529362L;
   num %= den;
+  if (num==0) return { 1L, 0L };
+  if (2*num==den) return { -1L, 0L };
+  if (4*num==den) return { 0L, 1L };
+  if (4*num==3*den) return { -1L, 0L };
+  if (8*num==den) return { hsqrt2, hsqrt2 };
+  if (8*num==3*den) return { -hsqrt2, hsqrt2 };
+  if (8*num==5*den) return { -hsqrt2, -hsqrt2 };
+  if (8*num==7*den) return { hsqrt2, -hsqrt2 };
+  if (den==3)
+    {
+    if (num==1) return { -0.5L,  hsqrt3 };
+    if (num==2) return { -0.5L, -hsqrt3 };
+    }
+  if (den==5)
+    {
+    if (num==1) return { 0.3090169943749474241022934171828191L, 0.9510565162951535721164393333793821L};
+    if (num==4) return { 0.3090169943749474241022934171828191L,-0.9510565162951535721164393333793821L};
+    if (num==2) return {-0.8090169943749474241022934171828191L, 0.5877852522924731291687059546390728L};
+    if (num==3) return {-0.8090169943749474241022934171828191L,-0.5877852522924731291687059546390728L};
+    }
   size_t q = (8*num+den)/(2*den);
   constexpr long double pi = 3.141592653589793238462643383279502884197L; //std::numbers::pi_v<long double>
   long double x = pi/2*(ptrdiff_t(4*num)-ptrdiff_t(q*den))/den,
