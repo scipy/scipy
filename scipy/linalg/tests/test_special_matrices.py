@@ -674,20 +674,20 @@ class TestConvolutionMatrix:
             x = x + 1j*np.linspace(-1.5, 3.1, n)
         return x
 
-    def test_bad_n(self):
+    def test_bad_n(self, xp):
         # n must be a positive integer
         with pytest.raises(ValueError, match='n must be an integer not less than 1'):
-            convolution_matrix([1, 2, 3], 0)
+            convolution_matrix(xp.asarray([1, 2, 3]), 0)
 
-    def test_empty_first_arg(self):
+    def test_empty_first_arg(self, xp):
         # first arg must have at least one value
         with pytest.raises(ValueError, match=r'len\(a\)'):
-            convolution_matrix([], 4)
+            convolution_matrix(xp.asarray([]), 4)
 
-    def test_bad_mode(self):
+    def test_bad_mode(self, xp):
         # mode must be in ('full', 'valid', 'same')
         with pytest.raises(ValueError, match='mode.*must be one of'):
-            convolution_matrix((1, 1), 4, mode='invalid argument')
+            convolution_matrix(xp.asarray((1, 1)), 4, mode='invalid argument')
 
     @pytest.mark.parametrize('cpx', [
         False,
