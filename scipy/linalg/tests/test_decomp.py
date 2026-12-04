@@ -3880,7 +3880,7 @@ class TestOrth:
         tol = np.finfo(X.dtype).eps*100
         assert_equal(Y.shape, X.shape)
         assert_allclose(Y.T @ Y, np.eye(Y.shape[1]), atol=tol)
-        assert_allclose(Y @ Y.T @ X, X, atol=tol)
+        assert_allclose(Y @ Y.T @ X_ref, X_ref, atol=tol)
 
     @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
     def test_orth_array_like(self, a):
