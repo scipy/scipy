@@ -5514,6 +5514,8 @@ def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
             # FIR
             system = ftype._as_tf()
             b, a = system.num, system.den
+            if b.shape[0] < a.shape[0]:
+                b = np.pad(b, (a.shape[0] - b.shape[0], 0))
             ftype = 'fir'
         elif (any(np.iscomplex(system.poles))
               or any(np.iscomplex(system.zeros))
@@ -5522,9 +5524,20 @@ def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
             iir_use_sos = False
             system = ftype._as_tf()
             b, a = system.num, system.den
+            if b.shape[0] < a.shape[0]:
+                b = np.pad(b, (a.shape[0] - b.shape[0], 0))
         else:
             iir_use_sos = True
             sos = zpk2sos(system.zeros, system.poles, system.gain)
+            delay = system.poles.shape[0] - system.zeros.shape[0]
+            if delay > 0:
+                n_full, rem = divmod(delay, 2)
+                delay_sections = np.tile([0., 0., 1., 1., 0., 0.], (n_full, 1))
+                if rem:
+                    delay_sections = np.vstack(
+                        [delay_sections, [0., 1., 0., 1., 0., 0.]]
+                    )
+                sos = np.vstack([delay_sections, sos])
             sos = np.asarray(sos, dtype=result_type)
     else:
         raise ValueError('invalid ftype')
