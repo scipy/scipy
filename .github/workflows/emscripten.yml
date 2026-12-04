@@ -36,6 +36,14 @@ jobs:
       && (github.repository == 'scipy/scipy' || github.repository == '')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: cp314-pyodide_wasm32
+          - build: cp315-pyodide_wasm32
+            # Temporarily pinned until a cibuildwheel release provides 315.0.0a3 or later for cp315
+            pyodide_version: "315.0.0a3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,12 +59,13 @@ jobs:
         uses: ./.github/ccache
         with:
           workflow_name: ${{ github.workflow }}
-          job_name: ${{ github.job }}
+          job_name: ${{ github.job }}-${{ matrix.build }}
 
       - uses: pypa/cibuildwheel@b9e566a2b284570af229f6c2a33673410d0389a3 # v4.3.4
         env:
           CIBW_PLATFORM: pyodide
-          CIBW_BUILD: cp314-pyodide_wasm32
+          CIBW_BUILD: ${{ matrix.build }}
+          CIBW_PYODIDE_VERSION: ${{ matrix.pyodide_version }}
           CIBW_BUILD_VERBOSITY: 1
           EM_COMPILER_WRAPPER: ccache
           CCACHE_COMPILERCHECK: "%compiler% --version"
