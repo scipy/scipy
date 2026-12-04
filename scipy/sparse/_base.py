@@ -76,6 +76,23 @@ op_sym = {operator.eq: '==', operator.ge: '>=', operator.le: '<=',
           operator.ne: '!=', operator.gt: '>', operator.lt: '<'}
 
 
+def _drop_nan_positions(result, *operands):
+    """Set `result` to False wherever an operand stores a NaN.
+
+    A comparison that involves NaN is False for every operator except ``!=``.
+    Negating the opposite comparison gives True at those positions instead,
+    so they are cleared here. `result` and the operands are compressed.
+    """
+    for operand in operands:
+        if operand.dtype.kind not in 'fc':
+            continue
+        nan = result.__class__(operand, copy=True)
+        nan.sum_duplicates()
+        nan.data = np.isnan(nan.data)
+        result = result - result.multiply(nan)
+    return result
+
+
 # `_spbase` is a subclass of `SparseABC`.
 # This allows other submodules to check for instances of sparse subclasses
 # via `scipy._lib._sparse.issparse`, without introducing
@@ -750,12 +767,17 @@ class _spbase(SparseABC):
                     cs_self = self if self.format in ('csc', 'csr') else self.tocsr()
                     inv = cs_self._scalar_binopt(other, op_neg[op])
                     all_true = cs_self.__class__(np.ones(cs_self.shape, dtype=np.bool_))
-                    return all_true - inv
+                    result = all_true - inv
+                    if op is not operator.ne:
+                        result = _drop_nan_positions(result, cs_self)
+                    return result
 
                 csr_self = self.reshape(1, -1).tocsr()
                 inv = csr_self._scalar_binopt(other, op_neg[op])
                 all_true = csr_self.__class__(np.ones(csr_self.shape, dtype=np.bool_))
                 result = all_true - inv
+                if op is not operator.ne:
+                    result = _drop_nan_positions(result, csr_self)
                 return result.tocoo().reshape(self.shape)
 
         elif isdense(other):
@@ -787,6 +809,7 @@ class _spbase(SparseABC):
                 inv = cs_self._binopt(cs_other, f'_{op_neg[op].__name__}_')
                 all_true = cs_self.__class__(np.ones(cs_self.shape, dtype=np.bool_))
                 result = all_true - inv
+                result = _drop_nan_positions(result, cs_self, cs_other)
                 return result if self.ndim < 3 else result.tocoo().reshape(self.shape)
         else:
             # cannot compare with other, but it might compare with us.
