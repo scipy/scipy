@@ -5,6 +5,7 @@ from warnings import warn
 from numpy import asarray, asarray_chkfinite
 import numpy as np
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 
 # Local imports
@@ -24,7 +25,8 @@ def _luf_signature(a, *args, **kwargs):
     return f"(i,j)->(i,j),int({k})"
 
 
-@_apply_over_batch(('a', 2), signature=_luf_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), signature=_luf_signature, as_numpy=True)
 def lu_factor(a, overwrite_a=False, check_finite=True):
     """
     Compute pivoted LU decomposition of a matrix.
@@ -139,6 +141,7 @@ def lu_factor(a, overwrite_a=False, check_finite=True):
     return lu, piv
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def lu_solve(lu_and_piv, b, trans=0, overwrite_b=False, check_finite=True):
     """Solve an equation system, ``a @ x = b``, given the LU factorization of a.
 
@@ -203,7 +206,7 @@ def _lu_solve_signature(piv, lu, b, trans, overwrite_b, check_finite):
 
 
 @_apply_over_batch(('piv', 1), ('lu', 2), ('b', '1|2'), signature=_lu_solve_signature,
-                   ignore_dtypes=1)
+                   ignore_dtypes=1, as_numpy=True)
 def _lu_solve(piv, lu, b, trans, overwrite_b, check_finite):
     if check_finite:
         b1 = asarray_chkfinite(b)
