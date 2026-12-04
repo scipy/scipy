@@ -597,7 +597,10 @@ def xp_compat_namespace(xp: ModuleType | None) -> ModuleType:
         return np_compat
     # the probe array is a throwaway used only to resolve the namespace;
     # its device is irrelevant
-    return array_namespace(xp.empty(0))  # skip device check
+    xp_compat = array_namespace(xp.empty(0))  # skip device check
+    # Return ``xp`` itself if it is already compatible. This preserves
+    # test-facing namespace wrappers like ``_CpuPinningNamespace``.
+    return xp if xp.__name__ == xp_compat.__name__ else xp_compat
 
 
 def xp_result_device(*args):
