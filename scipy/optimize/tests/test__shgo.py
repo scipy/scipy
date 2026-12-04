@@ -13,7 +13,9 @@ from scipy.optimize import (shgo, Bounds, minimize_scalar, minimize, rosen,
                             rosen_der, rosen_hess, NonlinearConstraint, OptimizeWarning)
 from scipy.optimize._constraints import new_constraint_to_old
 from scipy.optimize._shgo import SHGO
+from scipy.optimize._shgo_lib._complex import Complex
 from scipy.optimize.tests.test_minimize_constrained import MaratosTestArgs
+from scipy.stats import qmc
 
 
 class StructTestFunction:
@@ -1226,3 +1228,36 @@ def test_gh16971():
 
     assert s.minimizer_kwargs['method'].lower() == 'cobyla'
     assert s.minimizer_kwargs['options']['catol'] == 0.05
+
+
+def test_delaunay_all_vertices_evaluated_gh26882():
+    # Regression test for gh-26882: Complex.vf_to_vv used
+    # combinations(s, self.dim) instead of combinations(s, 2), dropping edges
+    # and skipping vertices in >= 3-D Delaunay triangulations.
+    evaluated = set()
+
+    def objective(x):
+        evaluated.add(tuple(x))
+        return min(np.sum((x - 0.5) ** 2), 256 * np.dot(x, x) - 1)
+
+    res = shgo(objective, [(0, 1)] * 3, n=8, sampling_method='sobol')
+    points = qmc.Sobol(d=3, scramble=False).random_base2(3)
+
+    assert set(map(tuple, points)).issubset(evaluated)
+    assert res.success
+    assert_allclose(res.x, np.zeros(3), atol=1e-7)
+    assert_allclose(res.fun, -1.0, atol=1e-7)
+
+
+@pytest.mark.parametrize('dim', [1, 2, 3, 4])
+def test_vf_to_vv_connects_all_simplex_edges(dim):
+    vertices = np.vstack([np.zeros((1, dim)), np.eye(dim)])
+    simplices = [list(range(dim + 1))]
+    hc = Complex(dim=dim)
+    hc.vf_to_vv(vertices, simplices)
+
+    expected_coords = {tuple(v) for v in vertices}
+    assert set(hc.V.cache.keys()) == expected_coords
+    for coord in expected_coords:
+        neighbors = {v.x for v in hc.V[coord].nn}
+        assert neighbors == expected_coords - {coord}
