@@ -225,7 +225,7 @@ template<typename T> shared_ptr<T> get_plan(size_t length, bool vectorize=false)
   if (plan->footprint() > size_limit)  // too large for caching
     return plan;
   {
-  LockGuard lock(mut);
+  std::lock_guard<std::mutex> lock(mut);
 
   auto p = find_in_cache();
   if (p) return p;
