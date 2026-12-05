@@ -1828,6 +1828,16 @@ class TestLSQ:
     t = _augknt(np.linspace(x[0], x[-1], 7), k)
 
     @parametrize_lsq_methods
+    def test_ill_conditioned_warns(self, method):
+        # barely passing schoenberg whitney can make the matrix ill
+        # conditioned so it should raise a warning
+        t = np.r_[[0.] * 4, 0.5, [1.] * 4]
+        x = np.array([0.0, 0.1, 0.2, 0.3, 0.5 + 1e-12])
+        y = np.sin(2 * np.pi * x)
+        with pytest.warns(sl.LinAlgWarning, match="ill-conditioned"):
+            make_lsq_spline(x, y, t, k=3, method=method)
+
+    @parametrize_lsq_methods
     def test_lstsq(self, method):
         # check LSQ construction vs a full matrix version
         x, y, t, k = self.x, self.y, self.t, self.k
