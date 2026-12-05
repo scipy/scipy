@@ -153,10 +153,17 @@ Array API standard support improvements
   backend.
 - Array API support is now available for `scipy.stats.anderson_ksamp`,
   `scipy.stats.anderson`, and `scipy.stats.median_test`.
-- Array API support is now available for `scipy.linalg.diagsvd` and
-  `scipy.lianlg.khatri_rao`.
-- Array API support is now available for `scipy.signal.sawtooth`.
+- Array API support is now available for `scipy.linalg.diagsvd`,
+  `scipy.lianlg.khatri_rao`, and `scipy.linalg.leslie`.
+- Array API support is now available for `scipy.signal.sawtooth`,
+  `scipy.signal.chirp`, and `scipy.signal.gausspulse`.
 - Array API support is now available for `scipy.special.softplus`.
+- CuPy support was added for ``CubicHermiteSpline``, ``CubicSpline``,
+  ``Akima1DInterpolator``, and ``make_interp_spline``.
+- Array API support was added for ``PchipInterpolator``.
+- JAX support was added for `scipy.integrate.cubature` with infinite limits
+  `scipy.integrate.trapezoid`, `scipy.integrate.cumulative_simpson`, and
+  ``Akima1DInterpolator``.
 
 
 *******************
