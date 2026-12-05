@@ -31,6 +31,7 @@ import pytest
 import scipy
 from scipy._lib._array_api import (
     make_xp_test_case, xp_assert_close, xp_assert_equal, xp_assert_less,
+    make_xp_pytest_param, is_numpy, xp_result_type
 )
 from scipy.interpolate import AAA, FloaterHormannInterpolator, BarycentricInterpolator
 
@@ -40,46 +41,55 @@ PTS = np.logspace(-15, 0, base=10, num=500)
 PTS = np.concatenate([-PTS[::-1], [0], PTS])
 
 
-@pytest.mark.parametrize("method", [AAA, FloaterHormannInterpolator])
-@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex64, np.complex128])
-def test_dtype_preservation(method, dtype):
-    rtol = np.finfo(dtype).eps ** 0.75 * 100
+@pytest.mark.parametrize("method", [make_xp_pytest_param(AAA),
+                                    make_xp_pytest_param(FloaterHormannInterpolator)])
+@pytest.mark.parametrize("dtype", ["float32", "float64", "complex64", "complex128"])
+def test_dtype_preservation(method, dtype, xp):
+    dtype = getattr(xp, dtype)
+    rtol = xp.finfo(dtype).eps ** 0.75 * 100
     if method is FloaterHormannInterpolator:
         rtol *= 100
     rng = np.random.default_rng(59846294526092468)
 
-    z = np.linspace(-1, 1, dtype=dtype)
-    r = method(z, np.sin(z))
+    z = xp.linspace(-1, 1, num=50, dtype=dtype)
+    r = method(z, xp.sin(z))
 
-    z2 = rng.uniform(-1, 1, size=100).astype(dtype)
-    assert_allclose(r(z2), np.sin(z2), rtol=rtol)
+    z2 = xp.asarray(rng.uniform(-1, 1, size=100), dtype=dtype)
+    xp_assert_close(r(z2), xp.sin(z2), rtol=rtol)
     assert r(z2).dtype == dtype
 
     if method is AAA:
         assert r.support_points.dtype == dtype
         assert r.support_values.dtype == dtype
         assert r.errors.dtype == z.real.dtype
-    assert r.weights.dtype == dtype
-    assert r.poles().dtype == np.result_type(dtype, 1j)
-    assert r.residues().dtype == np.result_type(dtype, 1j)
-    assert r.roots().dtype == np.result_type(dtype, 1j)
+    if is_numpy(xp):
+        assert r.weights.dtype == dtype
+        assert r.poles().dtype == np.result_type(dtype, 1j)
+        assert r.residues().dtype == np.result_type(dtype, 1j)
+        assert r.roots().dtype == np.result_type(dtype, 1j)
 
 
-@pytest.mark.parametrize("method", [AAA, FloaterHormannInterpolator])
-@pytest.mark.parametrize("dtype", [np.int16, np.int32, np.int64])
-def test_integer_promotion(method, dtype):
-    z = np.arange(10, dtype=dtype)
+@pytest.mark.parametrize("method", [make_xp_pytest_param(AAA),
+                                    make_xp_pytest_param(FloaterHormannInterpolator)])
+@pytest.mark.parametrize("dtype", ["int16", "int32", "int64"])
+def test_integer_promotion(method, dtype, xp):
+    dtype = getattr(xp, dtype)
+    z = xp.arange(10, dtype=dtype)
     r = method(z, z)
-    assert r.weights.dtype == np.result_type(dtype, 1.0)
+    assert r.weights.dtype == xp_result_type(dtype, force_floating=True, xp=xp)
     if method is AAA:
-        assert r.support_points.dtype == np.result_type(dtype, 1.0)
-        assert r.support_values.dtype == np.result_type(dtype, 1.0)
-        assert r.errors.dtype == np.result_type(dtype, 1.0)
-    assert r.poles().dtype == np.result_type(dtype, 1j)
-    assert r.residues().dtype == np.result_type(dtype, 1j)
-    assert r.roots().dtype == np.result_type(dtype, 1j)
+        assert r.support_points.dtype == xp_result_type(dtype, force_floating=True,
+                                                        xp=xp)
+        assert r.support_values.dtype == xp_result_type(dtype, force_floating=True,
+                                                        xp=xp)
+        assert r.errors.dtype == xp_result_type(dtype, force_floating=True, xp=xp)
 
-    assert r(z).dtype == np.result_type(dtype, 1.0)
+    if is_numpy(xp):
+        assert r.poles().dtype == np.result_type(dtype, 1j)
+        assert r.residues().dtype == np.result_type(dtype, 1j)
+        assert r.roots().dtype == np.result_type(dtype, 1j)
+
+    assert r(z).dtype == xp_result_type(dtype, force_floating=True, xp=xp)
 
 
 class TestAAA:

@@ -30,7 +30,7 @@ from types import GenericAlias
 import numpy as np
 import scipy
 from scipy._lib._array_api import (array_namespace, xp_ravel, is_numpy, xp_capabilities,
-                                   xp_device)
+                                   xp_device, xp_promote)
 import scipy._external.array_api_extra as xpx
 
 
@@ -101,7 +101,7 @@ class _BarycentricRational:
         """
         xp = self._xp
         # evaluate rational function in barycentric form.
-        z = xp.asarray(z)
+        z = xp_promote(z, force_floating=True, xp=xp)
         zv = xp_ravel(z, xp=xp)
 
         support_values = xp.reshape(self._support_values,
@@ -234,6 +234,7 @@ class _BarycentricRational:
         return self._roots
 
 
+@xp_capabilities(np_only=True)
 class AAA(_BarycentricRational):
     r"""
     AAA real or complex rational approximation.
@@ -775,14 +776,17 @@ class FloaterHormannInterpolator(_BarycentricRational):
     # pyrefly:ignore[bad-override]
     def _compute_weights(self, z, f, d):
         xp = self._xp
+        z, f = xp_promote(z, f, force_floating=True, xp=xp)
         # Floater and Hormann 2007 Eqn. (18) 3 equations later
-        w = xp.zeros_like(z, dtype=xp.result_type(z, 1.0), device=xp_device(z))
+        w = xp.zeros_like(z)
         n = w.size
         for k in range(n):
             for i in range(max(k-d, 0), min(k+1, n-d)):
                 diff = z[k] - z[i : i + d + 1]
                 diff = xpx.at(diff)[k - i].set(1.0)
                 w = xpx.at(w)[k].add(1/xp.prod(xp.abs(diff)))
-        w *= (-1.)**(xp.arange(n, device=xp_device(z), dtype=w.dtype) - d)
+        k = xp.arange(n, device=xp_device(z))
+        sign = 1 - 2 * ((k - d) % 2)
+        w *= xp.astype(sign, w.dtype)
 
         return z, f, w
