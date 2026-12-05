@@ -4,11 +4,12 @@ import re
 import warnings
 import numpy as np
 from scipy._lib._util import check_random_state, _transition_to_rng
+from scipy.spatial.transform import _rotation_gufuncs
 
 cimport numpy as np
 cimport cython
 from cython.view cimport array
-from libc.math cimport sqrt, sin, cos, atan2, isnan, NAN, pi
+from libc.math cimport sqrt, sin, cos, atan2, NAN, pi
 
 np.import_array()
 
@@ -402,32 +403,14 @@ cdef double[:, :] _elementary_quat_compose(
     return result
 
 
-@cython.boundscheck(False)
-@cython.wraparound(False)
-def from_quat(const double[:, :] quat, bint normalize=True, bint copy=True, bint scalar_first=False):
-    if quat.ndim != 2 or quat.shape[1] != 4:
-        raise ValueError(f"Expected `quat` to have shape (N, 4), got {quat.shape}.")
-
-    cdef double[:, :] quat_mut  # Non-const to enable in-place normalization
-    cdef Py_ssize_t num_rotations = quat.shape[0]
-
-    if num_rotations > 0:  # Avoid 0-sized axis errors
+def from_quat(np.ndarray quat, bint normalize=True, bint copy=True, bint scalar_first=False):
+    if normalize:
         if scalar_first:
-            quat_mut = np.roll(quat, -1, axis=1)
-        elif normalize or copy:
-            quat_mut = quat.copy()
-        else:  
-            # quat is not altered, so we return directly using quat instead of quat_mut
-            return np.asarray(quat, dtype=float)
-
-        if normalize:
-            for ind in range(num_rotations):
-                if isnan(_normalize4(quat_mut[ind, :])):
-                    raise ValueError("Found zero norm quaternions in `quat`.")
-
-        return np.asarray(quat_mut, dtype=float)
-
-    return np.asarray(quat, dtype=float)
+            return _rotation_gufuncs.from_quat_scalar_first(quat)
+        return _rotation_gufuncs.from_quat(quat)
+    if scalar_first:
+        return _rotation_gufuncs.reorder_scalar_first(quat)
+    return np.array(quat, copy=copy)
 
 
 @cython.boundscheck(False)
