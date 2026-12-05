@@ -6,7 +6,9 @@
 
 import warnings
 import numpy as np
-from scipy._lib._array_api import enter_numpy_sandwich, xp_capabilities
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, xp_capabilities, array_namespace, xp_result_device
+)
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from .lapack import (
     get_lapack_funcs, _normalize_lapack_dtype, _normalize_lapack_dtype1,
@@ -1511,6 +1513,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
 lstsq.default_lapack_driver = 'gelsd'  # pyrefly:ignore[missing-attribute]
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     """
     Compute the (Moore-Penrose) pseudo-inverse of a matrix.
@@ -1623,6 +1626,8 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     >>> ranks
     array([0, 3])
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a = _asarray_validated(a, check_finite=check_finite)
     u, s, vh = _decomp_svd.svd(a.conj(), full_matrices=False, check_finite=False)
 
@@ -1642,13 +1647,17 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     s[~large] = 0
 
     B = vh.mT @ (s[..., None] * u.mT)
+    B = xp.asarray(B, device=device)
 
     if return_rank:
+        if isinstance(rank, np.ndarray):
+            rank = xp.asarray(rank, device=device)
         return B, rank
     else:
         return B
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
           check_finite=True):
     """
@@ -1717,6 +1726,8 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
     True
 
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a = _asarray_validated(a, check_finite=check_finite)
     s, u = _decomp.eigh(a, lower=lower, check_finite=False, driver='ev')
     t = u.dtype.char.lower()
@@ -1734,9 +1745,13 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
     psigma_diag = np.zeros_like(s)
     np.divide(1.0, s, where=above_cutoff, out=psigma_diag)
     B = (u * psigma_diag[..., None, :]) @ u.conj().mT
+    B = xp.asarray(B, device=device)
 
     if return_rank:
-        return B, np.count_nonzero(above_cutoff, axis=-1)
+        rank = np.count_nonzero(above_cutoff, axis=-1)
+        if isinstance(rank, np.ndarray):
+            rank = xp.asarray(rank, device=device)
+        return B, rank
     else:
         return B
 
