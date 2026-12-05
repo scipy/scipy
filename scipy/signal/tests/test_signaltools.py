@@ -4898,7 +4898,7 @@ def test_filtfilt_integer_padding(dtype, start, filter_dtype, use_sos):
     else:
         actual = filtfilt(b, a, x)
     expected = x.astype(np.result_type(x, b, a, 1.0))
-    np.testing.assert_array_equal(actual, expected, strict=True)
+    xp_assert_equal(actual, expected)
 
 
 @pytest.mark.parametrize('dtype', [np.uint8, np.uint16, np.int16])
@@ -4911,7 +4911,7 @@ def test_resample_poly_integer_background(dtype, padtype):
     expected = signal.resample_poly(x.astype(float), 2, 1, window=window,
                              padtype=padtype)
     actual = signal.resample_poly(x, 2, 1, window=window, padtype=padtype)
-    np.testing.assert_array_equal(actual, expected, strict=True)
+    xp_assert_equal(actual, expected)
 
 
 @pytest.mark.parametrize('padtype', ['minimum', 'maximum'])
@@ -4941,4 +4941,4 @@ def test_filtfilt_large_integer_padding_precision(dtype, use_sos):
         actual = filtfilt([.1, .2, .7], [1.], x, padlen=padlen)
         expected = filtfilt([.1, .2, .7], [1.], extended.astype(float),
                             padtype=None)
-    np.testing.assert_array_equal(actual, expected[padlen:-padlen], strict=True)
+    xp_assert_equal(actual, expected[padlen:-padlen])
