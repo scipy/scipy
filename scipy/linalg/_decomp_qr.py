@@ -1,7 +1,9 @@
 """QR decomposition functions."""
 import numpy as np
 
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, tuple_aware_to_xp, xp_capabilities,
+)
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from scipy._lib.deprecation import _NoValue
 
@@ -33,6 +35,7 @@ def safecall(f, name, *args, **kwargs):
     return ret[:-2]
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
     check_finite=True):
     """
@@ -159,6 +162,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
 
     modeFlag = modes[mode] # convert the string to an int for the C enum
 
+    (a,), xp, device = enter_numpy_sandwich(a)
     if check_finite:
         a1 = np.asarray_chkfinite(a)
     else:
@@ -217,13 +221,14 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
             Rj = R,
 
         if mode == 'r':
-            return Rj
+            return tuple_aware_to_xp(Rj, xp, device=device)
         elif mode == 'raw':
             qr = np.empty_like(a1, shape=batch_shape + (M, N))
             tau = np.zeros_like(a1, shape=batch_shape + (K,))
-            return ((qr, tau),) + Rj
+            return (tuple_aware_to_xp((qr, tau), xp, device=device),
+                    *tuple_aware_to_xp(Rj, xp, device=device))
 
-        return (Q,) + Rj
+        return tuple_aware_to_xp((Q,) + Rj, xp, device=device)
 
     overwrite_a = overwrite_a or (_datacopied(a1, a))
     overwrite_a = overwrite_a and (a1.ndim == 2) and a1.flags["F_CONTIGUOUS"]
@@ -241,14 +246,15 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
         Rj = (R,)
 
     if modeFlag == modes["raw"]:
-        Q = (Q, tau)
+        return (tuple_aware_to_xp((Q, tau), xp, device=device),
+                *tuple_aware_to_xp(Rj, xp, device=device))
     elif modeFlag == modes["economic"] and M < N:
         Q = Q[..., :, :M]
 
     if modeFlag == modes["r"]:
-        return Rj
+        return tuple_aware_to_xp(Rj, xp, device=device)
     else:
-        return (Q,) + Rj
+        return tuple_aware_to_xp((Q,) + Rj, xp, device=device)
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)

@@ -1202,7 +1202,8 @@ class TestEigh:
         a = scipy.sparse.eye_array(2).tocsc()
         b = np.atleast_2d(a)
         assert_raises(ValueError, eigh, a)
-        assert_raises(ValueError, eigh, b)
+        with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
+            eigh(b)
 
     @pytest.mark.parametrize('dtype_', DTYPES)
     @pytest.mark.parametrize('driver', ("ev", "evd", "evr", "evx"))
@@ -4164,7 +4165,21 @@ class TestCDF2RDF:
         assert_raises(ValueError, cdf2rdf, w, v)
 
 
+_A = [[3., -1.], [-1., 2.]]
+_B = [[2., 0.], [0., 3.]]
+_NEW_BACKEND_CASES = {
+    eig: ((_A, _B), dict(left=True, homogeneous_eigvals=True)),
+    eigvals: ((_A, _B), {}),
+    eigh: ((_A, _B), dict(subset_by_index=[0, 0])),
+    eigvalsh: ((_A, _B), {}),
+    cdf2rdf: (([1.+2.j, 1.-2.j], [[1., 1.], [1.j, -1.j]]), {}),
+    lu: (([[1., 3.], [2., 4.], [5., 6.]],), dict(p_indices=True)),
+    qr: (([[1., 2.], [3., 4.], [5., 7.]],), dict(pivoting=True)),
+    svd: (([[1., 2.], [3., 4.], [5., 7.]],), dict(full_matrices=False)),
+}
+
 _ALTERNATIVE_BACKEND_CASES = {
+    **_NEW_BACKEND_CASES,
     eig_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
     eigvals_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
     eigh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
@@ -4191,10 +4206,13 @@ def test_alternative_backends(func, batch_shape, xp):
         pytest.skip("qr_multiply does not support zero-size batches")
     args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
     args_np = tuple(np.asarray(arg) for arg in args)
-    args_np = (
-        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
-        *args_np[1:],
-    )
+    if func is cdf2rdf:  # Eigenvalues and eigenvectors must have equal batch rank.
+        args_np = tuple(np.broadcast_to(a, batch_shape + a.shape).copy() for a in args_np)
+    else:
+        args_np = (
+            np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
+            *args_np[1:],
+        )
 
     ref = func(*args_np, **kwargs)
     args_xp = tuple_aware_to_xp(args_np, xp)
@@ -4202,3 +4220,30 @@ def test_alternative_backends(func, batch_shape, xp):
     ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
 
     tuple_aware_xp_assert_close(res, ref)
+
+
+@make_xp_test_case(qr)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_qr_raw_alternative_backends(xp, batch_shape):
+    a = np.broadcast_to(_A, batch_shape + (2, 2)).copy()
+    a_xp = xp.asarray(a)
+    device = xp_device(a_xp)
+    ref_raw, *ref_rest = qr(a, mode="raw", pivoting=True)
+    raw, *rest = qr(a_xp, mode="raw", pivoting=True)
+    tuple_aware_xp_assert_close(raw, tuple_aware_to_xp(ref_raw, xp, device=device))
+    tuple_aware_xp_assert_close(tuple(rest),
+                                tuple_aware_to_xp(tuple(ref_rest), xp, device=device))
+
+
+@pytest.mark.parametrize("func, object_arg", [
+    (func, index)
+    for func, (args, _) in _NEW_BACKEND_CASES.items()
+    for index in range(len(args))
+])
+@pytest.mark.parametrize("other_input", [list, np.asarray])
+def test_object_array_rejected(func, object_arg, other_input):
+    args, kwargs = _NEW_BACKEND_CASES[func]
+    inputs = [other_input(arg) for arg in args]
+    inputs[object_arg] = np.asarray(inputs[object_arg], dtype=object)
+    with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
+        func(*inputs, **kwargs)

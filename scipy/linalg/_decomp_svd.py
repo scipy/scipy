@@ -2,7 +2,9 @@
 import numpy as np
 
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
-from scipy._lib._array_api import array_namespace, xp_capabilities, xp_device
+from scipy._lib._array_api import (
+    array_namespace, enter_numpy_sandwich, tuple_aware_to_xp, xp_capabilities, xp_device,
+)
 import scipy._external.array_api_extra as xpx
 from . import _batched_linalg
 
@@ -36,6 +38,7 @@ def _format_emit_errors_warnings(err_lst, lapack_driver):
                 )
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         check_finite=True, lapack_driver='gesdd'):
     """
@@ -149,6 +152,7 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         message = f'lapack_driver must be "gesdd" or "gesvd", not "{lapack_driver}"'
         raise ValueError(message)
 
+    (a,), xp, device = enter_numpy_sandwich(a)
     # basic sanity checks of the input matrix
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("svd", a1)
@@ -181,9 +185,9 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
             u = np.empty_like(a1, shape=batch_shape + (m, k), dtype=u0.dtype)
             v = np.empty_like(a1, shape=batch_shape + (k, n), dtype=v0.dtype)
         if compute_uv:
-            return u, s, v
+            return tuple_aware_to_xp((u, s, v), xp, device=device)
         else:
-            return s
+            return xp.asarray(s, device=device)
 
     if compute_uv:
         max_mn, min_mn = (m, n) if m > n else (n, m)
@@ -210,9 +214,9 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         _format_emit_errors_warnings(err_lst, lapack_driver)
 
     if compute_uv:
-        return res[:-1]    # u, s, v
+        return tuple_aware_to_xp(res[:-1], xp, device=device)  # u, s, v
     else:
-        return res[0]   # s
+        return xp.asarray(res[0], device=device)  # s
 
 
 def svdvals(a, overwrite_a=False, check_finite=True):
