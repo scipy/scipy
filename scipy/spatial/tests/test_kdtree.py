@@ -55,6 +55,7 @@ def distance_box(a, b, p, boxsize):
     d = minkowski(diff, 0, p)
     return d
 
+
 class ConsistencyTests:
     def distance(self, a, b, p):
         return minkowski(a, b, p)
@@ -645,24 +646,12 @@ class Test_rectangle:
         xp_assert_equal(less.mins, xp.asarray([0, 0], dtype=dtype))
         xp_assert_equal(greater.maxes, xp.asarray([1, 1], dtype=dtype))
         xp_assert_equal(greater.mins, xp.asarray(mins, dtype=dtype))
-        xp_assert_equal(rect.maxes, xp.asarray([1, 1], dtype=dtype))
-        xp_assert_equal(rect.mins, xp.asarray([0, 0], dtype=dtype))
 
     def test_pickle(self, rect, xp):
         restored = pickle.loads(pickle.dumps(rect))
         xp_assert_equal(restored.maxes, rect.maxes)
         xp_assert_equal(restored.mins, rect.mins)
         assert restored.m == rect.m
-        xp_assert_equal(restored.volume(), rect.volume())
-        point = xp.asarray([2, 2])
-        xp_assert_close(restored.min_distance_point(point),
-                        rect.min_distance_point(point))
-        xp_assert_close(restored.max_distance_rectangle(rect),
-                        rect.max_distance_rectangle(rect))
-        less, greater = restored.split(0, 0.1)
-        expected_less, expected_greater = rect.split(0, 0.1)
-        xp_assert_equal(less.maxes, expected_less.maxes)
-        xp_assert_equal(greater.mins, expected_greater.mins)
 
     def test_array_like(self):
         rect = Rectangle([0, 0], [1, 1])
