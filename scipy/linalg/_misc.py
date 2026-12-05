@@ -3,6 +3,9 @@ from numpy.linalg import LinAlgError
 from .blas import get_blas_funcs
 from .lapack import get_lapack_funcs, _ensure_aligned_and_native
 from ._batched_linalg import _bandwidth
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, tuple_aware_to_xp, xp_capabilities,
+)
 from scipy._lib._util import _deprecate_dtypes
 
 __all__ = ['LinAlgError', 'LinAlgWarning', 'norm', 'bandwidth']
@@ -208,6 +211,7 @@ _BANDWIDTH_SUPPORTED_DTYPES = {
 }
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def bandwidth(a):
     """Return the lower and upper bandwidth of a numeric array.
 
@@ -263,6 +267,7 @@ def bandwidth(a):
     (3, 1)
 
     """
+    (a,), xp, device = enter_numpy_sandwich(a)
     a = np.asarray(a)
     if a.ndim < 2:
         raise ValueError('Input array must be at least 2D.')
@@ -276,11 +281,15 @@ def bandwidth(a):
             return (np.int64(0), np.int64(0))
 
         batch_shape = a.shape[:-2]
-        return (
+        result = (
             np.zeros(batch_shape, dtype=np.int64),
             np.zeros(batch_shape, dtype=np.int64)
         )
+    else:
+        a, _ = _ensure_aligned_and_native(a, False)
+        result = _bandwidth(a)
 
-    a, _ = _ensure_aligned_and_native(a, False)
-    return _bandwidth(a)
+    if a.ndim == 2:
+        return result
+    return tuple_aware_to_xp(result, xp, device=device)
 
