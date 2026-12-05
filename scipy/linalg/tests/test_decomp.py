@@ -4206,7 +4206,7 @@ def test_alternative_backends(func, batch_shape, xp):
         pytest.skip("qr_multiply does not support zero-size batches")
     args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
     args_np = tuple(np.asarray(arg) for arg in args)
-    if func is cdf2rdf:  # Eigenvalues and eigenvectors must have equal batch rank.
+    if func.__name__ == "cdf2rdf":  # Eigenvalues and eigenvectors must have equal batch rank.
         args_np = tuple(np.broadcast_to(a, batch_shape + a.shape).copy() for a in args_np)
     else:
         args_np = (
