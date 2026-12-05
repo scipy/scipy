@@ -45,6 +45,7 @@ extensions = [
     'sphinx.ext.intersphinx',
     'numpydoc',
     'sphinx_copybutton',
+    'sphinx_reredirects',
     'sphinx_design',
     'scipyoptdoc',
     'doi_role',
@@ -270,6 +271,22 @@ html_file_suffix = '.html'
 htmlhelp_basename = 'scipy'
 
 mathjax_path = "scipy-mathjax/MathJax.js?config=scipy-mathjax"
+
+# sphinx-reredirects: keep old URLs of moved pages working
+# (target URLs are relative to the old page's location)
+_moved_building_pages = [
+    "index",
+    "blas_lapack",
+    "compilers_and_options",
+    "cross_compilation",
+    "introspecting_a_build",
+    "redistributable_binaries",
+    "system_level",
+    "understanding_meson",
+]
+redirects = {
+    "building/contributor": "../dev/building/contributor.html",
+}
 
 # sphinx-copybutton configurations
 copybutton_prompt_text = r">>> |\.\.\. |\$ |In \[\d*\]: | {2,5}\.{3,}: | {5,8}: "

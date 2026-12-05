@@ -867,7 +867,7 @@ def _make_capabilities_note(fun_name, capabilities, extra_note=None):
     {textwrap.indent(mparray_note or "", ' '*4)}
     {textwrap.indent(extra_note or "",  ' '*4)}
 
-        See :ref:`array-api-coverage` for more information.
+        See :ref:`array-api` for more information.
 
     """
 
