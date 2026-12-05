@@ -4,6 +4,7 @@ import numpy as np
 from numpy import asarray_chkfinite, asarray, empty_like
 
 # Local imports
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
 from ._misc import LinAlgError, _datacopied
 from .lapack import (
@@ -213,12 +214,13 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
                     check_finite=check_finite)
 
     # broadcast `lower` argument for backwards compat
-    batch_shape = a.shape[:-2]
-    ret_lower = np.tile(lower, reps=batch_shape)
+    batch_shape = c.shape[:-2]
+    ret_lower = lower if not batch_shape else np.tile(lower, reps=batch_shape)
 
     return c, ret_lower
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def cho_solve(c_and_lower, b, overwrite_b=False, check_finite=True):
     """Solve the linear equations A x = b, given the Cholesky factorization of A.
 
@@ -272,7 +274,9 @@ def _cho_solve_signature(c, b, lower, overwrite_b, check_finite):
     return ("(i, i),(i)->(i)" if np.ndim(b) <= 1 else "(i, i),(i,j)->(i,j)")
 
 
-@_apply_over_batch(('c', 2), ('b', '1|2'), signature=_cho_solve_signature)
+@_apply_over_batch(
+    ('c', 2), ('b', '1|2'), signature=_cho_solve_signature, as_numpy=True
+)
 def _cho_solve(c, b, lower, overwrite_b, check_finite):
     if check_finite:
         b1 = asarray_chkfinite(b)
@@ -301,7 +305,8 @@ def _cho_solve(c, b, lower, overwrite_b, check_finite):
     return x
 
 
-@_apply_over_batch(("ab", 2), signature="(i,j)->(i,j)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(("ab", 2), signature="(i,j)->(i,j)", as_numpy=True)
 def cholesky_banded(ab, overwrite_ab=False, lower=False, check_finite=True):
     """
     Cholesky decompose a banded Hermitian positive-definite matrix.
@@ -382,6 +387,7 @@ def cholesky_banded(ab, overwrite_ab=False, lower=False, check_finite=True):
     return c
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def cho_solve_banded(cb_and_lower, b, overwrite_b=False, check_finite=True):
     """
     Solve the linear equations ``A x = b``, given the Cholesky factorization of
@@ -445,7 +451,9 @@ def _cho_solve_banded_signature(c, b, lower, overwrite_b, check_finite):
     return ("(i, j),(j)->(j)" if np.ndim(b) <= 1 else "(i, j),(j,k)->(j,k)")
 
 
-@_apply_over_batch(('cb', 2), ('b', '1|2'), signature=_cho_solve_banded_signature)
+@_apply_over_batch(
+    ('cb', 2), ('b', '1|2'), signature=_cho_solve_banded_signature, as_numpy=True
+)
 def _cho_solve_banded(cb, b, lower, overwrite_b, check_finite):
     if check_finite:
         cb = asarray_chkfinite(cb)

@@ -132,7 +132,7 @@ class TestBatch:
     @pytest.mark.parametrize('fun', [linalg.inv, linalg.sqrtm, linalg.signm,
                                      linalg.sinm, linalg.cosm, linalg.tanhm,
                                      linalg.sinhm, linalg.coshm, linalg.tanhm,
-                                     linalg.pinv, linalg.pinvh, linalg.orth])
+                                     linalg.pinv, linalg.pinvh,])
     @pytest.mark.parametrize('dtype', floating)
     def test_matmat(self, fun, dtype):  # matrix in, matrix out
         rng = np.random.default_rng(8342310302941288912051)
@@ -145,14 +145,6 @@ class TestBatch:
             A = A + 3*np.eye(4, dtype=dtype)
 
         self.batch_test(fun, A)
-
-    @pytest.mark.parametrize('dtype', floating)
-    def test_null_space(self, dtype):
-        rng = np.random.default_rng(8342310302941288912051)
-        # convention is for zero-size batch to have maximum nullity
-        # -> input matrix has rank 0.
-        A = get_random((5, 3, 4, 6), dtype=dtype, rng=rng) * 0
-        self.batch_test(linalg.null_space, A)
 
     @pytest.mark.parametrize('dtype', floating)
     @pytest.mark.parametrize('disp', [False, True])

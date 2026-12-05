@@ -154,6 +154,45 @@ def _nbool_correspond_ft_tf(u, v, w=None):
     return (nft, ntf)
 
 
+def _bool_inputs(u, v, w, xp):
+    """Prepare the inputs of a boolean dissimilarity.
+
+    Returns `u` and `v` cast to bool, the validated weights, the total weight along the
+    last axis, the result dtype, and a mask of the rows where `u` or `v` contain NaNs.
+    """
+    u, v = xp.asarray(u), xp.asarray(v)
+    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
+    if xp.isdtype(dtype, 'complex floating'):
+        raise TypeError("Inputs must be real.")
+    if not broadcastable(u.shape, v.shape):
+        raise ValueError("Array shapes are incompatible for broadcasting.")
+    shape = np.broadcast_shapes(u.shape, v.shape)
+    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
+    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
+    u_b = u if u.dtype == xp.bool else u != 0
+    v_b = v if v.dtype == xp.bool else v != 0
+    if w is None:
+        return u_b, v_b, w, shape[-1], dtype, u_nan | v_nan
+    w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
+    if not broadcastable(w.shape, shape):
+        raise ValueError("Weight shape is incompatible for broadcasting.")
+    n = xp.sum(xp.broadcast_to(w, np.broadcast_shapes(w.shape, shape)), axis=-1)
+    return u_b, v_b, w, n, dtype, u_nan | v_nan
+
+
+def _bool_count(mask, w, dtype, xp):
+    """Count the true values of `mask` along the last axis, weighted by `w` if given."""
+    if w is None:
+        return xp.astype(xp.count_nonzero(mask, axis=-1), dtype)
+    return xp.sum(xp.astype(mask, dtype) * w, axis=-1)
+
+
+def _bool_result(res, nan, xp):
+    """Set the dissimilarities of rows with NaN inputs to NaN and unwrap 0-D results."""
+    res = xp.where(xp.asarray(nan, device=xp_device(res)), xp.nan, res)
+    return res if res.ndim > 0 else res[()]
+
+
 def _validate_cdist_input(XA, XB, mA, mB, n, metric_info, **kwargs):
     # get supported types
     types = metric_info.types
@@ -843,30 +882,13 @@ def jaccard(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v = xp.asarray(u), xp.asarray(v)
-    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
-    u_b, v_b = xp.asarray(u, dtype=xp.bool), xp.asarray(v, dtype=xp.bool)
-    if not broadcastable(u.shape, v.shape):
-        raise ValueError("Array shapes are incompatible for broadcasting.")
-    zero = xp.zeros((), dtype=xp.bool, device=xp_device(u))
-    unequal = xp.astype(xp.bitwise_xor(u_b != zero, v_b != zero), dtype)
-    nonzero = xp.astype(xp.bitwise_or(u_b != zero, v_b != zero), dtype)
-    if w is not None:
-        w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
-        if not broadcastable(w.shape, unequal.shape):
-            raise ValueError("Array shapes are incompatible for broadcasting.")
-        unequal = w * unequal
-        nonzero = w * nonzero
-    a = xp.sum(unequal, axis=-1)
-    b = xp.sum(nonzero, axis=-1)
-    # We must avoid division by zero where b is 0. To make this work with arrays, we
-    # add 1 to b where b is 0. Because b must be larger than a, and a is non-negative,
-    # this does not change the result, because 0 / (0 + 1) = 0, which is the fallback
-    res = a / (b + xp.astype(b == 0, b.dtype))
-    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
-    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
-    res = xp.where(xp.asarray(u_nan | v_nan, device=xp_device(res)), xp.nan, res)
-    return res if res.ndim > 0 else res[()]
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    n_nonzero = _bool_count(u | v, w, dtype, xp)
+    # We must avoid division by zero. Because the nominator must be 0 if the
+    # denominator is 0, we can safely add 1 to the denominator in that case.
+    res = n_unequal / (n_nonzero + xp.astype(n_nonzero == 0, dtype))
+    return _bool_result(res, nan, xp)
 
 
 @xp_capabilities()
@@ -1280,6 +1302,7 @@ def jensenshannon(p, q, base=None, *, axis=_NoValue, keepdims=False):
     return xp.sqrt(js / 2.0)
 
 
+@xp_capabilities()
 def yule(u, v, w=None):
     """
     Compute the Yule dissimilarity between two boolean vectors.
@@ -1306,7 +1329,7 @@ def yule(u, v, w=None):
 
     Returns
     -------
-    yule : double
+    yule : float or array
         The Yule dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1318,14 +1341,17 @@ def yule(u, v, w=None):
     0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    (nff, nft, ntf, ntt) = _nbool_correspond_all(u, v, w=w)
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    ntf = _bool_count(u & ~v, w, dtype, xp)
+    nft = _bool_count(~u & v, w, dtype, xp)
+    nff = _bool_count(~u & ~v, w, dtype, xp)
     half_R = ntf * nft
-    with np.errstate(divide='ignore', invalid='ignore'):
-        res = np.where(half_R == 0, 0.0, 2.0 * half_R / (ntt * nff + half_R))
-    return res if res.ndim > 0 else res[()]
+    # Inputs with half_R = 0 have a dissimilarity of 0. Adding 1 to their denominator
+    # keeps the result at 0 and avoids dividing by zero.
+    res = 2 * half_R / (ntt * nff + half_R + xp.astype(half_R == 0, dtype))
+    return _bool_result(res, nan, xp)
 
 
 def dice(u, v, w=None):
@@ -1392,6 +1418,7 @@ def dice(u, v, w=None):
     return (ntf + nft) / (2.0 * ntt + ntf + nft)
 
 
+@xp_capabilities()
 def rogerstanimoto(u, v, w=None):
     """
     Compute the Rogers-Tanimoto dissimilarity between two boolean 1-D arrays.
@@ -1419,7 +1446,7 @@ def rogerstanimoto(u, v, w=None):
 
     Returns
     -------
-    rogerstanimoto : double
+    rogerstanimoto : float or array
         The Rogers-Tanimoto dissimilarity between vectors
         `u` and `v`.
 
@@ -1431,14 +1458,15 @@ def rogerstanimoto(u, v, w=None):
     >>> distance.rogerstanimoto([1, 0, 0], [1, 1, 0])
     0.5
     >>> distance.rogerstanimoto([1, 0, 0], [2, 0, 0])
-    -1.0
+    0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    (nff, nft, ntf, ntt) = _nbool_correspond_all(u, v, w=w)
-    return (2.0 * (ntf + nft))/(ntt + nff + (2.0 * (ntf + nft)))
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    # nominator: R = 2 (c_TF + c_FT)
+    # denominator: c_TT + c_FF + R = c_TT + c_FF + 2 (c_TF + c_FT) = n + (c_TF + c_FT)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    return _bool_result(2 * n_unequal / (n + n_unequal), nan, xp)
 
 
 @xp_capabilities()
@@ -1485,31 +1513,15 @@ def russellrao(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v = xp.asarray(u), xp.asarray(v)
-    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
-    u_b, v_b = xp.asarray(u, dtype=xp.bool), xp.asarray(v, dtype=xp.bool)
-    if not broadcastable(u.shape, v.shape):
-        raise ValueError("Array shapes are incompatible for broadcasting.")
-    tt = u_b & v_b
-    if w is None:
-        ntt = xp.astype(xp.count_nonzero(tt, axis=-1), dtype)
-        n = tt.shape[-1]
-    else:
-        w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
-        if not broadcastable(w.shape, tt.shape):
-            raise ValueError("Weight shape is incompatible for broadcasting.")
-        ntt = xp.sum(xp.astype(tt, dtype) * w, axis=-1)
-        n = xp.sum(xp.broadcast_arrays(w, tt)[0], axis=-1)
-    res = (n - ntt) / n
-    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
-    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
-    res = xp.where(xp.asarray(u_nan | v_nan, device=xp_device(res)), xp.nan, res)
-    return res if res.ndim > 0 else res[()]
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    return _bool_result((n - ntt) / n, nan, xp)
 
 
+@xp_capabilities()
 def sokalsneath(u, v, w=None):
     """
-    Compute the Sokal-Sneath dissimilarity between two boolean 1-D arrays.
+    Compute the Sokal-Sneath dissimilarity between two boolean arrays.
 
     The Sokal-Sneath dissimilarity between `u` and `v`,
 
@@ -1534,7 +1546,7 @@ def sokalsneath(u, v, w=None):
 
     Returns
     -------
-    sokalsneath : double
+    sokalsneath : float or array
         The Sokal-Sneath dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1544,26 +1556,19 @@ def sokalsneath(u, v, w=None):
     1.0
     >>> distance.sokalsneath([1, 0, 0], [1, 1, 0])
     0.66666666666666663
-    >>> distance.sokalsneath([1, 0, 0], [2, 1, 0])
+    >>> distance.sokalsneath([1, 0, 0], [2, 0, 0])
     0.0
-    >>> distance.sokalsneath([1, 0, 0], [3, 1, 0])
-    -2.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-    elif w is None:
-        ntt = (u * v).sum(axis=-1)
-    else:
-        w = _validate_weights(w)
-        ntt = (u * v * w).sum(axis=-1)
-    (nft, ntf) = _nbool_correspond_ft_tf(u, v, w=w)
-    denom = np.array(ntt + 2.0 * (ntf + nft))
-    if not denom.any():
+    xp = array_namespace(u, v, w)
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    r = 2 * _bool_count(u ^ v, w, dtype, xp)
+    denom = ntt + r
+    if not is_lazy_array(denom) and not xp.any(denom != 0):
         raise ValueError('Sokal-Sneath dissimilarity is not defined for '
                          'vectors that are entirely false.')
-    return (2.0 * (ntf + nft)) / denom
+    return _bool_result(r / denom, nan, xp)
 
 
 _convert_to_double = partial(_convert_to_type, out_type=np.float64)
