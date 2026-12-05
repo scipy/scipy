@@ -83,6 +83,16 @@ class TestOddsRatio:
         ci = result.confidence_interval()
         assert_equal((ci.low, ci.high), (0, np.inf))
 
+    # Reference intervals from the log-normal formula evaluated independently.
+    @pytest.mark.parametrize('a, b, expected, expected_ci', [
+        (4_000_000_000, 2_000_000_000, 4.0, (3.999696375209, 4.000303647840)),
+        (2_000_000_000, 4_000_000_000, 0.25, (0.249981023451, 0.250018977990)),
+    ])
+    def test_sample_odds_ratio_large_counts(self, a, b, expected, expected_ci):
+        result = odds_ratio([[a, b], [b, a]], kind='sample')
+        assert_equal(result.statistic, expected)
+        assert_allclose(result.confidence_interval(), expected_ci, rtol=1e-10)
+
     @pytest.mark.parametrize("case",
                              [[0.95, 'two-sided', 0.4879913, 2.635883],
                               [0.90, 'two-sided', 0.5588516, 2.301663]])
