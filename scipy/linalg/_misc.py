@@ -4,7 +4,7 @@ from .blas import get_blas_funcs
 from .lapack import get_lapack_funcs, _ensure_aligned_and_native
 from ._batched_linalg import _bandwidth
 from scipy._lib._array_api import (
-    enter_numpy_sandwich, tuple_aware_to_xp, xp_capabilities,
+    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device
 )
 from scipy._lib._util import _deprecate_dtypes
 
@@ -267,7 +267,8 @@ def bandwidth(a):
     (3, 1)
 
     """
-    (a,), xp, device = enter_numpy_sandwich(a)
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a = np.asarray(a)
     if a.ndim < 2:
         raise ValueError('Input array must be at least 2D.')

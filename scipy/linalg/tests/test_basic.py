@@ -13,7 +13,7 @@ from numpy.testing import (assert_equal, assert_almost_equal, assert_,
                            assert_array_equal)
 import pytest
 from pytest import raises as assert_raises
-from scipy._lib._array_api import (make_xp_test_case,
+from scipy._lib._array_api import (make_xp_pytest_param,
                                    tuple_aware_to_xp,
                                    tuple_aware_xp_assert_close,
                                    xp_assert_close, xp_device)

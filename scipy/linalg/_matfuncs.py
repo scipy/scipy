@@ -9,7 +9,7 @@ from numpy import (dot, diag, prod, logical_not, ravel, transpose,
 
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes
 from scipy._lib._array_api import (
-    array_namespace, enter_numpy_sandwich, xp_size, xp_capabilities,
+    array_namespace, xp_result_device, xp_size, xp_capabilities,
 )
 
 # Local imports
@@ -284,7 +284,8 @@ def expm(A):
            [ 1.06860742+0.48905626j, -1.71075555+0.91406299j]])
 
     """
-    (A,), xp, device = enter_numpy_sandwich(A)
+    xp = array_namespace(A)
+    device = xp_result_device(A)
     a = np.asarray(A)
     _deprecate_dtypes("expm", a)
 
@@ -396,7 +397,8 @@ def sqrtm(A):
            [ 1.,  4.]])
 
     """
-    (A,), xp, device = enter_numpy_sandwich(A)
+    xp = array_namespace(A)
+    device = xp_result_device(A)
     a = np.asarray(A)
     _deprecate_dtypes('sqrtm', a)
     if a.size == 1 and a.ndim < 2:

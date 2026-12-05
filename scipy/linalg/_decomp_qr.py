@@ -2,7 +2,7 @@
 import numpy as np
 
 from scipy._lib._array_api import (
-    enter_numpy_sandwich, tuple_aware_to_xp, xp_capabilities,
+    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device
 )
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from scipy._lib.deprecation import _NoValue
@@ -162,7 +162,8 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
 
     modeFlag = modes[mode] # convert the string to an int for the C enum
 
-    (a,), xp, device = enter_numpy_sandwich(a)
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     if check_finite:
         a1 = np.asarray_chkfinite(a)
     else:

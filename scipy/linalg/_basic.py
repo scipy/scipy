@@ -1119,7 +1119,8 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
            [[1.  , 2.  ],   # off-diagonal elements are incorrect
             [3.  , 0.25]]])
     """
-    (a,), xp, device = enter_numpy_sandwich(a)
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("linalg.inv", a1)
 

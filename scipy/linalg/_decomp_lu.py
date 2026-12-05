@@ -6,7 +6,7 @@ from numpy import asarray, asarray_chkfinite
 import numpy as np
 
 from scipy._lib._array_api import (
-    enter_numpy_sandwich, tuple_aware_to_xp, xp_capabilities,
+    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device
 )
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 
@@ -332,7 +332,8 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
     True
 
     """
-    (a,), xp, device = enter_numpy_sandwich(a)
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a1 = np.asarray_chkfinite(a) if check_finite else np.asarray(a)
     _deprecate_dtypes("lu", a1)
     if a1.ndim < 2:

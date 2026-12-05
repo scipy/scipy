@@ -4,7 +4,9 @@ import numpy as np
 from numpy import asarray_chkfinite, asarray, empty_like
 
 # Local imports
-from scipy._lib._array_api import enter_numpy_sandwich, tuple_aware_to_xp, xp_capabilities
+from scipy._lib._array_api import (
+    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device
+)
 from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
 from ._misc import LinAlgError, _datacopied
 from .lapack import (
@@ -210,7 +212,9 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
     True
 
     """
-    (a,), xp, device = enter_numpy_sandwich(a)
+    xp = array_namespace(a)
+    device = xp_result_device(a)
+    a = np.asarray(a)
     # `clean=False` to represent that it is not necessary to set other triangle to 0.
     c = _cholesky(a, lower=lower, overwrite_a=overwrite_a, clean=False,
                     check_finite=check_finite)

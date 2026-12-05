@@ -3,7 +3,7 @@ import numpy as np
 
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from scipy._lib._array_api import (
-    array_namespace, enter_numpy_sandwich, tuple_aware_to_xp, xp_capabilities, xp_device,
+    array_namespace, tuple_aware_to_xp, xp_capabilities, xp_device, xp_result_device
 )
 import scipy._external.array_api_extra as xpx
 from . import _batched_linalg
@@ -152,7 +152,8 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         message = f'lapack_driver must be "gesdd" or "gesvd", not "{lapack_driver}"'
         raise ValueError(message)
 
-    (a,), xp, device = enter_numpy_sandwich(a)
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     # basic sanity checks of the input matrix
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("svd", a1)
