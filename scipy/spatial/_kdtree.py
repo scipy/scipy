@@ -154,9 +154,7 @@ class Rectangle:
         """Construct a hyperrectangle."""
         xp = array_namespace(maxes, mins)
         self._xp = xp
-        maxes, mins = xp_promote(
-            maxes, mins, force_floating=True, broadcast=True, xp=xp
-        )
+        maxes, mins = xp_promote(maxes, mins, force_floating=True, xp=xp)
         self.maxes = xp.maximum(maxes, mins)
         self.mins = xp.minimum(maxes, mins)
         self.m, = self.maxes.shape
@@ -231,7 +229,7 @@ class Rectangle:
         """
         xp = self._xp
         mins, maxes, x = xp_promote(
-            self.mins, self.maxes, x, force_floating=True, broadcast=True, xp=xp
+            self.mins, self.maxes, x, force_floating=True, xp=xp
         )
         delta = xp.maximum(mins - x, x - maxes)
         delta = xp.clip(delta, 0, None)
@@ -278,8 +276,7 @@ class Rectangle:
         """
         xp = self._xp
         mins, maxes, other_mins, other_maxes = xp_promote(
-            self.mins, self.maxes, other.mins, other.maxes,
-            force_floating=True, broadcast=True, xp=xp
+            self.mins, self.maxes, other.mins, other.maxes, force_floating=True, xp=xp
         )
         delta = xp.maximum(mins - other_maxes, other_mins - maxes)
         delta = xp.clip(delta, 0, None)
@@ -303,8 +300,7 @@ class Rectangle:
         """
         xp = self._xp
         mins, maxes, other_mins, other_maxes = xp_promote(
-            self.mins, self.maxes, other.mins, other.maxes,
-            force_floating=True, broadcast=True, xp=xp
+            self.mins, self.maxes, other.mins, other.maxes, force_floating=True, xp=xp
         )
         delta = xp.maximum(maxes - other_mins, other_maxes - mins)
         return minkowski(0, delta, p)
