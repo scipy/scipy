@@ -13,7 +13,7 @@ from numpy.testing import (assert_equal, assert_almost_equal, assert_,
                            assert_array_equal)
 import pytest
 from pytest import raises as assert_raises
-from scipy._lib._array_api import (make_xp_pytest_param, make_xp_test_case,
+from scipy._lib._array_api import (make_xp_test_case,
                                    tuple_aware_to_xp,
                                    tuple_aware_xp_assert_close,
                                    xp_assert_close, xp_device)
@@ -3612,7 +3612,6 @@ _ALTERNATIVE_BACKEND_CASES = [
     (pinv, dict(a=[[1., 1j], [2., 2j], [0., 0.]]), dict(return_rank=True)),
     (pinvh, dict(a=_A), {}),
     (pinvh, dict(a=[[1., 1j], [-1j, 1.]]), dict(return_rank=True)),
-    (lstsq, dict(a=_LSQ_A, b=_B), {}),
     (lstsq, dict(a=_LSQ_A, b=_B), {}),
     (solve_triangular, dict(a=[[4., 1.], [0., 3.]], b=[1., 2.]), {}),
     (
