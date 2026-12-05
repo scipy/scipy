@@ -2135,10 +2135,9 @@ class TestRegression:
         xp_assert_close(result.stderr, xp.asarray(2.3957814497838803e-3))
 
     def test_regress_alternative(self, xp):
-        # test alternative parameter
-        x = xp.linspace(0, 100, 100)
-        y = 0.2 * xp.linspace(0, 100, 100) + 10  # slope is greater than zero
-        y = y + xp.sin(xp.linspace(0, 20, 100))
+        # Exact centered moments make the correlation independent of reduction order.
+        x = xp.asarray([-2., -1., 1., 2.])
+        y = xp.asarray([-1., -2., 2., 1.])
 
         with pytest.raises(ValueError, match="`alternative` must be 'less'..."):
             stats.linregress(x, y, alternative="ekki-ekki")
@@ -2196,6 +2195,20 @@ class TestRegression:
         assert_ae(result.pvalue, 7.45259691e-008)
         assert_ae(result.stderr, 0.063564172616372733)
         assert_ae(result.intercept_stderr, 0.37605071654517686)
+
+    def test_linregress_response_offset(self, xp):
+        offset = 999999.
+        step = np.spacing(offset)
+        x = xp.asarray(np.repeat([0., 0., 1., 1.], [8, 2, 2, 8]))
+        y = xp.asarray(np.repeat([0., 1., 0., 1.], [8, 2, 2, 8]) * step)
+        expected = stats.linregress(x, y)
+        shifted = y + offset
+        xp_assert_equal(shifted - offset, y)
+
+        result = stats.linregress(xp.stack((x, x)), xp.stack((y, shifted)), axis=-1)
+        for attr in ('slope', 'stderr', 'rvalue', 'pvalue'):
+            xp_assert_close(getattr(result, attr),
+                            xp.broadcast_to(getattr(expected, attr), (2,)))
 
     def test_regress_simple_negative_cor(self, xp):
         # If the slope of the regression is negative the factor R tend
