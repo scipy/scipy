@@ -13,7 +13,8 @@ from numpy.testing import (assert_equal, assert_almost_equal, assert_,
                            assert_array_equal)
 import pytest
 from pytest import raises as assert_raises
-from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
+from scipy._lib._array_api import (make_xp_pytest_param, make_xp_test_case,
+                                   tuple_aware_to_xp,
                                    tuple_aware_xp_assert_close,
                                    xp_assert_close, xp_device)
 from scipy.linalg import (solve, inv, det, lstsq, pinv, pinvh, norm,
@@ -3187,7 +3188,7 @@ class TestMatrix_Balance:
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestDTypes:
-    """Check backwards compatibility for dtypes vs scipy 1.16."""
+    """Check dtype compatibility and shared input validation."""
 
     def get_arr2D(self, tcode):
         # return a valid 2D array for the typecode
@@ -3215,9 +3216,8 @@ class TestDTypes:
     def test_inv(self, tcode):
         # check backwards compat vs scipy 1.16
         a = self.get_arr2D(tcode)
-        if tcode in 'SUVO':
-            # raises
-            with pytest.raises(ValueError):
+        if a.dtype.kind not in 'iufcb':
+            with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
                 inv(a)
         else:
             # passes
@@ -3249,18 +3249,8 @@ class TestDTypes:
         a = self.get_arr2D(tcode_a)
         b = self.get_arr1D(tcode_b)
 
-        can_combine = True
-        try:
-            np.result_type(tcode_a, tcode_b)
-        except TypeError:
-            can_combine = False
-
-        if not can_combine:
-            # np.exceptions.DTypePromotionError subclasses TypeError
-            with pytest.raises(TypeError):
-                solve(a, b)
-        elif tcode_a in 'SUVO' or tcode_b in 'VO':
-            with pytest.raises(ValueError):
+        if a.dtype.kind not in 'iufcb' or b.dtype.kind not in 'iufcb':
+            with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
                 solve(a, b)
         else:
             solve(a, b)
@@ -3611,9 +3601,18 @@ def test_output_allocation_error_from_numpy(func):
 _C = [4., 1. + 0.5j, 0.2]
 _R = [4., 0.5, 0.1j]
 _B = [1., 2., 3.]
+_A = [[4., 1.], [1., 3.]]
+_LSQ_A = [[1., 0.], [0., 1.], [1., 1.]]
+
+
+_NEW_BACKEND_CASES = [
+    (solve, dict(a=_A, b=[1., 2.]), dict(assume_a="pos")),
+    (inv, dict(a=_A), dict(assume_a="pos")),
+]
 
 
 _ALTERNATIVE_BACKEND_CASES = [
+    *_NEW_BACKEND_CASES,
     (solve_triangular, dict(a=[[4., 1.], [0., 3.]], b=[1., 2.]), {}),
     (
         solve_banded,
@@ -3655,3 +3654,40 @@ def test_alternative_backends(func, args, kwargs, batch_shape, xp):
     ref = tuple_aware_to_xp(ref, xp, device=device)
 
     tuple_aware_xp_assert_close(res, ref)
+
+
+@make_xp_test_case(lstsq)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+@pytest.mark.parametrize("lapack_driver", ["gelsd", "gelsy"])
+def test_lstsq_alternative_backends(xp, batch_shape, lapack_driver):
+    a = np.broadcast_to(_LSQ_A, batch_shape + (3, 2)).copy()
+    b = np.asarray(_B)
+    a_xp = xp.asarray(a)
+    device = xp_device(a_xp)
+    ref = lstsq(a, b, lapack_driver=lapack_driver)
+    res = lstsq(a_xp, xp.asarray(b, device=device), lapack_driver=lapack_driver)
+    assert isinstance(res, tuple) and len(res) == len(ref)
+    for actual, expected in zip(res, ref):
+        if isinstance(expected, np.ndarray):
+            assert xp_device(actual) == device
+            xp_assert_close(actual, xp.asarray(expected, device=device))
+        elif expected is None:
+            assert actual is None
+        else:
+            assert type(actual) is type(expected)
+            assert_allclose(actual, expected)
+
+
+@pytest.mark.parametrize("func, args, kwargs, object_arg", [
+    (func, args, kwargs, arg)
+    for func, args, kwargs in [
+        *_NEW_BACKEND_CASES, (lstsq, dict(a=np.asarray(_LSQ_A), b=_B), {})
+    ]
+    for arg in args
+])
+@pytest.mark.parametrize("use_arrays", [False, True])
+def test_object_array_rejected(func, args, kwargs, object_arg, use_arrays):
+    inputs = {name: np.asarray(val) if use_arrays else val for name, val in args.items()}
+    inputs[object_arg] = np.asarray(inputs[object_arg], dtype=object)
+    with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
+        func(**inputs, **kwargs)

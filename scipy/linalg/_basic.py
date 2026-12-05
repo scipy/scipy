@@ -6,7 +6,7 @@
 
 import warnings
 import numpy as np
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import enter_numpy_sandwich, xp_capabilities
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from .lapack import (
     get_lapack_funcs, _normalize_lapack_dtype, _normalize_lapack_dtype1,
@@ -55,6 +55,7 @@ def _format_emit_errors_warnings(err_lst):
         )
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve(a, b, lower=False, overwrite_a=False,
           overwrite_b=False, check_finite=True, assume_a=None,
           transposed=False):
@@ -200,6 +201,7 @@ def solve(a, b, lower=False, overwrite_a=False,
     if structure == 'unknown':
         raise ValueError(f'{assume_a} is not a recognized matrix structure')
 
+    (a, b), xp, device = enter_numpy_sandwich(a, b)
     a1 = np.atleast_2d(_asarray_validated(a, check_finite=check_finite))
     b1 = np.atleast_1d(_asarray_validated(b, check_finite=check_finite))
     _deprecate_dtypes("linalg.solve", a1, b1)
@@ -238,14 +240,14 @@ def solve(a, b, lower=False, overwrite_a=False,
         x = np.empty_like(b1)
         if b_is_1D:
             x = x[..., 0]
-        return x
+        return xp.asarray(x, device=device)
 
     if a_is_scalar:
         if a1.item() == 0:
             raise LinAlgError("A singular matrix detected.")
 
         out = b1 / a1
-        return out[..., 0] if b_is_1D else out
+        return xp.asarray(out[..., 0] if b_is_1D else out, device=device)
 
     # XXX a1.ndim > 2 ; b1.ndim > 2
     # XXX can do something if a1 C ordered & transposed==True ?
@@ -262,7 +264,7 @@ def solve(a, b, lower=False, overwrite_a=False,
 
     if b_is_1D:
         x = x[..., 0]
-    return x
+    return xp.asarray(x, device=device)
 
 
 def _to_banded(n_below, n_above, a):
@@ -1011,6 +1013,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
 
 
 # matrix inversion
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     r"""
     Compute the inverse of a matrix.
@@ -1114,6 +1117,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
            [[1.  , 2.  ],   # off-diagonal elements are incorrect
             [3.  , 0.25]]])
     """
+    (a,), xp, device = enter_numpy_sandwich(a)
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("linalg.inv", a1)
 
@@ -1125,7 +1129,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     # accommodate empty matrices
     if a1.size == 0:
         dt = inv(np.eye(2, dtype=a1.dtype)).dtype
-        return np.empty_like(a1, dtype=dt)
+        return xp.asarray(np.empty_like(a1, dtype=dt), device=device)
 
     # Also check if dtype is LAPACK compatible
     a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
@@ -1153,7 +1157,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     if err_lst:
         _format_emit_errors_warnings(err_lst)
 
-    return inv_a
+    return xp.asarray(inv_a, device=device)
 
 
 # Determinant
@@ -1267,6 +1271,7 @@ def det(a, overwrite_a=False, check_finite=True):
 # Linear Least Squares
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
           check_finite=True, lapack_driver=None):
     """
@@ -1413,6 +1418,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     if driver not in ('gelsd', 'gelsy', 'gelss'):
         raise ValueError(f'LAPACK driver "{driver}" is not found')
 
+    (a, b), xp, device = enter_numpy_sandwich(a, b)
     if len(a.shape) < 2:
         raise ValueError(f'Input array a should be at least 2D, got {a.shape = }')
 
@@ -1435,7 +1441,10 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
             residues = np.linalg.norm(b1, axis=0)**2
         else:
             residues = np.empty((0,))
-        return x, residues, 0, np.empty((0,))
+        if isinstance(residues, np.ndarray):
+            residues = xp.asarray(residues, device=device)
+        singular_values = xp.asarray(np.empty((0,)), device=device)
+        return xp.asarray(x, device=device), residues, 0, singular_values
 
     # align the shape of b with a
     # 1. make b1 at least 2D
@@ -1490,7 +1499,13 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     if m <= n: # residuals are empty for under- and exactly determined problems
         residuals = np.zeros(batch_shape + (0,), dtype=residuals.dtype)
 
-    return x1, residuals, rank, S
+    if isinstance(residuals, np.ndarray):
+        residuals = xp.asarray(residuals, device=device)
+    if isinstance(rank, np.ndarray):
+        rank = xp.asarray(rank, device=device)
+    if S is not None:
+        S = xp.asarray(S, device=device)
+    return xp.asarray(x1, device=device), residuals, rank, S
 
 
 lstsq.default_lapack_driver = 'gelsd'  # pyrefly:ignore[missing-attribute]
