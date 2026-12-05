@@ -1110,21 +1110,36 @@ class SHGO:
                          'structure from sampling points.')
 
         if self.dim < 2:
-            self.Ind_sorted = np.argsort(self.C, axis=0)
-            self.Ind_sorted = self.Ind_sorted.flatten()
-            tris = []
-            for ind, ind_s in enumerate(self.Ind_sorted):
-                if ind > 0:
-                    tris.append(self.Ind_sorted[ind - 1:ind + 1])
+            if self.C.shape[0] > 1:
+                self.Ind_sorted = np.argsort(self.C, axis=0)
+                self.Ind_sorted = self.Ind_sorted.flatten()
+                tris = []
+                for ind, ind_s in enumerate(self.Ind_sorted):
+                    if ind > 0:
+                        tris.append(self.Ind_sorted[ind - 1:ind + 1])
 
-            tris = np.array(tris)
-            # Store 1D triangulation:
-            self.Tri = namedtuple('Tri', ['points', 'simplices'])(self.C, tris)
-            self.points = {}
+                tris = np.array(tris)
+                # Store 1D triangulation:
+                self.Tri = namedtuple('Tri', ['points', 'simplices'])(
+                    self.C, tris
+                )
+                self.points = {}
         else:
             if self.C.shape[0] > self.dim + 1:  # Ensure a simplex can be built
-                self.delaunay_triangulation(n_prc=self.n_prc)
-            self.n_prc = self.C.shape[0]
+                initial_constrained = (
+                    not hasattr(self, 'Tri')
+                    and not self.infty_cons_sampl
+                    and self.g_cons is not None
+                )
+                incremental = self.qhull_incremental
+                try:
+                    self.delaunay_triangulation(n_prc=self.n_prc)
+                except spatial.QhullError:
+                    if not initial_constrained:
+                        raise
+                    self.qhull_incremental = incremental
+                else:
+                    self.n_prc = self.C.shape[0]
 
         if self.disp:
             logging.info('Triangulation completed, evaluating all '
@@ -1132,6 +1147,9 @@ class SHGO:
 
         if hasattr(self, 'Tri'):
             self.HC.vf_to_vv(self.Tri.points, self.Tri.simplices)
+        elif not self.infty_cons_sampl and self.g_cons is not None:
+            for x in self.C:
+                self.HC.V[tuple(x)]
 
         # Process all pools
         # Evaluate all constraints and functions
@@ -1456,6 +1474,14 @@ class SHGO:
         comes at the cost of the loss of guaranteed convergence and usually
         requires more objective function evaluations.
         """
+        # Retain feasible samples from prior iterations until a triangulation
+        # has been constructed.
+        prev_C = None
+        if (not infty_cons_sampl and self.g_cons is not None
+                and not hasattr(self, 'Tri') and hasattr(self, 'C')
+                and self.C.size > 0):
+            prev_C = self.C
+
         # Generate sampling points
         if self.disp:
             logging.info('Generating sampling points')
@@ -1466,6 +1492,10 @@ class SHGO:
             # Find subspace of feasible points
             if self.g_cons is not None:
                 self.sampling_subspace()
+        if prev_C is not None:
+            self.C = np.vstack((prev_C, self.C))
+            _, idx = np.unique(self.C, axis=0, return_index=True)
+            self.C = self.C[np.sort(idx)]
 
         # Sort remaining samples
         self.sorted_samples()
