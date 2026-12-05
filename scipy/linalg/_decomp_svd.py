@@ -219,6 +219,7 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         return xp.asarray(res[0], device=device)  # s
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def svdvals(a, overwrite_a=False, check_finite=True):
     """
     Compute singular values of a matrix.
