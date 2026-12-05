@@ -3902,6 +3902,20 @@ class TestOrth:
         assert oa.dtype == orth(a0).dtype
         assert oa.shape == (0, 0)
 
+    @pytest.mark.parametrize("overwrite_a", [True, False])
+    @pytest.mark.parametrize("check_finite", [True, False])
+    def test_orth_options(self, overwrite_a, check_finite):
+        rng = np.random.default_rng(42887289350573064398746)
+        n = 10
+        X_ref = rng.standard_normal((n, 1 + n//2))
+        X = np.asfortranarray(X_ref)
+        Y = orth(X, overwrite_a=overwrite_a, check_finite=check_finite)
+        assert np.all(X == X_ref) != overwrite_a
+        tol = np.finfo(X.dtype).eps*100
+        assert_equal(Y.shape, X.shape)
+        assert_allclose(Y.T @ Y, np.eye(Y.shape[1]), atol=tol)
+        assert_allclose(Y @ Y.T @ X_ref, X_ref, atol=tol)
+
     @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
     def test_orth_array_like(self, a):
         result = orth(a)
