@@ -746,6 +746,18 @@ class TestMannWhitneyU:
                            method='asymptotic')
         xp_assert_equal(res.statistic, xp.astype(ref.statistic, xp.float32))
 
+    def test_float32_order_independent_u_statistic(self):
+        x = np.arange(50000, dtype=np.float32)
+        y = np.array([47500.5], dtype=np.float32)
+
+        for a in (np.roll(x, 3), np.roll(x[::-1], 3)):
+            res = mannwhitneyu(
+                a, y, alternative="less", method="exact"
+            )
+            assert_equal(res.statistic, 2499)
+            assert_equal(res.statistic.dtype, np.dtype(np.float32))
+            assert_allclose(res.pvalue, 2500 / 50001)
+
     @pytest.mark.parametrize('alternative', ['less', 'greater', 'two-sided'])
     def test_permutation_method(self, alternative, xp):
         rng = np.random.default_rng(7600451795963068007)
