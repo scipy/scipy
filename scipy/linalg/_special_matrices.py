@@ -1247,11 +1247,12 @@ def convolution_matrix(a, n, mode='full'):
 
     In 'valid' mode, the entries of `A` are given by::
 
-        A[i, j] == (a[i-j+m-1] if (0 <= (i-j+m-1) < m) else 0)
+        d = min(m, n) - 1
+        A[i, j] == (a[i-j+d] if (0 <= (i-j+d) < m) else 0)
 
     This corresponds to a matrix whose rows are the subset of those from
-    the 'full' case where all the coefficients in `a` are contained in the
-    row.  For input ``[x, y, z]``, this array looks like::
+    the 'full' case where ``min(m, n)`` coefficients of `a` are contained in
+    the row.  For input ``[x, y, z]``, this array looks like::
 
         [z, y, x, 0, 0, ..., 0, 0, 0]
         [0, z, y, x, 0, ..., 0, 0, 0]
@@ -1263,7 +1264,7 @@ def convolution_matrix(a, n, mode='full'):
 
     In the 'same' mode, the entries of `A` are given by::
 
-        d = (m - 1) // 2
+        d = (min(m, n) - 1) // 2
         A[i, j] == (a[i-j+d] if (0 <= (i-j+d) < m) else 0)
 
     The typical application of the 'same' mode is when one has a signal of
