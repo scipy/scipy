@@ -2583,7 +2583,7 @@ class f_gen(rv_continuous):
     :math:`df_1` and :math:`df_2` degrees of freedom, after rescaling by
     :math:`df_2 / df_1`.
 
-    The probability density function for `f` is:
+    The probability density function of `f` [1]_ is:
 
     .. math::
 
@@ -2598,6 +2598,11 @@ class f_gen(rv_continuous):
     degrees of freedom of the chi-squared distribution in the denominator, respectively.
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] "F-distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/F-distribution#Definitions
 
     %(example)s
 
@@ -2701,9 +2706,16 @@ class foldnorm_gen(rv_continuous):
 
     for :math:`x \ge 0` and :math:`c \ge 0`.
 
-    `foldnorm` takes ``c`` as a shape parameter for :math:`c`.
+    For a normal variable ``Y`` with mean ``mu`` and standard deviation
+    ``sigma``, the distribution of ``abs(Y)`` [1]_ is given by
+    ``foldnorm(c=abs(mu)/sigma, scale=sigma)``.
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] "Folded normal distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/Folded_normal_distribution#Density
 
     %(example)s
 
@@ -4858,7 +4870,15 @@ class hypsecant_gen(rv_continuous):
 
     for a real number :math:`x`.
 
+    Set ``scale=2/np.pi`` to obtain the unit-variance form in [1]_.
+
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] K. Siegrist. "The Hyperbolic Secant Distribution".
+           Probability, Mathematical Statistics, and Stochastic Processes.
+           https://www.randomservices.org/random/special/HyperbolicSecant.html
 
     %(example)s
 
@@ -6680,7 +6700,17 @@ class loggamma_gen(rv_continuous):
 
     `loggamma` takes ``c`` as a shape parameter for :math:`c`.
 
+    If ``Y`` is gamma distributed with shape ``c`` and unit scale,
+    ``log(Y)`` has the standard log-gamma distribution above.
+    Equation (8.2) of [1]_ uses the reflected variable ``-log(Y)``.
+
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] G. E. Crooks. Field Guide to Continuous Probability Distributions.
+           Section 8, Eq. (8.2).
+           https://threeplusone.com/pubs/FieldGuide.pdf#page=54
 
     %(example)s
 
@@ -8092,7 +8122,7 @@ class t_gen(rv_continuous):
 
     Notes
     -----
-    The probability density function for `t` is:
+    The probability density function of `t` [1]_ is:
 
     .. math::
 
@@ -8106,6 +8136,11 @@ class t_gen(rv_continuous):
     (`scipy.special.gamma`).
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] "Student's t-distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/Student's_t-distribution#Probability_density_function
 
     %(example)s
 
@@ -8444,11 +8479,17 @@ class lomax_gen(rv_continuous):
 
     for :math:`x \ge 0`, :math:`c > 0`.
 
-    `lomax` takes ``c`` as a shape parameter for :math:`c`.
+    The shape :math:`\alpha` and scale :math:`\lambda` in [1]_ correspond
+    to SciPy's ``c`` and ``scale``, respectively.
 
     `lomax` is a special case of `pareto` with ``loc=-1.0``.
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] "Lomax distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/Lomax_distribution
 
     %(example)s
 
@@ -8731,6 +8772,15 @@ class powerlaw_gen(rv_continuous):
 
     `powerlaw` is a special case of `beta` with ``b=1``.
 
+    With the bounds :math:`a, b` and power :math:`p` in [1]_, use
+    ``powerlaw(p, loc=a, scale=b-a)``.
+
+    References
+    ----------
+    .. [1] SAS Institute Inc. SAS/QC 14.3 User’s Guide. 2017.
+           "The CAPABILITY Procedure", p. 342, "Power Function Distribution".
+           https://documentation.sas.com/api/docsets/qcug/14.3/content/capability.pdf?locale=en#page=156
+
     %(example)s
 
     """
@@ -9006,9 +9056,16 @@ class powerlognorm_gen(rv_continuous):
     where :math:`\phi` is the normal pdf, and :math:`\Phi` is the normal cdf,
     and :math:`x > 0`, :math:`s, c > 0`.
 
-    `powerlognorm` takes :math:`c` and :math:`s` as shape parameters.
+    The power :math:`p` and lognormal shape :math:`\sigma` in [1]_
+    correspond to SciPy's shape parameters ``c`` and ``s``, respectively.
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] NIST/SEMATECH e-Handbook of Statistical Methods, Section 1.3.6.6.14,
+           "Power Lognormal Distribution".
+           https://www.itl.nist.gov/div898/handbook/eda/section3/eda366e.htm
 
     %(example)s
 
@@ -10242,9 +10299,17 @@ class truncexpon_gen(rv_continuous):
 
     for :math:`0 <= x <= b`.
 
-    `truncexpon` takes ``b`` as a shape parameter for :math:`b`.
+    For an exponential with location ``loc`` and scale ``scale``,
+    an upper cutoff ``x0`` as in [1]_ corresponds to the shape parameter
+    ``b = (x0 - loc) / scale``.
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] N. L. Johnson, S. Kotz, and N. Balakrishnan. Continuous Univariate
+           Distributions, Vol. 1, 2nd ed., Wiley, 1994, p. 554, Eq. (19.149).
+           https://djvu.online/jpg/G/I/p/GIpGFve5Mnr8K/574.webp
 
     %(example)s
 
@@ -10365,8 +10430,16 @@ class truncnorm_gen(rv_continuous):
 
             a, b = (a_trunc - loc) / scale, (b_trunc - loc) / scale
 
+        These are the standardized bounds :math:`\alpha` and
+        :math:`\beta` in [1]_.
+
         This is a common point of confusion. For additional clarification,
         please see the example below.
+
+    References
+    ----------
+    .. [1] "Truncated normal distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/Truncated_normal_distribution#Definitions
 
     %(example)s
 
