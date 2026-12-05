@@ -9,6 +9,7 @@ from scipy import linalg
 from scipy.linalg import svd, cholesky, solve_triangular, LinAlgError
 from scipy._lib._array_api import (xp_capabilities, array_namespace, xp_promote,
                                    _asarray)
+from scipy._lib._sparse import issparse
 from scipy._lib._util import _contains_nan
 from scipy._lib._util import getfullargspec_no_self as _getfullargspec
 import scipy._external.array_api_extra as xpx
@@ -23,7 +24,10 @@ __all__ = ['fsolve', 'leastsq', 'fixed_point', 'curve_fit']
 
 def _check_func(checker, argname, thefunc, x0, args, numinputs,
                 output_shape=None):
-    res = atleast_1d(thefunc(*((x0[:numinputs],) + args)))
+    res = thefunc(*((x0[:numinputs],) + args))
+    if issparse(res):
+        raise TypeError(f"{checker}: '{argname}' must return a dense array.")
+    res = atleast_1d(res)
     if (output_shape is not None) and (shape(res) != output_shape):
         if (output_shape[0] != 1):
             if len(output_shape) > 1:
@@ -65,7 +69,7 @@ def fsolve(func, x0, args=(), fprime=None, full_output=False,
     args : tuple, optional
         Any extra arguments to `func`.
     fprime : callable ``f(x, *args)``, optional
-        A function to compute the Jacobian of `func` with derivatives
+        A function returning the dense Jacobian of `func` with derivatives
         across the rows. By default, the Jacobian will be estimated.
     full_output : bool, optional
         If True, return optional outputs.
