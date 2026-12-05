@@ -134,26 +134,6 @@ def _nbool_correspond_all(u, v, w=None):
     return (nff, nft, ntf, ntt)
 
 
-def _nbool_correspond_ft_tf(u, v, w=None):
-    if u.dtype == v.dtype == bool and w is None:
-        not_u = ~u
-        not_v = ~v
-        nft = (not_u & v).sum(axis=-1)
-        ntf = (u & not_v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        not_u = 1.0 - u
-        not_v = 1.0 - v
-        if w is not None:
-            not_u = w * not_u
-            u = w * u
-        nft = (not_u * v).sum(axis=-1)
-        ntf = (u * not_v).sum(axis=-1)
-    return (nft, ntf)
-
-
 def _bool_inputs(u, v, w, xp):
     """Prepare the inputs of a boolean dissimilarity.
 
@@ -1354,6 +1334,7 @@ def yule(u, v, w=None):
     return _bool_result(res, nan, xp)
 
 
+@xp_capabilities()
 def dice(u, v, w=None):
     """
     Compute the Dice dissimilarity between boolean vectors.
@@ -1381,7 +1362,7 @@ def dice(u, v, w=None):
 
     Returns
     -------
-    dice : double
+    dice : float or array
         The Dice dissimilarity between 1-D arrays `u` and `v`.
 
     Notes
@@ -1398,24 +1379,14 @@ def dice(u, v, w=None):
     >>> distance.dice([1, 0, 0], [1, 1, 0])
     0.3333333333333333
     >>> distance.dice([1, 0, 0], [2, 0, 0])
-    -0.3333333333333333
+    0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        if w is None:
-            ntt = (u * v).sum(axis=-1)
-        else:
-            ntt = (u * v * w).sum(axis=-1)
-    (nft, ntf) = _nbool_correspond_ft_tf(u, v, w=w)
-    return (ntf + nft) / (2.0 * ntt + ntf + nft)
+    xp = array_namespace(u, v, w)
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    return _bool_result(n_unequal / (2 * ntt + n_unequal), nan, xp)
 
 
 @xp_capabilities()
