@@ -3386,6 +3386,24 @@ class TestDecimate:
         yzpref = signal.resample_poly(u, 1, 2, window=bz)
 
         xp_assert_equal(yzp, yzpref)
+        
+    @skip_xp_backends(np_only=True, reason="dlti")
+    def test_strictly_proper_dlti_delay(self, xp):
+        # regression: gh-26980
+        x = np.arange(1.0, 9.0)
+        for b, a in [
+            ([0, 1], [1, 0.5]),
+            ([0, 0, 1], [1, 0, 0.5]),
+            ([1], [1, -0.9, 0.5]),
+        ]:
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore", "Badly conditioned filter", BadCoefficients
+                )
+                sys = signal.dlti(b, a)
+            y = signal.decimate(x, 2, ftype=sys, zero_phase=False)
+            y_ref = signal.dlsim(sys, x)[1].ravel()[::2]
+            xp_assert_close(y, y_ref, rtol=1e-13, atol=1e-14)
 
 @make_xp_test_case(hilbert)
 class TestHilbert:
