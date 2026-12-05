@@ -3680,6 +3680,22 @@ const char *rel_entr_doc = R"(
     .. [2] Kullback-Leibler divergence,
            https://en.wikipedia.org/wiki/Kullback%E2%80%93Leibler_divergence
 
+    Examples
+    --------
+    For two discrete probability distributions, `rel_entr` returns one
+    contribution per outcome. The sum is the Kullback-Leibler divergence
+    of `p` relative to `q`.
+
+    >>> import numpy as np
+    >>> from scipy.special import rel_entr
+    >>> p = [0.5, 0.5]
+    >>> q = [0.75, 0.25]
+    >>> contributions = rel_entr(p, q)
+    >>> np.round(contributions, 4)
+    array([-0.2027,  0.3466])
+    >>> round(float(contributions.sum()), 4)
+    0.1438
+
     )";
 
 const char *gdtr_doc = R"(
