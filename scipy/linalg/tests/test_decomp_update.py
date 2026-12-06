@@ -561,6 +561,10 @@ class BaseQRdelete(BaseQRdeltas):
         assert_raises(ValueError, qr_delete, q, r, 3, q.shape[0]-2)
         assert_raises(ValueError, qr_delete, q, r, 3, r.shape[1]-2, 'col')
 
+        # also where k+p does not fit in 64 bits
+        for which in ['row', 'col']:
+            assert_raises(ValueError, qr_delete, q, r, 1, 2**63 - 1, which)
+
     def test_empty_q(self):
         a, q, r = self.generate('tall')
         # same code path for 'row' and 'col'

@@ -1376,7 +1376,8 @@ _linalg_qr_delete(PyObject* Py_UNUSED(dummy), PyObject* args) {
             return NULL;
         }
         const int64_t kk = k[idx] < 0 ? k[idx] + lim : k[idx];
-        if (p_in <= 0 || kk + p_in > lim) {
+        // p_in > lim - kk rather than kk + p_in > lim, which can overflow
+        if (p_in <= 0 || p_in > lim - kk) {
             PyErr_SetString(PyExc_ValueError, "'p' is out of range");
             return NULL;
         }
