@@ -380,7 +380,7 @@ class BaseQRdelete(BaseQRdeltas):
 
             # for each variable, q, r we try with it strided and
             # overwrite=False. Then we try with overwrite=True, and make
-            # sure that F-contiguous q and r are overwritten while strided
+            # sure that contiguous q and r are overwritten while strided
             # ones are copied and left unchanged.
 
             q = q0.copy('F')
@@ -504,32 +504,32 @@ class BaseQRdelete(BaseQRdeltas):
             assert_allclose(r2, r[rind], rtol=self.rtol, atol=self.atol)
 
         if test_C:
-            # C-ordered q and r are copied, not overwritten
             q = q0.copy('C')
             r = r0.copy('C')
             q3, r3 = qr_delete(q, r, 3, p, which, True)
             check_qr(q3, r3, a1, self.rtol, self.atol, assert_sqr)
-            check_qr(q, r, a, self.rtol, self.atol, assert_sqr)
+            assert_allclose(q3, q[qind], rtol=self.rtol, atol=self.atol)
+            assert_allclose(r3, r[rind], rtol=self.rtol, atol=self.atol)
 
     def test_overwrite_qr_1_row(self):
-        # F-contiguous q and r are overwritten, C-ordered ones copied.
+        # C- and F-contiguous q and r are overwritten.
         self.base_overwrite_qr('row', 1, True, True)
 
     def test_overwrite_economic_qr_1_row(self):
-        # F-contiguous q and r are overwritten, C-ordered ones copied.
+        # C- and F-contiguous q and r are overwritten.
         self.base_overwrite_qr('row', 1, True, True, 'economic')
 
     def test_overwrite_qr_1_col(self):
-        # F-contiguous q and r are overwritten, C-ordered ones copied.
+        # C- and F-contiguous q and r are overwritten.
         # full and eco share code paths
         self.base_overwrite_qr('col', 1, True, True)
 
     def test_overwrite_qr_p_row(self):
-        # F-contiguous q and r are overwritten, C-ordered ones copied.
+        # C- and F-contiguous q and r are overwritten.
         self.base_overwrite_qr('row', 3, True, True)
 
     def test_overwrite_economic_qr_p_row(self):
-        # F-contiguous q and r are overwritten, C-ordered ones copied.
+        # C- and F-contiguous q and r are overwritten.
         self.base_overwrite_qr('row', 3, True, True, 'economic')
 
     def test_overwrite_qr_p_col(self):
@@ -1056,8 +1056,8 @@ class BaseQRinsert(BaseQRdeltas):
 
     def test_overwrite_qu_rank_1(self):
         # when inserting rows, the size of both Q and R change, so only
-        # column inserts can overwrite q, and only an F-contiguous one.
-        # u is never modified.
+        # column inserts can overwrite q, C- or F-contiguous. u is never
+        # modified.
         a, q0, r, u, = self.generate('sqr', which='col', p=1)
         q = q0.copy('C')
         u0 = u.copy()
@@ -1067,10 +1067,11 @@ class BaseQRinsert(BaseQRdeltas):
         check_qr(q1, r1, a1, self.rtol, self.atol)
         check_qr(q, r, a, self.rtol, self.atol)
 
-        # try overwriting: a C-ordered q is copied
+        # try overwriting
         q2, r2 = qr_insert(q, r, u, 0, 'col', overwrite_qru=True)
         check_qr(q2, r2, a1, self.rtol, self.atol)
-        check_qr(q, r, a, self.rtol, self.atol)
+        # verify the overwriting
+        assert_allclose(q2, q, rtol=self.rtol, atol=self.atol)
         assert_allclose(u, u0, self.rtol, self.atol)
 
         # now try with a fortran ordered Q
@@ -1461,8 +1462,7 @@ class BaseQRupdate(BaseQRdeltas):
         self.base_non_simple_strides(make_nonnative, 'economic', 3, False)
 
     def test_overwrite_qruv_rank_1(self):
-        # F-contiguous q and r are overwritten for a rank 1 update, C-ordered
-        # ones copied.
+        # C- and F-contiguous q and r are overwritten for a rank 1 update.
         a, q0, r0, u0, v0 = self.generate('sqr')
         a1 = a + np.outer(u0, v0.conj())
         q = q0.copy('F')
@@ -1487,11 +1487,12 @@ class BaseQRupdate(BaseQRdeltas):
         v = v0.copy('C')
         q3, r3 = qr_update(q, r, u, v, True)
         check_qr(q3, r3, a1, self.rtol, self.atol)
-        check_qr(q, r, a, self.rtol, self.atol)
+        assert_allclose(q3, q, rtol=self.rtol, atol=self.atol)
+        assert_allclose(r3, r, rtol=self.rtol, atol=self.atol)
 
     def test_overwrite_qruv_rank_1_economic(self):
-        # updating economic decompositions overwrites F-contiguous q and r,
-        # C-ordered ones are copied. u and v are only ever read.
+        # updating economic decompositions overwrites C- and F-contiguous q
+        # and r. u and v are only ever read.
         a, q0, r0, u0, v0 = self.generate('tall', 'economic')
         a1 = a + np.outer(u0, v0.conj())
         q = q0.copy('F')
@@ -1516,7 +1517,8 @@ class BaseQRupdate(BaseQRdeltas):
         v = v0.copy('C')
         q3, r3 = qr_update(q, r, u, v, True)
         check_qr(q3, r3, a1, self.rtol, self.atol, False)
-        check_qr(q, r, a, self.rtol, self.atol, False)
+        assert_allclose(q3, q, rtol=self.rtol, atol=self.atol)
+        assert_allclose(r3, r, rtol=self.rtol, atol=self.atol)
 
     def test_overwrite_qruv_rank_p(self):
         # for rank p updates, q r must be F contiguous, v must be C (v.T --> F)
