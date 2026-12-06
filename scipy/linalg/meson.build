@@ -157,7 +157,7 @@ py3.extension_module('_batched_linalg',
   [
     'src/batched_linalg/_batched_linalg_module.cpp',
   ],
-  include_directories: ['src/batched_linalg', 'src/lapack', 'src/wrapper'],
+  include_directories: ['src/batched_linalg', 'src/blas', 'src/lapack', 'src/wrapper'],
   cpp_args: simd_args,
   dependencies: [np_dep, lapack_dep],
   link_args: version_link_args,
@@ -206,21 +206,6 @@ cython_lapack = py3.extension_module('cython_lapack',
   c_args: cython_c_args,
   link_args: version_link_args,
   dependencies: [cython_blas_lapack_dep, np_dep],
-  install: true,
-  subdir: 'scipy/linalg'
-)
-
-_decomp_update_pyx = custom_target('_decomp_update',
-  output: '_decomp_update.pyx',
-  input: '_decomp_update.pyx.in',
-  command: [tempita, '@INPUT@', '-o', '@OUTDIR@']
-)
-
-py3.extension_module('_decomp_update',
-  linalg_cython_gen.process(_decomp_update_pyx),
-  c_args: cython_c_args,
-  dependencies: np_dep,
-  link_args: version_link_args,
   install: true,
   subdir: 'scipy/linalg'
 )
@@ -282,6 +267,7 @@ python_sources = [
   '_decomp_qz.py',
   '_decomp_schur.py',
   '_decomp_svd.py',
+  '_decomp_update.py',
   '_expm_frechet.py',
   '_matfuncs.py',
   '_matfuncs_inv_ssq.py',
