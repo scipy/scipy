@@ -688,6 +688,7 @@ class TestFiedlerCompanion:
                                   np.array([7., 5., 3., 1.]))
 
 
+@make_xp_test_case(convolution_matrix)
 class TestConvolutionMatrix:
     """
     Test convolution_matrix vs. numpy.convolve for various parameters.
@@ -700,36 +701,49 @@ class TestConvolutionMatrix:
             x = x + 1j*np.linspace(-1.5, 3.1, n)
         return x
 
-    def test_bad_n(self):
+    def test_bad_n(self, xp):
         # n must be a positive integer
         with pytest.raises(ValueError, match='n must be an integer not less than 1'):
-            convolution_matrix([1, 2, 3], 0)
+            convolution_matrix(xp.asarray([1, 2, 3]), 0)
 
-    def test_empty_first_arg(self):
+    def test_empty_first_arg(self, xp):
         # first arg must have at least one value
         with pytest.raises(ValueError, match=r'len\(a\)'):
-            convolution_matrix([], 4)
+            convolution_matrix(xp.asarray([]), 4)
 
-    def test_bad_mode(self):
+    def test_bad_mode(self, xp):
         # mode must be in ('full', 'valid', 'same')
         with pytest.raises(ValueError, match='mode.*must be one of'):
-            convolution_matrix((1, 1), 4, mode='invalid argument')
+            convolution_matrix(xp.asarray((1, 1)), 4, mode='invalid argument')
 
-    @pytest.mark.parametrize('cpx', [False, True])
+    @pytest.mark.parametrize('cpx', [
+        False,
+        pytest.param(True, marks=pytest.mark.skip_xp_backends(
+            "dask.array", reason="dask/dask#11883")),
+    ])
     @pytest.mark.parametrize('na', [1, 2, 9])
     @pytest.mark.parametrize('nv', [1, 2, 9])
     @pytest.mark.parametrize('mode', [None, 'full', 'valid', 'same'])
-    def test_against_numpy_convolve(self, cpx, na, nv, mode):
+    def test_against_numpy_convolve(self, cpx, na, nv, mode, xp):
         a = self.create_vector(na, cpx)
         v = self.create_vector(nv, cpx)
         if mode is None:
             y1 = np.convolve(v, a)
-            A = convolution_matrix(a, nv)
+            A = convolution_matrix(xp.asarray(a), nv)
         else:
             y1 = np.convolve(v, a, mode)
-            A = convolution_matrix(a, nv, mode)
-        y2 = A @ v
-        assert_array_almost_equal(y1, y2)
+            A = convolution_matrix(xp.asarray(a), nv, mode)
+        y2 = A @ xp.asarray(v)
+        xp_assert_close(y2, xp.asarray(y1))
+
+    def test_array_like(self):
+        A = convolution_matrix([-1, 4, -2], 5, mode='same')
+        expected = np.asarray([[4, -1, 0, 0, 0],
+                               [-2, 4, -1, 0, 0],
+                               [0, -2, 4, -1, 0],
+                               [0, 0, -2, 4, -1],
+                               [0, 0, 0, -2, 4]])
+        xp_assert_close(A, expected)
 
 
 @pytest.mark.parametrize('dtype', [None, 'float32', 'float64'])

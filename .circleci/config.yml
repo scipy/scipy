@@ -267,8 +267,9 @@ jobs:
     # a git clone and push; nothing here is CPU- or memory-bound
     resource_class: medium.gen3
     steps:
+      # not /tmp: on machine executors it is a RAM-sized tmpfs that cannot hold the build_scipy layer
       - attach_workspace:
-          at: /tmp/build
+          at: ~/build
 
       - add_ssh_keys:
           fingerprints:
@@ -286,7 +287,7 @@ jobs:
             (git checkout --orphan tmp && git branch -D gh-pages || true);
             git checkout --orphan gh-pages;
             git reset --hard;
-            cp -R /tmp/build/html/. .;
+            cp -R ~/build/html/. .;
             touch .nojekyll;
             git config --global user.email "scipy-circleci-bot@nomail";
             git config --global user.name "scipy-circleci-bot";
