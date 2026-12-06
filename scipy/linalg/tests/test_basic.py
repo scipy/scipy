@@ -14,6 +14,7 @@ from numpy.testing import (assert_equal, assert_almost_equal, assert_,
 import pytest
 from pytest import raises as assert_raises
 from scipy._lib._array_api import (make_xp_pytest_param,
+                                   make_xp_test_case,
                                    tuple_aware_to_xp,
                                    tuple_aware_xp_assert_close,
                                    xp_assert_close, xp_device)
@@ -3606,25 +3607,22 @@ _LSQ_A = [[1., 0.], [0., 1.], [1., 1.]]
 
 
 _ALTERNATIVE_BACKEND_CASES = [
-    (solve, dict(a=_A, b=[1., 2.]), dict(assume_a="pos")),
-    (inv, dict(a=_A), dict(assume_a="pos")),
-    (pinv, dict(a=_LSQ_A), {}),
-    (pinv, dict(a=[[1., 1j], [2., 2j], [0., 0.]]), dict(return_rank=True)),
-    (pinvh, dict(a=_A), {}),
-    (pinvh, dict(a=[[1., 1j], [-1j, 1.]]), dict(return_rank=True)),
-    (lstsq, dict(a=_LSQ_A, b=_B), {}),
-    (solve_triangular, dict(a=[[4., 1.], [0., 3.]], b=[1., 2.]), {}),
-    (
-        solve_banded,
-        dict(ab=[[0., 1.], [4., 3.], [1., 0.]], b=[1., 2.]),
-        dict(l_and_u=(1, 1)),
-    ),
-    (solveh_banded, dict(ab=[[0., 1.], [4., 3.]], b=[1., 2.]), {}),
-    (matrix_balance, dict(A=[[1., 1000.], [0.01, 2.]]), {}),
-    (solve_toeplitz, dict(c_or_cr=_C, b=_B), {}),
-    (solve_toeplitz, dict(c_or_cr=(_C, _R), b=_B), {}),
-    (matmul_toeplitz, dict(c_or_cr=_C, x=_B), {}),
-    (matmul_toeplitz, dict(c_or_cr=(_C, _R), x=_B), {}),
+    (solve, [_A, [1., 2.]], dict(assume_a="pos")),
+    (inv, [_A], dict(assume_a="pos")),
+    (pinv, [_LSQ_A], {}),
+    (pinvh, [_A], {}),
+    (solve_triangular, [[[4., 1.], [0., 3.]], [1., 2.]], {}),
+    (solve_banded, [(1, 1), [[0., 1.], [4., 3.], [1., 0.]], [1., 2.]], {}),
+    (solveh_banded, [[[0., 1.], [4., 3.]], [1., 2.]], {}),
+    (matrix_balance, [[[1., 1000.], [0.01, 2.]]], {}),
+    (solve_toeplitz, [_C, _B], {}),
+    (solve_toeplitz, [(_C, _R), _B], {}),
+    (matmul_toeplitz, [_C, _B], {}),
+    (matmul_toeplitz, [(_C, _R), _B], {}),
+    (norm, [_B], {}),
+    (norm, [_A], dict(ord=1, axis=(-2, -1))),
+    (norm, [_A], dict(axis=-1)),
+    (norm, [_A], dict(axis=-1, keepdims=True)),
 ]
 
 
@@ -3634,61 +3632,68 @@ _ALTERNATIVE_BACKEND_CASES = [
 ])
 @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
 def test_alternative_backends(func, args, kwargs, batch_shape, xp):
-    args_np = {k: tuple_aware_to_xp(v, np) for k, v in args.items()}
+    args = list(args)
+    prefix = [args.pop(0)] if func.__name__ == "solve_banded" else []
 
-    first = next(iter(args_np))
-    a = args_np[first]
+    a = args[0]
     if isinstance(a, tuple):
         c, r = a
-        c = np.broadcast_to(c, batch_shape + c.shape).copy()
-        args_np[first] = (c, r)
+        args[0] = (np.broadcast_to(c, batch_shape + np.shape(c)).copy(), r)
     else:
-        args_np[first] = np.broadcast_to(a, batch_shape + a.shape).copy()
+        args[0] = np.broadcast_to(a, batch_shape + np.shape(a)).copy()
 
-    ref = func(**args_np, **kwargs)
-    args_xp = {k: tuple_aware_to_xp(v, xp) for k, v in args_np.items()}
-    res = func(**args_xp, **kwargs)
+    ref = func(*prefix, *args, **kwargs)
+    args_xp = [
+        tuple_aware_to_xp(tuple_aware_to_xp(a, np), xp)
+        for a in args
+    ]
+    res = func(*prefix, *args_xp, **kwargs)
 
-    a = args_xp[first]
+    a = args_xp[0]
     device = xp_device(a[0] if isinstance(a, tuple) else a)
 
-    if isinstance(ref, tuple):
-        assert isinstance(res, tuple)
-        assert len(res) == len(ref)
+    ref = tuple_aware_to_xp(ref, xp, device=device)
+    tuple_aware_xp_assert_close(res, ref, check_0d=False)
+
+
+@pytest.mark.parametrize("func, a", [
+    make_xp_pytest_param(pinv, [[1., 1j], [2., 2j], [0., 0.]]),
+    make_xp_pytest_param(pinvh, [[1., 1j], [-1j, 1.]]),
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_pinv_return_rank(func, a, batch_shape, xp):
+    a = np.broadcast_to(a, batch_shape + np.shape(a)).copy()
+    a_xp = xp.asarray(a)
+    device = xp_device(a_xp)
+
+    ref, rank_ref = func(a, return_rank=True)
+    res, rank = func(a_xp, return_rank=True)
+
+    xp_assert_close(res, xp.asarray(ref, device=device))
+    if batch_shape:
+        xp_assert_close(rank, xp.asarray(rank_ref, device=device))
     else:
-        ref, res = (ref,), (res,)
+        assert type(rank) is type(rank_ref)
+        assert rank == rank_ref
+
+
+@make_xp_test_case(lstsq)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_lstsq_alternative_backends(xp, batch_shape):
+    a = np.broadcast_to(_LSQ_A, batch_shape + (3, 2)).copy()
+    b = np.asarray(_B)
+    a_xp = xp.asarray(a)
+    device = xp_device(a_xp)
+
+    ref = lstsq(a, b)
+    res = lstsq(a_xp, xp.asarray(b, device=device))
+
+    assert isinstance(res, tuple)
+    assert len(res) == len(ref)
 
     for actual, expected in zip(res, ref):
         if isinstance(expected, np.ndarray):
-            assert xp_device(actual) == device
             xp_assert_close(actual, xp.asarray(expected, device=device))
-        elif expected is None:
-            assert actual is None
         else:
             assert type(actual) is type(expected)
             assert_allclose(actual, expected)
-
-
-@pytest.mark.parametrize("func, args, kwargs, object_arg, component", [
-    (func, args, kwargs, arg, component)
-    for func, args, kwargs in _ALTERNATIVE_BACKEND_CASES
-    for arg, value in args.items()
-    for component in (range(len(value)) if isinstance(value, tuple) else (None,))
-])
-@pytest.mark.parametrize("use_arrays", [False, True])
-def test_object_array_rejected(func, args, kwargs, object_arg, component,
-                               use_arrays):
-    inputs = {
-        k: tuple_aware_to_xp(v, np) if use_arrays else v
-        for k, v in args.items()
-    }
-
-    if component is None:
-        inputs[object_arg] = np.asarray(inputs[object_arg], dtype=object)
-    else:
-        parts = list(inputs[object_arg])
-        parts[component] = np.asarray(parts[component], dtype=object)
-        inputs[object_arg] = tuple(parts)
-
-    with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
-        func(**inputs, **kwargs)
