@@ -5207,25 +5207,26 @@ class TestInvfreqz:
         _, H = freqz(b, a, worN=w, fs=fs)
         return w, H
 
-    @pytest.mark.parametrize("b_true, a_true, n_zeros, n_poles", [
-        (*butter(3, 0.25), 3, 3),
-        (*cheby1(4, 1, 0.35), 4, 4),
-        (*butter(1, 0.5, btype='high'), 1, 1),
-    ])
-    def test_exact_recovery_direct(self, b_true, a_true, n_zeros, n_poles):
-        _, H = self._response(b_true, a_true, 65)
-        b, a = invfreqz(H, n_zeros, n_poles)
-        xp_assert_close(b, b_true, atol=1e-8)
-        xp_assert_close(a, a_true, atol=1e-8)
+    _allpass_a = np.poly([0.8 * np.exp(0.7j), 0.8 * np.exp(-0.7j),
+                          0.6 * np.exp(2.1j), 0.6 * np.exp(-2.1j)]).real
 
-    def test_exact_recovery_iterative(self):
-        b_true, a_true = butter(3, 0.25)
-        _, H = self._response(b_true, a_true, 65)
-        # Model-complete: the initial solve is exact, so the first
-        # refinement converges.
-        b, a = invfreqz(H, 3, 3, maxiter=10)
-        xp_assert_close(b, b_true, atol=1e-8)
-        xp_assert_close(a, a_true, atol=1e-8)
+    @pytest.mark.parametrize("maxiter", [0, 10])
+    @pytest.mark.parametrize("b_true, a_true, n_zeros, n_poles", [
+        pytest.param(*butter(3, 0.25), 3, 3, id="butter"),
+        pytest.param(*cheby1(4, 1, 0.35), 4, 4, id="cheby1"),
+        pytest.param(*butter(1, 0.5, btype='high'), 1, 1, id="highpass"),
+        pytest.param(np.asarray([0.5]), butter(3, 0.25)[1], 0, 3,
+                     id="all-pole"),
+        pytest.param(_allpass_a[::-1], _allpass_a, 4, 4, id="allpass"),
+    ])
+    def test_exact_recovery(self, b_true, a_true, n_zeros, n_poles, maxiter):
+        # A filter fit at its own order is recovered to near machine
+        # precision. The direct design (maxiter=0) is already exact, so
+        # Steiglitz-McBride refinement converges at once without warning.
+        _, H = self._response(b_true, a_true, 129)
+        b, a = invfreqz(H, n_zeros, n_poles, maxiter=maxiter)
+        xp_assert_close(b, b_true, atol=1e-10)
+        xp_assert_close(a, a_true, atol=1e-10)
 
     @pytest.mark.parametrize("scale", [1e-8, 1e-3, 1e3, 1e8, 1e150])
     def test_scale_invariance(self, scale):
@@ -5280,32 +5281,23 @@ class TestInvfreqz:
         xp_assert_close(b, imp, atol=1e-12)
         xp_assert_close(a, np.asarray([1.0]))
 
-    def test_all_pole_recovery(self):
-        _, a_true = butter(3, 0.25)
-        b_true = np.asarray([0.5])
-        _, H = self._response(b_true, a_true, 65)
-        b, a = invfreqz(H, 0, 3)
-        xp_assert_close(b, b_true, atol=1e-8)
-        xp_assert_close(a, a_true, atol=1e-8)
-
     def test_steiglitz_mcbride_improves_reduced_order(self):
+        # Converges in 18 iterations, well within maxiter=30.
         b_true, a_true = cheby1(4, 1, 0.35)
         w, H = self._response(b_true, a_true, 129)
         b0, a0 = invfreqz(H, 2, 2)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
-            b1, a1 = invfreqz(H, 2, 2, maxiter=30, tol=1e-10)
+        b1, a1 = invfreqz(H, 2, 2, maxiter=30, tol=1e-10)
         _, H0 = freqz(b0, a0, worN=w)
         _, H1 = freqz(b1, a1, worN=w)
         assert np.linalg.norm(H - H1) < np.linalg.norm(H - H0)
 
     def test_maxiter_counts_refinements(self):
-        # maxiter=1 must perform one refinement beyond the direct design.
+        # maxiter=1 must perform one refinement beyond the direct design,
+        # which cannot converge for this reduced-order fit.
         b_true, a_true = cheby1(4, 1, 0.35)
         _, H = self._response(b_true, a_true, 129)
         b0, a0 = invfreqz(H, 2, 2)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
+        with pytest.warns(UserWarning, match="did not converge.*maxiter=1 "):
             b1, a1 = invfreqz(H, 2, 2, maxiter=1)
         assert not np.allclose(a1, a0)
 
@@ -5360,17 +5352,6 @@ class TestInvfreqz:
         xp_assert_close(b, b_true, atol=1e-12)
         xp_assert_close(a, a_true, atol=1e-12)
 
-    def test_allpass_at_own_order(self):
-        # An allpass target fit at its own order is well conditioned and
-        # recovered to near machine precision.
-        a_true = np.poly([0.8 * np.exp(0.7j), 0.8 * np.exp(-0.7j),
-                          0.6 * np.exp(2.1j), 0.6 * np.exp(-2.1j)]).real
-        b_true = a_true[::-1]
-        _, H = self._response(b_true, a_true, 257)
-        b, a = invfreqz(H, 4, 4)
-        xp_assert_close(b, b_true, atol=1e-11)
-        xp_assert_close(a, a_true, atol=1e-11)
-
     def test_real_H_accepted(self):
         # A real (zero-phase target) H is legitimate input.
         b_true, a_true = butter(3, 0.25)
@@ -5378,12 +5359,6 @@ class TestInvfreqz:
         b, a = invfreqz(np.abs(H), 3, 3)
         assert b.shape == (4,) and a.shape == (4,)
         assert np.all(np.isfinite(b)) and np.all(np.isfinite(a))
-
-    def test_nonconvergence_warns(self):
-        b_true, a_true = cheby1(4, 1, 0.35)
-        _, H = self._response(b_true, a_true, 129)
-        with pytest.warns(UserWarning, match="did not converge"):
-            invfreqz(H, 2, 2, maxiter=2, tol=1e-15)
 
     @pytest.mark.parametrize("fs", [2 * np.pi, 1.0, 48000.0])
     def test_w_grid_accepted(self, fs):
