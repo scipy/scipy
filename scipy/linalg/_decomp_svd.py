@@ -372,6 +372,7 @@ def diagsvd(s, M, N):
 # Orthonormal decomposition
 
 # Don't add batch support as output shape is rank dependent
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def orth(A, rcond=None, *, overwrite_a=False, check_finite=True, lapack_driver='gesdd'):
     """
     Construct an orthonormal basis for the range of A using SVD.
@@ -427,6 +428,8 @@ def orth(A, rcond=None, *, overwrite_a=False, check_finite=True, lapack_driver='
            [0., 0.]])
 
     """
+    xp = array_namespace(A)
+    device = xp_result_device(A)
     A = np.atleast_2d(_asarray_validated(A, check_finite=check_finite))
     if A.ndim != 2:
         raise ValueError("Input array must be two-dimensional.")
@@ -438,10 +441,11 @@ def orth(A, rcond=None, *, overwrite_a=False, check_finite=True, lapack_driver='
     tol = np.amax(s, initial=0.) * rcond
     num = np.sum(s > tol, dtype=int)
     Q = u[:, :num]
-    return Q
+    return xp.asarray(Q, device=device)
 
 
 # Don't add batch support as output shape is rank dependent
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
                lapack_driver='gesdd'):
     """
@@ -514,6 +518,8 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
            [  6.92087741e-17,   1.00000000e+00]])
 
     """
+    xp = array_namespace(A)
+    device = xp_result_device(A)
     A = _asarray_validated(A, check_finite=check_finite)
     A = np.atleast_2d(A)
     if A.ndim != 2:
@@ -527,7 +533,7 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
     tol = np.amax(s, initial=0.) * rcond
     num = np.sum(s > tol, dtype=int)
     Q = vh[num:,:].T.conj()
-    return Q
+    return xp.asarray(Q, device=device)
 
 
 def _subspace_angles_signature(A, B):

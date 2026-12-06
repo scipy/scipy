@@ -4254,3 +4254,26 @@ def test_qr_raw_alternative_backends(xp, batch_shape):
     tuple_aware_xp_assert_close(raw, tuple_aware_to_xp(ref_raw, xp, device=device))
     tuple_aware_xp_assert_close(tuple(rest),
                                 tuple_aware_to_xp(tuple(ref_rest), xp, device=device))
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(orth),
+    make_xp_pytest_param(null_space),
+])
+@pytest.mark.parametrize("a", [
+    [[1., 2.], [3., 4.], [5., 7.]],
+    [[1., 2., 3.], [4., 5., 7.]],
+    [[1., 2.], [2., 4.]],
+    [[1., 1j], [2., 2j]],
+    [[0., 0.], [0., 0.]],
+    np.empty((0, 3)),
+    np.empty((3, 0)),
+])
+def test_orth_null_space_alternative_backends(func, a, xp):
+    # These don't support batching so can't be tested in test_alternative_backends
+    a = np.asarray(a)
+    ref = func(a)
+    a = xp.asarray(a)
+    res = func(a)
+
+    xp_assert_close(res, xp.asarray(ref, device=xp_device(a)))
