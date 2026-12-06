@@ -326,11 +326,11 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, con
  * @param n      Columns of q.
  * @param q      Matrix with orthonormal columns, in either layout.
  * @param qs     Element strides of @p q.
- * @param u      Vector of length m; receives w.
+ * @param u      Vector of length m; receives w, or zero if u lies in the span of q.
  * @param s      Vector of length 2n + 1; s[0:n+1] receives [s; p].
  * @param RCOND  Lower bound for the reciprocal condition number of [q, u/||u||]; receives the
- *               reciprocal condition number found.
- * @return 0 on success or if u is zero, 1 if u lies in the span of q, 2 if the reciprocal
+ *               reciprocal condition number found, 0 if u is zero.
+ * @return 0 on success, 1 if u lies in the span of q (a zero u included), 2 if the reciprocal
  *         condition number is below @p RCOND.
  */
 template<typename T>
@@ -339,9 +339,14 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
     const T inv_root2 = T(0.70710678118654752440);   // 1/sqrt(2)
     T unorm, snorm, wnorm, wpnorm, sigma_max, sigma_min, rc;
 
-    // normalize u
+    // normalize u; a zero u is q 0 + 0 w for any w
     unorm = blas::nrm2(m, u, 1);
-    if (unorm == T(0)) { return 0; }
+    if (unorm == T(0)) {
+        std::fill_n(s, n + 1, T(0));
+        const bool below = std::real(T(0)) < std::real(*RCOND);
+        *RCOND = T(0);
+        return below ? 2 : 1;
+    }
     blas::scal(m, T(1) / unorm, u, 1);
 
     // decompose u into q's columns.
