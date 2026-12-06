@@ -5,7 +5,7 @@ from numpy import asarray_chkfinite, asarray, empty_like
 
 # Local imports
 from scipy._lib._array_api import (
-    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device
+    exit_numpy_sandwich, xp_capabilities, array_namespace, xp_result_device
 )
 from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
 from ._misc import LinAlgError, _datacopied
@@ -221,10 +221,8 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
 
     # broadcast `lower` argument for backwards compat
     batch_shape = c.shape[:-2]
-    if not batch_shape:
-        return xp.asarray(c, device=device), lower
-    ret_lower = np.tile(lower, reps=batch_shape)
-    return tuple_aware_to_xp((c, ret_lower), xp, device=device)
+    ret_lower = lower if not batch_shape else np.tile(lower, reps=batch_shape)
+    return exit_numpy_sandwich((c, ret_lower), xp, device)
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)

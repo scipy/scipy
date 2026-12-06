@@ -4,8 +4,7 @@ from .blas import get_blas_funcs
 from .lapack import get_lapack_funcs, _ensure_aligned_and_native
 from ._batched_linalg import _bandwidth
 from scipy._lib._array_api import (
-    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device,
-    exit_numpy_sandwich,
+    xp_capabilities, array_namespace, xp_result_device, exit_numpy_sandwich
 )
 from scipy._lib._util import _deprecate_dtypes
 
@@ -295,6 +294,4 @@ def bandwidth(a):
         a, _ = _ensure_aligned_and_native(a, False)
         result = _bandwidth(a)
 
-    if a.ndim == 2:
-        return result
-    return tuple_aware_to_xp(result, xp, device=device)
+    return exit_numpy_sandwich(result, xp, device=device)

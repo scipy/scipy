@@ -1450,9 +1450,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
             residues = np.linalg.norm(b1, axis=0)**2
         else:
             residues = np.empty((0,))
-        residues = exit_numpy_sandwich(residues, xp, device)
-        singular_values = xp.asarray(np.empty((0,)), device=device)
-        return xp.asarray(x, device=device), residues, 0, singular_values
+        return exit_numpy_sandwich((x, residues, 0, np.empty((0,))), xp, device)
 
     # align the shape of b with a
     # 1. make b1 at least 2D
@@ -1507,12 +1505,9 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     if m <= n: # residuals are empty for under- and exactly determined problems
         residuals = np.zeros(batch_shape + (0,), dtype=residuals.dtype)
 
-    residuals = exit_numpy_sandwich(residuals, xp, device)
-    if isinstance(rank, np.ndarray):
-        rank = xp.asarray(rank, device=device)
-    if S is not None:
-        S = xp.asarray(S, device=device)
-    return xp.asarray(x1, device=device), residuals, rank, S
+    if S is None:
+        return (*exit_numpy_sandwich((x1, residuals, rank), xp, device), None)
+    return exit_numpy_sandwich((x1, residuals, rank, S), xp, device)
 
 
 lstsq.default_lapack_driver = 'gelsd'  # pyrefly:ignore[missing-attribute]
@@ -1652,14 +1647,11 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     s[~large] = 0
 
     B = vh.mT @ (s[..., None] * u.mT)
-    B = xp.asarray(B, device=device)
 
     if return_rank:
-        if isinstance(rank, np.ndarray):
-            rank = xp.asarray(rank, device=device)
-        return B, rank
+        return exit_numpy_sandwich((B, rank), xp, device)
     else:
-        return B
+        return xp.asarray(B, device=device)
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
@@ -1750,15 +1742,12 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
     psigma_diag = np.zeros_like(s)
     np.divide(1.0, s, where=above_cutoff, out=psigma_diag)
     B = (u * psigma_diag[..., None, :]) @ u.conj().mT
-    B = xp.asarray(B, device=device)
 
     if return_rank:
         rank = np.count_nonzero(above_cutoff, axis=-1)
-        if isinstance(rank, np.ndarray):
-            rank = xp.asarray(rank, device=device)
-        return B, rank
+        return exit_numpy_sandwich((B, rank), xp, device)
     else:
-        return B
+        return xp.asarray(B, device=device)
 
 
 def _matrix_balance_signature(*args, **kwargs):
