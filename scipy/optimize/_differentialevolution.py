@@ -907,22 +907,12 @@ class DifferentialEvolutionSolver:
             maxfun = np.inf
         self.maxfun = maxfun
 
-        # population is scaled to between [0, 1].
-        # We have to scale between parameter <-> population
-        # save these arguments for _scale_parameter and
-        # _unscale_parameter. This is an optimization
-        self.__scale_arg1 = 0.5 * (self.limits[0] + self.limits[1])
-        self.__scale_arg2 = np.fabs(self.limits[0] - self.limits[1])
-        with np.errstate(divide='ignore'):
-            # if lb == ub then the following line will be 1/0, which is why
-            # we ignore the divide by zero warning. The result from 1/0 is
-            # inf, so replace those values by 0.
-            self.__recip_scale_arg2 = 1 / self.__scale_arg2
-            self.__recip_scale_arg2[~np.isfinite(self.__recip_scale_arg2)] = 0
-
         self.parameter_count = np.size(self.limits, 1)
 
         self.random_number_generator = check_random_state(rng)
+
+        # keep a copy of the user supplied bounds
+        self._user_limits = np.copy(self.limits)
 
         # Which parameters are going to be integers?
         if np.any(integrality):
@@ -944,14 +934,35 @@ class DifferentialEvolutionSolver:
                 raise ValueError("One of the integrality constraints does not"
                                  " have any possible integer values between"
                                  " the lower/upper bounds.")
-            nlb = np.nextafter(lb[integrality] - 0.5, np.inf)
-            nub = np.nextafter(ub[integrality] + 0.5, -np.inf)
+            # Widen the limits by (almost) 0.5 either side so that, after
+            # rounding, each integer value in [lb, ub] is equally likely.
+            # If only a single integer value is possible then the limits
+            # are set to that value, so the parameter is treated as having
+            # equal bounds.
+            nlb = np.where(lb == ub, lb, np.nextafter(lb - 0.5, np.inf))
+            nub = np.where(lb == ub, ub, np.nextafter(ub + 0.5, -np.inf))
 
             self.integrality = integrality
-            self.limits[0, self.integrality] = nlb
-            self.limits[1, self.integrality] = nub
+            self.limits[0, self.integrality] = nlb[integrality]
+            self.limits[1, self.integrality] = nub[integrality]
         else:
             self.integrality = False
+
+        # population is scaled to between [0, 1].
+        # We have to scale between parameter <-> population
+        # save these arguments for _scale_parameter and
+        # _unscale_parameter. This is an optimization
+        # These must be calculated after self.limits has been adjusted for
+        # integrality, otherwise rounding can generate integers lying outside
+        # the bounds.
+        self.__scale_arg1 = 0.5 * (self.limits[0] + self.limits[1])
+        self.__scale_arg2 = np.fabs(self.limits[0] - self.limits[1])
+        with np.errstate(divide='ignore'):
+            # if lb == ub then the following line will be 1/0, which is why
+            # we ignore the divide by zero warning. The result from 1/0 is
+            # inf, so replace those values by 0.
+            self.__recip_scale_arg2 = 1 / self.__scale_arg2
+            self.__recip_scale_arg2[~np.isfinite(self.__recip_scale_arg2)] = 0
 
         # check for equal bounds
         eb = self.limits[0] == self.limits[1]
@@ -994,12 +1005,14 @@ class DifferentialEvolutionSolver:
         if x0 is not None:
             # scale to within unit interval and
             # ensure parameters are within bounds.
-            x0_scaled = self._unscale_parameters(np.asarray(x0))
-            if ((x0_scaled > 1.0) | (x0_scaled < 0.0)).any():
+            x0 = np.asarray(x0)
+            if ((x0 > self._user_limits[1]) | (x0 < self._user_limits[0])).any():
                 raise ValueError(
                     "Some entries in x0 lie outside the specified bounds"
                 )
-            self.population[0] = x0_scaled
+            # integrality may have narrowed the limits (e.g. x0 = 2.9 with
+            # bounds (1, 2.9)), so clip to stay within the unit interval.
+            self.population[0] = np.clip(self._unscale_parameters(x0), 0, 1)
 
         # infrastructure for constraints
         self.constraints = constraints
