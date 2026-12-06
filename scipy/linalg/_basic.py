@@ -816,6 +816,7 @@ def _get_axis_len(aname, a, axis):
     raise ValueError(f"'{aname}axis' entry is out of bounds")
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_circulant(c, b, singular='raise', tol=None,
                     caxis=-1, baxis=0, outaxis=0):
     """Solve the equation ``C @ x = b`` for ``x``, where ``C`` is a
@@ -959,6 +960,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
     array([ 0.856,  0.758,  1.149, -0.412,  0.831])
 
     """
+    (c, b), xp, device = enter_numpy_sandwich(c, b)
     c = np.atleast_1d(c)
     nc = _get_axis_len("c", c, caxis)
     b = np.atleast_1d(b)
@@ -972,7 +974,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
     if b.size == 0:
         dt = solve_circulant(np.arange(3, dtype=c.dtype),
                              np.ones(3, dtype=b.dtype)).dtype
-        return np.empty_like(b, dtype=dt)
+        return xp.asarray(np.empty_like(b, dtype=dt), device=device)
 
     fc = np.fft.fft(np.moveaxis(c, caxis, -1), axis=-1)
     abs_fc = np.abs(fc)
@@ -1012,7 +1014,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
         x = x.real
     if outaxis != -1:
         x = np.moveaxis(x, -1, outaxis)
-    return x
+    return xp.asarray(x, device=device)
 
 
 # matrix inversion

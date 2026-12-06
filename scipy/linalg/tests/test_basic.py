@@ -3760,3 +3760,24 @@ def test_det_alternative_backends(xp, a, batch_shape, dtype):
 
     xp_assert_close(res, xp.asarray(ref, device=xp_device(a)),
                     check_0d=False)
+
+
+@make_xp_test_case(solve_circulant)
+@pytest.mark.parametrize("c, b, kwargs", [
+    ([2., 2., 4.], [1., 2., 3.], {}),
+    ([2., 2j, 4.], [1., 2., 3.], {}),
+    ([1., 1., 0., 0.], [1., 2., 3., 4.], dict(singular="lstsq")),
+    ([[2., 2., 4.], [3., 1., 2.]], [1., 2., 3.], {}),
+    ([2., 2., 4.], [[1., 2.], [3., 4.], [5., 6.]], {}),
+    ([2., 2., 4.], [[1., 2., 3.], [4., 5., 6.]],
+     dict(baxis=-1, outaxis=-1)),
+    ([2., 2., 4.], np.empty((3, 0)), {}),
+    ([], [], {}),
+])
+def test_solve_circulant_alternative_backends(xp, c, b, kwargs):
+    c, b = map(np.asarray, (c, b))
+    ref = solve_circulant(c, b, **kwargs)
+    c, b = map(xp.asarray, (c, b))
+    res = solve_circulant(c, b, **kwargs)
+
+    xp_assert_close(res, xp.asarray(ref, device=xp_device(c)))
