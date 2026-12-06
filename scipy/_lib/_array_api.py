@@ -1414,9 +1414,6 @@ def exit_numpy_sandwich(res, xp, device):
     if is_numpy(xp):
         return res
     return tuple_aware_to_xp(res, xp, device=device)
-    if is_numpy(xp):
-        return res
-    return tuple_aware_to_xp(res, xp, device=device)
 
 
 def tuple_aware_to_xp(x, xp, *, device=None):
