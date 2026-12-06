@@ -1122,36 +1122,49 @@ struct QRCall {
 };
 
 
-/// The array operand view of the slice loops for @p ap.
+/// The array operand view of the slice loops for @p ap; @p c_order is the layout of an output.
 static QRArray
-qr_array(PyArrayObject *ap)
+qr_array(PyArrayObject *ap, const bool c_order = false)
 {
     QRArray a;
     a.data = PyArray_BYTES(ap);
     a.strides = PyArray_STRIDES(ap);
+    a.c_order = c_order;
     return a;
 }
 
 
+/// Whether the slices of @p ap are C-contiguous with more than one row and column.
+static bool
+qr_c_slices(PyArrayObject *ap, const int nbatch)
+{
+    const npy_intp rows = PyArray_DIM(ap, nbatch), cols = PyArray_DIM(ap, nbatch + 1);
+    const npy_intp item = PyArray_ITEMSIZE(ap);
+    return rows > 1 && cols > 1 && PyArray_STRIDE(ap, nbatch + 1) == item && PyArray_STRIDE(ap, nbatch) == cols * item;
+}
+
+
 /**
- * @brief New array of shape batch + (rows, cols) whose slices are F-contiguous.
+ * @brief New array of shape batch + (rows, cols) whose slices are C- or F-contiguous.
  *
- * @param b      Batch geometry.
- * @param rows   Rows of a slice.
- * @param cols   Columns of a slice.
+ * @param b        Batch geometry.
+ * @param rows     Rows of a slice.
+ * @param cols     Columns of a slice.
  * @param typenum  NumPy type number.
- * @param zeros  Zero-fill the array.
+ * @param zeros    Zero-fill the array.
+ * @param c_order  C-contiguous slices, else F-contiguous.
  * @return A new reference, or NULL with an exception set.
  */
 static PyArrayObject*
-qr_new_f_slices(const QRBatch &b, const npy_intp rows, const npy_intp cols, const int typenum, const bool zeros)
+qr_new_slices(const QRBatch &b, const npy_intp rows, const npy_intp cols, const int typenum, const bool zeros, const bool c_order)
 {
     npy_intp dims[NPY_MAXDIMS];
     std::copy(b.shape, b.shape + b.nbatch, dims);
-    if (b.nbatch == 0) {
-        dims[0] = rows;
-        dims[1] = cols;
-        return (PyArrayObject *)(zeros ? PyArray_ZEROS(2, dims, typenum, 1) : PyArray_EMPTY(2, dims, typenum, 1));
+    if (b.nbatch == 0 || c_order) {
+        dims[b.nbatch] = rows;
+        dims[b.nbatch + 1] = cols;
+        const int nd = b.nbatch + 2, fortran = (b.nbatch == 0 && !c_order);
+        return (PyArrayObject *)(zeros ? PyArray_ZEROS(nd, dims, typenum, fortran) : PyArray_EMPTY(nd, dims, typenum, fortran));
     }
     // a C-ordered batch of transposed slices, viewed with the last two axes swapped
     dims[b.nbatch] = cols;
@@ -1278,11 +1291,11 @@ qr_check_k(PyArrayObject *ap_k, const QRCall &call, const char *func)
 }
 
 
-/// Whether @p ap is the 2-D F-contiguous writeable input of an unbatched call that may be updated in place.
+/// Whether @p ap is the 2-D C- or F-contiguous writeable input of an unbatched call that may be updated in place.
 static bool
 qr_in_place(PyArrayObject *ap, const QRCall &call, const bool overwrite)
 {
-    return overwrite && call.batch.nbatch == 0 && usable_in_place(ap);
+    return overwrite && call.batch.nbatch == 0 && usable_in_place(ap, true);
 }
 
 
@@ -1318,24 +1331,26 @@ _linalg_qr_delete(PyObject* Py_UNUSED(dummy), PyObject* args) {
 
     const bool q_in_place = qr_in_place(ap_Q, call, overwrite);
     const bool r_in_place = qr_in_place(ap_R, call, overwrite);
+    // outputs take the layout of the input slices
+    const bool q_c = qr_c_slices(ap_Q, nbatch), r_c = qr_c_slices(ap_R, nbatch);
     OwnedArray ap_Qout, ap_Rout;
     if (q_in_place) {
         Py_INCREF(ap_Q);
         ap_Qout.reset(ap_Q);
     } else {
-        ap_Qout.reset(qr_new_f_slices(call.batch, call.m, call.o, call.typenum, false));
+        ap_Qout.reset(qr_new_slices(call.batch, call.m, call.o, call.typenum, false, q_c));
         if (!ap_Qout) { return NULL; }
     }
     if (r_in_place) {
         Py_INCREF(ap_R);
         ap_Rout.reset(ap_R);
     } else {
-        ap_Rout.reset(qr_new_f_slices(call.batch, call.o, call.n, call.typenum, false));
+        ap_Rout.reset(qr_new_slices(call.batch, call.o, call.n, call.typenum, false, r_c));
         if (!ap_Rout) { return NULL; }
     }
 
     const QRArray Qin = qr_array(ap_Q), Rin = qr_array(ap_R);
-    const QRArray Qout = qr_array(ap_Qout.get()), Rout = qr_array(ap_Rout.get());
+    const QRArray Qout = qr_array(ap_Qout.get(), q_c), Rout = qr_array(ap_Rout.get(), r_c);
     npy_intp failed = -1;
     BatchStatus status;
     Py_BEGIN_ALLOW_THREADS
@@ -1439,26 +1454,30 @@ _linalg_qr_insert(PyObject* Py_UNUSED(dummy), PyObject* args) {
         q_zeros = call.economic;
         r_zeros = true;
     }
+    // the outputs of the input shape (Q of full column inserts, R of economic row inserts) take
+    // the layout of the input slices; the others are F-ordered
+    const bool q_same = cols && !call.economic, r_same = !cols && call.economic;
+    const bool q_c = q_same && qr_c_slices(ap_Q, nbatch), r_c = r_same && qr_c_slices(ap_R, nbatch);
     OwnedArray ap_Qout, ap_Rout;
-    if (cols && !call.economic && qr_in_place(ap_Q, call, overwrite)) {
+    if (q_same && qr_in_place(ap_Q, call, overwrite)) {
         copy_q = false;
         Py_INCREF(ap_Q);
         ap_Qout.reset(ap_Q);
     } else {
-        ap_Qout.reset(qr_new_f_slices(call.batch, q_rows, q_cols, call.typenum, q_zeros));
+        ap_Qout.reset(qr_new_slices(call.batch, q_rows, q_cols, call.typenum, q_zeros, q_c));
         if (!ap_Qout) { return NULL; }
     }
-    if (!cols && call.economic && qr_in_place(ap_R, call, overwrite)) {
+    if (r_same && qr_in_place(ap_R, call, overwrite)) {
         copy_r = false;
         Py_INCREF(ap_R);
         ap_Rout.reset(ap_R);
     } else {
-        ap_Rout.reset(qr_new_f_slices(call.batch, r_rows, r_cols, call.typenum, r_zeros));
+        ap_Rout.reset(qr_new_slices(call.batch, r_rows, r_cols, call.typenum, r_zeros, r_c));
         if (!ap_Rout) { return NULL; }
     }
 
     const QRArray Qin = qr_array(ap_Q), Rin = qr_array(ap_R), uin = qr_array(ap_u);
-    const QRArray Qout = qr_array(ap_Qout.get()), Rout = qr_array(ap_Rout.get());
+    const QRArray Qout = qr_array(ap_Qout.get(), q_c), Rout = qr_array(ap_Rout.get(), r_c);
     npy_intp failed = -1;
     double rc_found = 0.0;
     BatchStatus status;
@@ -1530,24 +1549,26 @@ _linalg_qr_update(PyObject* Py_UNUSED(dummy), PyObject* args) {
 
     const bool q_in_place = qr_in_place(ap_Q, call, overwrite);
     const bool r_in_place = qr_in_place(ap_R, call, overwrite);
+    // outputs take the layout of the input slices
+    const bool q_c = qr_c_slices(ap_Q, nbatch), r_c = qr_c_slices(ap_R, nbatch);
     OwnedArray ap_Qout, ap_Rout;
     if (q_in_place) {
         Py_INCREF(ap_Q);
         ap_Qout.reset(ap_Q);
     } else {
-        ap_Qout.reset(qr_new_f_slices(call.batch, call.m, call.o, call.typenum, false));
+        ap_Qout.reset(qr_new_slices(call.batch, call.m, call.o, call.typenum, false, q_c));
         if (!ap_Qout) { return NULL; }
     }
     if (r_in_place) {
         Py_INCREF(ap_R);
         ap_Rout.reset(ap_R);
     } else {
-        ap_Rout.reset(qr_new_f_slices(call.batch, call.o, call.n, call.typenum, false));
+        ap_Rout.reset(qr_new_slices(call.batch, call.o, call.n, call.typenum, false, r_c));
         if (!ap_Rout) { return NULL; }
     }
 
     const QRArray Qin = qr_array(ap_Q), Rin = qr_array(ap_R), uin = qr_array(ap_u), vin = qr_array(ap_v);
-    const QRArray Qout = qr_array(ap_Qout.get()), Rout = qr_array(ap_Rout.get());
+    const QRArray Qout = qr_array(ap_Qout.get(), q_c), Rout = qr_array(ap_Rout.get(), r_c);
     BatchStatus status;
     Py_BEGIN_ALLOW_THREADS
     status = dispatch_dtype(call.typenum, [&](auto tag) {
@@ -1577,19 +1598,20 @@ _linalg_qr_form_qTu(PyObject* Py_UNUSED(dummy), PyObject* args) {
         PyErr_SetString(PyExc_ValueError, "scipy.linalg._form_qTu: q must be square and u of matching length.");
         return NULL;
     }
-    // F-ordered copies of q and u, and the zero-filled output shaped like u
-    OwnedArray q((PyArrayObject *)PyArray_NewCopy(ap_q, NPY_FORTRANORDER));
+    // a copy of q in its own layout, an F-ordered copy of u, and the zero-filled output shaped like u
+    OwnedArray q((PyArrayObject *)PyArray_NewCopy(ap_q, NPY_KEEPORDER));
     OwnedArray u(q ? (PyArrayObject *)PyArray_NewCopy(ap_u, NPY_FORTRANORDER) : NULL);
     OwnedArray out(u ? (PyArrayObject *)PyArray_ZEROS(u_core, PyArray_SHAPE(ap_u), typenum, 1) : NULL);
     if (!out) { return NULL; }
 
     const CBLAS_INT m = (CBLAS_INT)PyArray_DIM(ap_q, 0);
     const CBLAS_INT p = (u_core == 1) ? 0 : (CBLAS_INT)PyArray_DIM(ap_u, 1);
+    const bool q_c = qr_c_slices(q.get(), 0);
     BatchStatus status;
     Py_BEGIN_ALLOW_THREADS
     status = dispatch_dtype(typenum, [&](auto tag) {
         using T = decltype(tag);
-        return _qr_form_qTu<T>(m, static_cast<T *>(PyArray_DATA(q.get())), static_cast<T *>(PyArray_DATA(u.get())),
+        return _qr_form_qTu<T>(m, static_cast<T *>(PyArray_DATA(q.get())), q_c, static_cast<T *>(PyArray_DATA(u.get())),
                                p, static_cast<T *>(PyArray_DATA(out.get())));
     });
     Py_END_ALLOW_THREADS
