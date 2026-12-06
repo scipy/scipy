@@ -1590,26 +1590,4 @@ _qr_update(PyArrayObject *ap_u, PyArrayObject *ap_v, const bool rank_1, PyArrayO
     return {};
 }
 
-
-/**
- * @brief q^H u for the test hook `scipy.linalg._decomp_update._form_qTu`.
- *
- * @param ap_q    m-by-m matrix, C- or F-contiguous.
- * @param ap_u    Vector of length m, or m-by-p matrix, F-contiguous.
- * @param ap_out  Output shaped like u, F-contiguous, zero-filled.
- */
-template<typename T>
-BatchStatus
-_qr_form_qTu(PyArrayObject *ap_q, PyArrayObject *ap_u, PyArrayObject *ap_out)
-{
-    const CBLAS_INT m = (CBLAS_INT)PyArray_DIM(ap_q, 0);
-    const CBLAS_INT p = (PyArray_NDIM(ap_u) == 2) ? (CBLAS_INT)PyArray_DIM(ap_u, 1) : 0;
-    npy_intp qs[2];
-    qr_strides<T>(ap_q, qs);
-    const npy_intp us[2] = {1, m};   // u and out
-    qr_update_detail::form_qTu(m, static_cast<T *>(PyArray_DATA(ap_q)), qs, static_cast<T *>(PyArray_DATA(ap_u)), us, p,
-                               static_cast<T *>(PyArray_DATA(ap_out)), us, 0);
-    return {};
-}
-
 } // namespace sp_linalg
