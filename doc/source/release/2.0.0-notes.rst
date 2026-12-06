@@ -71,7 +71,8 @@ New features
   supplied knot vector via the ``t=`` argument, including automatic ``lam`` selection
   via generalized cross validation.
 - `scipy.interpolate.make_lsq_spline` has a new ``bc_type`` keyword argument that
-  allows support for periodic splines via the ``"periodic"`` option.
+  allows support for periodic splines via the ``"periodic"`` option. ``make_lsq_spline``
+  now also warns for ill conditioned systems.
 - `scipy.interpolate.RBFInterpolator` now supports several Matern kernels as well
   as user supplied custom kernels.
 
@@ -83,8 +84,8 @@ New features
   consumers of f2py and hence the f2py dependency is removed.
 - `scipy.linalg.cython_blas` and `scipy.linalg.cython_lapack` were upgrade to
   Reference LAPACK version 3.9.1.
-- The LAPACK function families ``?gesvdx``, ``?pbcon``, ``?lansb`` are now available in
-  `scipy.linalg.lapack` namespace.
+- The LAPACK function families ``?gesvdx``, ``?pbcon``, ``?tbcon``, and ``?lansb``
+  are now available in `scipy.linalg.lapack` namespace.
 - The performance and memory usage of `scipy.linalg.null_space` has been improved for
   some tall/long matrices.
 - The batching loop for `scipy.linalg.eigh` has been moved to the C language level,
@@ -92,6 +93,8 @@ New features
 - Batch support has been added to `scipy.linalg.hankel`.
 - `scipy.linalg.bandwidth` now has AVX2 SIMD enabled branches for GCC/Clang on ``x86_64``,
   which may lead to performance improvements in some scenarios.
+- `scipy.linalg.orth` has gained the ``overwrite_a``, ``check_finite``, and
+  ``lapack_driver`` options.
 
 
 ``scipy.ndimage`` improvements
@@ -154,10 +157,11 @@ New features
 - `scipy.stats.gennorm` now has analytic implementations for ``logcdf`` and ``logsf``.
 - ``axis``, ``nan_policy``, and ``keepdims`` options are now available for
   `scipy.stats.anderson_ksamp` and `scipy.stats.anderson`.
-- `scipy.stats.circmedian` now supports the geometric median via
-  ``convention="geometric"``.
+- A new function is available for calculating the circular median,
+  `scipy.stats.circmedian`.
 - `scipy.stats` functionality that leverages ``ShiftedScaledDistribution`` has improved
   performance when handling negative scales.
+- `scipy.stats.make_distribution` now has support for custom discrete distributions.
 
 
 ***************************************
@@ -171,7 +175,9 @@ Array API standard support improvements
 - Array API support was added for the following functions in `scipy.spatial.distance`:
   ``braycurtis``, ``jensenshannon``, ``canberra``, ``chebychev``, ``num_obs_y``,
   ``jaccard``, ``is_valid_y``, ``correlation``, ``sqeuclidean``, ``seuclidan``,
-  ``euclidean``, ``minkowski`` and ``cosine``.
+  ``euclidean``, ``minkowski``, ``cosine``, ``rogerstanimoto``, ``yule``, and
+  ``russellrao``.
+- Array API support has been added for `scipy.spatial.geometric_slerp`.
 - Many functions in `scipy.special` now support mixed ``torch.tensor`` and Python
   scalar inputs. Backend delegation support has been substantially expanded to
   include: error functions, ellipsoidal harmonics, othogonal polynomial evaluation,
@@ -182,9 +188,17 @@ Array API standard support improvements
 - Array API support is now available for `scipy.stats.anderson_ksamp`,
   `scipy.stats.anderson`, and `scipy.stats.median_test`.
 - Array API support is now available for `scipy.linalg.diagsvd`,
-  `scipy.lianlg.khatri_rao`, and `scipy.linalg.leslie`.
+  `scipy.lianlg.khatri_rao`, `scipy.linalg.leslie`, `scipy.linalg.circulant`,
+  `scipy.linalg.fiedler_companion`, and `scipy.linalg.companion`.
+- Limited array API support, transiting through core functions performed by NumPy
+  and then returning in the original array namespace, are available for:
+  `scipy.linalg.eig_banded`, `scipy.linalg.eigvals_banded`,
+  `scipy.linalg.eigh_tridiagonal`, `scipy.linalg.eigvalsh_tridiagonal`,
+  `scipy.linalg.hessenberg`, `scipy.signal.find_peaks`, `scipy.signal.find_peaks_cwt`,
+  and `scipy.signal.peak_widths`.
 - Array API support is now available for `scipy.signal.sawtooth`,
-  `scipy.signal.chirp`, `scipy.signal.gausspulse`, and `scipy.signal.welch`.
+  `scipy.signal.chirp`, `scipy.signal.gausspulse`, `scipy.signal.welch`,
+  `scipy.signal.windows.dpss`, and `scipy.signal.iirdesign`.
 - Array API support is now available for `scipy.special.softplus` and
   `scipy.special.hyp2f1`.
 - CuPy support was added for ``CubicHermiteSpline``, ``CubicSpline``,
@@ -197,6 +211,8 @@ Array API standard support improvements
   `scipy.optimize.rosen_hess_prod`, `scipy.signal.lfiltic`,
   `scipy.signal.resample`, `scipy.signal.chebwin`, `scipy.signal.taylor`,
   `scipy.signal.sosfilt`, `scipy.signal.sosfiltfilt`, and `scipy.signal.firwin2`.
+- Array API support was added for `scipy.interpolate.interpn`,
+  `scipy.interpolate.NdPPoly`, and `scipy.interpolate.pchip_interpolate`.
 
 
 *******************
