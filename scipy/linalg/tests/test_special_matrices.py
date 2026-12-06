@@ -599,26 +599,80 @@ def test_dft():
     assert_array_almost_equal(mx, fx)
 
 
-@make_xp_test_case(fiedler)
-@pytest.mark.parametrize('dtype', ["float32", "float64"])
-def test_fiedler(xp, dtype):
-    dtype = getattr(xp, dtype)
-    f = fiedler(xp.asarray([], dtype=dtype))
-    assert xp_size(f) == 0
-    assert f.shape == (0, 0)
-    assert f.dtype == dtype
+class TestFiedler:
+    @make_xp_test_case(fiedler)
+    @pytest.mark.parametrize('dtype', ["float32", "float64"])
+    def test_basic(self, xp, dtype):
+        dtype = getattr(xp, dtype)
+        f = fiedler(xp.asarray([], dtype=dtype))
+        assert xp_size(f) == 0
+        assert f.shape == (0, 0)
+        assert f.dtype == dtype
 
-    f = fiedler(xp.asarray([123.], dtype=dtype))
-    xp_assert_equal(f, xp.asarray([[0.]], dtype=dtype))
+        f = fiedler(xp.asarray([123.], dtype=dtype))
+        xp_assert_equal(f, xp.asarray([[0.]], dtype=dtype))
 
-    f = fiedler(xp.arange(1, 7, dtype=dtype))
-    des = xp.asarray([[0, 1, 2, 3, 4, 5],
-                      [1, 0, 1, 2, 3, 4],
-                      [2, 1, 0, 1, 2, 3],
-                      [3, 2, 1, 0, 1, 2],
-                      [4, 3, 2, 1, 0, 1],
-                      [5, 4, 3, 2, 1, 0]], dtype=dtype)
-    xp_assert_equal(f, des)
+        f = fiedler(xp.arange(1, 7, dtype=dtype))
+        des = xp.asarray([[0, 1, 2, 3, 4, 5],
+                          [1, 0, 1, 2, 3, 4],
+                          [2, 1, 0, 1, 2, 3],
+                          [3, 2, 1, 0, 1, 2],
+                          [4, 3, 2, 1, 0, 1],
+                          [5, 4, 3, 2, 1, 0]], dtype=dtype)
+        xp_assert_equal(f, des)
+
+    @make_xp_test_case(fiedler)
+    @pytest.mark.parametrize('dtype', [
+        'int8', 'int16', 'int32', 'int64', 'uint8',
+        *[pytest.param(dtype, marks=pytest.mark.skip_xp_backends(
+            'torch', reason='Only uint8 supports unsigned arithmetic in PyTorch.'))
+          for dtype in ['uint16', 'uint32', 'uint64']],
+    ])
+    @pytest.mark.parametrize('batch', [False, True])
+    def test_integer(self, xp, dtype, batch):
+        dtype = getattr(xp, dtype)
+        info = xp.iinfo(dtype)
+        minimum, maximum = int(info.min), int(info.max)
+        values = [minimum, minimum + 1, maximum - 1, maximum, 0, 1]
+        if info.bits == 64:
+            values += [2**53 - 1, 2**53, 2**53 + 1, 2**54 + 3]
+        a = xp.asarray(values, dtype=dtype)
+        expected = xp.asarray([[float(abs(x - y)) for y in values] for x in values],
+                              dtype=xp.float64)
+        if batch:
+            a = xp.stack((a, xp.flip(a, axis=0)))
+            expected = xp.stack((expected, xp.flip(expected, axis=(0, 1))))
+        xp_assert_equal(fiedler(a), expected)
+        xp_assert_equal(fiedler(xp.asarray([], dtype=dtype)),
+                        xp.reshape(xp.asarray([], dtype=xp.float64), (0, 0)))
+        xp_assert_equal(fiedler(xp.asarray(1, dtype=dtype)),
+                        xp.asarray([[0.]], dtype=xp.float64))
+
+    @make_xp_test_case(fiedler)
+    @pytest.mark.parametrize('dtype', ['int8', 'uint8'])
+    def test_eight_bit_pairs(self, xp, dtype):
+        dtype = getattr(xp, dtype)
+        info = xp.iinfo(dtype)
+        values = list(range(int(info.min), int(info.max) + 1))
+        a = xp.asarray(values, dtype=dtype)
+        expected = xp.asarray([[float(abs(x - y)) for y in values] for x in values],
+                              dtype=xp.float64)
+        xp_assert_equal(fiedler(a), expected)
+
+    @make_xp_test_case(fiedler)
+    @pytest.mark.parametrize('dtype, real_dtype', [('complex64', 'float32'),
+                                                ('complex128', 'float64')])
+    def test_complex(self, xp, dtype, real_dtype):
+        a = xp.asarray([1 + 2j, 4 - 2j], dtype=getattr(xp, dtype))
+        expected = xp.asarray([[0, 5], [5, 0]], dtype=getattr(xp, real_dtype))
+        xp_assert_equal(fiedler(a), expected)
+
+    @make_xp_test_case(fiedler)
+    def test_boolean(self, xp):
+        result = fiedler(xp.asarray([False, True]))
+        expected = xp.asarray([[0, 1], [1, 0]], dtype=result.dtype)
+        assert xp.isdtype(result.dtype, 'real floating')
+        xp_assert_equal(result, expected)
 
 
 @make_xp_test_case(fiedler_companion)

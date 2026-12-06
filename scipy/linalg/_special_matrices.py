@@ -995,6 +995,7 @@ def fiedler(a):
         Fiedler matrix. For batch input, each slice of shape ``(n, n)``
         along the last two dimensions of the output corresponds with a
         slice of shape ``(n,)`` along the last dimension of the input.
+        Integer inputs produce double-precision floating-point output.
 
     See Also
     --------
@@ -1018,11 +1019,11 @@ def fiedler(a):
     >>> n = len(a)
     >>> A = fiedler(a)
     >>> A
-    array([[ 0,  3, 11, 44, 76],
-           [ 3,  0,  8, 41, 73],
-           [11,  8,  0, 33, 65],
-           [44, 41, 33,  0, 32],
-           [76, 73, 65, 32,  0]])
+    array([[ 0.,  3., 11., 44., 76.],
+           [ 3.,  0.,  8., 41., 73.],
+           [11.,  8.,  0., 33., 65.],
+           [44., 41., 33.,  0., 32.],
+           [76., 73., 65., 32.,  0.]])
 
     The explicit formulas for determinant and inverse seem to hold only for
     monotonically increasing/decreasing arrays. Note the tridiagonal structure
@@ -1045,6 +1046,17 @@ def fiedler(a):
     xp = array_namespace(a)
     a = xpx.atleast_nd(xp.asarray(a), ndim=1)
 
+    if not xp.isdtype(a.dtype, ('real floating', 'complex floating')):
+        if xp.isdtype(a.dtype, 'integral'):
+            # Split before conversion to preserve small gaps between large integers.
+            base = 1 << (xp.iinfo(a.dtype).bits // 2)
+            high = xp.astype(a // base, xp.float64)
+            low = xp.astype(a % base, xp.float64)
+            distance = high[..., :, xp.newaxis] - high[..., xp.newaxis, :]
+            distance *= base
+            distance += low[..., :, xp.newaxis] - low[..., xp.newaxis, :]
+            return xp.abs(distance)
+        a = xp_promote(a, force_floating=True, xp=xp)
     return xp.abs(a[..., :, xp.newaxis] - a[..., xp.newaxis, :])
 
 
