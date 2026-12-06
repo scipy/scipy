@@ -4,7 +4,8 @@ from .blas import get_blas_funcs
 from .lapack import get_lapack_funcs, _ensure_aligned_and_native
 from ._batched_linalg import _bandwidth
 from scipy._lib._array_api import (
-    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device, is_numpy
+    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device, is_numpy,
+    exit_numpy_sandwich
 )
 from scipy._lib._util import _deprecate_dtypes
 
@@ -162,8 +163,7 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
         if ord in (None, 2) and (a.ndim == 1):
             # use blas for fast and stable euclidean norm
             nrm2 = get_blas_funcs('nrm2', dtype=a.dtype, ilp64='preferred')
-            return nrm2(a)
-
+            return exit_numpy_sandwich(nrm2(a), xp, device)
         if a.ndim == 2:
             # Use lapack for a couple fast matrix norms.
             # For some reason the *lange frobenius norm is slow.
@@ -182,13 +182,11 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
                     lange_args = '1', a.T
             if lange_args:
                 lange = get_lapack_funcs('lange', dtype=a.dtype, ilp64='preferred')
-                return lange(*lange_args)
-
+                return exit_numpy_sandwich(lange(*lange_args), xp, device)
     # fall back to numpy in every other case
-    res = np.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)
-    if not is_numpy(xp):
-        return xp.asarray(res, device=device)
-    return res
+    return exit_numpy_sandwich(
+        np.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims), xp, device
+    )
 
 
 def _datacopied(arr, original):
