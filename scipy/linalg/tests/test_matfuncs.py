@@ -1314,7 +1314,9 @@ def test_alternative_backends(func, batch_shape, xp):
     tuple_aware_xp_assert_close(res, ref, check_0d=func is not expm_cond)
 
 
-@pytest.mark.parametrize("func", [make_xp_pytest_param(expm), make_xp_pytest_param(sqrtm)])
+@pytest.mark.parametrize(
+    "func", [make_xp_pytest_param(expm), make_xp_pytest_param(sqrtm)]
+)
 @pytest.mark.parametrize("shape", [(), (1,), (2, 1, 1), (0, 0)])
 def test_expm_sqrtm_shapes(xp, func, shape):
     a = np.full(shape, 2., dtype=np.float32)
