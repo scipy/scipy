@@ -882,144 +882,144 @@ double xsf_radian(double d, double m, double s) { return xsf::radian(d, m, s); }
  * Boost functions
  */
 
-double boost_bdtrik(double y, double n, double p) { return bdtrik_double(y, n, p); }
+double boost_bdtrik(double y, double n, double p) { return sf_result_value("bdtrik", boost_call<bdtrik_double>(y, n, p)); }
 
-double boost_bdtrin(double k, double y, double p) { return bdtrin_double(k, y, p); }
+double boost_bdtrin(double k, double y, double p) { return sf_result_value("bdtrin", boost_call<bdtrin_double>(k, y, p)); }
 
-float boost_betainc_float(float a, float b, float x) { return ibeta_float(a, b, x); }
+float boost_betainc_float(float a, float b, float x) { return sf_result_value("betainc", boost_call<ibeta_float>(a, b, x)); }
 
-double boost_betainc_double(double a, double b, double x) { return ibeta_double(a, b, x); }
+double boost_betainc_double(double a, double b, double x) { return sf_result_value("betainc", boost_call<ibeta_double>(a, b, x)); }
 
-float boost_betaincc_float(float a, float b, float x) { return ibetac_float(a, b, x); }
+float boost_betaincc_float(float a, float b, float x) { return sf_result_value("betaincc", boost_call<ibetac_float>(a, b, x)); }
 
-double boost_betaincc_double(double a, double b, double x) { return ibetac_double(a, b, x); }
+double boost_betaincc_double(double a, double b, double x) { return sf_result_value("betaincc", boost_call<ibetac_double>(a, b, x)); }
 
-float boost_betainccinv_float(float a, float b, float y) { return ibetac_inv_float(a, b, y); }
+float boost_betainccinv_float(float a, float b, float y) { return sf_result_value("betainccinv", boost_call<ibetac_inv_float>(a, b, y)); }
 
-double boost_betainccinv_double(double a, double b, double y) { return ibetac_inv_double(a, b, y); }
+double boost_betainccinv_double(double a, double b, double y) { return sf_result_value("betainccinv", boost_call<ibetac_inv_double>(a, b, y)); }
 
-float boost_betaincinv_float(float a, float b, float y) { return ibeta_inv_float(a, b, y); }
+float boost_betaincinv_float(float a, float b, float y) { return sf_result_value("betaincinv", boost_call<ibeta_inv_float>(a, b, y)); }
 
-double boost_betaincinv_double(double a, double b, double y) { return ibeta_inv_double(a, b, y); }
+double boost_betaincinv_double(double a, double b, double y) { return sf_result_value("betaincinv", boost_call<ibeta_inv_double>(a, b, y)); }
 
-float boost_btdtria_float(float p, float b, float x) { return ibeta_inva_float(p, b, x); }
+float boost_btdtria_float(float p, float b, float x) { return sf_result_value("btdtria", boost_call<ibeta_inva_float>(p, b, x)); }
 
-double boost_btdtria_double(double p, double b, double x) { return ibeta_inva_double(p, b, x); }
+double boost_btdtria_double(double p, double b, double x) { return sf_result_value("btdtria", boost_call<ibeta_inva_double>(p, b, x)); }
 
-float boost_btdtrib_float(float a, float p, float x) { return ibeta_invb_float(a, p, x); }
+float boost_btdtrib_float(float a, float p, float x) { return sf_result_value("btdtrib", boost_call<ibeta_invb_float>(a, p, x)); }
 
-double boost_btdtrib_double(double a, double p, double x) { return ibeta_invb_double(a, p, x); }
+double boost_btdtrib_double(double a, double p, double x) { return sf_result_value("btdtrib", boost_call<ibeta_invb_double>(a, p, x)); }
 
-float boost_chdtriv_float(float p, float x) { return chdtriv_float(p, x); }
+float boost_chdtriv_float(float p, float x) { return sf_result_value("chdtriv", boost_call<chdtriv_float>(p, x)); }
 
-double boost_chdtriv_double(double p, double x) { return chdtriv_double(p, x); }
+double boost_chdtriv_double(double p, double x) { return sf_result_value("chdtriv", boost_call<chdtriv_double>(p, x)); }
 
-float boost_chndtr_float(float x, float df, float nc) { return ncx2_cdf_float(x, df, nc); }
+float boost_chndtr_float(float x, float df, float nc) { return sf_result_value("chndtr", boost_call<ncx2_cdf_float>(x, df, nc)); }
 
-double boost_chndtr_double(double x, double df, double nc) { return ncx2_cdf_double(x, df, nc); }
+double boost_chndtr_double(double x, double df, double nc) { return sf_result_value("chndtr", boost_call<ncx2_cdf_double>(x, df, nc)); }
 
 float boost_chndtridf_float(float x, float p, float nc)
 {
-    return ncx2_find_degrees_of_freedom_float(x, p, nc);
+    return sf_result_value("chndtridf", boost_call<ncx2_find_degrees_of_freedom_float>(x, p, nc));
 }
 
 double boost_chndtridf_double(double x, double p, double nc)
 {
-    return ncx2_find_degrees_of_freedom_double(x, p, nc);
+    return sf_result_value("chndtridf", boost_call<ncx2_find_degrees_of_freedom_double>(x, p, nc));
 }
 
-float boost_chndtrinc_float(float x, float df, float p) { return ncx2_find_noncentrality_float(x, df, p); }
+float boost_chndtrinc_float(float x, float df, float p) { return sf_result_value("chndtrinc", boost_call<ncx2_find_noncentrality_float>(x, df, p)); }
 
 double boost_chndtrinc_double(double x, double df, double p)
 {
-    return ncx2_find_noncentrality_double(x, df, p);
+    return sf_result_value("chndtrinc", boost_call<ncx2_find_noncentrality_double>(x, df, p));
 }
 
-float boost_chndtrix_float(float p, float df, float nc) { return ncx2_ppf_float(p, df, nc); }
+float boost_chndtrix_float(float p, float df, float nc) { return sf_result_value("chndtrix", boost_call<ncx2_ppf_float>(p, df, nc)); }
 
-double boost_chndtrix_double(double p, double df, double nc) { return ncx2_ppf_double(p, df, nc); }
+double boost_chndtrix_double(double p, double df, double nc) { return sf_result_value("chndtrix", boost_call<ncx2_ppf_double>(p, df, nc)); }
 
-float boost_erfinv_float(float x) { return erfinv_float(x); }
+float boost_erfinv_float(float x) { return sf_result_value("erfinv", boost_call<erfinv_float>(x)); }
 
-double boost_erfinv_double(double x) { return erfinv_double(x); }
+double boost_erfinv_double(double x) { return sf_result_value("erfinv", boost_call<erfinv_double>(x)); }
 
-float boost_fdtr_float(float dfn, float dfd, float x) { return f_cdf_float(dfn, dfd, x); }
+float boost_fdtr_float(float dfn, float dfd, float x) { return sf_result_value("fdtr", boost_call<f_cdf_float>(dfn, dfd, x)); }
 
-double boost_fdtr_double(double dfn, double dfd, double x) { return f_cdf_double(dfn, dfd, x); }
+double boost_fdtr_double(double dfn, double dfd, double x) { return sf_result_value("fdtr", boost_call<f_cdf_double>(dfn, dfd, x)); }
 
-float boost_fdtrc_float(float dfn, float dfd, float x) { return f_sf_float(dfn, dfd, x); }
+float boost_fdtrc_float(float dfn, float dfd, float x) { return sf_result_value("fdtrc", boost_call<f_sf_float>(dfn, dfd, x)); }
 
-double boost_fdtrc_double(double dfn, double dfd, double x) { return f_sf_double(dfn, dfd, x); }
+double boost_fdtrc_double(double dfn, double dfd, double x) { return sf_result_value("fdtrc", boost_call<f_sf_double>(dfn, dfd, x)); }
 
-float boost_fdtri_float(float dfn, float dfd, float p) { return f_ppf_float(dfn, dfd, p); }
+float boost_fdtri_float(float dfn, float dfd, float p) { return sf_result_value("fdtri", boost_call<f_ppf_float>(dfn, dfd, p)); }
 
-double boost_fdtri_double(double dfn, double dfd, double p) { return f_ppf_double(dfn, dfd, p); }
+double boost_fdtri_double(double dfn, double dfd, double p) { return sf_result_value("fdtri", boost_call<f_ppf_double>(dfn, dfd, p)); }
 
-double boost_hyp1f1_double(double a, double b, double x) { return hyp1f1_double(a, b, x); }
+double boost_hyp1f1_double(double a, double b, double x) { return sf_result_value("hyp1f1", boost_call<hyp1f1_double>(a, b, x)); }
 
-float boost_log_gammainc_float(float a, float x) { return lgamma_p_float(a, x); }
+float boost_log_gammainc_float(float a, float x) { return sf_result_value("log_gammainc", boost_call<lgamma_p_float>(a, x)); }
 
-double boost_log_gammainc_double(double a, double x) { return lgamma_p_double(a, x); }
+double boost_log_gammainc_double(double a, double x) { return sf_result_value("log_gammainc", boost_call<lgamma_p_double>(a, x)); }
 
-float boost_log_gammaincc_float(float a, float x) { return lgamma_q_float(a, x); }
+float boost_log_gammaincc_float(float a, float x) { return sf_result_value("log_gammaincc", boost_call<lgamma_q_float>(a, x)); }
 
-double boost_log_gammaincc_double(double a, double x) { return lgamma_q_double(a, x); }
+double boost_log_gammaincc_double(double a, double x) { return sf_result_value("log_gammaincc", boost_call<lgamma_q_double>(a, x)); }
 
-double boost_nbdtrik(double y, double n, double p) { return nbdtrik_double(y, n, p); }
+double boost_nbdtrik(double y, double n, double p) { return sf_result_value("nbdtrik", boost_call<nbdtrik_double>(y, n, p)); }
 
-double boost_nbdtrin(double k, double y, double p) { return nbinom_invn_double(k, y, p); }
+double boost_nbdtrin(double k, double y, double p) { return sf_result_value("nbdtrin", boost_call<nbinom_invn_double>(k, y, p)); }
 
-float boost_ncfdtr_float(float dfn, float dfd, float nc, float f) { return ncf_cdf_float(dfn, dfd, nc, f); }
+float boost_ncfdtr_float(float dfn, float dfd, float nc, float f) { return sf_result_value("ncfdtr", boost_call<ncf_cdf_float>(dfn, dfd, nc, f)); }
 
 double boost_ncfdtr_double(double dfn, double dfd, double nc, double f)
 {
-    return ncf_cdf_double(dfn, dfd, nc, f);
+    return sf_result_value("ncfdtr", boost_call<ncf_cdf_double>(dfn, dfd, nc, f));
 }
 
-float boost_ncfdtri_float(float dfn, float dfd, float nc, float p) { return ncf_ppf_float(dfn, dfd, nc, p); }
+float boost_ncfdtri_float(float dfn, float dfd, float nc, float p) { return sf_result_value("ncfdtri", boost_call<ncf_ppf_float>(dfn, dfd, nc, p)); }
 
 double boost_ncfdtri_double(double dfn, double dfd, double nc, double p)
 {
-    return ncf_ppf_double(dfn, dfd, nc, p);
+    return sf_result_value("ncfdtri", boost_call<ncf_ppf_double>(dfn, dfd, nc, p));
 }
 
 double boost_ncfdtrinc(double dfn, double dfd, double p, double f)
 {
-    return ncf_find_non_centrality_double(dfn, dfd, p, f);
+    return sf_result_value("ncfdtrinc", boost_call<ncf_find_non_centrality_double>(dfn, dfd, p, f));
 }
 
-float boost_nctdtr_float(float df, float nc, float t) { return nct_cdf_float(df, nc, t); }
+float boost_nctdtr_float(float df, float nc, float t) { return sf_result_value("nctdtr", boost_call<nct_cdf_float>(df, nc, t)); }
 
-double boost_nctdtr_double(double df, double nc, double t) { return nct_cdf_double(df, nc, t); }
+double boost_nctdtr_double(double df, double nc, double t) { return sf_result_value("nctdtr", boost_call<nct_cdf_double>(df, nc, t)); }
 
 double boost_nctdtridf(double p, double nc, double t)
 {
-    return nct_find_degrees_of_freedom_double(p, nc, t);
+    return sf_result_value("nctdtridf", boost_call<nct_find_degrees_of_freedom_double>(p, nc, t));
 }
 
 double boost_nctdtrinc(double df, double p, double t)
 {
-    return nct_find_non_centrality_double(df, p, t);
+    return sf_result_value("nctdtrinc", boost_call<nct_find_non_centrality_double>(df, p, t));
 }
 
-float boost_nctdtrit_float(float df, float nc, float p) { return nct_ppf_float(df, nc, p); }
+float boost_nctdtrit_float(float df, float nc, float p) { return sf_result_value("nctdtrit", boost_call<nct_ppf_float>(df, nc, p)); }
 
-double boost_nctdtrit_double(double df, double nc, double p) { return nct_ppf_double(df, nc, p); }
+double boost_nctdtrit_double(double df, double nc, double p) { return sf_result_value("nctdtrit", boost_call<nct_ppf_double>(df, nc, p)); }
 
-float boost_pdtrik_float(float p, float m) { return pdtrik_float(p, m); }
+float boost_pdtrik_float(float p, float m) { return sf_result_value("pdtrik", boost_call<pdtrik_float>(p, m)); }
 
-double boost_pdtrik_double(double p, double m) { return pdtrik_double(p, m); }
+double boost_pdtrik_double(double p, double m) { return sf_result_value("pdtrik", boost_call<pdtrik_double>(p, m)); }
 
-float boost_powm1_float(float x, float y) { return powm1_float(x, y); }
+float boost_powm1_float(float x, float y) { return sf_result_value("powm1", boost_call<powm1_float>(x, y)); }
 
-double boost_powm1_double(double x, double y) { return powm1_double(x, y); }
+double boost_powm1_double(double x, double y) { return sf_result_value("powm1", boost_call<powm1_double>(x, y)); }
 
-float boost_stdtr_float(float df, float t) { return t_cdf_float(df, t); }
+float boost_stdtr_float(float df, float t) { return sf_result_value("stdtr", boost_call<t_cdf_float>(df, t)); }
 
-double boost_stdtr_double(double df, double t) { return t_cdf_double(df, t); }
+double boost_stdtr_double(double df, double t) { return sf_result_value("stdtr", boost_call<t_cdf_double>(df, t)); }
 
-double boost_stdtridf_double(double p, double t) { return stdtridf_double(p, t); }
+double boost_stdtridf_double(double p, double t) { return sf_result_value("stdtridf", boost_call<stdtridf_double>(p, t)); }
 
-float boost_stdtrit_float(float df, float p) { return t_ppf_float(df, p); }
+float boost_stdtrit_float(float df, float p) { return sf_result_value("stdtrit", boost_call<t_ppf_float>(df, p)); }
 
-double boost_stdtrit_double(double df, double p) { return t_ppf_double(df, p); }
+double boost_stdtrit_double(double df, double p) { return sf_result_value("stdtrit", boost_call<t_ppf_double>(df, p)); }
