@@ -2,13 +2,14 @@ import numpy as np
 from numpy.linalg import LinAlgError
 from scipy._lib._ccallback_c import get_capsule_signature
 
-from scipy.linalg.lapack import get_lapack_funcs
+from scipy.linalg.lapack import get_lapack_funcs, _compute_lwork
 from ._rbfinterp_common import _monomial_powers_impl
 
 from . import _rbfinterp_cpp
 
 
-dsysv = get_lapack_funcs('sysv', dtype=np.float64, ilp64="preferred")
+dsysv, dsysv_lwork = get_lapack_funcs(('sysv', 'sysv_lwork'), dtype=np.float64,
+                                      ilp64="preferred")
 
 
 def _get_kernel(kernel):
@@ -98,7 +99,10 @@ def _build_and_solve_system(y, d, smoothing, kernel, epsilon, powers, xp):
     lhs, rhs, shift, scale = _build_system(
         y, d, smoothing, kernel, epsilon, powers, xp
         )
-    _, _, coeffs, info = dsysv(lhs, rhs, overwrite_a=True, overwrite_b=True)
+    # The default workspace is too small for the blocked factorization.
+    lwork = _compute_lwork(dsysv_lwork, lhs.shape[0])
+    _, _, coeffs, info = dsysv(lhs, rhs, lwork=lwork, overwrite_a=True,
+                               overwrite_b=True)
     if info < 0:
         raise ValueError(f"The {-info}-th argument had an illegal value.")
     elif info > 0:
