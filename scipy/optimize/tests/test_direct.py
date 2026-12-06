@@ -6,6 +6,7 @@ from numpy.testing import (assert_allclose,
                            assert_array_less)
 import pytest
 import numpy as np
+from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
 from scipy.optimize import direct, direct_new, Bounds, OptimizeResult, rosen
 import threading
 
@@ -760,6 +761,52 @@ class TestDirectNew:
             second_result.status, second_result.nfev, second_result.nit,
         )
         assert first_result.nfev == len(first_evaluations)
+
+    @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test_concurrent_independent_solves(self, dtype):
+        n_workers = 3
+        bounds = Bounds([-2., -2.], [2., 2.])
+        barrier = threading.Barrier(n_workers, timeout=30)
+
+        def solve(i, synchronize):
+            evaluations = []
+            callbacks = []
+
+            def fun(x):
+                evaluations.append(x.copy())
+                if synchronize and len(evaluations) == 1:
+                    barrier.wait()
+                return dtype(np.sum((x - dtype((i + 1) / 4))**2))
+
+            def callback(x):
+                callbacks.append((len(evaluations), x.copy()))
+
+            result = direct_new(
+                fun, bounds, dtype=dtype, maxfun=100, maxiter=10,
+                vol_tol=0., len_tol=0., callback=callback,
+            )
+            return result, np.stack(evaluations), callbacks
+
+        expected = [solve(i, False) for i in range(n_workers)]
+        actual = _run_concurrent_barrier(n_workers, lambda i: solve(i, True))
+        bits = np.uint32 if dtype is np.float32 else np.uint64
+        for (reference, ref_trace, ref_callbacks), (
+            result, trace, callbacks
+        ) in zip(expected, actual):
+            assert_array_equal(trace.view(bits), ref_trace.view(bits))
+            assert_array_equal(result.x.view(bits), reference.x.view(bits))
+            assert (result.fun, result.status, result.nfev, result.nit) == (
+                reference.fun, reference.status, reference.nfev, reference.nit,
+            )
+            assert result.nfev == len(trace)
+            assert [count for count, _ in callbacks] == [
+                count for count, _ in ref_callbacks
+            ]
+            assert_array_equal(
+                np.asarray([x for _, x in callbacks], dtype=dtype).view(bits),
+                np.asarray([x for _, x in ref_callbacks], dtype=dtype).view(bits),
+            )
 
     @pytest.mark.parametrize("mutate_inputs", [False, True])
     def test_evaluation_array_ownership(self, mutate_inputs):

@@ -226,7 +226,7 @@ struct EvaluationContext {
         last_point.assign(point.data(), point.data() + point.size());
         py::tuple call_args(args.size() + 1);
         call_args[0] = point;
-        for (py::ssize_t i = 0; i < args.size(); ++i) {
+        for (std::size_t i = 0; i < args.size(); ++i) {
             call_args[i + 1] = args[i];
         }
 
@@ -905,7 +905,7 @@ py::dict minimize_dispatch(
 
 }  // namespace
 
-PYBIND11_MODULE(_direct_new, module) {
+PYBIND11_MODULE(_direct_new, module, py::mod_gil_not_used()) {
     module.def(
         "minimize", &minimize_dispatch,
         py::arg("func"), py::arg("lower"), py::arg("upper"),
