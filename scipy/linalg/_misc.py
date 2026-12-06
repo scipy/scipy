@@ -283,13 +283,13 @@ def bandwidth(a):
     # Empty array bandwidth is defined to be zero.
     if a.size == 0:
         if a.ndim == 2:
-            return (np.int64(0), np.int64(0))
-
-        batch_shape = a.shape[:-2]
-        result = (
-            np.zeros(batch_shape, dtype=np.int64),
-            np.zeros(batch_shape, dtype=np.int64)
-        )
+            result = (np.int64(0), np.int64(0))
+        else:
+            batch_shape = a.shape[:-2]
+            result = (
+                np.zeros(batch_shape, dtype=np.int64),
+                np.zeros(batch_shape, dtype=np.int64)
+            )
     else:
         a, _ = _ensure_aligned_and_native(a, False)
         result = _bandwidth(a)
