@@ -119,6 +119,7 @@ _array_api_skip_dict = {
     'sqrtm' : 'mM',
     'svd' : 'mM',
     'svdvals' : 'mM',
+    'norm': 'mM',
 }
 
 
