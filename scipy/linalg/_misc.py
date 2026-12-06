@@ -4,7 +4,7 @@ from .blas import get_blas_funcs
 from .lapack import get_lapack_funcs, _ensure_aligned_and_native
 from ._batched_linalg import _bandwidth
 from scipy._lib._array_api import (
-    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device
+    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device, is_numpy
 )
 from scipy._lib._util import _deprecate_dtypes
 
@@ -19,6 +19,7 @@ class LinAlgWarning(RuntimeWarning):
     pass
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     """
     Matrix or vector norm.
@@ -146,6 +147,9 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     0.0
 
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
+
     # Differs from numpy only in non-finite handling and the use of blas.
     if check_finite:
         a = np.asarray_chkfinite(a)
@@ -181,7 +185,10 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
                 return lange(*lange_args)
 
     # fall back to numpy in every other case
-    return np.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)
+    res = np.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)
+    if not is_numpy(xp):
+        return xp.asarray(res, device=device)
+    return res
 
 
 def _datacopied(arr, original):
