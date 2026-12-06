@@ -539,7 +539,6 @@ def test_gammainc_large_a_lower_tail_regression():
 
 @check_version(mpmath, '0.19')
 def test_gammainc_large_a_lower_tail_boundary_neighborhood():
-    # Guard the former jump in relative error at the |a - x| = 0.4*a split.
     ratios = [0.58, 0.595, 0.60, 0.61]
 
     with mpmath.workdps(80):
