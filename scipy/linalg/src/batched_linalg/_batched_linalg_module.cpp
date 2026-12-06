@@ -1537,39 +1537,6 @@ _linalg_qr_update(PyObject* Py_UNUSED(dummy), PyObject* args) {
 }
 
 
-static PyObject*
-_linalg_qr_form_qTu(PyObject* Py_UNUSED(dummy), PyObject* args) {
-    PyArrayObject *ap_q = NULL, *ap_u = NULL;
-    if (!PyArg_ParseTuple(args, "O!O!", &PyArray_Type, (PyObject **)&ap_q, &PyArray_Type, (PyObject **)&ap_u)) {
-        return NULL;
-    }
-    const int typenum = PyArray_TYPE(ap_q);
-    const int u_core = PyArray_NDIM(ap_u);
-    if (PyArray_TYPE(ap_u) != typenum || PyArray_NDIM(ap_q) != 2
-        || PyArray_DIM(ap_q, 0) != PyArray_DIM(ap_q, 1) || (u_core != 1 && u_core != 2)
-        || PyArray_DIM(ap_u, 0) != PyArray_DIM(ap_q, 0) || PyArray_DIM(ap_q, 0) > CBLAS_INT_MAX
-        || (u_core == 2 && PyArray_DIM(ap_u, 1) > CBLAS_INT_MAX)) {
-        PyErr_SetString(PyExc_ValueError, "scipy.linalg._form_qTu: q must be square and u of matching length.");
-        return NULL;
-    }
-    // a copy of q in its own layout, an F-ordered copy of u, and the zero-filled output shaped like u
-    OwnedArray q((PyArrayObject *)PyArray_NewCopy(ap_q, NPY_KEEPORDER));
-    OwnedArray u(q ? (PyArrayObject *)PyArray_NewCopy(ap_u, NPY_FORTRANORDER) : NULL);
-    OwnedArray out(u ? (PyArrayObject *)PyArray_ZEROS(u_core, PyArray_SHAPE(ap_u), typenum, 1) : NULL);
-    if (!out) { return NULL; }
-
-    BatchStatus status;
-    Py_BEGIN_ALLOW_THREADS
-    status = dispatch_dtype(typenum, [&](auto tag) {
-        using T = decltype(tag);
-        return _qr_form_qTu<T>(q.get(), u.get(), out.get());
-    });
-    Py_END_ALLOW_THREADS
-    if (status.code != BatchCode::ok) { return set_batch_error(status, "_form_qTu", typenum); }
-    return PyArray_Return(out.release());
-}
-
-
 static char doc_det[] = (
     "_linalg_det(a, overwrite_a, /)\n"
     "\n"
@@ -1650,7 +1617,6 @@ static char doc_qr[] = ("Compute the qr decomposition.");
 static char doc_qr_delete[] = ("Update a QR decomposition after deleting rows or columns.");
 static char doc_qr_insert[] = ("Update a QR decomposition after inserting rows or columns.");
 static char doc_qr_update[] = ("Update a QR decomposition after a rank-p modification.");
-static char doc_qr_form_qTu[] = ("q^H u, for testing the QR update kernels.");
 
 static struct PyMethodDef module_methods[] = {
   {"_bandwidth", _linalg_bandwidth, METH_VARARGS, doc_bandwidth},
@@ -1667,7 +1633,6 @@ static struct PyMethodDef module_methods[] = {
   {"_qr_delete", _linalg_qr_delete, METH_VARARGS, doc_qr_delete},
   {"_qr_insert", _linalg_qr_insert, METH_VARARGS, doc_qr_insert},
   {"_qr_update", _linalg_qr_update, METH_VARARGS, doc_qr_update},
-  {"_qr_form_qTu", _linalg_qr_form_qTu, METH_VARARGS, doc_qr_form_qTu},
   {NULL, NULL, 0, NULL}
 };
 
