@@ -2376,6 +2376,20 @@ class TestKstat:
         res = stats.kstat(xp.asarray(x_kstat), n)
         xp_assert_close(res, xp.asarray(ref))
 
+    @pytest.mark.parametrize('dtype', [np.int8, np.uint8, np.int16, np.int32,
+                                       np.int64])
+    def test_integer_input(self, dtype, xp):
+        # gh-27002: power sums were accumulated in the integer dtype, so
+        # small unsigned types wrapped around and int64 overflowed at k=4.
+        # kstat should match the same call on the float-promoted input. The
+        # reference uses the backend's default floating dtype to match the
+        # dtype that kstat promotes the integer input to internally.
+        x_int = xp.asarray(np.array([10, 20, 30, 40, 50], dtype=dtype))
+        x_float = xp.asarray(np.array([10, 20, 30, 40, 50]),
+                             dtype=xpx.default_dtype(xp))
+        for n in range(1, 5):
+            xp_assert_close(stats.kstat(x_int, n), stats.kstat(x_float, n))
+
 
 @make_xp_test_case(stats.kstatvar)
 class TestKstatVar:
