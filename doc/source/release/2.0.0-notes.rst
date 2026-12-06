@@ -38,6 +38,19 @@ New features
 ==============================
 
 
+``scipy.integrate`` improvements
+================================
+- The `scipy.integrate.tanhsinh` ``preserve_shape`` option now behaves more consistently.
+  The user callable is now always passed arguments with the same number of dimensions.
+
+
+``scipy.differentiate`` improvements
+====================================
+- The `scipy.differentiate.derivative` ``preserve_shape`` option now behaves more
+  consistently. The user callable is now always passed arguments with the same number
+  of dimensions.
+
+
 ``scipy.interpolate`` improvements
 ==================================
 
@@ -59,6 +72,8 @@ New features
   via generalized cross validation.
 - `scipy.interpolate.make_lsq_spline` has a new ``bc_type`` keyword argument that
   allows support for periodic splines via the ``"periodic"`` option.
+- `scipy.interpolate.RBFInterpolator` now supports several Matern kernels as well
+  as user supplied custom kernels.
 
 
 ``scipy.linalg`` improvements
@@ -72,6 +87,11 @@ New features
   `scipy.linalg.lapack` namespace.
 - The performance and memory usage of `scipy.linalg.null_space` has been improved for
   some tall/long matrices.
+- The batching loop for `scipy.linalg.eigh` has been moved to the C language level,
+  which may improve performance.
+- Batch support has been added to `scipy.linalg.hankel`.
+- `scipy.linalg.bandwidth` now has AVX2 SIMD enabled branches for GCC/Clang on ``x86_64``,
+  which may lead to performance improvements in some scenarios.
 
 
 ``scipy.ndimage`` improvements
@@ -83,6 +103,7 @@ New features
 - A new global optimizer, `scipy.optimize.biteopt` (BITmask Evolution OPTimization)
   was added. ``biteopt`` provides a competitive alternative for difficult global
   optimisation problems and showed strong benchmark performance.
+- `scipy.optimize.elementwise` has gained a new ``preserve_shape`` option.
 
 
 ``scipy.signal`` improvements
@@ -117,8 +138,12 @@ New features
   Both functions are also available in `scipy.special.cython_special`.
 - A new function is available for calculating the Poisson binomial cumulative
   distribution function, `scipy.special.poisson_binom_cdf`.
-- `scipy.special.stdtridf` has been migrated to leverage the ``boost`` implementation.
+- `scipy.special.stdtridf`, `scipy.special.ncfdtrinc`, and `scipy.special.nctdtrinc`
+  have been migrated to leverage their ``boost`` implementations.
 - `scipy.special.ellipj` now supports negative ``m`` parameter values.
+- The inverse of the digamma function has been added as `scipy.special.digammainv`.
+- The logs of the lower and upper incomplete gamma functions are now available as
+  `scipy.special.log_gammainc` and `scipy.special.log_gammaincc`, respectively.
 
 
 ``scipy.stats`` improvements
@@ -131,6 +156,8 @@ New features
   `scipy.stats.anderson_ksamp` and `scipy.stats.anderson`.
 - `scipy.stats.circmedian` now supports the geometric median via
   ``convention="geometric"``.
+- `scipy.stats` functionality that leverages ``ShiftedScaledDistribution`` has improved
+  performance when handling negative scales.
 
 
 ***************************************
@@ -140,6 +167,7 @@ Array API standard support improvements
   environment variable is no longer used.
 - The devices associated with input arrays are now properly propagated throughout
   SciPy.
+- SciPy now has preliminary support for arbitrary precision arrays via ``mparray``.
 - Array API support was added for the following functions in `scipy.spatial.distance`:
   ``braycurtis``, ``jensenshannon``, ``canberra``, ``chebychev``, ``num_obs_y``,
   ``jaccard``, ``is_valid_y``, ``correlation``, ``sqeuclidean``, ``seuclidan``,
@@ -156,14 +184,19 @@ Array API standard support improvements
 - Array API support is now available for `scipy.linalg.diagsvd`,
   `scipy.lianlg.khatri_rao`, and `scipy.linalg.leslie`.
 - Array API support is now available for `scipy.signal.sawtooth`,
-  `scipy.signal.chirp`, and `scipy.signal.gausspulse`.
-- Array API support is now available for `scipy.special.softplus`.
+  `scipy.signal.chirp`, `scipy.signal.gausspulse`, and `scipy.signal.welch`.
+- Array API support is now available for `scipy.special.softplus` and
+  `scipy.special.hyp2f1`.
 - CuPy support was added for ``CubicHermiteSpline``, ``CubicSpline``,
   ``Akima1DInterpolator``, and ``make_interp_spline``.
 - Array API support was added for ``PchipInterpolator``.
 - JAX support was added for `scipy.integrate.cubature` with infinite limits
   `scipy.integrate.trapezoid`, `scipy.integrate.cumulative_simpson`, and
   ``Akima1DInterpolator``.
+- JAX support has been added for `scipy.optimize.rosen_der`,
+  `scipy.optimize.rosen_hess_prod`, `scipy.signal.lfiltic`,
+  `scipy.signal.resample`, `scipy.signal.chebwin`, `scipy.signal.taylor`,
+  `scipy.signal.sosfilt`, `scipy.signal.sosfiltfilt`, and `scipy.signal.firwin2`.
 
 
 *******************
@@ -184,6 +217,7 @@ Deprecated features
 Expired Deprecations
 ********************
 - The deprecated parameter ``precenter`` of `scipy.signal.lombscargle` has been removed.
+- Multidimensional input to `scipy.linalg.hankel` will no longer be ravelled.
 
 
 ******************************
