@@ -46,26 +46,6 @@ inline T conj_scalar(const T x) noexcept
     if constexpr (is_complex_v<T>) { return std::conj(x); } else { return x; }
 }
 
-/// Square root of the real part of @p x, taken in double precision, as a value of type T.
-template<typename T>
-inline T sqrt_real_part(const T x) noexcept
-{
-    return static_cast<real_of_t<T>>(std::sqrt(static_cast<double>(std::real(x))));
-}
-
-/// Whether the real part of @p x is less than the real part of @p y.
-template<typename T>
-inline bool real_less(const T x, const T y) noexcept
-{
-    return std::real(x) < std::real(y);
-}
-
-/// Whether the real part of @p x is less than or equal to the real part of @p y.
-template<typename T>
-inline bool real_less_equal(const T x, const T y) noexcept
-{
-    return std::real(x) <= std::real(y);
-}
 
 /**
  * @brief Conjugate a strided vector in place; no-op for real T.
@@ -312,7 +292,7 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, con
     gemv_n(m, n, T(-1), q, qs, s, 1, T(1), u, 1);
     wnorm = blas::nrm2(m, u, 1);
 
-    if (real_less(inv_root2, wnorm)) {
+    if (std::real(inv_root2) < std::real(wnorm)) {
         blas::scal(m, T(1) / wnorm, u, 1);
         s[n] = wnorm;
         return true;
@@ -323,7 +303,7 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, con
     gemv_n(m, n, T(-1), q, qs, &s[n], 1, T(1), u, 1);
     wpnorm = blas::nrm2(m, u, 1);
 
-    if (real_less(wpnorm, wnorm * inv_root2)) { // u lies in span(q)
+    if (std::real(wpnorm) < std::real(wnorm * inv_root2)) { // u lies in span(q)
         blas::scal(m, T(0), u, 1);
         blas::axpy(n, T(1), s, 1, &s[n], 1);
         s[n] = T(0);
@@ -369,7 +349,7 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
 
     // sigma_max is the largest singular value of q augmented with u/unorm
     snorm = blas::nrm2(n, s, 1);
-    sigma_max = sqrt_real_part(T(1) + snorm);
+    sigma_max = static_cast<real_of_t<T>>(std::sqrt(static_cast<double>(std::real(T(1) + snorm))));   // in double precision
 
     // make u be the part of u that is not in span(q), i.e. u -= q.dot(s)
     gemv_n(m, n, T(-1), q, qs, s, 1, T(1), u, 1);
@@ -381,13 +361,13 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
     rc = sigma_min / sigma_max;
 
     // check the conditioning of the problem.
-    if (real_less(rc, *RCOND)) {
+    if (std::real(rc) < std::real(*RCOND)) {
         *RCOND = rc;
         return 2;
     }
     *RCOND = rc;
 
-    if (real_less(inv_root2, wnorm)) {
+    if (std::real(inv_root2) < std::real(wnorm)) {
         blas::scal(m, T(1) / wnorm, u, 1);
         blas::scal(n, unorm, s, 1);
         s[n] = unorm * wnorm;
@@ -400,7 +380,7 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
 
     wpnorm = blas::nrm2(m, u, 1);
 
-    if (real_less_equal(wpnorm, wnorm * inv_root2)) { // u lies in span(q)
+    if (std::real(wpnorm) <= std::real(wnorm * inv_root2)) { // u lies in span(q)
         blas::scal(m, T(0), u, 1);
         blas::axpy(n, T(1), s, 1, &s[n], 1);
         blas::scal(n, unorm, s, 1);
@@ -556,7 +536,7 @@ CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const npy_int
             argmin_row_norm = 0;
             for (CBLAS_INT j = 1; j < m; j++) {
                 row_norm = blas::nrm2(n, &q[j*qs[0]], qs[1]);
-                if (real_less(row_norm, min_row_norm)) {
+                if (std::real(row_norm) < std::real(min_row_norm)) {
                     min_row_norm = row_norm;
                     argmin_row_norm = j;
                 }
