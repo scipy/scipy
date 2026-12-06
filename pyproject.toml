@@ -41,7 +41,6 @@ license-files = [
     "LICENSES/LICENSE_LAPJVS.txt",
     "LICENSES/LICENSE_MINPACK.txt",
     "LICENSES/LICENSE_NumPy.txt",
-    "LICENSES/LICENSE_Pythran.txt",
     "LICENSES/LICENSE_SLSQP.txt",
     "LICENSES/LICENSE_cctbx.txt",
     "LICENSES/LICENSE_getLebedevSphere.txt",
