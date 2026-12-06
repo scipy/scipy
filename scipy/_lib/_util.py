@@ -16,7 +16,8 @@ import numpy as np
 from scipy._lib._array_api import (Array, array_namespace, is_lazy_array, is_numpy,
                                    is_marray, xp_size, xp_result_device, xp_result_type,
                                    xp_capabilities, xp_isscalar, xp_device, np_compat,
-                                   tuple_aware_to_xp, is_numeric_scalar_or_ndarray)
+                                   tuple_aware_to_xp, is_numeric_scalar_or_ndarray,
+                                   is_array_api_obj)
 
 from scipy._lib._docscrape import FunctionDoc, Parameter
 from scipy._lib._sparse import issparse
@@ -544,48 +545,76 @@ class _FunctionWrapper:
 
 @xp_capabilities()
 def _item_for_scalar_function(x, *, xp):
+    """Extract the single value returned by a scalar objective function.
+
+    Parameters
+    ----------
+    x : object
+        The value returned by a user-provided objective function.
+    xp : namespace
+        The array namespace of the problem being solved, i.e. the namespace of
+        the arrays passed *to* the objective function. It is never inferred from
+        `x`, so that what the objective function returns can't decide it.
+
+    Notes
+    -----
+    For NumPy, Python scalars, array-likes and arrays of size 1 are accepted,
+    e.g. ``1.0``, ``[1.0]``, ``np.array(1.0)``, ``np.array([1.0])``.
+
+    For other namespaces, which have never been supported before, only Python
+    scalars and arrays of that namespace with size 1 and at most one dimension
+    (``xp.asarray(1.0)``, ``xp.asarray([1.0])``) are accepted. Python scalars
+    are returned unchanged, and arrays as 0-D arrays.
     """
-    Extract a value from objects with a single value.
-    e.g. 1.0, [1.0], array(1.0), array([1.0]), etc.
-    `xp` is the namespace of the problem being solved, i.e. of the arrays
-    passed *to* the objective function. It is never inferred from `x`.
-    1.0 -> 1.0
-    np.array([1.0]) -> np.float64(1.0)
-    [1.0] -> 1.0
-    np.array([1.0]) -> np.array(1.0)
-    """
-    if xp_isscalar(x):
+    if is_numpy(xp):
+        if xp_isscalar(x):
+            return x
+
+        # Handle plain Python containers by unwrapping recursively
+        if isinstance(x, (list, tuple)):
+            if len(x) != 1:
+                raise ValueError(
+                    f"can only convert a sequence of size 1 to a Python scalar,"
+                    f" got size {len(x)}"
+                )
+            return _item_for_scalar_function(x[0], xp=xp)
+
+        # such as np.float64([1.0]), np.array(1.0)
+        if x.size != 1:
+            raise ValueError(
+                f"can only convert an array of size 1 to a 0D array, got size {x.size}"
+            )
+        if x.ndim > 1:
+            # Deprecationwarning added in 2.0
+            warnings.warn(
+                "Returning arrays with more than one dimension is deprecated when using"
+                " ScalarFunction.",
+                DeprecationWarning,
+                skip_file_prefixes=(os.path.dirname(__file__),)
+            )
+        if x.ndim != 0:
+            x = xp.reshape(x, (-1,))[0]
         return x
 
-    # Handle plain Python containers by unwrapping recursively
-    if isinstance(x, (list, tuple)):
-        if len(x) != 1:
-            raise ValueError(
-                f"can only convert a sequence of size 1 to a Python scalar,"
-                f" got size {len(x)}"
-            )
-        return _item_for_scalar_function(x[0], xp=xp)
-
-    # assume we're an xp array object from here
-    # such as np.float64([1.0]), np.array(1.0)
-    sz = xp_size(x)
-    if sz != 1:
-        raise ValueError(
-            f"can only convert an array of size 1 to a 0D array, got size {x.size}"
+    # Python scalars carry no dtype or device, so leave converting them to the
+    # caller, which knows the problem's dtype and device.
+    if isinstance(x, (int, float, complex)) and not isinstance(x, np.generic):
+        return x
+    if not is_array_api_obj(x) or array_namespace(x) != xp:
+        raise TypeError(
+            "When not using NumPy arrays, the objective function must return a "
+            "Python scalar or an array of the same type as its input, got "
+            f"{type(x)}."
         )
-
-    # extract the scalar
+    size = xp_size(x)
+    # `size` may be None for lazy arrays with unknown shape
+    if size is not None and size != 1:
+        raise ValueError(f"Expected a single value, got an array of size {size}.")
     if x.ndim > 1:
-        # Deprecationwarning added in 2.0
-        warnings.warn(
-            "Returning arrays with more than one dimension is deprecated when using"
-            " ScalarFunction.",
-            DeprecationWarning,
-            skip_file_prefixes=(os.path.dirname(__file__),)
+        raise ValueError(
+            f"Expected an array with at most one dimension, got {x.ndim} dimensions."
         )
-    if x.ndim != 0:
-        x = xp.reshape(x, (-1,))[0]
-    return x
+    return x if x.ndim == 0 else xp.reshape(x, ())
 
 
 class _ScalarFunctionWrapper:

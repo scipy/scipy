@@ -13,7 +13,7 @@ import pytest
 from pytest import raises as assert_raises
 
 from scipy._lib._array_api import (
-    xp_assert_equal, make_xp_test_case, xp_isscalar, array_namespace
+    xp_assert_equal, make_xp_test_case, xp_isscalar, array_namespace, is_numpy
 )
 from scipy._lib._testutils import IS_WASM
 from scipy._lib._util import (check_random_state, MapWrapper,
@@ -152,28 +152,63 @@ def test__workers_wrapper():
 
 
 @make_xp_test_case(_item_for_scalar_function)
-def test__item_for_scalar_function(xp):
-    # check that item can extract a 0D array from an array-scalar or an array
-    # with 1 element, with the extracted type being unchanged.
-    dtypes = [xp.float64, xp.float32, xp.int64, xp.bool]
-    for dtype in dtypes:
-        x = xp.asarray(1, dtype=dtype)
+class TestItemForScalarFunction:
+    @pytest.mark.parametrize("dtype", ["float64", "float32", "int64", "bool"])
+    @pytest.mark.parametrize("shape", [(), (1,)])
+    def test_array(self, dtype, shape, xp):
+        # extract a scalar / 0-D array from a size-1 array, preserving dtype
+        dtype = getattr(xp, dtype)
+        x = xp.ones(shape, dtype=dtype)
         y = _item_for_scalar_function(x, xp=xp)
         assert xp_isscalar(y)
         assert y.dtype == dtype
+        if not is_numpy(xp):
+            assert type(y) is type(x)
 
-        x = xp.asarray([1], dtype=dtype)
+    @pytest.mark.parametrize("shape", [(0,), (2,), (1, 2)])
+    def test_wrong_size(self, shape, xp):
+        with pytest.raises(ValueError, match="size"):
+            _item_for_scalar_function(xp.ones(shape), xp=xp)
+
+    @pytest.mark.parametrize("shape", [(1, 1), (1, 1, 1)])
+    def test_multidimensional(self, shape, xp):
+        x = xp.ones(shape)
+        if is_numpy(xp):
+            with pytest.warns(DeprecationWarning, match="more than one dimension"):
+                y = _item_for_scalar_function(x, xp=xp)
+            assert y == 1.0
+        else:
+            with pytest.raises(ValueError, match="at most one dimension"):
+                _item_for_scalar_function(x, xp=xp)
+
+    def test_other_namespace(self, xp):
+        # an array of another non-NumPy namespace is rejected too
+        other = pytest.importorskip("array_api_strict")
+        if is_numpy(xp) or xp is other:
+            pytest.skip("needs a non-NumPy namespace other than array_api_strict")
+        with pytest.raises(TypeError, match="same type as its input"):
+            _item_for_scalar_function(other.asarray(1.0), xp=xp)
+
+    @pytest.mark.parametrize("x", [1.0, 1, True, 1.0 + 0j])
+    def test_python_scalar(self, x, xp):
+        # Python scalars are returned unchanged for every namespace, and the
+        # caller converts them with the problem's dtype and device
         y = _item_for_scalar_function(x, xp=xp)
-        assert xp_isscalar(y)
-        assert y.dtype == dtype
+        assert y == x
+        assert type(y) is type(x)
 
-    x = [1.0]
-    y = _item_for_scalar_function(x, xp=xp)
-    assert xp_isscalar(y)
-
-    x = xp.asarray([1.0, 2.0])
-    with assert_raises(ValueError):
-        _item_for_scalar_function(x, xp=xp)
+    @pytest.mark.parametrize(
+        "x", [np.float32(1.0), [1.0], (1.0,), [np.array(1.0)], np.array(1.0)]
+    )
+    def test_not_an_array(self, x, xp):
+        # array-likes, NumPy scalars and NumPy arrays are accepted for NumPy only
+        if is_numpy(xp):
+            y = _item_for_scalar_function(x, xp=xp)
+            assert y == 1.0
+            assert xp_isscalar(y)
+        else:
+            with pytest.raises(TypeError, match="same type as its input"):
+                _item_for_scalar_function(x, xp=xp)
 
 
 def test__item_for_scalar_function_xp_required():
