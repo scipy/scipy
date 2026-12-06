@@ -3658,6 +3658,22 @@ def test_pinv_return_rank(func, a, batch_shape, xp):
         assert rank == rank_ref
 
 
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(solve_toeplitz),
+    make_xp_pytest_param(matmul_toeplitz),
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_toeplitz_tuple_alternative_backends(func, batch_shape, xp):
+    c, r, b = map(np.asarray, (_C, _R, _B))
+    c = np.broadcast_to(c, batch_shape + c.shape).copy()
+
+    ref = func((c, r), b)
+    c, r, b = map(xp.asarray, (c, r, b))
+    res = func((c, r), b)
+
+    xp_assert_close(res, xp.asarray(ref, device=xp_device(c)))
+
+
 @make_xp_test_case(lstsq)
 @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
 def test_lstsq_alternative_backends(xp, batch_shape):
