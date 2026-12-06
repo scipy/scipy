@@ -55,7 +55,7 @@ from scipy._lib._array_api import xp_capabilities
 __all__ = ['lebedev_rule']
 
 
-def get_lebedev_sphere(degree, xp, device):
+def get_lebedev_sphere(degree):
     # getLebedevSphere
     # @author Rob Parrish, The Sherrill Group, CCMST Georgia Tech
     # @email robparrish@gmail.com
@@ -115,10 +115,10 @@ def get_lebedev_sphere(degree, xp, device):
 
     leb_tmp = Leb()
 
-    leb_tmp.x = xp.zeros(degree, device=device)
-    leb_tmp.y = xp.zeros(degree, device=device)
-    leb_tmp.z = xp.zeros(degree, device=device)
-    leb_tmp.w = xp.zeros(degree, device=device)
+    leb_tmp.x = np.zeros(degree)
+    leb_tmp.y = np.zeros(degree)
+    leb_tmp.z = np.zeros(degree)
+    leb_tmp.w = np.zeros(degree)
 
     start = 0
     a = 0.0
@@ -5477,8 +5477,8 @@ def lebedev_rule(n, *, xp=None, device=None):
         raise NotImplementedError(message)
 
     degree = order_degree_map[n]
-    res = get_lebedev_sphere(degree, xp, device)
-    x = xp.stack((res.x, res.y, res.z))
+    res = get_lebedev_sphere(degree)
+    x = np.stack((res.x, res.y, res.z))
     w = res.w
 
-    return x, w
+    return xp.asarray(x, device=device), xp.asarray(w, device=device)

@@ -96,6 +96,11 @@ class TestNewtonCotes:
         assert_almost_equal(wts, n*np.array([7.0, 32.0, 12.0, 32.0, 7.0])/90.0)
         assert_almost_equal(errcoff, -n**7/1935360.0)
 
+        n = np.int64(4)
+        wts_, errcoff_ = newton_cotes(n, 1)
+        assert_equal(wts_, wts)
+        assert_equal(errcoff_, errcoff)
+
     def test_newton_cotes2(self, xp):
         """Test newton_cotes with points that are not evenly spaced."""
         x = xp.asarray([0.0, 1.5, 2.0], dtype=xp.float64)

@@ -8,7 +8,7 @@ from scipy.special import logsumexp
 from scipy._lib._util import _rng_spawn
 from scipy._lib._array_api import (_asarray, array_namespace, xp_result_type, xp_copy,
                                    xp_capabilities, xp_promote, xp_swapaxes, is_numpy,
-                                   xp_size, xp_device,
+                                   xp_size, xp_device, xp_isscalar,
                                    is_lazy_array)
 import scipy._external.array_api_extra as xpx
 
@@ -1030,7 +1030,8 @@ def newton_cotes(rn, equal=0):
     """
     xp = array_namespace(rn)
 
-    if isinstance(rn, int):
+#    if isinstance(rn, int):
+    if xp_isscalar(rn):
         N = rn
         rn = xp.arange(N + 1)  # skip device check
         equal = 1
