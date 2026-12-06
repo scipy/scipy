@@ -10657,7 +10657,7 @@ class truncpareto_gen(rv_continuous):
     def _pdf(self, x, b, c):
         # here and below, avoid int to negative int power
         x, b, c = xp_promote(x, b, c, force_floating=True, xp=np)
-        return b * x**-(b+1) / (1 - 1/c**b)
+        return b * x**-(b+1) / (-np.expm1(-b*np.log(c)))
 
     def _logpdf(self, x, b, c):
         x, b, c = xp_promote(x, b, c, force_floating=True, xp=np)
@@ -10668,14 +10668,12 @@ class truncpareto_gen(rv_continuous):
 
     def _cdf(self, x, b, c):
         x, b, c = xp_promote(x, b, c, force_floating=True, xp=np)
-        return (1 - x**-b) / (1 - 1/c**b)
+        return np.expm1(-b*np.log(x)) / np.expm1(-b*np.log(c))
 
     def _logcdf(self, x, b, c):
         x, b, c = xp_promote(x, b, c, force_floating=True, xp=np)
-        return xpx.apply_where(b > 0, (x, b, c), self._logcdf_pos_b, super()._logcdf)
-
-    def _logcdf_pos_b(self, x, b, c):
-        return np.log1p(-x**-b) - np.log1p(-1/c**b)
+        return (np.log(np.abs(np.expm1(-b*np.log(x))))
+                - np.log(np.abs(np.expm1(-b*np.log(c)))))
 
     def _ppf(self, q, b, c):
         q, b, c = xp_promote(q, b, c, force_floating=True, xp=np)
