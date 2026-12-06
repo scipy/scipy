@@ -814,6 +814,14 @@ class BaseQRinsert(BaseQRdeltas):
         u = np.array([1, 0, 0, 0, 0], self.dtype)
         assert_raises(linalg.LinAlgError, qr_insert, q, r, u, 0, 'col')
 
+    def test_economic_col_zero_u(self):
+        # a zero column lies in the span of Q
+        a, q, r, u = self.generate('tall', 'economic', which='col', p=2)
+        assert_raises(linalg.LinAlgError, qr_insert, q, r, np.zeros_like(u[:, 0]), 0,
+                      'col')
+        u[:, 1] = 0
+        assert_raises(linalg.LinAlgError, qr_insert, q, r, u, 0, 'col')
+
     # for column adds to economic matrices there are three cases to test
     # eco + pcol --> eco
     # eco + pcol --> sqr
@@ -1637,6 +1645,18 @@ class BaseQRupdate(BaseQRdeltas):
         q1, r1 = qr_update(q, r, u, v)
         a1 = np.dot(q, r) + np.outer(u, v.conj())
         check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
+    def test_economic_zero_column_in_u(self):
+        # a zero column of u adds nothing, wherever it is
+        a, q, r, u, v = self.generate('tall', 'economic', p=3)
+        q1, r1 = qr_update(q, r, np.zeros_like(u[:, 0]), v[:, 0], False)
+        check_qr(q1, r1, a, self.rtol, self.atol, False)
+        for j in range(3):
+            u0 = u.copy()
+            u0[:, j] = 0
+            q1, r1 = qr_update(q, r, u0, v, False)
+            a1 = a + np.dot(u0, v.T.conj())
+            check_qr(q1, r1, a1, self.rtol, self.atol, False)
 
     def test_u_and_v_without_columns(self):
         # a rank-0 update leaves Q and R unchanged
