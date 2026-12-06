@@ -587,6 +587,11 @@ class BaseQRdelete(BaseQRdeltas):
         assert_raises(ValueError, qr_delete, q, r, r.shape[0], 1, 'col')
         assert_raises(ValueError, qr_delete, q, r, -r.shape[0]-1, 1, 'col')
 
+        # also beyond 64 bits, as Python integers and as uint64
+        for k in [2**70, -2**70, 2**63, np.uint64(2**63)]:
+            with pytest.raises(ValueError, match="'k' is out of bounds"):
+                qr_delete(q, r, k, 1)
+
     def test_bad_p(self):
         a, q, r = self.generate('tall')
         # p must be positive
