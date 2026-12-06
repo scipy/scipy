@@ -863,6 +863,10 @@ def make_ndbspl(points, values, k=3, *, solver=None, **solver_args):
         # values.size / len(x_d) right-hand sides.
         # See de Boor, Efficient Computer Manipulation of Tensor Products,
         # ACM TOMS 5(2), 1979, https://doi.org/10.1145/355826.355831
+        
+        # The Lemma on p. 174 is exactly this procedure, one 1-D solve per
+        # axis and p. 182 applies it to bicubic spline interpolation.
+        See also https://github.com/scipy/scipy/pull/26961 for a discussion.
         c = np.asarray(values)
         for d in range(ndim):
             c = make_interp_spline(points[d], c, k=k[d], t=t[d], axis=d).c
