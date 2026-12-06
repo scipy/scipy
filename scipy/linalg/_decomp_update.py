@@ -8,9 +8,9 @@ Routines for updating QR decompositions
 # Copyright (C) 2014 Eric Moore
 #
 # The algorithms are implemented in src/batched_linalg/_linalg_qr_update.hpp,
-# together with the references for updating QR factorizations. The compiled entry
-# points check the arguments; this module converts them to arrays and broadcasts
-# their batch dimensions.
+# together with the references for updating QR factorizations. This module converts
+# the arguments to arrays, broadcasts their batch dimensions and checks their shapes
+# and dtypes; the compiled entry points check the per-slice k and p.
 import operator
 
 import numpy as np
@@ -63,6 +63,27 @@ def _batched_arrays(args, k, check_finite):
         k = np.array(k if k.shape == bshape else np.broadcast_to(k, bshape),
                      dtype=np.int64, order='C')
     return arrays, k, len(bshape)
+
+
+def _check_qr(Q, R, nb):
+    """Check that Q and R, with `nb` batch dimensions, are the factors of a full,
+    (M,M) (M,N), or economic, (M,N) (N,N), QR decomposition of a supported dtype.
+
+    Returns M and N.
+    """
+    if Q.ndim - nb != 2 or R.ndim - nb != 2:
+        raise ValueError('Q and R must be 2-D')
+    if Q.dtype != R.dtype:
+        raise ValueError('Q and R must have the same dtype')
+    if Q.dtype.char not in 'fdFD':
+        raise ValueError('Only arrays with dtypes float32, float64, complex64, and '
+                         'complex128 are supported.')
+    (m, o), (o2, n) = Q.shape[nb:], R.shape[nb:]
+    if o != o2 or (m != o and (o2 != n or m < o)):
+        raise ValueError(f'Q and R do not have compatible shapes. Expected (M,M) (M,N) '
+                         f'or (M,N) (N,N) but found {Q.shape[nb:]} {R.shape[nb:]} '
+                         'for Q and R respectively')
+    return m, n
 
 
 def _exit_numpy(res, xp, device):
@@ -188,6 +209,7 @@ def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
     if which not in ('row', 'col'):
         raise ValueError("'which' must be either 'row' or 'col'")
     (Q, R), k, nb = _batched_arrays(((Q, 2), (R, 2)), k, check_finite)
+    _check_qr(Q, R, nb)
     Q1, R1, failed = _batched_linalg._qr_delete(Q, R, k, nb, p, which == 'col',
                                                 bool(overwrite_qr))
     if failed >= 0:
@@ -356,6 +378,22 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False,
     elif which != 'col':
         raise ValueError("'which' must be either 'row' or 'col'")
     (Q, R, u), k, nb = _batched_arrays(((Q, 2), (R, 2), (u, '1|2')), k, check_finite)
+    m, n = _check_qr(Q, R, nb)
+    if u.dtype != Q.dtype:
+        raise ValueError("'u' must have the same type as Q and R")
+    u_core = u.shape[nb:]
+    if len(u_core) not in (1, 2):
+        raise ValueError("'u' must be either 1- or 2-D")
+    if which == 'col':
+        if u_core[0] != m or u_core[1:] == (0,):
+            raise ValueError("'u' should be either (M,) or (M,p) when inserting "
+                             f"columns. Found {u_core}.")
+        if rcond is not None and Q.shape[-1] == m:
+            raise ValueError("'rcond' is not used when updating full, (M,M) (M,N) "
+                             "decompositions and must be None.")
+    elif u_core[-1] != n or u_core[:-1] == (0,):
+        raise ValueError("'u' should be either (N,) or (p,N) when inserting rows. "
+                         f"Found {u_core}.")
     Q1, R1, failed, rc = _batched_linalg._qr_insert(Q, R, u, k, nb, which == 'col',
                                                     rcond, bool(overwrite_qru))
     if failed >= 0:
@@ -533,6 +571,25 @@ def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
     (Q, R, u, v), xp, device = enter_numpy_sandwich(Q, R, u, v)
     (Q, R, u, v), _, nb = _batched_arrays(
         ((Q, 2), (R, 2), (u, '1|2'), (v, '1|2')), None, check_finite)
+    m, n = _check_qr(Q, R, nb)
+    if u.dtype != Q.dtype or v.dtype != Q.dtype:
+        raise ValueError('u and v must have the same type as Q and R')
+    u_core, v_core = u.shape[nb:], v.shape[nb:]
+    if len(u_core) not in (1, 2):
+        raise ValueError('u must be either 1- or 2-D.')
+    if len(v_core) not in (1, 2):
+        raise ValueError('v must be either 1- or 2-D.')
+    if u_core[0] != m:
+        raise ValueError('u.shape[0] must equal Q.shape[0]')
+    if v_core[0] != n:
+        raise ValueError('v.shape[0] must equal R.shape[1]')
+    if len(u_core) != len(v_core):
+        raise ValueError('u and v must have the same number of dimensions')
+    if len(u_core) == 2:
+        if u_core[1] != v_core[1]:
+            raise ValueError('Second dimension of u and v must be the same')
+        if u_core[1] > min(m, n):
+            raise ValueError('Update rank larger than np.dot(Q, R).')
     res = _batched_linalg._qr_update(Q, R, u, v, nb, bool(overwrite_qruv))
     return _exit_numpy(res, xp, device)
 
