@@ -86,6 +86,26 @@ def _check_qr(Q, R, nb):
     return m, n
 
 
+def _check_k(k, lim, end):
+    """Check the per-slice `k` against `lim` rows or columns; `end` allows k == lim."""
+    if np.any((k < -lim) | (k > lim) if end else (k < -lim) | (k >= lim)):
+        raise ValueError("'k' is out of bounds")
+
+
+def _empty_qr(Q, nb, m, n, economic):
+    """The factors that `qr` returns for an M-by-N matrix without elements, with the
+    batch shape of the first `nb` dimensions of `Q`.
+    """
+    batch_shape = Q.shape[:nb]
+    if economic:
+        k = min(m, n)
+        return (np.empty_like(Q, shape=batch_shape + (m, k)),
+                np.empty_like(Q, shape=batch_shape + (k, n)))
+    Q1 = np.empty_like(Q, shape=batch_shape + (m, m))
+    Q1[...] = np.identity(m)
+    return Q1, np.empty_like(Q, shape=batch_shape + (m, n))
+
+
 def _exit_numpy(res, xp, device):
     return res if is_numpy(xp) else tuple_aware_to_xp(res, xp, device=device)
 
@@ -209,7 +229,18 @@ def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
     if which not in ('row', 'col'):
         raise ValueError("'which' must be either 'row' or 'col'")
     (Q, R), k, nb = _batched_arrays(((Q, 2), (R, 2)), k, check_finite)
-    _check_qr(Q, R, nb)
+    m, n = _check_qr(Q, R, nb)
+    lim = m if which == 'row' else n
+
+    # accommodate empty arrays, with the checks of k and p of the compiled code
+    if 0 in Q.shape[:nb] or p == lim or (n if which == 'row' else m) == 0:
+        _check_k(k, lim, False)
+        if p <= 0 or p > lim or np.any(p > lim - np.where(k < 0, k + lim, k)):
+            raise ValueError("'p' is out of range")
+        m1, n1 = (m - p, n) if which == 'row' else (m, n - p)
+        res = _empty_qr(Q, nb, m1, n1, Q.shape[-1] != m)
+        return _exit_numpy(res, xp, device)
+
     Q1, R1, failed = _batched_linalg._qr_delete(Q, R, k, nb, p, which == 'col',
                                                 bool(overwrite_qr))
     if failed >= 0:
@@ -394,6 +425,18 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False,
     elif u_core[-1] != n or u_core[:-1] == (0,):
         raise ValueError("'u' should be either (N,) or (p,N) when inserting rows. "
                          f"Found {u_core}.")
+
+    # accommodate empty arrays, with the check of k of the compiled code
+    if 0 in Q.shape[:nb] or (m if which == 'col' else n) == 0:
+        _check_k(k, m if which == 'row' else n, True)
+        if which == 'row':
+            p = 1 if len(u_core) == 1 else u_core[0]
+            res = _empty_qr(Q, nb, m + p, n, Q.shape[-1] != m)
+        else:
+            p = 1 if len(u_core) == 1 else u_core[1]
+            res = _empty_qr(Q, nb, m, n + p, Q.shape[-1] != m)
+        return _exit_numpy(res, xp, device)
+
     Q1, R1, failed, rc = _batched_linalg._qr_insert(Q, R, u, k, nb, which == 'col',
                                                     rcond, bool(overwrite_qru))
     if failed >= 0:
@@ -585,10 +628,14 @@ def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
         raise ValueError('v.shape[0] must equal R.shape[1]')
     if len(u_core) != len(v_core):
         raise ValueError('u and v must have the same number of dimensions')
-    if len(u_core) == 2:
-        if u_core[1] != v_core[1]:
-            raise ValueError('Second dimension of u and v must be the same')
-        if u_core[1] > min(m, n):
-            raise ValueError('Update rank larger than np.dot(Q, R).')
+    if len(u_core) == 2 and u_core[1] != v_core[1]:
+        raise ValueError('Second dimension of u and v must be the same')
+    if (u_core[1] if len(u_core) == 2 else 1) > min(m, n):
+        raise ValueError('Update rank larger than np.dot(Q, R).')
+
+    # accommodate empty arrays
+    if 0 in Q.shape[:nb] or m == 0 or n == 0:
+        return _exit_numpy(_empty_qr(Q, nb, m, n, Q.shape[-1] != m), xp, device)
+
     res = _batched_linalg._qr_update(Q, R, u, v, nb, bool(overwrite_qruv))
     return _exit_numpy(res, xp, device)

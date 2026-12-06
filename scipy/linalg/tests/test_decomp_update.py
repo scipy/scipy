@@ -297,6 +297,24 @@ class BaseQRdelete(BaseQRdeltas):
             a1 = np.delete(a, row, 0)
             check_qr(q1, r1, a1, self.rtol, self.atol, False)
 
+    def test_empty_result(self):
+        # the factors that qr returns for the matrix left after the deletion
+        a, q, r = self.generate('tall')
+        qe, re = linalg.qr(a, mode='economic')
+        a1, q1x, r1x = self.generate('Mx1', 'economic')
+        cases = [(a, q, r, 'full', 'row', 12), (a, q, r, 'full', 'col', 7),
+                 (a, qe, re, 'economic', 'row', 12), (a, qe, re, 'economic', 'col', 7),
+                 (a1, q1x, r1x, 'economic', 'row', 8)]
+        for a0, q0, r0, mode, which, p in cases:
+            q1, r1 = qr_delete(q0, r0, 0, p, which)
+            a2 = np.delete(a0, slice(0, p), 0 if which == 'row' else 1)
+            q2, r2 = linalg.qr(a2, mode=mode)
+            assert_equal(q1, q2)
+            assert_equal(r1.shape, r2.shape)
+        # a batch without slices
+        q1, r1 = qr_delete(q, r, np.zeros(0, np.int64), 1)
+        assert_equal((q1.shape, r1.shape), ((0, 11, 11), (0, 11, 7)))
+
     def test_Mx1_economic_zero_rows_left(self):
         # the rows left after the deletion are zero
         a = np.zeros((6, 1), self.dtype)
@@ -835,6 +853,25 @@ class BaseQRinsert(BaseQRdeltas):
         r = np.eye(3, dtype=self.dtype)
         u = np.array([1, 0, 0, 0, 0], self.dtype)
         assert_raises(linalg.LinAlgError, qr_insert, q, r, u, 0, 'col')
+
+    def test_empty_result(self):
+        # the factors that qr returns for the matrix after the insertion
+        cases = [((0, 7), 'full', 'col', (0,)), ((0, 7), 'full', 'col', (0, 2)),
+                 ((12, 0), 'full', 'row', (0,)), ((12, 0), 'full', 'row', (2, 0)),
+                 ((12, 0), 'economic', 'row', (2, 0))]
+        for (m, n), mode, which, u_shape in cases:
+            q, r = linalg.qr(np.empty((m, n), self.dtype), mode=mode)
+            u = np.empty(u_shape, self.dtype)
+            q1, r1 = qr_insert(q, r, u, 0, which)
+            p = 1 if u.ndim == 1 else u_shape[0 if which == 'row' else 1]
+            shape = (m + p, n) if which == 'row' else (m, n + p)
+            q2, r2 = linalg.qr(np.empty(shape, self.dtype), mode=mode)
+            assert_equal(q1, q2)
+            assert_equal(r1.shape, r2.shape)
+        # a batch without slices
+        a, q, r, u = self.generate('sqr')
+        q1, r1 = qr_insert(q, r, u, np.zeros(0, np.int64))
+        assert_equal((q1.shape, r1.shape), ((0, 9, 9), (0, 9, 8)))
 
     def test_economic_col_in_span_without_rcond_check(self):
         # with the check off, a column in the span of Q adds a unit vector orthogonal
@@ -1704,6 +1741,20 @@ class BaseQRupdate(BaseQRdeltas):
         q1, r1 = qr_update(q, r, u, v)
         a1 = np.dot(q, r) + np.outer(u, v.conj())
         check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
+    def test_empty_result(self):
+        q, r = linalg.qr(np.empty((12, 0), self.dtype))
+        # a rank-1 update needs a row and a column
+        assert_raises(ValueError, qr_update, q, r, np.ones(12, self.dtype),
+                      np.ones(0, self.dtype))
+        u, v = np.ones((12, 0), self.dtype), np.ones((0, 0), self.dtype)
+        q1, r1 = qr_update(q, r, u, v)
+        assert_equal(q1, np.identity(12))
+        assert_equal(r1.shape, (12, 0))
+        # a batch without slices
+        a, q, r, u, v = self.generate('tall')
+        q1, r1 = qr_update(np.broadcast_to(q, (0,) + q.shape), r, u, v)
+        assert_equal((q1.shape, r1.shape), ((0, 12, 12), (0, 12, 7)))
 
     def test_economic_zero_column_in_u(self):
         # a zero column of u adds nothing, wherever it is
