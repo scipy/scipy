@@ -401,9 +401,16 @@ class _BSpline:
             raise ValueError("BSpline.basis_element requires at least 2 knots")
 
         t = _as_float_array(t)
-        t = np.r_[(t[0]-1,) * k, t, (t[-1]+1,) * k]
+        # Pad with k + 1 - m knots at an end knot of multiplicity m, so that the
+        # base interval starts and ends on non-empty knot intervals
+        if t[0] < t[-1]:
+            n_left = k + 1 - np.count_nonzero(t == t[0])
+            n_right = k + 1 - np.count_nonzero(t == t[-1])
+        else:
+            n_left = n_right = k
+        t = np.r_[(t[0]-1,) * n_left, t, (t[-1]+1,) * n_right]
         c = np.zeros_like(t)
-        c[k] = 1.
+        c[n_left] = 1.
 
         return cls.construct_fast(t, c, k, extrapolate)
 
@@ -996,8 +1003,11 @@ class BSpline:
         Notes
         -----
         The degree of the B-spline, `k`, is inferred from the length of `t` as
-        ``len(t)-2``. The knot vector is constructed by appending and prepending
-        ``k+1`` elements to internal knots `t`.
+        ``len(t)-2``. The knot vector is constructed by prepending and appending
+        ``k+1-m`` elements to internal knots `t`, where ``m`` is the multiplicity
+        of ``t[0]`` and ``t[k+1]``, respectively (``k`` elements if all knots are
+        equal). The base interval is closed on the right: at ``x = t[k+1]``, the
+        basis element equals its limit from the left.
 
         Examples
         --------

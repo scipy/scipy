@@ -376,6 +376,44 @@ class TestBSpline:
         xx = np.linspace(t[k], t[-k-1], 20)
         xp_assert_close(b(xx), _sum_basis_elements(xx, t, c, k), atol=1e-14)
 
+    @xfail_xp_backends("cupy", reason="cupyx BSpline.basis_element pads k knots")
+    @pytest.mark.parametrize('k', [1, 2, 3, 5])
+    def test_basis_element_clamped(self, k, xp):
+        # gh-20888: the last element of a clamped basis is 1 at its last knot
+        b = BSpline.basis_element(xp.asarray([4.] + [5.]*(k+1)))
+        xp_assert_close(b(xp.asarray(5.)), xp.asarray(1., dtype=xp.float64))
+
+        # Each element of a clamped basis equals the basis element on its
+        # knots, with the same derivative and integral
+        t = np.r_[[0.]*k, np.arange(6.), [5.]*k]
+        n = t.size - k - 1
+        for j in range(n):
+            c = np.zeros(n)
+            c[j] = 1.
+            bj = BSpline(t, c, k)
+            tj = t[j:j+k+2]
+            b = BSpline.basis_element(xp.asarray(tj))
+            xx = np.linspace(tj[0], tj[-1], 21)
+            xp_assert_close(b(xp.asarray(xx)), xp.asarray(bj(xx)), atol=1e-14)
+            # the derivative may jump at t[j+k+1]
+            xp_assert_close(b.derivative()(xp.asarray(xx[:-1])),
+                            xp.asarray(bj.derivative()(xx[:-1])), atol=1e-13)
+            assert math.isclose(b.integrate(tj[0], tj[-1]), (tj[-1] - tj[0])/(k+1),
+                                rel_tol=1e-13)
+
+    @xfail_xp_backends("cupy", reason="cupyx BSpline.basis_element pads k knots")
+    def test_basis_element_clamped_extrapolate(self, xp):
+        # The first and last elements of a clamped basis extrapolate like the
+        # basis elements on their knots
+        k = 3
+        t = np.r_[[0.]*k, np.arange(6.), [5.]*k]
+        n = t.size - k - 1
+        for j, xx in [(0, np.asarray([-1., -0.5])), (n-1, np.asarray([5.5, 6.]))]:
+            c = np.zeros(n)
+            c[j] = 1.
+            b = BSpline.basis_element(xp.asarray(t[j:j+k+2]))
+            xp_assert_close(b(xp.asarray(xx)), xp.asarray(BSpline(t, c, k)(xx)))
+
     def test_cmplx(self):
         b = _make_random_spline()
         t, c, k = b.tck
