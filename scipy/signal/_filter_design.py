@@ -727,7 +727,7 @@ def _invfreqz_eqnerr(H, n_zeros, n_poles, W):
     R_yy = linalg.toeplitz(r_yy[:n_poles])
     R_yu = linalg.toeplitz(np.roll(r_yu, 1)[:n_zeros + 1],
                            r_yu[n_fft - n_poles:][::-1])
-    A = np.block([[R_uu, R_yu], [R_yu.T, R_yy]])
+    R = np.block([[R_uu, R_yu], [R_yu.T, R_yy]])
     rhs = np.concatenate([r_yu[:n_zeros + 1], r_yy[1:n_poles + 1]])
 
     # lstsq (SVD): the block system is singular or ill-conditioned when
@@ -735,7 +735,7 @@ def _invfreqz_eqnerr(H, n_zeros, n_poles, W):
     # H = z**-d with d < n_zeros duplicates numerator columns exactly);
     # SVD returns the minimum-norm solution where a plain solve would
     # amplify noise or raise LinAlgError.
-    x, *_ = linalg.lstsq(A, rhs)
+    x, *_ = linalg.lstsq(R, rhs)
 
     b = x[:n_zeros + 1]
     a = np.concatenate([[1.0], -x[n_zeros + 1:]])
@@ -770,13 +770,12 @@ def _invfreqz_smb(H, n_zeros, n_poles, W, maxiter, tol):
         # Steiglitz-McBride prefilters input and output by 1/A of the
         # previous iterate, i.e. weights the equation error by W/|A|**2:
         # always from the original W (the prefilter is not cumulative),
-        # with unstable poles reflected first so the prefilter stays
-        # bounded (the reflection gain is a constant weight factor, so it
-        # is irrelevant here), and with 1/A evaluated on the same
-        # inclusive [0, pi] grid as H (an integer worN would use freqz's
-        # endpoint-exclusive grid and bias every iteration).
-        a_pre, _ = _reflect_unstable_poles(a)
-        _, Ai = freqz(1.0, a_pre, worN=w)
+        # and with 1/A evaluated on the same inclusive [0, pi] grid as H
+        # (an integer worN would use freqz's endpoint-exclusive grid and
+        # bias every iteration).  Only |A| on the unit circle enters, so
+        # an iterate with unstable poles needs no special handling, unlike
+        # the original time-domain Steiglitz-McBride algorithm.
+        _, Ai = freqz(1.0, a, worN=w)
         b_new, a_new = _invfreqz_eqnerr(H, n_zeros, n_poles,
                                         W * np.abs(Ai)**2)
         db = np.linalg.norm(b_new - b)
@@ -877,8 +876,11 @@ def invfreqz(H, n_zeros, n_poles, *, U=None, w=None, fs=2*pi, maxiter=0,
     de-emphasizes frequencies where :math:`|A|` is small (near
     resonances).  The Steiglitz-McBride iteration [2]_ (``maxiter > 0``)
     compensates by re-solving with the previous denominator divided out,
-    converging toward the least-squares fit of the response error
-    itself.
+    so that at convergence the weighted equation error equals the
+    response error.  The filter it converges to is typically close to,
+    but in general not exactly, the least-squares fit of the response
+    error itself; the two coincide when `H` is exactly realizable at the
+    requested orders.
 
     Because the correlations are computed by FFT, `H` must be sampled
     uniformly from dc to Nyquist inclusive -- this is what `freqz`
