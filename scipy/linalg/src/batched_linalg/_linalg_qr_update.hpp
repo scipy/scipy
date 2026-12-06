@@ -27,53 +27,6 @@
 
 namespace sp_linalg {
 
-// Kernel tags; the python side (scipy/linalg/_decomp_update.py) maps to these values
-enum class QRDeleteKernel : Py_ssize_t
-{
-    ROW_THIN = 0,
-    ROW_FULL = 1,
-    COL = 2,
-    COL_BLOCK = 3
-};
-
-enum class QRInsertKernel : Py_ssize_t
-{
-    ROW_THIN = 0,
-    ROW_THIN_BLOCK = 1,
-    ROW_FULL = 2,
-    ROW_FULL_BLOCK = 3,
-    COL_THIN = 4,
-    COL_FULL = 5,
-    COL_FULL_BLOCK = 6
-};
-
-enum class QRUpdateKernel : Py_ssize_t
-{
-    THIN_RANK_1 = 0,
-    THIN_RANK_P = 1,
-    FULL_RANK_1 = 2,
-    FULL_RANK_P = 3,
-    FORM_QTU = 4
-};
-
-
-/**
- * @brief Geometry of one array operand of the QR update entry points.
- *
- * The entry points fill it after checking the array, so the slice loops need no Python API.
- */
-struct QRUpdateOperand {
-    char *data = nullptr;              ///< PyArray_BYTES of the array.
-    const npy_intp *strides = nullptr; ///< Byte strides of the array, batch dimensions first.
-    npy_intp rows = 0;                 ///< Rows of a slice; the length for a vector.
-    npy_intp cols = 0;                 ///< Columns of a slice; 1 for a vector.
-    bool is_vector = false;            ///< The slices are vectors (one core dimension).
-    bool f_contiguous = false;         ///< A slice is F-contiguous by NumPy's rules.
-    bool c_contiguous = false;         ///< A slice is C-contiguous by NumPy's rules.
-    CBLAS_INT s[2] = {0, 0};           ///< Element strides of a slice; s[1] is 0 for a vector.
-};
-
-
 namespace qr_update_detail {
 
 // ---------------------------------------------------------------------------------------------
@@ -274,16 +227,15 @@ constexpr const char* ormqr_name() noexcept { return is_complex_v<T> ? "unmqr" :
  *
  * @param m     Rows of q; at least 2.
  * @param n     Columns of q.
- * @param q     m-by-n matrix with orthonormal columns, F- or C-contiguous.
+ * @param q     m-by-n matrix with orthonormal columns, F-contiguous.
  * @param qs    Element strides of @p q.
- * @param qisF  @p q is F-contiguous (else C-contiguous).
  * @param j     Index of the unit vector.
  * @param u     Vector of length m, zero on entry; receives the orthogonal unit vector.
  * @param s     Vector of length 2n + 1; s[0:n+1] receives the coefficients and the norm.
  * @return true on success; false if e_j lies in the span of q or a zero norm was found.
  */
 template<typename T>
-bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, const bool qisF, const CBLAS_INT j, T *u, T *s) noexcept
+bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, const CBLAS_INT j, T *u, T *s) noexcept
 {
     const CBLAS_INT ss = 1;
     const T inv_root2 = T(0.70710678118654752440);   // 1/sqrt(2)
@@ -297,11 +249,7 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, co
     conj_vector(n, s, &ss);
 
     // make u be the part of u that is not in span(q), i.e. u -= q.dot(s)
-    if (qisF) {
-        blas::gemv('N', m, n, T(-1), q, qs[1], s, 1, T(1), u, 1);
-    } else {
-        blas::gemv('T', n, m, T(-1), q, n, s, 1, T(1), u, 1);
-    }
+    blas::gemv('N', m, n, T(-1), q, qs[1], s, 1, T(1), u, 1);
     wnorm = blas::nrm2(m, u, 1);
 
     if (real_less(inv_root2, wnorm)) {
@@ -311,20 +259,8 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, co
     }
 
     // if the above check failed, try one reorthogonalization
-    if (qisF) {
-        blas::gemv(is_complex_v<T> ? 'C' : 'T', m, n, T(1), q, qs[1], u, 1, T(0), s + n, 1);
-        blas::gemv('N', m, n, T(-1), q, qs[1], s + n, 1, T(1), u, 1);
-    } else {
-        if constexpr (!is_complex_v<T>) {
-            blas::gemv('N', n, m, T(1), q, n, u, 1, T(0), s + n, 1);
-        } else {
-            conj_vector(m, u, &ss);
-            blas::gemv('N', n, m, T(1), q, n, u, 1, T(0), s + n, 1);
-            conj_vector(m, u, &ss);
-            conj_vector(n, s + n, &ss);
-        }
-        blas::gemv('T', n, m, T(-1), q, n, s + n, 1, T(1), u, 1);
-    }
+    blas::gemv(is_complex_v<T> ? 'C' : 'T', m, n, T(1), q, qs[1], u, 1, T(0), s + n, 1);
+    blas::gemv('N', m, n, T(-1), q, qs[1], s + n, 1, T(1), u, 1);
     wpnorm = blas::nrm2(m, u, 1);
 
     if (real_less(wpnorm, wnorm * inv_root2)) { // u lies in span(q)
@@ -348,8 +284,7 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, co
  *
  * @param m      Rows of q.
  * @param n      Columns of q.
- * @param q      Matrix with orthonormal columns, dense F- or C-contiguous.
- * @param qisF   @p q is F-contiguous (else C-contiguous).
+ * @param q      Matrix with orthonormal columns, F-contiguous with leading dimension m.
  * @param u      Vector of length m; receives w.
  * @param us     Element strides of @p u (us[0] is used).
  * @param s      Vector of length 2n + 1; s[0:n+1] receives [s; p].
@@ -359,9 +294,8 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, co
  *         condition number is below @p RCOND.
  */
 template<typename T>
-CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const bool qisF, T *u, const CBLAS_INT *us, T *s, T *RCOND) noexcept
+CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, T *u, const CBLAS_INT *us, T *s, T *RCOND) noexcept
 {
-    const CBLAS_INT ss = 1;
     const T inv_root2 = T(0.70710678118654752440);   // 1/sqrt(2)
     T unorm, snorm, wnorm, wpnorm, sigma_max, sigma_min, rc;
 
@@ -371,29 +305,14 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const bool qisF, T 
     blas::scal(m, T(1) / unorm, u, us[0]);
 
     // decompose u into q's columns.
-    if (qisF) {
-        blas::gemv(is_complex_v<T> ? 'C' : 'T', m, n, T(1), q, m, u, us[0], T(0), s, 1);
-    } else {
-        if constexpr (!is_complex_v<T>) {
-            blas::gemv('N', n, m, T(1), q, n, u, us[0], T(0), s, 1);
-        } else {
-            conj_vector(m, u, us);
-            blas::gemv('N', n, m, T(1), q, n, u, us[0], T(0), s, 1);
-            conj_vector(m, u, us);
-            conj_vector(n, s, &ss);
-        }
-    }
+    blas::gemv(is_complex_v<T> ? 'C' : 'T', m, n, T(1), q, m, u, us[0], T(0), s, 1);
 
     // sigma_max is the largest singular value of q augmented with u/unorm
     snorm = blas::nrm2(n, s, 1);
     sigma_max = sqrt_real_part(T(1) + snorm);
 
     // make u be the part of u that is not in span(q), i.e. u -= q.dot(s)
-    if (qisF) {
-        blas::gemv('N', m, n, T(-1), q, m, s, 1, T(1), u, us[0]);
-    } else {
-        blas::gemv('T', n, m, T(-1), q, n, s, 1, T(1), u, us[0]);
-    }
+    blas::gemv('N', m, n, T(-1), q, m, s, 1, T(1), u, us[0]);
     wnorm = blas::nrm2(m, u, us[0]);
 
     // sigma_min is the smallest singular value of q augmented with u/unorm;
@@ -416,20 +335,8 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const bool qisF, T 
     }
 
     // u does not yet contain the orthogonal vector; one reorthogonalization is enough (Reichel).
-    if (qisF) {
-        blas::gemv(is_complex_v<T> ? 'C' : 'T', m, n, T(1), q, m, u, us[0], T(0), s + n, 1);
-        blas::gemv('N', m, n, T(-1), q, m, s + n, 1, T(1), u, us[0]);
-    } else {
-        if constexpr (!is_complex_v<T>) {
-            blas::gemv('N', n, m, T(1), q, n, u, us[0], T(0), s + n, 1);
-        } else {
-            conj_vector(m, u, us);
-            blas::gemv('N', n, m, T(1), q, n, u, us[0], T(0), s + n, 1);
-            conj_vector(m, u, us);
-            conj_vector(n, s + n, &ss);
-        }
-        blas::gemv('T', n, m, T(-1), q, n, s + n, 1, T(1), u, us[0]);
-    }
+    blas::gemv(is_complex_v<T> ? 'C' : 'T', m, n, T(1), q, m, u, us[0], T(0), s + n, 1);
+    blas::gemv('N', m, n, T(-1), q, m, s + n, 1, T(1), u, us[0]);
 
     wpnorm = blas::nrm2(m, u, us[0]);
 
@@ -532,9 +439,8 @@ void p_subdiag_qr(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, T *q,
  *
  * @param m       Rows of q.
  * @param n       Columns of q and the order of r.
- * @param q       m-by-n matrix, dense F- or C-contiguous.
+ * @param q       m-by-n matrix, F-contiguous.
  * @param qs      Element strides of @p q.
- * @param qisF    @p q is F-contiguous (else C-contiguous).
  * @param r       n-by-n matrix.
  * @param rs      Element strides of @p r.
  * @param k       First row to delete.
@@ -544,13 +450,13 @@ void p_subdiag_qr(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, T *q,
  * @throws std::bad_alloc if the workspace cannot be allocated.
  */
 template<typename T>
-CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, const bool qisF, T *r, const CBLAS_INT *rs, const CBLAS_INT k, const CBLAS_INT p_eco, const CBLAS_INT p_full);
+CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, T *r, const CBLAS_INT *rs, const CBLAS_INT k, const CBLAS_INT p_eco, const CBLAS_INT p_full);
 
 template<typename T>
 void qr_block_row_delete(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, T *r, const CBLAS_INT *rs, const CBLAS_INT k, const CBLAS_INT p) noexcept;
 
 template<typename T>
-CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, const bool qisF, T *r, const CBLAS_INT *rs, const CBLAS_INT k, const CBLAS_INT p_eco, const CBLAS_INT p_full)
+CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, T *r, const CBLAS_INT *rs, const CBLAS_INT k, const CBLAS_INT p_eco, const CBLAS_INT p_full)
 {
     T c, sn, min_row_norm, row_norm;
     CBLAS_INT argmin_row_norm;
@@ -571,7 +477,7 @@ CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_I
             }
         }
 
-        if (!reorthx(m, n, q, qs, qisF, m - 1, u, s)) {
+        if (!reorthx(m, n, q, qs, m - 1, u, s)) {
             // this basis vector lies in span(q). s[:n+1] is still usable but a vector into
             // null(q) is needed: try the row of q with the smallest norm (Daniel, p785).
             min_row_norm = blas::nrm2(n, row(q, qs, 0), qs[1]);
@@ -584,7 +490,7 @@ CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_I
                 }
             }
             std::fill_n(u, m, T(0));
-            if (!reorthx(m, n, q, qs, qisF, argmin_row_norm, u, s)) {
+            if (!reorthx(m, n, q, qs, argmin_row_norm, u, s)) {
                 return 0;
             }
             s[n] = T(0);
@@ -1001,7 +907,7 @@ CBLAS_INT thin_qr_col_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const C
 
     for (CBLAS_INT j = 0; j < p_eco; j++) {
         rc = *rcond;
-        const CBLAS_INT info = reorth(m, n + j, q, true, col(u, us, j), us, s, &rc);
+        const CBLAS_INT info = reorth(m, n + j, q, col(u, us, j), us, s, &rc);
         if (info == 2) {
             *rcond = std::real(rc);
             return info;
@@ -1064,9 +970,8 @@ void qr_col_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *
  *
  * @param m     Rows of q.
  * @param n     Columns of q and the order of r.
- * @param q     m-by-n matrix, dense F- or C-contiguous.
+ * @param q     m-by-n matrix, F-contiguous with leading dimension m.
  * @param qs    Element strides of @p q.
- * @param qisF  @p q is F-contiguous (else C-contiguous).
  * @param r     n-by-n matrix.
  * @param rs    Element strides of @p r.
  * @param u     Vector of length m; overwritten.
@@ -1077,12 +982,12 @@ void qr_col_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *
  * @param ss    Element strides of @p s.
  */
 template<typename T>
-void thin_qr_rank_1_update(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, const bool qisF, T *r, const CBLAS_INT *rs, T *u, const CBLAS_INT *us, T *v, const CBLAS_INT *vs, T *s, const CBLAS_INT *ss) noexcept
+void thin_qr_rank_1_update(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBLAS_INT *qs, T *r, const CBLAS_INT *rs, T *u, const CBLAS_INT *us, T *v, const CBLAS_INT *vs, T *s, const CBLAS_INT *ss) noexcept
 {
     T c, sn, rlast, t;
     T rcond = T(0);
 
-    (void)reorth(m, n, q, qisF, u, us, s, &rcond);
+    (void)reorth(m, n, q, u, us, s, &rcond);
 
     // reduce s with givens, using u as the n+1 column of q;
     // the first rotation is different from the others.
@@ -1122,9 +1027,8 @@ void thin_qr_rank_1_update(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBL
  * @param m     Rows of q.
  * @param n     Columns of q and the order of r.
  * @param p     Rank of the update.
- * @param q     m-by-n matrix, dense F- or C-contiguous.
+ * @param q     m-by-n matrix, F-contiguous with leading dimension m.
  * @param qs    Element strides of @p q.
- * @param qisF  @p q is F-contiguous (else C-contiguous).
  * @param r     n-by-n matrix.
  * @param rs    Element strides of @p r.
  * @param u     m-by-p matrix; overwritten.
@@ -1135,10 +1039,10 @@ void thin_qr_rank_1_update(const CBLAS_INT m, const CBLAS_INT n, T *q, const CBL
  * @param ss    Element strides of @p s.
  */
 template<typename T>
-void thin_qr_rank_p_update(const CBLAS_INT m, const CBLAS_INT n, const CBLAS_INT p, T *q, const CBLAS_INT *qs, const bool qisF, T *r, const CBLAS_INT *rs, T *u, const CBLAS_INT *us, T *v, const CBLAS_INT *vs, T *s, const CBLAS_INT *ss) noexcept
+void thin_qr_rank_p_update(const CBLAS_INT m, const CBLAS_INT n, const CBLAS_INT p, T *q, const CBLAS_INT *qs, T *r, const CBLAS_INT *rs, T *u, const CBLAS_INT *us, T *v, const CBLAS_INT *vs, T *s, const CBLAS_INT *ss) noexcept
 {
     for (CBLAS_INT j = 0; j < p; j++) {
-        thin_qr_rank_1_update(m, n, q, qs, qisF, r, rs, col(u, us, j), us, col(v, vs, j), vs, s, ss);
+        thin_qr_rank_1_update(m, n, q, qs, r, rs, col(u, us, j), us, col(v, vs, j), vs, s, ss);
     }
 }
 
@@ -1287,42 +1191,64 @@ BatchStatus qr_rank_p_update(const CBLAS_INT m, const CBLAS_INT n, const CBLAS_I
 /**
  * @brief Write q^H u into the columns k, k+1, ... of qTu.
  *
- * @param m         Order of q.
- * @param n         Columns of q (equal to m).
- * @param q         Matrix, dense F- or C-contiguous.
- * @param q_is_f    @p q is F-contiguous (else C-contiguous).
- * @param u         Vector of length m or m-by-p matrix; conjugated in place if @p q is
- *                  C-contiguous and T is complex.
- * @param us        Element strides of @p u.
- * @param p         Columns of @p u; 0 for a vector.
- * @param u_is_f    A matrix @p u is F-contiguous (else C-contiguous).
- * @param ldu       Leading dimension of a matrix @p u.
- * @param qTu       Output matrix, or a vector for a vector @p u; an output matrix is
- *                  F-contiguous with leading dimension m.
- * @param qTus      Element strides of @p qTu.
- * @param k         First output column.
+ * @param m     Order of q.
+ * @param q     m-by-m matrix, F-contiguous.
+ * @param u     Vector of length m with element stride us, or m-by-p F-contiguous matrix.
+ * @param us    Element stride of a vector @p u.
+ * @param p     Columns of @p u; 0 for a vector.
+ * @param qTu   Output: column k of a vector result is written with element stride qTus[0]; a
+ *              matrix result goes to columns k..k+p-1, F-contiguous with leading dimension m.
+ * @param qTus  Element strides of @p qTu.
+ * @param k     First output column.
  */
 template<typename T>
-void form_qTu(const CBLAS_INT m, const CBLAS_INT n, T *q, const bool q_is_f, T *u, const CBLAS_INT *us, const CBLAS_INT p, const bool u_is_f, const CBLAS_INT ldu, T *qTu, const CBLAS_INT *qTus, const CBLAS_INT k) noexcept
+void form_qTu(const CBLAS_INT m, T *q, T *u, const CBLAS_INT us, const CBLAS_INT p, T *qTu, const CBLAS_INT *qTus, const CBLAS_INT k) noexcept
 {
-    const char utrans = u_is_f ? 'N' : 'T';
-    if (q_is_f) {
-        if (p == 0) {
-            blas::gemv(is_complex_v<T> ? 'C' : 'T', m, n, T(1), q, m, u, us[0], T(0), col(qTu, qTus, k), qTus[0]);
-        } else {
-            blas::gemm(is_complex_v<T> ? 'C' : 'T', utrans, m, p, m, T(1), q, m, u, ldu, T(0), col(qTu, qTus, k), m);
-        }
+    const char TC = is_complex_v<T> ? 'C' : 'T';
+    if (p == 0) {
+        blas::gemv(TC, m, m, T(1), q, m, u, us, T(0), col(qTu, qTus, k), qTus[0]);
     } else {
-        if (p == 0) {
-            conj_vector(m, u, us);
-            blas::gemv('N', m, n, T(1), q, n, u, us[0], T(0), col(qTu, qTus, k), qTus[0]);
-            conj_vector(m, col(qTu, qTus, k), qTus);
-        } else {
-            conj_matrix(m, p, u, us);
-            blas::gemm('N', utrans, m, p, m, T(1), q, n, u, ldu, T(0), col(qTu, qTus, k), m);
-            conj_matrix(m, p, col(qTu, qTus, k), qTus);
-        }
+        blas::gemm(TC, 'N', m, p, m, T(1), q, m, u, m, T(0), col(qTu, qTus, k), m);
     }
+}
+
+
+/**
+ * @brief Delete p rows, starting at row k, of an economic decomposition with one column.
+ *
+ * The remaining rows of the column are renormalized and the norm moves into r.
+ *
+ * @param m  Rows of q.
+ * @param q  Column of length m; its first m - p entries receive the result.
+ * @param r  The 1-by-1 r.
+ * @param k  First row to delete.
+ * @param p  Number of rows.
+ */
+template<typename T>
+void qr_row_delete_one_column(const CBLAS_INT m, T *q, T *r, const CBLAS_INT k, const CBLAS_INT p) noexcept
+{
+    for (CBLAS_INT i = k; i + p < m; i++) { q[i] = q[i + p]; }
+    const T norm = blas::nrm2(m - p, q, 1);
+    for (CBLAS_INT i = 0; i < m - p; i++) { q[i] = q[i] / norm; }
+    *r = *r * norm;
+}
+
+
+/**
+ * @brief Rank-1 update of a decomposition with one row: r += conj(q) u conj(v)^T.
+ *
+ * @param n  Columns of r.
+ * @param q  The 1-by-1 q.
+ * @param r  Row of length n with element stride rs.
+ * @param rs Element stride of @p r.
+ * @param u  The single entry of u.
+ * @param v  Vector of length n.
+ */
+template<typename T>
+void qr_rank_1_update_one_row(const CBLAS_INT n, const T q, T *r, const CBLAS_INT rs, const T u, const T *v) noexcept
+{
+    const T cqu = conj_scalar(q) * u;
+    for (CBLAS_INT j = 0; j < n; j++) { r[j * rs] = r[j * rs] + cqu * conj_scalar(v[j]); }
 }
 
 }  // namespace qr_update_detail
@@ -1333,70 +1259,106 @@ void form_qTu(const CBLAS_INT m, const CBLAS_INT n, T *q, const bool q_is_f, T *
 // ---------------------------------------------------------------------------------------------
 
 /**
- * @brief Pointer to the slice @p idx of an operand.
- *
- * @param op     The operand.
- * @param idx    Slice index in C order over the batch dimensions.
- * @param nbatch Number of batch dimensions.
- * @param bshape Batch shape.
- * @return Pointer to the first element of the slice.
+ * @brief An array operand of the slice loops: its data and byte strides, batch dimensions first.
  */
+struct QRArray {
+    char *data = nullptr;
+    const npy_intp *strides = nullptr;
+};
+
+
+/**
+ * @brief Batch geometry shared by the operands of one call.
+ */
+struct QRBatch {
+    int nbatch = 0;                   ///< Number of batch dimensions.
+    const npy_intp *shape = nullptr;  ///< Batch shape; only the first nbatch entries are read.
+    npy_intp size = 1;                ///< Number of slices.
+};
+
+
+/// Pointer to the slice @p idx of an operand.
 template<typename T>
-inline T* qr_update_slice(const QRUpdateOperand &op, const npy_intp idx, const int nbatch, const npy_intp *bshape)
+inline T* qr_slice(const QRArray &a, const QRBatch &b, const npy_intp idx)
 {
-    // compute_slice_ptr reads the first ndim - 2 entries of the shape and the strides
-    return compute_slice_ptr<T>(idx, op.data, nbatch + 2, bshape, op.strides);
+    // compute_slice_ptr reads the first ndim - 2 entries of the shape and of the strides
+    return compute_slice_ptr<T>(idx, a.data, b.nbatch + 2, b.shape, a.strides);
+}
+
+
+/// Copy slice @p idx of a rows-by-cols matrix operand to @p dst, F-ordered with leading dimension @p ld.
+template<typename T>
+inline void qr_copy_matrix(T *dst, const npy_intp ld, const QRArray &a, const QRBatch &b, const npy_intp idx, const npy_intp rows, const npy_intp cols)
+{
+    copy_strided_to_f(dst, qr_slice<T>(a, b, idx), rows, cols, a.strides[b.nbatch], a.strides[b.nbatch + 1], ld);
+}
+
+
+/// Copy slice @p idx of a vector operand of length @p len to @p dst, with element stride @p inc.
+template<typename T>
+inline void qr_copy_vector(T *dst, const npy_intp inc, const QRArray &a, const QRBatch &b, const npy_intp idx, const npy_intp len)
+{
+    // a 1-by-len matrix with column stride inc
+    copy_strided_to_f(dst, qr_slice<T>(a, b, idx), 1, len, 0, a.strides[b.nbatch], inc);
+}
+
+
+/// k of slice @p idx with a negative value counted from @p lim.
+inline CBLAS_INT qr_k(const int64_t *k, const npy_intp idx, const CBLAS_INT lim)
+{
+    return (CBLAS_INT)(k[idx] < 0 ? k[idx] + lim : k[idx]);
 }
 
 
 /**
  * @brief Slice loop of `qr_delete`.
  *
- * The operands are checked by the caller: Q is m-by-o, R is o-by-n, the layouts are those
- * required by the kernel and every k is within range.
+ * Q is m-by-o and R is o-by-n; the decomposition is economic if m != o. Every k is within
+ * range. The outputs have F-contiguous slices; each is either a new array, into which the
+ * input is copied, or the input itself.
  *
- * @param kernel   The kernel to run.
- * @param Q        Q, overwritten.
- * @param R        R, overwritten.
- * @param k        First row or column to delete, one per slice.
- * @param p        Number of rows or columns.
- * @param p_eco    ROW_THIN: rows deleted with the economic algorithm.
- * @param qisF     ROW_THIN: Q is F-contiguous (else C-contiguous).
- * @param nbatch   Number of batch dimensions.
- * @param bshape   Batch shape.
- * @param outer    Number of slices.
- * @param failed   Receives the first slice whose reorthogonalization failed, or -1.
+ * @param Qin, Rin    Inputs.
+ * @param Qout, Rout  Outputs of the input shapes, F-contiguous slices.
+ * @param copy_q      Copy Q into Qout (false: Qout is Q).
+ * @param copy_r      Copy R into Rout (false: Rout is R).
+ * @param k           First row or column to delete, one per slice; may be negative.
+ * @param p           Number of rows or columns.
+ * @param cols        Delete columns (else rows).
+ * @param m, o, n     Dimensions.
+ * @param batch       Batch geometry.
+ * @param failed      Receives the first slice whose reorthogonalization failed, or -1.
  * @return ok, or the failure of the call.
  */
 template<typename T>
 BatchStatus
-_qr_delete(const QRDeleteKernel kernel, const QRUpdateOperand &Q, const QRUpdateOperand &R, const int64_t *k, const CBLAS_INT p, const CBLAS_INT p_eco, const bool qisF, const int nbatch, const npy_intp *bshape, const npy_intp outer, npy_intp *failed)
+_qr_delete(const QRArray &Qin, const QRArray &Rin, const QRArray &Qout, const QRArray &Rout, const bool copy_q, const bool copy_r, const int64_t *k, const CBLAS_INT p, const bool cols, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const QRBatch &batch, npy_intp *failed)
 {
     using namespace qr_update_detail;
-    const CBLAS_INT m = (CBLAS_INT)Q.rows, o = (CBLAS_INT)Q.cols, n = (CBLAS_INT)R.cols;
+    const bool economic = (m != o);
+    const CBLAS_INT qs[2] = {1, m}, rs[2] = {1, o};
+    const CBLAS_INT p_eco = (m - p >= n) ? p : m - n;
     *failed = -1;
 
-    for (npy_intp idx = 0; idx < outer; idx++) {
-        T *q = qr_update_slice<T>(Q, idx, nbatch, bshape);
-        T *r = qr_update_slice<T>(R, idx, nbatch, bshape);
-        const CBLAS_INT kk = (CBLAS_INT)k[idx];
+    for (npy_intp idx = 0; idx < batch.size; idx++) {
+        T *q = qr_slice<T>(Qout, batch, idx);
+        T *r = qr_slice<T>(Rout, batch, idx);
+        if (copy_q) { qr_copy_matrix(q, m, Qin, batch, idx, m, o); }
+        if (copy_r) { qr_copy_matrix(r, o, Rin, batch, idx, o, n); }
+        const CBLAS_INT kk = qr_k(k, idx, cols ? n : m);
 
-        switch (kernel) {
-            case QRDeleteKernel::ROW_THIN:
-                if (thin_qr_row_delete(m, n, q, Q.s, qisF, r, R.s, kk, p_eco, p - p_eco) != 1) {
-                    *failed = idx;
-                    return {};
-                }
-                break;
-            case QRDeleteKernel::ROW_FULL:
-                qr_block_row_delete(m, n, q, Q.s, r, R.s, kk, p);
-                break;
-            case QRDeleteKernel::COL:
-                qr_col_delete(m, o, n, q, Q.s, r, R.s, kk);
-                break;
-            case QRDeleteKernel::COL_BLOCK:
-                qr_block_col_delete(m, o, n, q, Q.s, r, R.s, kk, p);
-                break;
+        if (cols) {
+            if (p == 1) {
+                qr_col_delete(m, o, n, q, qs, r, rs, kk);
+            } else {
+                qr_block_col_delete(m, o, n, q, qs, r, rs, kk, p);
+            }
+        } else if (!economic) {
+            qr_block_row_delete(m, n, q, qs, r, rs, kk, p);
+        } else if (n == 1) {
+            qr_row_delete_one_column(m, q, r, kk, p);
+        } else if (thin_qr_row_delete(m, n, q, qs, r, rs, kk, p_eco, p - p_eco) != 1) {
+            *failed = idx;
+            return {};
         }
     }
     return {};
@@ -1406,87 +1368,109 @@ _qr_delete(const QRDeleteKernel kernel, const QRUpdateOperand &Q, const QRUpdate
 /**
  * @brief Slice loop of `qr_insert`.
  *
- * The operands are checked by the caller, including the layouts required by the kernel and
- * the range of every k.
+ * Q is m-by-o and R is o-by-n; the decomposition is economic if m != o. u is p new rows
+ * (n, or p-by-n) or p new columns (m, or m-by-p). Every k is within range. The outputs have
+ * F-contiguous slices and the shapes of the result before the Python layer trims it:
+ *   - rows, economic: Q (m+p)-by-(n+p) zero-filled, R n-by-n;
+ *   - rows, full:     Q (m+p)-by-(m+p) zero-filled, R (m+p)-by-n;
+ *   - columns, economic: Q m-by-(n+p_eco) zero-filled, R (n+p_eco)-by-(n+p) zero-filled;
+ *   - columns, full:     Q m-by-m, R m-by-(n+p) zero-filled.
  *
- * @param kernel   The kernel to run.
- * @param Q        Q of the result: the padded Q, or for COL_FULL[_BLOCK] the Q to update.
- * @param Qform    COL_FULL[_BLOCK]: the Q whose conjugate transpose multiplies u, F- or
- *                 C-contiguous; Q itself or an F-contiguous copy of it. Else unused.
- * @param R        R of the result, overwritten.
- * @param u        The new rows or columns; unused for ROW_FULL[_BLOCK].
- * @param k        Index of the first new row or column, one per slice.
- * @param p        Number of rows or columns.
- * @param p_eco    COL_THIN: columns inserted with the economic algorithm.
- * @param rcond    COL_THIN: lower bound for the reciprocal condition number.
- * @param nbatch   Number of batch dimensions.
- * @param bshape   Batch shape.
- * @param outer    Number of slices.
- * @param failed   COL_THIN: receives the first slice whose condition number is below rcond, or -1.
- * @param rc_found COL_THIN: receives that condition number.
+ * @param Qin, Rin, uin  Inputs.
+ * @param u_vector       u has one core dimension.
+ * @param Qout, Rout     Outputs.
+ * @param copy_q         Copy Q into Qout (false: Qout is Q; only for full column inserts).
+ * @param copy_r         Copy R into Rout (false: Rout is R; only for economic row inserts).
+ * @param k              Index of the first new row or column, one per slice; may be negative.
+ * @param cols           Insert columns (else rows).
+ * @param m, o, n, p     Dimensions.
+ * @param rcond          Columns, economic: lower bound for the reciprocal condition number of Q
+ *                       augmented with u/||u||.
+ * @param batch          Batch geometry.
+ * @param failed         Receives the first slice whose condition number is below rcond, or -1.
+ * @param rc_found       Receives that condition number.
  * @return ok, or the failure of the call.
+ * @throws std::bad_alloc if a workspace cannot be allocated.
  */
 template<typename T>
 BatchStatus
-_qr_insert(const QRInsertKernel kernel, const QRUpdateOperand &Q, const QRUpdateOperand &Qform, const QRUpdateOperand &R, const QRUpdateOperand &u, const int64_t *k, const CBLAS_INT p, const CBLAS_INT p_eco, const double rcond, const int nbatch, const npy_intp *bshape, const npy_intp outer, npy_intp *failed, double *rc_found)
+_qr_insert(const QRArray &Qin, const QRArray &Rin, const QRArray &uin, const bool u_vector, const QRArray &Qout, const QRArray &Rout, const bool copy_q, const bool copy_r, const int64_t *k, const bool cols, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const CBLAS_INT p, const double rcond, const QRBatch &batch, npy_intp *failed, double *rc_found)
 {
     using namespace qr_update_detail;
+    const bool economic = (m != o);
     *failed = -1;
     *rc_found = 0.0;
 
-    for (npy_intp idx = 0; idx < outer; idx++) {
-        T *q = qr_update_slice<T>(Q, idx, nbatch, bshape);
-        T *r = qr_update_slice<T>(R, idx, nbatch, bshape);
-        const CBLAS_INT kk = (CBLAS_INT)k[idx];
+    // u is copied for every slice: the kernels rotate, scale or conjugate it
+    const std::uint64_t u_len = (std::uint64_t)p * (cols ? m : n);
+    auto u_buffer = alloc_workspace<T>(u_len);
+    T *u = u_buffer.get();
 
-        switch (kernel) {
-            case QRInsertKernel::ROW_THIN: {
-                // q is (m+1)-by-(n+1), r is n-by-n
-                T *uu = qr_update_slice<T>(u, idx, nbatch, bshape);
-                thin_qr_row_insert((CBLAS_INT)Q.rows, (CBLAS_INT)R.cols, q, Q.s, r, R.s, uu, u.s, kk);
-                break;
+    if (!cols) {
+        const CBLAS_INT mp = m + p, qcols = economic ? n + p : m + p;
+        const CBLAS_INT qs[2] = {1, mp}, rs[2] = {1, economic ? n : mp};
+        const CBLAS_INT us[2] = {1, (p == 1) ? 0 : p};
+        for (npy_intp idx = 0; idx < batch.size; idx++) {
+            T *q = qr_slice<T>(Qout, batch, idx);
+            T *r = qr_slice<T>(Rout, batch, idx);
+            // the old Q in the top left corner, an identity block for the new rows
+            qr_copy_matrix(q, mp, Qin, batch, idx, m, o);
+            for (CBLAS_INT j = 0; j < p; j++) { q[(m + j) + (std::uint64_t)(qcols - p + j) * mp] = T(1); }
+            const CBLAS_INT kk = qr_k(k, idx, m);
+            if (economic) {
+                if (copy_r) { qr_copy_matrix(r, n, Rin, batch, idx, n, n); }
+                if (u_vector) { qr_copy_vector(u, 1, uin, batch, idx, n); }
+                else          { qr_copy_matrix(u, p, uin, batch, idx, p, n); }
+                if (p == 1) { thin_qr_row_insert(mp, n, q, qs, r, rs, u, us, kk); }
+                else        { thin_qr_block_row_insert(mp, n, q, qs, r, rs, u, us, kk, p); }
+            } else {
+                // R on top of the new rows
+                qr_copy_matrix(r, mp, Rin, batch, idx, m, n);
+                if (u_vector) { qr_copy_vector(r + m, mp, uin, batch, idx, n); }
+                else          { qr_copy_matrix(r + m, mp, uin, batch, idx, p, n); }
+                if (p == 1) { qr_row_insert(mp, n, q, qs, r, rs, kk); }
+                else        { qr_block_row_insert(mp, n, q, qs, r, rs, kk, p); }
             }
-            case QRInsertKernel::ROW_THIN_BLOCK: {
-                // q is (m+p)-by-(n+p), r is n-by-n, u is p-by-n
-                T *uu = qr_update_slice<T>(u, idx, nbatch, bshape);
-                thin_qr_block_row_insert((CBLAS_INT)Q.rows, (CBLAS_INT)R.cols, q, Q.s, r, R.s, uu, u.s, kk, p);
-                break;
+        }
+        return {};
+    }
+
+    // columns
+    const CBLAS_INT p_eco = economic ? ((n + p <= m) ? p : m - n) : 0;
+    const CBLAS_INT rrows = economic ? n + p_eco : m;
+    const CBLAS_INT qs[2] = {1, m}, rs[2] = {1, rrows};
+    const CBLAS_INT us[2] = {1, u_vector ? 0 : m};
+    const T rc0 = T(static_cast<real_of_t<T>>(rcond));
+    for (npy_intp idx = 0; idx < batch.size; idx++) {
+        T *q = qr_slice<T>(Qout, batch, idx);
+        T *r = qr_slice<T>(Rout, batch, idx);
+        const CBLAS_INT kk = qr_k(k, idx, n);
+        if (copy_q) { qr_copy_matrix(q, m, Qin, batch, idx, m, o); }
+        // the old columns of R around the gap for the new ones
+        const T *rin = qr_slice<T>(Rin, batch, idx);
+        const npy_intp r0 = Rin.strides[batch.nbatch], r1 = Rin.strides[batch.nbatch + 1];
+        copy_strided_to_f(r, rin, o, kk, r0, r1, rrows);
+        copy_strided_to_f(r + (std::uint64_t)(kk + p) * rrows, reinterpret_cast<const T *>(reinterpret_cast<const char *>(rin) + kk * r1), o, n - kk, r0, r1, rrows);
+        if (u_vector) { qr_copy_vector(u, 1, uin, batch, idx, m); }
+        else          { qr_copy_matrix(u, m, uin, batch, idx, m, p); }
+
+        if (m == 1) {
+            // Q is 1-by-1 with |q| = 1: the new columns of R are conj(q) u
+            for (CBLAS_INT j = 0; j < p; j++) { r[kk + j] = conj_scalar(q[0]) * u[j]; }
+        } else if (economic) {
+            T rc = rc0;
+            if (thin_qr_col_insert(m, n, q, qs, r, rs, u, us, kk, p_eco, p - p_eco, &rc) == 2) {
+                *failed = idx;
+                *rc_found = static_cast<double>(std::real(rc));
+                return {};
             }
-            case QRInsertKernel::ROW_FULL:
-                qr_row_insert((CBLAS_INT)Q.rows, (CBLAS_INT)R.cols, q, Q.s, r, R.s, kk);
-                break;
-            case QRInsertKernel::ROW_FULL_BLOCK:
-                qr_block_row_insert((CBLAS_INT)Q.rows, (CBLAS_INT)R.cols, q, Q.s, r, R.s, kk, p);
-                break;
-            case QRInsertKernel::COL_THIN: {
-                // q is m-by-(n+p_eco), r is (n+p_eco)-by-(n+p)
-                T *uu = qr_update_slice<T>(u, idx, nbatch, bshape);
-                T rc = T(static_cast<real_of_t<T>>(rcond));
-                const CBLAS_INT n = (CBLAS_INT)R.cols - p;
-                if (thin_qr_col_insert((CBLAS_INT)Q.rows, n, q, Q.s, r, R.s, uu, u.s, kk, p_eco, p - p_eco, &rc) == 2) {
-                    *failed = idx;
-                    *rc_found = static_cast<double>(std::real(rc));
-                    return {};
-                }
-                break;
-            }
-            case QRInsertKernel::COL_FULL:
-            case QRInsertKernel::COL_FULL_BLOCK: {
-                // r is m-by-(n+p) and F-contiguous, u is m or m-by-p
-                const CBLAS_INT m = (CBLAS_INT)Q.rows;
-                T *qf = qr_update_slice<T>(Qform, idx, nbatch, bshape);
-                T *uu = qr_update_slice<T>(u, idx, nbatch, bshape);
-                const bool qf_is_f = Qform.f_contiguous;
-                const bool u_is_f = u.is_vector || u.f_contiguous;
-                const CBLAS_INT ldu = u.is_vector ? 0 : (u_is_f ? (CBLAS_INT)u.rows : (CBLAS_INT)u.cols);
-                form_qTu(m, (CBLAS_INT)Qform.cols, qf, qf_is_f, uu, u.s, u.is_vector ? 0 : (CBLAS_INT)u.cols, u_is_f, ldu, r, R.s, kk);
-                if (kernel == QRInsertKernel::COL_FULL) {
-                    qr_col_insert(m, (CBLAS_INT)R.cols, q, Q.s, r, R.s, kk);
-                } else {
-                    BatchStatus st = qr_block_col_insert(m, (CBLAS_INT)R.cols, q, Q.s, r, R.s, kk, p);
-                    if (st.code != BatchCode::ok) { return st; }
-                }
-                break;
+        } else {
+            form_qTu(m, q, u, 1, u_vector ? 0 : p, r, rs, kk);
+            if (p == 1) {
+                qr_col_insert(m, n + p, q, qs, r, rs, kk);
+            } else {
+                BatchStatus st = qr_block_col_insert(m, n + p, q, qs, r, rs, kk, p);
+                if (st.code != BatchCode::ok) { return st; }
             }
         }
     }
@@ -1497,64 +1481,90 @@ _qr_insert(const QRInsertKernel kernel, const QRUpdateOperand &Q, const QRUpdate
 /**
  * @brief Slice loop of `qr_update`.
  *
- * The operands are checked by the caller, including the layouts required by the kernel.
+ * Q is m-by-o and R is o-by-n; the decomposition is economic if m != o. u is m (rank 1) or
+ * m-by-p, v is n or n-by-p. The outputs have the input shapes and F-contiguous slices.
  *
- * @param kernel   The kernel to run.
- * @param Q        Q, overwritten (read only for FORM_QTU).
- * @param R        R, overwritten; unused for FORM_QTU.
- * @param u        u (m or m-by-p), overwritten.
- * @param v        THIN_*, FULL_RANK_1: v (n or n-by-p); FULL_RANK_P: v^T (p-by-n). Conjugated.
- * @param aux      THIN_*: the zeroed work vector s of 2n elements; FULL_*, FORM_QTU: the zeroed
- *                 output q^H u, shaped like u.
- * @param qisF     THIN_*: Q is F-contiguous (else C-contiguous).
- * @param nbatch   Number of batch dimensions.
- * @param bshape   Batch shape.
- * @param outer    Number of slices.
+ * @param Qin, Rin, uin, vin  Inputs.
+ * @param rank_1              u and v are vectors (a 2-D u with one column counts as a vector).
+ * @param Qout, Rout          Outputs.
+ * @param copy_q              Copy Q into Qout (false: Qout is Q).
+ * @param copy_r              Copy R into Rout (false: Rout is R).
+ * @param m, o, n, p          Dimensions.
+ * @param batch               Batch geometry.
  * @return ok, or the failure of the call.
+ * @throws std::bad_alloc if a workspace cannot be allocated.
  */
 template<typename T>
 BatchStatus
-_qr_update(const QRUpdateKernel kernel, const QRUpdateOperand &Q, const QRUpdateOperand &R, const QRUpdateOperand &u, const QRUpdateOperand &v, const QRUpdateOperand &aux, const bool qisF, const int nbatch, const npy_intp *bshape, const npy_intp outer)
+_qr_update(const QRArray &Qin, const QRArray &Rin, const QRArray &uin, const QRArray &vin, const bool rank_1, const QRArray &Qout, const QRArray &Rout, const bool copy_q, const bool copy_r, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const CBLAS_INT p, const QRBatch &batch)
 {
     using namespace qr_update_detail;
-    const CBLAS_INT m = (CBLAS_INT)Q.rows;
+    const bool economic = (m != o);
+    const CBLAS_INT qs[2] = {1, m}, rs[2] = {1, o};
 
-    for (npy_intp idx = 0; idx < outer; idx++) {
-        T *q = qr_update_slice<T>(Q, idx, nbatch, bshape);
-        T *uu = qr_update_slice<T>(u, idx, nbatch, bshape);
-        T *a = qr_update_slice<T>(aux, idx, nbatch, bshape);
+    // u, v and the kernels' work vectors, all F-ordered; u and v are rotated or conjugated
+    const std::uint64_t mp = (std::uint64_t)m * p, np_ = (std::uint64_t)n * p;
+    const std::uint64_t aux = economic ? 2 * (std::uint64_t)n : mp;   // s, or q^H u
+    auto buffer = alloc_workspace<T>(mp + np_ + aux);
+    T *u = buffer.get(), *v = u + mp, *a = v + np_;
+    const CBLAS_INT us[2] = {1, rank_1 ? 0 : m}, ss[2] = {1, 0};
+    const CBLAS_INT vs[2] = {1, rank_1 ? 0 : (economic ? n : p)};
 
-        if (kernel == QRUpdateKernel::FORM_QTU || kernel == QRUpdateKernel::FULL_RANK_1 || kernel == QRUpdateKernel::FULL_RANK_P) {
-            const bool q_is_f = Q.f_contiguous;
-            const bool u_is_f = u.is_vector || u.f_contiguous;
-            const CBLAS_INT ldu = u.is_vector ? 0 : (u_is_f ? (CBLAS_INT)u.rows : (CBLAS_INT)u.cols);
-            form_qTu(m, (CBLAS_INT)Q.cols, q, q_is_f, uu, u.s, u.is_vector ? 0 : (CBLAS_INT)u.cols, u_is_f, ldu, a, aux.s, 0);
-            if (kernel == QRUpdateKernel::FORM_QTU) { continue; }
+    for (npy_intp idx = 0; idx < batch.size; idx++) {
+        T *q = qr_slice<T>(Qout, batch, idx);
+        T *r = qr_slice<T>(Rout, batch, idx);
+        if (copy_q) { qr_copy_matrix(q, m, Qin, batch, idx, m, o); }
+        if (copy_r) { qr_copy_matrix(r, o, Rin, batch, idx, o, n); }
+        if (rank_1) {
+            qr_copy_vector(u, 1, uin, batch, idx, m);
+            qr_copy_vector(v, 1, vin, batch, idx, n);
+        } else {
+            qr_copy_matrix(u, m, uin, batch, idx, m, p);
+            if (economic) {
+                qr_copy_matrix(v, n, vin, batch, idx, n, p);
+            } else {
+                // v^T, p-by-n: row i is column i of v
+                const T *vsrc = qr_slice<T>(vin, batch, idx);
+                copy_strided_to_f(v, vsrc, p, n, vin.strides[batch.nbatch + 1], vin.strides[batch.nbatch], p);
+            }
         }
 
-        T *r = qr_update_slice<T>(R, idx, nbatch, bshape);
-        T *vv = qr_update_slice<T>(v, idx, nbatch, bshape);
-        const CBLAS_INT n = (CBLAS_INT)R.cols;
-
-        switch (kernel) {
-            case QRUpdateKernel::THIN_RANK_1:
-                thin_qr_rank_1_update(m, n, q, Q.s, qisF, r, R.s, uu, u.s, vv, v.s, a, aux.s);
-                break;
-            case QRUpdateKernel::THIN_RANK_P:
-                thin_qr_rank_p_update(m, n, (CBLAS_INT)u.cols, q, Q.s, qisF, r, R.s, uu, u.s, vv, v.s, a, aux.s);
-                break;
-            case QRUpdateKernel::FULL_RANK_1:
-                qr_rank_1_update(m, n, q, Q.s, r, R.s, a, aux.s, vv, v.s);
-                break;
-            case QRUpdateKernel::FULL_RANK_P: {
-                BatchStatus st = qr_rank_p_update(m, n, (CBLAS_INT)u.cols, q, Q.s, r, R.s, a, aux.s, vv, v.s);
+        if (m == 1) {
+            qr_rank_1_update_one_row(n, q[0], r, rs[1], u[0], v);
+        } else if (economic) {
+            std::fill_n(a, aux, T(0));
+            if (rank_1) { thin_qr_rank_1_update(m, n, q, qs, r, rs, u, us, v, vs, a, ss); }
+            else        { thin_qr_rank_p_update(m, n, p, q, qs, r, rs, u, us, v, vs, a, ss); }
+        } else {
+            std::fill_n(a, aux, T(0));
+            form_qTu(m, q, u, 1, rank_1 ? 0 : p, a, us, 0);
+            if (rank_1) {
+                qr_rank_1_update(m, n, q, qs, r, rs, a, us, v, vs);
+            } else {
+                BatchStatus st = qr_rank_p_update(m, n, p, q, qs, r, rs, a, us, v, vs);
                 if (st.code != BatchCode::ok) { return st; }
-                break;
             }
-            case QRUpdateKernel::FORM_QTU:
-                break;
         }
     }
+    return {};
+}
+
+
+/**
+ * @brief q^H u for the test hook `scipy.linalg._decomp_update._form_qTu`.
+ *
+ * @param m    Order of q.
+ * @param q    m-by-m matrix, F-contiguous.
+ * @param u    Vector of length m, or m-by-p matrix F-contiguous.
+ * @param p    Columns of u; 0 for a vector.
+ * @param out  Output shaped like u, F-contiguous, zero-filled.
+ */
+template<typename T>
+BatchStatus
+_qr_form_qTu(const CBLAS_INT m, T *q, T *u, const CBLAS_INT p, T *out)
+{
+    const CBLAS_INT os[2] = {1, p == 0 ? 0 : m};
+    qr_update_detail::form_qTu(m, q, u, 1, p, out, os, 0);
     return {};
 }
 
