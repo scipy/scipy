@@ -6,7 +6,7 @@
 namespace sp_linalg {
 
 // Eigh driver tags; python side maps driver strings to these values
-enum Eigh_driver : Py_ssize_t
+enum class Eigh_driver : Py_ssize_t
 {
     EV = 1,
     EVD = 2,
