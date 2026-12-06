@@ -1497,7 +1497,9 @@ _qr_insert(PyArrayObject *ap_u, const bool u_vector, PyArrayObject *ap_Q, PyArra
         copy_strided_to_f(u, u_in, m, p, su[0], su[1], m);
 
         if (m == 1) {
-            // Q is 1-by-1 with |q| = 1: the new columns of R are conj(q) u
+            // Q is 1-by-1 with |q| = 1, or economic and 1-by-0, and then the new Q is [1]: the new
+            // columns of R are conj(q) u
+            if (economic) { q[0] = T(1); }
             for (CBLAS_INT j = 0; j < p; j++) { r[(kk + j)*rs[1]] = conj_scalar(q[0]) * u[j*us[1]]; }
         } else if (economic) {
             T rc = rc0;

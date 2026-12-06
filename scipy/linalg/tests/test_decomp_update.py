@@ -826,6 +826,14 @@ class BaseQRinsert(BaseQRdeltas):
         u = np.array([1, 0, 0, 0, 0], self.dtype)
         assert_raises(linalg.LinAlgError, qr_insert, q, r, u, 0, 'col')
 
+    def test_economic_col_into_1x0(self):
+        # the economic decomposition of a 1x0 matrix: Q is 1x0, R is 0x0
+        q = np.zeros((1, 0), self.dtype)
+        r = np.zeros((0, 0), self.dtype)
+        for u in [np.array([5], self.dtype), np.array([[5, -2]], self.dtype)]:
+            q1, r1 = qr_insert(q, r, u, 0, 'col')
+            check_qr(q1, r1, u.reshape(1, -1), self.rtol, self.atol)
+
     def test_economic_col_zero_u(self):
         # a zero column lies in the span of Q
         a, q, r, u = self.generate('tall', 'economic', which='col', p=2)
