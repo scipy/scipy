@@ -179,7 +179,6 @@ endif
 # Include Sources
 _incdirs += include_directories([
   'extern/',
-  'extern/catch',
   'extern/pdqsort/',
 ])
 
@@ -208,6 +207,7 @@ subdir('highs') # defines highslib
 # --------------------- Tests
 
 if get_option('with_tests')
+  _incdirs += include_directories('extern/catch')
   subdir('check')
   _deps += dependency('catch2', required: true)
 endif
