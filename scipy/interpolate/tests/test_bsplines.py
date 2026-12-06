@@ -3912,6 +3912,16 @@ class TestNdBSpline:
         with assert_raises(ValueError, match="Data and knots*"):
             NdBSpline.design_matrix([[1, 2]], t3, [k]*3)
 
+    def test_design_matrix_shape(self):
+        # Regression test for https://github.com/scipy/scipy/issues/27040
+        t2, _c2, k = self.make_2d_case()
+        dm1 = NdBSpline.design_matrix([[3, 3]], t2, k)
+        assert dm1.indices[-1] == 35
+        assert dm1.shape == (1, 36)
+        dm2 = NdBSpline.design_matrix([[3, 2]], t2, k)
+        assert dm2.indices[-1] == 34
+        assert dm2.shape == (1, 36)
+
     @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
     def test_concurrency(self):
         rng = np.random.default_rng(12345)
