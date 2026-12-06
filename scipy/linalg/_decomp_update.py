@@ -49,10 +49,14 @@ def _batched_arrays(args, k, check_finite):
 
     if k is not None:
         k = np.asarray(k)
+        # integers beyond int64, which NumPy keeps as Python ints or as uint64, index no
+        # array
+        if k.dtype.kind == 'O' and all(isinstance(x, int) for x in k.flat):
+            raise ValueError("'k' is out of bounds")
         if k.dtype.kind not in 'biu':
             raise TypeError("'k' must be an integer or an array of integers")
         if k.dtype.kind == 'u' and k.size and k.max() > np.iinfo(np.int64).max:
-            raise OverflowError("'k' is too large")
+            raise ValueError("'k' is out of bounds")
         batch_shapes.append(k.shape)
 
     bshape = np.broadcast_shapes(*batch_shapes) if any(batch_shapes) else ()
