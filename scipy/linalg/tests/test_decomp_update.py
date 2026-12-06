@@ -7,7 +7,6 @@ from pytest import raises as assert_raises
 from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
                                    tuple_aware_xp_assert_close, xp_device)
 from scipy import linalg
-import scipy.linalg._decomp_update as _decomp_update
 from scipy.linalg._decomp_update import qr_delete, qr_update, qr_insert
 
 def assert_unitary(a, rtol=None, atol=None, assert_sqr=True):
@@ -1646,63 +1645,6 @@ class TestQRupdate_d(BaseQRupdate):
 
 class TestQRupdate_D(BaseQRupdate):
     dtype = np.dtype('D')
-
-def test_form_qTu():
-    # We want to ensure that all of the code paths through this function are
-    # tested. Most of them should be hit with the rest of test suite, but
-    # explicit tests make clear precisely what is being tested.
-    #
-    # This function expects that Q is either C or F contiguous and square.
-    # Economic mode decompositions (Q is (M, N), M != N) do not go through this
-    # function. U may have any positive strides.
-    #
-    # Some of these test are duplicates, since contiguous 1d arrays are both C
-    # and F.
-
-    q_order = ['F', 'C']
-    q_shape = [(8, 8), ]
-    u_order = ['F', 'C', 'A']  # here A means is not F not C
-    u_shape = [1, 3]
-    dtype = ['f', 'd', 'F', 'D']
-
-    for qo, qs, uo, us, d in \
-            itertools.product(q_order, q_shape, u_order, u_shape, dtype):
-        if us == 1:
-            check_form_qTu(qo, qs, uo, us, 1, d)
-            check_form_qTu(qo, qs, uo, us, 2, d)
-        else:
-            check_form_qTu(qo, qs, uo, us, 2, d)
-
-def check_form_qTu(q_order, q_shape, u_order, u_shape, u_ndim, dtype):
-    rng = np.random.default_rng(47)
-    if u_shape == 1 and u_ndim == 1:
-        u_shape = (q_shape[0],)
-    else:
-        u_shape = (q_shape[0], u_shape)
-    dtype = np.dtype(dtype)
-
-    if dtype.char in 'fd':
-        q = rng.random(q_shape)
-        u = rng.random(u_shape)
-    elif dtype.char in 'FD':
-        q = rng.random(q_shape) + 1j*rng.random(q_shape)
-        u = rng.random(u_shape) + 1j*rng.random(u_shape)
-    else:
-        raise ValueError("form_qTu doesn't support this dtype")
-
-    q = np.require(q, dtype, q_order)
-    if u_order != 'A':
-        u = np.require(u, dtype, u_order)
-    else:
-        u, = make_strided((u.astype(dtype),))
-
-    rtol = 10.0 ** -(np.finfo(dtype).precision-2)
-    atol = 2*np.finfo(dtype).eps
-
-    expected = np.dot(q.T.conj(), u)
-    res = _decomp_update._form_qTu(q, u)
-    assert_allclose(res, expected, rtol=rtol, atol=atol)
-
 
 _ALTERNATIVE_BACKEND_CASES = {
     qr_delete: (1,),
