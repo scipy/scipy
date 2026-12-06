@@ -1313,7 +1313,8 @@ void form_qTu(const CBLAS_INT m, T *q, const npy_intp *qs, T *u, const npy_intp 
 /**
  * @brief Delete p rows, starting at row k, of an economic decomposition with one column.
  *
- * The remaining rows of the column are renormalized and the norm moves into r.
+ * The remaining rows of the column are renormalized and the norm moves into r. If they are zero,
+ * the column becomes the first unit vector and r zero.
  *
  * @param m  Rows of q.
  * @param q  Column of length m; its first m - p entries receive the result.
@@ -1326,6 +1327,11 @@ void qr_row_delete_one_column(const CBLAS_INT m, T *q, T *r, const CBLAS_INT k, 
 {
     for (CBLAS_INT i = k; i + p < m; i++) { q[i] = q[i + p]; }
     const T norm = blas::nrm2(m - p, q, 1);
+    if (norm == T(0)) {
+        if (m - p > 0) { q[0] = T(1); }
+        *r = T(0);
+        return;
+    }
     for (CBLAS_INT i = 0; i < m - p; i++) { q[i] = q[i] / norm; }
     *r = *r * norm;
 }
