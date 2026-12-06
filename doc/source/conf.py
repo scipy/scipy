@@ -250,6 +250,11 @@ if 'dev' in version:
     html_theme_options["switcher"]["version_match"] = "development"
     html_theme_options["show_version_warning_banner"] = False
 
+# Used by `_templates/layout.html` to point readers of the contributor guide
+# on released docs to the latest version. Check `scipy.__version__` rather
+# than `version`, since the latter is overridden on CircleCI PR previews.
+html_context = {"is_release_build": "dev" not in scipy.__version__}
+
 html_title = f"{project} v{version} Manual"
 html_static_path = ['_static']
 html_last_updated_fmt = '%b %d, %Y'
