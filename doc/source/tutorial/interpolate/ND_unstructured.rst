@@ -197,6 +197,32 @@ produces a C function pointer can be used, for instance Numba, Cython, Pythran
 or a C compiler. A ``ctypes`` callback that wraps a Python function works as
 well, but it is slow, since every call has to take the GIL.
 
+**Pythran**
+
+Use [pythran]_ and expose the kernel as a capsule::
+
+    # custom_kernel.py
+    import numpy as np
+
+    def my_kernel(r):
+        return np.exp(-r ** 2) * r
+
+    # pythran export capsule my_kernel(float64)
+
+Compile with pythran::
+
+    pythran custom_kernel.py
+
+Then wrap the capsule in a ``LowLevelCallable``. Pythran names the capsule
+after the Python signature, so pass the C signature explicitly::
+
+    from custom_kernel import my_kernel  # capsule object
+    from scipy import LowLevelCallable
+    from scipy.interpolate import RBFInterpolator
+
+    llc = LowLevelCallable(my_kernel, signature="double (double)")
+    interp = RBFInterpolator(y, d, kernel=llc, epsilon=1.0, degree=0)
+
 **Numba**
 
 Compile the kernel with ``numba.cfunc`` and wrap its ``ctypes`` attribute::
@@ -237,3 +263,9 @@ Then wrap the function in a ``LowLevelCallable``::
 
     llc = LowLevelCallable(lib.my_kernel)
     interp = RBFInterpolator(y, d, kernel=llc, epsilon=1.0, degree=0)
+
+
+References
+~~~~~~~~~~
+
+.. [pythran] https://pythran.readthedocs.io/en/latest/examples/Third%20Party%20Libraries.html#With-Pythran

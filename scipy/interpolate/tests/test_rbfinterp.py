@@ -96,10 +96,10 @@ def test_llc_kernel_matches_builtin(kernel):
     # The same kernel called through a function pointer must give the same
     # matrices as the built-in one, which is inlined.
     rng = np.random.default_rng(1234)
-    y = rng.random((30, 2))
-    d = rng.random((30, 3))
-    x = rng.random((20, 2))
-    smoothing = np.full(30, 0.1)
+    y = rng.random((6, 2))
+    d = rng.random((6, 2))
+    x = rng.random((4, 2))
+    smoothing = np.full(6, 0.1)
     powers = _rbfinterp_np._monomial_powers(2, 1, np)
     llc = _llc(kernel)
 

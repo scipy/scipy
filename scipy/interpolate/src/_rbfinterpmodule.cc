@@ -36,10 +36,7 @@ constexpr double SQRT3 = 1.7320508075688772935274463415059;
 constexpr double SQRT5 = 2.2360679774997896964091736687313;
 
 
-/*
- * Built-in kernels, as functions of the scaled distance r = epsilon*|x - y|.
- * Keep the order of `BUILTIN_KERNELS` below in sync with `KernelId`.
- */
+// Built-in kernels, as functions of the scaled distance r = epsilon*|x - y|.
 struct Linear {
     static double eval(double r) noexcept { return -r; }
 };
@@ -86,95 +83,132 @@ template <class K>
 double kernel_as_function(double r) noexcept { return K::eval(r); }
 
 
-enum KernelId {
-    LINEAR,
-    THIN_PLATE_SPLINE,
-    CUBIC,
-    QUINTIC,
-    MULTIQUADRIC,
-    INVERSE_MULTIQUADRIC,
-    INVERSE_QUADRATIC,
-    GAUSSIAN,
-    MATERN1_2,
-    MATERN3_2,
-    MATERN5_2,
-    NUM_BUILTIN_KERNELS,
-    USER_KERNEL = NUM_BUILTIN_KERNELS
+// The kernels; `User` is a kernel passed in as a function pointer.
+enum class KernelId {
+    Linear,
+    ThinPlateSpline,
+    Cubic,
+    Quintic,
+    Multiquadric,
+    InverseMultiquadric,
+    InverseQuadratic,
+    Gaussian,
+    Matern1_2,
+    Matern3_2,
+    Matern5_2,
+    User
 };
+
+
+constexpr int NUM_BUILTIN_KERNELS = static_cast<int>(KernelId::User);
 
 
 struct BuiltinKernel {
     const char *name;
-    rbf_kernel_func *func;
+    KernelId id;
 };
 
 
-const BuiltinKernel BUILTIN_KERNELS[NUM_BUILTIN_KERNELS] = {
-    {"linear", &kernel_as_function<Linear>},
-    {"thin_plate_spline", &kernel_as_function<ThinPlateSpline>},
-    {"cubic", &kernel_as_function<Cubic>},
-    {"quintic", &kernel_as_function<Quintic>},
-    {"multiquadric", &kernel_as_function<Multiquadric>},
-    {"inverse_multiquadric", &kernel_as_function<InverseMultiquadric>},
-    {"inverse_quadratic", &kernel_as_function<InverseQuadratic>},
-    {"gaussian", &kernel_as_function<Gaussian>},
-    {"matern1_2", &kernel_as_function<Matern1_2>},
-    {"matern3_2", &kernel_as_function<Matern3_2>},
-    {"matern5_2", &kernel_as_function<Matern5_2>},
+// The names of the built-in kernels; the order of the rows does not matter.
+constexpr BuiltinKernel BUILTIN_KERNELS[] = {
+    {"linear", KernelId::Linear},
+    {"thin_plate_spline", KernelId::ThinPlateSpline},
+    {"cubic", KernelId::Cubic},
+    {"quintic", KernelId::Quintic},
+    {"multiquadric", KernelId::Multiquadric},
+    {"inverse_multiquadric", KernelId::InverseMultiquadric},
+    {"inverse_quadratic", KernelId::InverseQuadratic},
+    {"gaussian", KernelId::Gaussian},
+    {"matern1_2", KernelId::Matern1_2},
+    {"matern3_2", KernelId::Matern3_2},
+    {"matern5_2", KernelId::Matern5_2},
 };
 
 
-// The `kernel` argument after parsing; `func` is only used for USER_KERNEL.
+// True if `BUILTIN_KERNELS` names every built-in kernel exactly once.
+constexpr bool names_each_builtin_once()
+{
+    bool seen[NUM_BUILTIN_KERNELS] = {};
+    int count = 0;
+    for (const BuiltinKernel &row : BUILTIN_KERNELS) {
+        const int i = static_cast<int>(row.id);
+        if (i < 0 || i >= NUM_BUILTIN_KERNELS || seen[i]) { return false; }
+        seen[i] = true;
+        count++;
+    }
+    return count == NUM_BUILTIN_KERNELS;
+}
+static_assert(names_each_builtin_once(),
+              "BUILTIN_KERNELS must name every built-in kernel exactly once.");
+
+
+// The `kernel` argument after parsing; `func` is set only for `KernelId::User`.
 struct Kernel {
-    int id;
+    KernelId id;
     rbf_kernel_func *func;
 };
 
 
+// A built-in kernel as a callable object; the compiler inlines `K::eval`.
 template <class K>
 struct Inlined {
     double operator()(double r) const noexcept { return K::eval(r); }
+    rbf_kernel_func *pointer() const noexcept { return &kernel_as_function<K>; }
 };
 
 
+// A user kernel as a callable object; every call goes through the pointer.
 struct ThroughPointer {
     rbf_kernel_func *func;
     double operator()(double r) const { return func(r); }
+    rbf_kernel_func *pointer() const noexcept { return func; }
 };
 
 
-// Call `f` with a callable object for the kernel `k`.
+/*
+ * Call `f` once, with the callable object for the kernel `k`.
+ *
+ * The switch runs once per call of a module function, not once per matrix entry:
+ * every case calls its own instantiation of `f`, so the loops inside `f` see a
+ * built-in kernel as a type and inline it. Only `KernelId::User` loops call
+ * through a function pointer. There is no `default`, so that -Wswitch reports a
+ * `KernelId` without a case.
+ */
 template <class F>
 void with_kernel(const Kernel &k, F &&f)
 {
     switch (k.id) {
-        case LINEAR:               f(Inlined<Linear>{});              break;
-        case THIN_PLATE_SPLINE:    f(Inlined<ThinPlateSpline>{});     break;
-        case CUBIC:                f(Inlined<Cubic>{});               break;
-        case QUINTIC:              f(Inlined<Quintic>{});             break;
-        case MULTIQUADRIC:         f(Inlined<Multiquadric>{});        break;
-        case INVERSE_MULTIQUADRIC: f(Inlined<InverseMultiquadric>{}); break;
-        case INVERSE_QUADRATIC:    f(Inlined<InverseQuadratic>{});    break;
-        case GAUSSIAN:             f(Inlined<Gaussian>{});            break;
-        case MATERN1_2:            f(Inlined<Matern1_2>{});           break;
-        case MATERN3_2:            f(Inlined<Matern3_2>{});           break;
-        case MATERN5_2:            f(Inlined<Matern5_2>{});           break;
-        default:                   f(ThroughPointer{k.func});         break;
+        case KernelId::Linear:              f(Inlined<Linear>{});              break;
+        case KernelId::ThinPlateSpline:     f(Inlined<ThinPlateSpline>{});     break;
+        case KernelId::Cubic:               f(Inlined<Cubic>{});               break;
+        case KernelId::Quintic:             f(Inlined<Quintic>{});             break;
+        case KernelId::Multiquadric:        f(Inlined<Multiquadric>{});        break;
+        case KernelId::InverseMultiquadric: f(Inlined<InverseMultiquadric>{}); break;
+        case KernelId::InverseQuadratic:    f(Inlined<InverseQuadratic>{});    break;
+        case KernelId::Gaussian:            f(Inlined<Gaussian>{});            break;
+        case KernelId::Matern1_2:           f(Inlined<Matern1_2>{});           break;
+        case KernelId::Matern3_2:           f(Inlined<Matern3_2>{});           break;
+        case KernelId::Matern5_2:           f(Inlined<Matern5_2>{});           break;
+        case KernelId::User:                f(ThroughPointer{k.func});         break;
     }
 }
 
 
-// "O&" converter for the `kernel` argument.
+/*
+ * "O&" converter for the `kernel` argument: the name of a built-in kernel (str)
+ * or a capsule. Names are looked up only here; past argument parsing, a kernel
+ * is a `Kernel`.
+ */
 int kernel_converter(PyObject *obj, void *out)
 {
     Kernel *k = static_cast<Kernel *>(out);
     if (PyUnicode_Check(obj)) {
         const char *name = PyUnicode_AsUTF8(obj);
         if (name == NULL) { return 0; }
-        for (int i = 0; i < NUM_BUILTIN_KERNELS; i++) {
-            if (std::strcmp(name, BUILTIN_KERNELS[i].name) == 0) {
-                k->id = i;
-                k->func = BUILTIN_KERNELS[i].func;
+        for (const BuiltinKernel &row : BUILTIN_KERNELS) {
+            if (std::strcmp(name, row.name) == 0) {
+                k->id = row.id;
+                k->func = nullptr;
                 return 1;
             }
         }
@@ -185,7 +219,7 @@ int kernel_converter(PyObject *obj, void *out)
         // Sets ValueError if the capsule has another signature.
         void *ptr = PyCapsule_GetPointer(obj, KERNEL_SIGNATURE);
         if (ptr == NULL) { return 0; }
-        k->id = USER_KERNEL;
+        k->id = KernelId::User;
         k->func = reinterpret_cast<rbf_kernel_func *>(ptr);
         return 1;
     }
@@ -237,7 +271,8 @@ inline double *f64_data_mut(const OwnedArray &a)
 }
 
 
-inline npy_intp dim(const OwnedArray &a, int i) { return PyArray_DIM(a.get(), i); }
+// `a.shape[axis]`.
+inline npy_intp shape_at(const OwnedArray &a, int axis) { return PyArray_DIM(a.get(), axis); }
 
 
 // Releases the GIL for its lifetime; restores it during unwinding as well.
@@ -269,7 +304,7 @@ inline double monomial(const double *x, const int64_t *pw, npy_intp n) noexcept
 {
     double v = 1.0;
     for (npy_intp k = 0; k < n; k++) {
-        v *= std::pow(x[k], static_cast<double>(pw[k]));
+        v *= std::pow(x[k], pw[k]);
     }
     return v;
 }
@@ -277,7 +312,8 @@ inline double monomial(const double *x, const int64_t *pw, npy_intp n) noexcept
 
 /*
  * out[i*rs + j*cs] = kern(|x_i - x_j|) for the `p` rows of the C-contiguous (p, n)
- * array `x`. The strides pick C (rs=p, cs=1) or Fortran (rs=1, cs=ld) order.
+ * array `x`; `kern` is a callable object from `with_kernel`. The strides pick C
+ * (rs=p, cs=1) or Fortran (rs=1, cs=ld) order.
  */
 template <class K>
 void kernel_matrix(K kern, const double *x, npy_intp p, npy_intp n,
@@ -351,13 +387,13 @@ Returns
 PyObject *py_kernel_matrix(PyObject *Py_UNUSED(self), PyObject *args)
 {
     PyObject *x_obj;
-    Kernel kernel = {LINEAR, NULL};
+    Kernel kernel = {KernelId::Linear, nullptr};
     if (!PyArg_ParseTuple(args, "OO&", &x_obj, kernel_converter, &kernel)) {
         return NULL;
     }
     OwnedArray x = as_c_array(x_obj, NPY_DOUBLE, 2, "x");
     if (!x) { return NULL; }
-    const npy_intp p = dim(x, 0), n = dim(x, 1);
+    const npy_intp p = shape_at(x, 0), n = shape_at(x, 1);
 
     npy_intp dims[2] = {p, p};
     OwnedArray out(reinterpret_cast<PyArrayObject *>(PyArray_EMPTY(2, dims, NPY_DOUBLE, 0)));
@@ -400,8 +436,8 @@ PyObject *py_polynomial_matrix(PyObject *Py_UNUSED(self), PyObject *args)
     if (!x) { return NULL; }
     OwnedArray powers = as_c_array(powers_obj, NPY_INT64, 2, "powers");
     if (!powers) { return NULL; }
-    const npy_intp q = dim(x, 0), n = dim(x, 1), r = dim(powers, 0);
-    if (r > 0 && dim(powers, 1) != n) {
+    const npy_intp q = shape_at(x, 0), n = shape_at(x, 1), r = shape_at(powers, 0);
+    if (r > 0 && shape_at(powers, 1) != n) {
         PyErr_SetString(PyExc_ValueError, "`x` and `powers` must have the same number of columns.");
         return NULL;
     }
@@ -460,7 +496,7 @@ scale : (N,) float ndarray
 PyObject *py_build_system(PyObject *Py_UNUSED(self), PyObject *args)
 {
     PyObject *y_obj, *d_obj, *smoothing_obj, *powers_obj;
-    Kernel kernel = {LINEAR, NULL};
+    Kernel kernel = {KernelId::Linear, nullptr};
     double epsilon;
     if (!PyArg_ParseTuple(args, "OOOO&dO", &y_obj, &d_obj, &smoothing_obj,
                           kernel_converter, &kernel, &epsilon, &powers_obj)) {
@@ -475,13 +511,14 @@ PyObject *py_build_system(PyObject *Py_UNUSED(self), PyObject *args)
     OwnedArray powers = as_c_array(powers_obj, NPY_INT64, 2, "powers");
     if (!powers) { return NULL; }
 
-    const npy_intp p = dim(y, 0), n = dim(y, 1), s = dim(d, 1), r = dim(powers, 0);
-    if (dim(d, 0) != p || dim(smoothing, 0) != p) {
+    const npy_intp p = shape_at(y, 0), n = shape_at(y, 1);
+    const npy_intp s = shape_at(d, 1), r = shape_at(powers, 0);
+    if (shape_at(d, 0) != p || shape_at(smoothing, 0) != p) {
         PyErr_SetString(PyExc_ValueError,
                         "`y`, `d` and `smoothing` must have the same number of rows.");
         return NULL;
     }
-    if (r > 0 && dim(powers, 1) != n) {
+    if (r > 0 && shape_at(powers, 1) != n) {
         PyErr_SetString(PyExc_ValueError, "`y` and `powers` must have the same number of columns.");
         return NULL;
     }
@@ -489,10 +526,13 @@ PyObject *py_build_system(PyObject *Py_UNUSED(self), PyObject *args)
     const npy_intp m = p + r;
     npy_intp lhs_dims[2] = {m, m}, rhs_dims[2] = {m, s}, vec_dims[1] = {n};
     OwnedArray lhs(reinterpret_cast<PyArrayObject *>(PyArray_EMPTY(2, lhs_dims, NPY_DOUBLE, 1)));
+    if (!lhs) { return NULL; }
     OwnedArray rhs(reinterpret_cast<PyArrayObject *>(PyArray_EMPTY(2, rhs_dims, NPY_DOUBLE, 1)));
+    if (!rhs) { return NULL; }
     OwnedArray shift(reinterpret_cast<PyArrayObject *>(PyArray_EMPTY(1, vec_dims, NPY_DOUBLE, 0)));
+    if (!shift) { return NULL; }
     OwnedArray scale(reinterpret_cast<PyArrayObject *>(PyArray_EMPTY(1, vec_dims, NPY_DOUBLE, 0)));
-    if (!lhs || !rhs || !shift || !scale) { return NULL; }
+    if (!scale) { return NULL; }
 
     const double *yd = f64_data(y), *dd = f64_data(d), *sm = f64_data(smoothing);
     const int64_t *pd = static_cast<const int64_t *>(PyArray_DATA(powers.get()));
@@ -577,7 +617,7 @@ Returns
 PyObject *py_build_evaluation_coefficients(PyObject *Py_UNUSED(self), PyObject *args)
 {
     PyObject *x_obj, *y_obj, *powers_obj, *shift_obj, *scale_obj;
-    Kernel kernel = {LINEAR, NULL};
+    Kernel kernel = {KernelId::Linear, nullptr};
     double epsilon;
     if (!PyArg_ParseTuple(args, "OOO&dOOO", &x_obj, &y_obj, kernel_converter, &kernel,
                           &epsilon, &powers_obj, &shift_obj, &scale_obj)) {
@@ -594,9 +634,10 @@ PyObject *py_build_evaluation_coefficients(PyObject *Py_UNUSED(self), PyObject *
     OwnedArray scale = as_c_array(scale_obj, NPY_DOUBLE, 1, "scale");
     if (!scale) { return NULL; }
 
-    const npy_intp q = dim(x, 0), n = dim(x, 1), p = dim(y, 0), r = dim(powers, 0);
-    if (dim(y, 1) != n || dim(shift, 0) != n || dim(scale, 0) != n
-            || (r > 0 && dim(powers, 1) != n)) {
+    const npy_intp q = shape_at(x, 0), n = shape_at(x, 1);
+    const npy_intp p = shape_at(y, 0), r = shape_at(powers, 0);
+    if (shape_at(y, 1) != n || shape_at(shift, 0) != n || shape_at(scale, 0) != n
+            || (r > 0 && shape_at(powers, 1) != n)) {
         PyErr_SetString(PyExc_ValueError,
                         "`x`, `y`, `powers`, `shift` and `scale` must have the same "
                         "number of columns.");
@@ -650,9 +691,11 @@ the code path for user-supplied kernels with compiled code.
 
 PyObject *py_kernel_capsule(PyObject *Py_UNUSED(self), PyObject *args)
 {
-    Kernel kernel = {LINEAR, NULL};
+    Kernel kernel = {KernelId::Linear, nullptr};
     if (!PyArg_ParseTuple(args, "O&", kernel_converter, &kernel)) { return NULL; }
-    return PyCapsule_New(reinterpret_cast<void *>(kernel.func), KERNEL_SIGNATURE, NULL);
+    rbf_kernel_func *func = nullptr;
+    with_kernel(kernel, [&](auto kern) { func = kern.pointer(); });
+    return PyCapsule_New(reinterpret_cast<void *>(func), KERNEL_SIGNATURE, NULL);
 }
 
 
