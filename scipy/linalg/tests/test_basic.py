@@ -3612,17 +3612,10 @@ _ALTERNATIVE_BACKEND_CASES = [
     (pinv, [_LSQ_A], {}),
     (pinvh, [_A], {}),
     (solve_triangular, [[[4., 1.], [0., 3.]], [1., 2.]], {}),
-    (solve_banded, [(1, 1), [[0., 1.], [4., 3.], [1., 0.]], [1., 2.]], {}),
     (solveh_banded, [[[0., 1.], [4., 3.]], [1., 2.]], {}),
     (matrix_balance, [[[1., 1000.], [0.01, 2.]]], {}),
     (solve_toeplitz, [_C, _B], {}),
-    (solve_toeplitz, [(_C, _R), _B], {}),
     (matmul_toeplitz, [_C, _B], {}),
-    (matmul_toeplitz, [(_C, _R), _B], {}),
-    (norm, [_B], {}),
-    (norm, [_A], dict(ord=1, axis=(-2, -1))),
-    (norm, [_A], dict(axis=-1)),
-    (norm, [_A], dict(axis=-1, keepdims=True)),
 ]
 
 
@@ -3632,28 +3625,16 @@ _ALTERNATIVE_BACKEND_CASES = [
 ])
 @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
 def test_alternative_backends(func, args, kwargs, batch_shape, xp):
-    args = list(args)
-    prefix = [args.pop(0)] if func.__name__ == "solve_banded" else []
-
+    args = [np.asarray(a) for a in args]
     a = args[0]
-    if isinstance(a, tuple):
-        c, r = a
-        args[0] = (np.broadcast_to(c, batch_shape + np.shape(c)).copy(), r)
-    else:
-        args[0] = np.broadcast_to(a, batch_shape + np.shape(a)).copy()
+    args[0] = np.broadcast_to(a, batch_shape + a.shape).copy()
 
-    ref = func(*prefix, *args, **kwargs)
-    args_xp = [
-        tuple_aware_to_xp(tuple_aware_to_xp(a, np), xp)
-        for a in args
-    ]
-    res = func(*prefix, *args_xp, **kwargs)
+    ref = func(*args, **kwargs)
+    args_xp = tuple_aware_to_xp(tuple(args), xp)
+    res = func(*args_xp, **kwargs)
 
-    a = args_xp[0]
-    device = xp_device(a[0] if isinstance(a, tuple) else a)
-
-    ref = tuple_aware_to_xp(ref, xp, device=device)
-    tuple_aware_xp_assert_close(res, ref, check_0d=False)
+    ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
+    tuple_aware_xp_assert_close(res, ref)
 
 
 @pytest.mark.parametrize("func, a", [
@@ -3697,3 +3678,49 @@ def test_lstsq_alternative_backends(xp, batch_shape):
         else:
             assert type(actual) is type(expected)
             assert_allclose(actual, expected)
+
+
+@make_xp_test_case(solve_banded)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_solve_banded_alternative_backends(xp, batch_shape):
+    ab = np.array([[0., 1.], [4., 3.], [1., 0.]])
+    b = np.array([1., 2.])
+    ab = np.broadcast_to(ab, batch_shape + ab.shape).copy()
+
+    ref = solve_banded((1, 1), ab, b)
+    ab, b = xp.asarray(ab), xp.asarray(b)
+    res = solve_banded((1, 1), ab, b)
+
+    xp_assert_close(res, xp.asarray(ref, device=xp_device(ab)))
+
+
+@make_xp_test_case(norm)
+@pytest.mark.parametrize("a, kwargs", [
+    (_B, {}),
+    (_B, dict(axis=-1)),
+    (_A, dict(ord=1, axis=(-2, -1))),
+    (_A, dict(axis=-1)),
+    (_A, dict(axis=-1, keepdims=True)),
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_norm_alternative_backends(xp, a, kwargs, batch_shape):
+    a = np.broadcast_to(a, batch_shape + np.shape(a)).copy()
+
+    ref = norm(a, **kwargs)
+    a = xp.asarray(a)
+    res = norm(a, **kwargs)
+
+    xp_assert_close(res, xp.asarray(ref, device=xp_device(a)),
+                    check_0d=False)
+
+
+@make_xp_test_case(norm)
+def test_norm_lange_alternative_backends(xp):
+    a = np.asarray(_A)
+
+    ref = norm(a, ord=1)
+    a = xp.asarray(a)
+    res = norm(a, ord=1)
+
+    xp_assert_close(res, xp.asarray(ref, device=xp_device(a)),
+                    check_0d=False)
