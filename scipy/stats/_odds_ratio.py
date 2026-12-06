@@ -16,7 +16,9 @@ def _sample_odds_ratio(table):
     """
     # table must be a 2x2 numpy array.
     if table[1, 0] > 0 and table[0, 1] > 0:
-        oddsratio = table[0, 0] * table[1, 1] / (table[1, 0] * table[0, 1])
+        # Use Python integers so the cross-products cannot overflow.
+        a, b, c, d = table.ravel().tolist()
+        oddsratio = np.float64((a * d) / (b * c))
     elif table[0, 0] == 0 or table[1, 1] == 0:
         oddsratio = np.nan
     else:
