@@ -1634,6 +1634,17 @@ class BaseQRupdate(BaseQRdeltas):
         a1 = np.dot(q, r) + np.outer(u, v.conj())
         check_qr(q1, r1, a1, self.rtol, self.atol, False)
 
+    def test_u_and_v_without_columns(self):
+        # a rank-0 update leaves Q and R unchanged
+        for type, mode in [('sqr', 'full'), ('tall', 'full'), ('fat', 'full'),
+                           ('tall', 'economic'), ('1xN', 'full')]:
+            a, q, r, u, v = self.generate(type, mode)
+            u = np.zeros((q.shape[0], 0), self.dtype)
+            v = np.zeros((r.shape[1], 0), self.dtype)
+            q1, r1 = qr_update(q, r, u, v)
+            assert_equal(q1, q)
+            assert_equal(r1, r)
+
 class TestQRupdate_f(BaseQRupdate):
     dtype = np.dtype('f')
 

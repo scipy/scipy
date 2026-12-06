@@ -1518,7 +1518,7 @@ _qr_insert(PyArrayObject *ap_u, const bool u_vector, PyArrayObject *ap_Q, PyArra
  * @brief Slice loop of `qr_update`.
  *
  * Q is m-by-o and R is o-by-n; the decomposition is economic if m != o. u is m (rank 1) or
- * m-by-p, v is n or n-by-p.
+ * m-by-p, v is n or n-by-p, with p >= 1.
  *
  * @param ap_u, ap_v  The update vectors.
  * @param rank_1      u and v are vectors (a 2-D u with one column counts as a vector).
