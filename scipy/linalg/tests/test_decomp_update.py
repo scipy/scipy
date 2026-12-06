@@ -231,6 +231,18 @@ class BaseQRdelete(BaseQRdeltas):
         # (12, 7) - (7,7) = (5, 7) --> becomes fat
         self.base_economic_p_row_xxx(7)
 
+    def test_economic_row_in_span_of_q(self):
+        # row k of Q is a unit vector, as column 0 of A is a multiple of e_k
+        a, q, r = self.generate('tall', 'economic')
+        k = 4
+        a[:, 0] = 0
+        a[k, 0] = 3
+        q, r = linalg.qr(a, mode='economic')
+        for start, p in [(k, 1), (k, 2), (k - 1, 2)]:
+            q1, r1 = qr_delete(q, r, start, p, 'row', False)
+            a1 = np.delete(a, slice(start, start + p), 0)
+            check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
     def test_economic_1_col(self):
         a, q, r = self.generate('tall', 'economic')
         for col in range(r.shape[1]):
