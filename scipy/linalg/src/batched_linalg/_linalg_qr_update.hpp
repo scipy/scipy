@@ -1399,17 +1399,11 @@ inline T* qr_slice(const QRArray &a, const QRBatch &b, const npy_intp idx)
 }
 
 
-/// Copy slice @p idx of a rows-by-cols matrix operand to @p dst, F-ordered with leading dimension
-/// @p ld, or C-ordered with row stride @p ld if @p c_order.
+/// Copy slice @p idx of a rows-by-cols matrix operand to @p dst, F-ordered with leading dimension @p ld.
 template<typename T>
-inline void qr_copy_matrix(T *dst, const npy_intp ld, const QRArray &a, const QRBatch &b, const npy_intp idx, const npy_intp rows, const npy_intp cols, const bool c_order = false)
+inline void qr_copy_matrix(T *dst, const npy_intp ld, const QRArray &a, const QRBatch &b, const npy_intp idx, const npy_intp rows, const npy_intp cols)
 {
-    const npy_intp s0 = a.strides[b.nbatch], s1 = a.strides[b.nbatch + 1];
-    if (c_order) {
-        copy_strided_to_f(dst, qr_slice<T>(a, b, idx), cols, rows, s1, s0, ld);
-    } else {
-        copy_strided_to_f(dst, qr_slice<T>(a, b, idx), rows, cols, s0, s1, ld);
-    }
+    copy_strided_to_f(dst, qr_slice<T>(a, b, idx), rows, cols, a.strides[b.nbatch], a.strides[b.nbatch + 1], ld);
 }
 
 
@@ -1441,14 +1435,10 @@ inline CBLAS_INT qr_k(const int64_t *k, const npy_intp idx, const CBLAS_INT lim)
  * @brief Slice loop of `qr_delete`.
  *
  * Q is m-by-o and R is o-by-n; the decomposition is economic if m != o. Every k is within
- * range. Each output is either a new array, into which the input is copied, or the input
- * itself.
+ * range.
  *
- * @param Qin, Rin    Inputs.
- * @param Qout, Rout  Outputs of the input shapes, with C- or F-contiguous slices; one with a
- *                    single row or column is F-contiguous.
- * @param copy_q      Copy Q into Qout (false: Qout is Q).
- * @param copy_r      Copy R into Rout (false: Rout is R).
+ * @param Qout, Rout  Q and R, with C- or F-contiguous slices; one with a single row or column is
+ *                    F-contiguous. Overwritten with the downdated factors.
  * @param k           First row or column to delete, one per slice; may be negative.
  * @param p           Number of rows or columns.
  * @param cols        Delete columns (else rows).
@@ -1459,7 +1449,7 @@ inline CBLAS_INT qr_k(const int64_t *k, const npy_intp idx, const CBLAS_INT lim)
  */
 template<typename T>
 BatchStatus
-_qr_delete(const QRArray &Qin, const QRArray &Rin, const QRArray &Qout, const QRArray &Rout, const bool copy_q, const bool copy_r, const int64_t *k, const CBLAS_INT p, const bool cols, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const QRBatch &batch, npy_intp *failed)
+_qr_delete(const QRArray &Qout, const QRArray &Rout, const int64_t *k, const CBLAS_INT p, const bool cols, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const QRBatch &batch, npy_intp *failed)
 {
     using namespace qr_update_detail;
     const bool economic = (m != o);
@@ -1472,8 +1462,6 @@ _qr_delete(const QRArray &Qin, const QRArray &Rin, const QRArray &Qout, const QR
     for (npy_intp idx = 0; idx < batch.size; idx++) {
         T *q = qr_slice<T>(Qout, batch, idx);
         T *r = qr_slice<T>(Rout, batch, idx);
-        if (copy_q) { qr_copy_matrix(q, Qout.c_order ? o : m, Qin, batch, idx, m, o, Qout.c_order); }
-        if (copy_r) { qr_copy_matrix(r, Rout.c_order ? n : o, Rin, batch, idx, o, n, Rout.c_order); }
         const CBLAS_INT kk = qr_k(k, idx, cols ? n : m);
 
         if (cols) {
@@ -1501,17 +1489,19 @@ _qr_delete(const QRArray &Qin, const QRArray &Rin, const QRArray &Qout, const QR
  * Q is m-by-o and R is o-by-n; the decomposition is economic if m != o. u is p new rows
  * (n, or p-by-n) or p new columns (m, or m-by-p). Every k is within range. The outputs have
  * the shapes of the result before the Python layer trims it, and F-contiguous slices except the
- * two of the input shape, which may be C-contiguous:
- *   - rows, economic: Q (m+p)-by-(n+p) zero-filled, R n-by-n (C or F);
- *   - rows, full:     Q (m+p)-by-(m+p) zero-filled, R (m+p)-by-n;
- *   - columns, economic: Q m-by-(n+p_eco) zero-filled, R (n+p_eco)-by-(n+p) zero-filled;
- *   - columns, full:     Q m-by-m (C or F), R m-by-(n+p) zero-filled.
+ * two of the input shape, which may be C-contiguous. They hold the old factors:
+ *   - rows, economic: Q (m+p)-by-(n+p), zero but for Q in its top left corner; R n-by-n (C or F);
+ *   - rows, full:     Q (m+p)-by-(m+p), zero but for Q in its top left corner; R (m+p)-by-n with
+ *                     R in its top m rows;
+ *   - columns, economic: Q m-by-(n+p_eco) with Q in its first n columns, zero after; R
+ *                        (n+p_eco)-by-(n+p), zero but for the columns of R in its top n rows
+ *                        before and after the p columns starting at k;
+ *   - columns, full:     Q m-by-m (C or F); R m-by-(n+p), the columns of R before and after the p
+ *                        zero columns starting at k.
  *
- * @param Qin, Rin, uin  Inputs.
+ * @param uin            The new rows or columns.
  * @param u_vector       u has one core dimension.
- * @param Qout, Rout     Outputs.
- * @param copy_q         Copy Q into Qout (false: Qout is Q; only for full column inserts).
- * @param copy_r         Copy R into Rout (false: Rout is R; only for economic row inserts).
+ * @param Qout, Rout     Outputs; overwritten with the updated factors.
  * @param k              Index of the first new row or column, one per slice; may be negative.
  * @param cols           Insert columns (else rows).
  * @param m, o, n, p     Dimensions.
@@ -1525,7 +1515,7 @@ _qr_delete(const QRArray &Qin, const QRArray &Rin, const QRArray &Qout, const QR
  */
 template<typename T>
 BatchStatus
-_qr_insert(const QRArray &Qin, const QRArray &Rin, const QRArray &uin, const bool u_vector, const QRArray &Qout, const QRArray &Rout, const bool copy_q, const bool copy_r, const int64_t *k, const bool cols, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const CBLAS_INT p, const double rcond, const QRBatch &batch, npy_intp *failed, double *rc_found)
+_qr_insert(const QRArray &uin, const bool u_vector, const QRArray &Qout, const QRArray &Rout, const int64_t *k, const bool cols, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const CBLAS_INT p, const double rcond, const QRBatch &batch, npy_intp *failed, double *rc_found)
 {
     using namespace qr_update_detail;
     const bool economic = (m != o);
@@ -1546,19 +1536,16 @@ _qr_insert(const QRArray &Qin, const QRArray &Rin, const QRArray &uin, const boo
         for (npy_intp idx = 0; idx < batch.size; idx++) {
             T *q = qr_slice<T>(Qout, batch, idx);
             T *r = qr_slice<T>(Rout, batch, idx);
-            // the old Q in the top left corner, an identity block for the new rows
-            qr_copy_matrix(q, mp, Qin, batch, idx, m, o);
+            // an identity block for the new rows, next to the old Q in the top left corner
             for (CBLAS_INT j = 0; j < p; j++) { q[(m + j) + (std::uint64_t)(qcols - p + j) * mp] = T(1); }
             const CBLAS_INT kk = qr_k(k, idx, m);
             if (economic) {
-                if (copy_r) { qr_copy_matrix(r, n, Rin, batch, idx, n, n, Rout.c_order); }
                 if (u_vector) { qr_copy_vector(u, 1, uin, batch, idx, n); }
                 else          { qr_copy_matrix(u, p, uin, batch, idx, p, n); }
                 if (p == 1) { thin_qr_row_insert(mp, n, q, qs, r, rs, u, us, kk); }
                 else        { thin_qr_block_row_insert(mp, n, q, qs, r, rs, u, us, kk, p); }
             } else {
-                // R on top of the new rows
-                qr_copy_matrix(r, mp, Rin, batch, idx, m, n);
+                // the new rows below the old R
                 if (u_vector) { qr_copy_vector(r + m, mp, uin, batch, idx, n); }
                 else          { qr_copy_matrix(r + m, mp, uin, batch, idx, p, n); }
                 if (p == 1) { qr_row_insert(mp, n, q, qs, r, rs, kk); }
@@ -1580,12 +1567,6 @@ _qr_insert(const QRArray &Qin, const QRArray &Rin, const QRArray &uin, const boo
         T *q = qr_slice<T>(Qout, batch, idx);
         T *r = qr_slice<T>(Rout, batch, idx);
         const CBLAS_INT kk = qr_k(k, idx, n);
-        if (copy_q) { qr_copy_matrix(q, m, Qin, batch, idx, m, o, Qout.c_order); }
-        // the old columns of R around the gap for the new ones
-        const T *rin = qr_slice<T>(Rin, batch, idx);
-        const npy_intp r0 = Rin.strides[batch.nbatch], r1 = Rin.strides[batch.nbatch + 1];
-        copy_strided_to_f(r, rin, o, kk, r0, r1, rrows);
-        copy_strided_to_f(r + (std::uint64_t)(kk + p) * rrows, reinterpret_cast<const T *>(reinterpret_cast<const char *>(rin) + kk * r1), o, n - kk, r0, r1, rrows);
         if (u_vector) { qr_copy_vector(u, 1, uin, batch, idx, m); }
         else          { qr_copy_matrix(u, m, uin, batch, idx, m, p); }
 
@@ -1617,14 +1598,12 @@ _qr_insert(const QRArray &Qin, const QRArray &Rin, const QRArray &uin, const boo
  * @brief Slice loop of `qr_update`.
  *
  * Q is m-by-o and R is o-by-n; the decomposition is economic if m != o. u is m (rank 1) or
- * m-by-p, v is n or n-by-p. The outputs have the input shapes, with C- or F-contiguous slices;
- * one with a single row or column is F-contiguous.
+ * m-by-p, v is n or n-by-p.
  *
- * @param Qin, Rin, uin, vin  Inputs.
+ * @param uin, vin            The update vectors.
  * @param rank_1              u and v are vectors (a 2-D u with one column counts as a vector).
- * @param Qout, Rout          Outputs.
- * @param copy_q              Copy Q into Qout (false: Qout is Q).
- * @param copy_r              Copy R into Rout (false: Rout is R).
+ * @param Qout, Rout          Q and R, with C- or F-contiguous slices; one with a single row or
+ *                            column is F-contiguous. Overwritten with the updated factors.
  * @param m, o, n, p          Dimensions.
  * @param batch               Batch geometry.
  * @return ok, or the failure of the call.
@@ -1632,7 +1611,7 @@ _qr_insert(const QRArray &Qin, const QRArray &Rin, const QRArray &uin, const boo
  */
 template<typename T>
 BatchStatus
-_qr_update(const QRArray &Qin, const QRArray &Rin, const QRArray &uin, const QRArray &vin, const bool rank_1, const QRArray &Qout, const QRArray &Rout, const bool copy_q, const bool copy_r, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const CBLAS_INT p, const QRBatch &batch)
+_qr_update(const QRArray &uin, const QRArray &vin, const bool rank_1, const QRArray &Qout, const QRArray &Rout, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const CBLAS_INT p, const QRBatch &batch)
 {
     using namespace qr_update_detail;
     const bool economic = (m != o);
@@ -1651,8 +1630,6 @@ _qr_update(const QRArray &Qin, const QRArray &Rin, const QRArray &uin, const QRA
     for (npy_intp idx = 0; idx < batch.size; idx++) {
         T *q = qr_slice<T>(Qout, batch, idx);
         T *r = qr_slice<T>(Rout, batch, idx);
-        if (copy_q) { qr_copy_matrix(q, Qout.c_order ? o : m, Qin, batch, idx, m, o, Qout.c_order); }
-        if (copy_r) { qr_copy_matrix(r, Rout.c_order ? n : o, Rin, batch, idx, o, n, Rout.c_order); }
         if (rank_1) {
             qr_copy_vector(u, 1, uin, batch, idx, m);
             qr_copy_vector(v, 1, vin, batch, idx, n);
