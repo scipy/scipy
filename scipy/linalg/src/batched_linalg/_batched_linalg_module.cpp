@@ -16,6 +16,7 @@
 #include "numpy/npy_math.h"
 
 #include "scipy_blas_defines.h"
+#include "blas_calls.hpp"
 #include "lapack_calls.hpp"
 #include "wrapper_types.hpp"
 #include "_linalg_bandwidth.h"
@@ -27,6 +28,7 @@
 #include "_linalg_lstsq.hpp"
 #include "_linalg_lu_det.hpp"
 #include "_linalg_qr.hpp"
+#include "_linalg_qr_update.hpp"
 #include "_linalg_solve.hpp"
 #include "_linalg_svd.hpp"
 
@@ -1100,6 +1102,436 @@ _linalg_bandwidth(PyObject* Py_UNUSED(dummy), PyObject* args) {
 }
 
 
+/*
+ * QR updates: qr_delete, qr_insert, qr_update
+ *
+ * The Python layer (scipy/linalg/_decomp_update.py) validates the arguments, broadcasts the
+ * batch dimensions and prepares every operand in the memory layout its kernel works on. The
+ * checks here repeat what memory safety depends on and raise "internal error" otherwise.
+ */
+
+
+/**
+ * @brief Whether a slice is F- or C-contiguous by NumPy's rules: dimensions of length 1 are
+ *        skipped and a slice with a dimension of length 0 is both.
+ *
+ * @param rows      Rows of the slice; the length for a vector.
+ * @param cols      Columns of the slice; 1 for a vector.
+ * @param s0        Byte stride between rows.
+ * @param s1        Byte stride between columns.
+ * @param itemsize  Size of an element in bytes.
+ * @param fortran   Test F-contiguity (else C-contiguity).
+ * @return Whether the slice is contiguous in that order.
+ */
+static bool
+qr_update_slice_contiguous(const npy_intp rows, const npy_intp cols, const npy_intp s0, const npy_intp s1, const npy_intp itemsize, const bool fortran)
+{
+    if (rows == 0 || cols == 0) { return true; }
+    const npy_intp dims[2] = {fortran ? rows : cols, fortran ? cols : rows};
+    const npy_intp strides[2] = {fortran ? s0 : s1, fortran ? s1 : s0};
+    npy_intp expected = itemsize;
+    for (int i = 0; i < 2; i++) {
+        if (dims[i] != 1) {
+            if (strides[i] != expected) { return false; }
+            expected *= dims[i];
+        }
+    }
+    return true;
+}
+
+
+/// Raise the ValueError for a violated precondition of a QR update entry point; returns false.
+static bool
+qr_update_internal_error(const char *func, const char *what)
+{
+    PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: internal error, %s.", func, what);
+    return false;
+}
+
+
+/**
+ * @brief Check an operand of the QR update entry points and describe its slices.
+ *
+ * @param ap         The array.
+ * @param func       Public function name for messages.
+ * @param what       Message used when a check fails.
+ * @param typenum    Required NumPy type number.
+ * @param nbatch     Number of batch dimensions.
+ * @param bshape     Required batch shape.
+ * @param core_ndim  Number of core dimensions, 1 or 2.
+ * @param written    The kernel writes into the array, so it has to be writeable.
+ * @param op         Receives the description.
+ * @return true on success; false with a ValueError set.
+ */
+static bool
+qr_update_operand(PyArrayObject *ap, const char *func, const char *what, const int typenum, const int nbatch, const npy_intp *bshape, const int core_ndim, const bool written, QRUpdateOperand *op)
+{
+    if (PyArray_TYPE(ap) != typenum || !PyArray_ISBEHAVED_RO(ap) || (written && !PyArray_ISWRITEABLE(ap))
+        || PyArray_NDIM(ap) != nbatch + core_ndim) {
+        return qr_update_internal_error(func, what);
+    }
+    const npy_intp *shape = PyArray_SHAPE(ap);
+    const npy_intp *strides = PyArray_STRIDES(ap);
+    for (int i = 0; i < nbatch; i++) {
+        if (shape[i] != bshape[i]) { return qr_update_internal_error(func, what); }
+    }
+    const npy_intp itemsize = PyArray_ITEMSIZE(ap);
+    op->data = PyArray_BYTES(ap);
+    op->strides = strides;
+    op->is_vector = (core_ndim == 1);
+    op->rows = shape[nbatch];
+    op->cols = op->is_vector ? 1 : shape[nbatch + 1];
+    CBLAS_INT unused;
+    if (!checked_narrow<CBLAS_INT>(op->rows, &unused) || !checked_narrow<CBLAS_INT>(op->cols, &unused)) {
+        return qr_update_internal_error(func, what);
+    }
+    const npy_intp len[2] = {op->rows, op->cols};
+    const npy_intp bytes[2] = {strides[nbatch], op->is_vector ? 0 : strides[nbatch + 1]};
+    for (int i = 0; i < core_ndim; i++) {
+        // element strides as the kernels address them; a dimension of length <= 1 is never stepped
+        const npy_intp elem = bytes[i] / itemsize;
+        const npy_intp mag = elem < 0 ? -elem : elem;
+        if (bytes[i] % itemsize != 0 || (len[i] > 1 && elem <= 0) || mag > (npy_intp)CBLAS_INT_MAX) {
+            return qr_update_internal_error(func, what);
+        }
+        op->s[i] = (CBLAS_INT)elem;
+    }
+    op->s[1] = op->is_vector ? 0 : op->s[1];
+    op->f_contiguous = qr_update_slice_contiguous(op->rows, op->cols, bytes[0], bytes[1], itemsize, true);
+    op->c_contiguous = qr_update_slice_contiguous(op->rows, op->cols, bytes[0], bytes[1], itemsize, false);
+    return true;
+}
+
+
+/**
+ * @brief Check the per-slice index array k and return its data.
+ *
+ * @param ap      int64 array of the batch shape, C-contiguous.
+ * @param func    Public function name for messages.
+ * @param nbatch  Number of batch dimensions.
+ * @param bshape  Batch shape.
+ * @param outer   Receives the number of slices.
+ * @return The values, or NULL with a ValueError set.
+ */
+static const int64_t*
+qr_update_k(PyArrayObject *ap, const char *func, const int nbatch, const npy_intp *bshape, npy_intp *outer)
+{
+    *outer = 1;
+    for (int i = 0; i < nbatch; i++) { *outer *= bshape[i]; }
+    if (PyArray_TYPE(ap) != NPY_INT64 || !PyArray_IS_C_CONTIGUOUS(ap) || !PyArray_ISALIGNED(ap)
+        || PyArray_NDIM(ap) != nbatch || PyArray_SIZE(ap) != *outer) {
+        qr_update_internal_error(func, "k");
+        return NULL;
+    }
+    for (int i = 0; i < nbatch; i++) {
+        if (PyArray_SHAPE(ap)[i] != bshape[i]) { qr_update_internal_error(func, "k"); return NULL; }
+    }
+    return static_cast<const int64_t *>(PyArray_DATA(ap));
+}
+
+
+/// Whether every k[idx] satisfies lo <= k[idx] <= hi.
+static bool
+qr_update_k_in_range(const int64_t *k, const npy_intp outer, const int64_t lo, const int64_t hi)
+{
+    for (npy_intp idx = 0; idx < outer; idx++) {
+        if (k[idx] < lo || k[idx] > hi) { return false; }
+    }
+    return true;
+}
+
+
+static PyObject*
+_linalg_qr_delete(PyObject* Py_UNUSED(dummy), PyObject* args) {
+    const char *func = "qr_delete";
+    PyArrayObject *ap_Q = NULL, *ap_R = NULL, *ap_k = NULL;
+    Py_ssize_t kernel_idx = 0, p_in = 0;
+
+    if (!PyArg_ParseTuple(args, "O!O!O!nn", &PyArray_Type, (PyObject **)&ap_Q, &PyArray_Type, (PyObject **)&ap_R,
+                          &PyArray_Type, (PyObject **)&ap_k, &kernel_idx, &p_in)) {
+        return NULL;
+    }
+    if (PyArray_NDIM(ap_Q) < 2) { qr_update_internal_error(func, "Q"); return NULL; }
+    const int typenum = PyArray_TYPE(ap_Q);
+    const int nbatch = PyArray_NDIM(ap_Q) - 2;
+    const npy_intp *bshape = PyArray_SHAPE(ap_Q);
+
+    QRUpdateOperand Q, R;
+    npy_intp outer = 0;
+    if (!qr_update_operand(ap_Q, func, "Q", typenum, nbatch, bshape, 2, true, &Q)
+        || !qr_update_operand(ap_R, func, "R", typenum, nbatch, bshape, 2, true, &R)) {
+        return NULL;
+    }
+    const int64_t *k = qr_update_k(ap_k, func, nbatch, bshape, &outer);
+    if (!k) { return NULL; }
+
+    const npy_intp m = Q.rows, o = Q.cols, n = R.cols;
+    if (R.rows != o || p_in < 1 || p_in > CBLAS_INT_MAX) { qr_update_internal_error(func, "shapes"); return NULL; }
+    const CBLAS_INT p = (CBLAS_INT)p_in;
+    const QRDeleteKernel kernel = static_cast<QRDeleteKernel>(kernel_idx);
+    CBLAS_INT p_eco = 0;
+    bool qisF = false;
+
+    switch (kernel) {
+        case QRDeleteKernel::ROW_THIN:
+            // economic: Q is m-by-n, R is n-by-n; the rows beyond m - n are deleted as from a
+            // full decomposition. Q is read with leading dimension m or n.
+            p_eco = (m - p >= n) ? p : (CBLAS_INT)(m - n);
+            if (m < 2 || n < 1 || p_eco < 0 || !(Q.f_contiguous || Q.c_contiguous)
+                || !qr_update_k_in_range(k, outer, 0, m - p)) {
+                qr_update_internal_error(func, "ROW_THIN operands");
+                return NULL;
+            }
+            qisF = Q.f_contiguous;
+            break;
+        case QRDeleteKernel::ROW_FULL:
+            if (o != m || !qr_update_k_in_range(k, outer, 0, m - p)) {
+                qr_update_internal_error(func, "ROW_FULL operands");
+                return NULL;
+            }
+            break;
+        case QRDeleteKernel::COL:
+            if (p != 1 || n < 1 || !qr_update_k_in_range(k, outer, 0, n - 1)) {
+                qr_update_internal_error(func, "COL operands");
+                return NULL;
+            }
+            break;
+        case QRDeleteKernel::COL_BLOCK:
+            // Householder reflectors through ?larf: Q and R with leading dimensions m and o
+            if (!Q.f_contiguous || !R.f_contiguous || !qr_update_k_in_range(k, outer, 0, n - p)) {
+                qr_update_internal_error(func, "COL_BLOCK operands");
+                return NULL;
+            }
+            break;
+        default:
+            qr_update_internal_error(func, "unknown kernel");
+            return NULL;
+    }
+
+    npy_intp failed = -1;
+    BatchStatus status;
+    Py_BEGIN_ALLOW_THREADS
+    status = dispatch_dtype(typenum, [&](auto tag) {
+        using T = decltype(tag);
+        return _qr_delete<T>(kernel, Q, R, k, p, p_eco, qisF, nbatch, bshape, outer, &failed);
+    });
+    Py_END_ALLOW_THREADS
+    if (status.code != BatchCode::ok) { return set_batch_error(status, func, typenum); }
+
+    return PyLong_FromSsize_t(failed);
+}
+
+
+static PyObject*
+_linalg_qr_insert(PyObject* Py_UNUSED(dummy), PyObject* args) {
+    const char *func = "qr_insert";
+    PyArrayObject *ap_Q = NULL, *ap_R = NULL, *ap_k = NULL;
+    PyObject *ob_Qform = NULL, *ob_u = NULL;
+    Py_ssize_t kernel_idx = 0, p_in = 0;
+    double rcond = 0.0;
+
+    if (!PyArg_ParseTuple(args, "O!OO!OO!nnd", &PyArray_Type, (PyObject **)&ap_Q, &ob_Qform,
+                          &PyArray_Type, (PyObject **)&ap_R, &ob_u, &PyArray_Type, (PyObject **)&ap_k,
+                          &kernel_idx, &p_in, &rcond)) {
+        return NULL;
+    }
+    if (PyArray_NDIM(ap_Q) < 2) { qr_update_internal_error(func, "Q"); return NULL; }
+    const int typenum = PyArray_TYPE(ap_Q);
+    const int nbatch = PyArray_NDIM(ap_Q) - 2;
+    const npy_intp *bshape = PyArray_SHAPE(ap_Q);
+    const QRInsertKernel kernel = static_cast<QRInsertKernel>(kernel_idx);
+    const bool col_full = (kernel == QRInsertKernel::COL_FULL || kernel == QRInsertKernel::COL_FULL_BLOCK);
+    const bool row_full = (kernel == QRInsertKernel::ROW_FULL || kernel == QRInsertKernel::ROW_FULL_BLOCK);
+
+    QRUpdateOperand Q, Qform, R, u;
+    npy_intp outer = 0;
+    if (!qr_update_operand(ap_Q, func, "Q", typenum, nbatch, bshape, 2, true, &Q)
+        || !qr_update_operand(ap_R, func, "R", typenum, nbatch, bshape, 2, true, &R)) {
+        return NULL;
+    }
+    if (col_full) {
+        if (!PyArray_Check(ob_Qform)) { qr_update_internal_error(func, "Qform"); return NULL; }
+        if (!qr_update_operand((PyArrayObject *)ob_Qform, func, "Qform", typenum, nbatch, bshape, 2, false, &Qform)) {
+            return NULL;
+        }
+    }
+    if (!row_full) {
+        if (!PyArray_Check(ob_u)) { qr_update_internal_error(func, "u"); return NULL; }
+        PyArrayObject *ap_u = (PyArrayObject *)ob_u;
+        const int u_core = PyArray_NDIM(ap_u) - nbatch;
+        if (u_core != 1 && u_core != 2) { qr_update_internal_error(func, "u"); return NULL; }
+        if (!qr_update_operand(ap_u, func, "u", typenum, nbatch, bshape, u_core, true, &u)) { return NULL; }
+    }
+    const int64_t *k = qr_update_k(ap_k, func, nbatch, bshape, &outer);
+    if (!k) { return NULL; }
+    if (p_in < 1 || p_in > CBLAS_INT_MAX) { qr_update_internal_error(func, "p"); return NULL; }
+    const CBLAS_INT p = (CBLAS_INT)p_in;
+    CBLAS_INT p_eco = 0;
+    bool ok = true;
+
+    switch (kernel) {
+        case QRInsertKernel::ROW_THIN: {
+            // Q is (m+1)-by-(n+1), R is n-by-n, u is a row of length n; the kernel steps along u
+            // with its first stride, which addresses the row only for a vector or equal strides
+            const npy_intp n = R.cols;
+            ok = p == 1 && R.rows == n && Q.cols == n + 1 && Q.rows >= 1
+                 && (u.is_vector ? u.rows == n : (u.rows == 1 && u.cols == n && (n <= 1 || u.s[0] == u.s[1])))
+                 && qr_update_k_in_range(k, outer, 0, Q.rows - 1);
+            break;
+        }
+        case QRInsertKernel::ROW_THIN_BLOCK: {
+            // Q is (m+p)-by-(n+p) with leading dimension m+p, u is p-by-n with leading dimension p
+            const npy_intp n = R.cols;
+            ok = R.rows == n && Q.cols == n + p && Q.rows >= p && Q.f_contiguous
+                 && !u.is_vector && u.rows == p && u.cols == n && u.f_contiguous
+                 && qr_update_k_in_range(k, outer, 0, Q.rows - p);
+            break;
+        }
+        case QRInsertKernel::ROW_FULL:
+            ok = p == 1 && Q.rows == Q.cols && R.rows == Q.rows && Q.rows >= 1
+                 && qr_update_k_in_range(k, outer, 0, Q.rows - 1);
+            break;
+        case QRInsertKernel::ROW_FULL_BLOCK:
+            // reflectors through ?larf and contiguous column zeroing: F-contiguous Q and R
+            ok = Q.rows == Q.cols && R.rows == Q.rows && Q.rows >= p && Q.f_contiguous && R.f_contiguous
+                 && qr_update_k_in_range(k, outer, 0, Q.rows - p);
+            break;
+        case QRInsertKernel::COL_THIN: {
+            // Q is m-by-(n+p_eco) and R (n+p_eco)-by-(n+p), both read with leading dimension m;
+            // u is m or m-by-p, F-contiguous when columns are also inserted as into a full one
+            const npy_intp m = Q.rows, n = R.cols - p;
+            p_eco = (n + p <= m) ? p : (CBLAS_INT)(m - n);
+            ok = m >= 1 && n >= 0 && p_eco >= 1 && Q.cols == n + p_eco && R.rows == n + p_eco
+                 && Q.f_contiguous && R.f_contiguous
+                 && (u.is_vector ? (p == 1 && u.rows == m) : (u.rows == m && u.cols == p))
+                 && (p - p_eco == 0 || u.f_contiguous)
+                 && qr_update_k_in_range(k, outer, 0, n);
+            break;
+        }
+        case QRInsertKernel::COL_FULL:
+        case QRInsertKernel::COL_FULL_BLOCK: {
+            // Qform is m-by-m, F- or C-contiguous; R is m-by-(n+p), F-contiguous; u is m or
+            // m-by-p, F- or C-contiguous when a matrix; COL_FULL_BLOCK also needs an F-contiguous Q
+            const npy_intp m = Q.rows, n = R.cols - p;
+            ok = Q.cols == m && Qform.rows == m && Qform.cols == m && R.rows == m && n >= 0
+                 && (Qform.f_contiguous || Qform.c_contiguous) && R.f_contiguous
+                 && (u.is_vector ? (p == 1 && u.rows == m) : (u.rows == m && u.cols == p && (u.f_contiguous || u.c_contiguous)))
+                 && (kernel == QRInsertKernel::COL_FULL ? p == 1 : Q.f_contiguous)
+                 && qr_update_k_in_range(k, outer, 0, n);
+            break;
+        }
+        default:
+            ok = false;
+    }
+    if (!ok) { qr_update_internal_error(func, "kernel operands"); return NULL; }
+
+    npy_intp failed = -1;
+    double rc_found = 0.0;
+    BatchStatus status;
+    Py_BEGIN_ALLOW_THREADS
+    status = dispatch_dtype(typenum, [&](auto tag) {
+        using T = decltype(tag);
+        return _qr_insert<T>(kernel, Q, Qform, R, u, k, p, p_eco, rcond, nbatch, bshape, outer, &failed, &rc_found);
+    });
+    Py_END_ALLOW_THREADS
+    if (status.code != BatchCode::ok) { return set_batch_error(status, func, typenum); }
+
+    return Py_BuildValue("nd", (Py_ssize_t)failed, rc_found);
+}
+
+
+static PyObject*
+_linalg_qr_update(PyObject* Py_UNUSED(dummy), PyObject* args) {
+    const char *func = "qr_update";
+    PyArrayObject *ap_Q = NULL, *ap_u = NULL, *ap_aux = NULL;
+    PyObject *ob_R = NULL, *ob_v = NULL;
+    Py_ssize_t kernel_idx = 0;
+
+    if (!PyArg_ParseTuple(args, "O!OO!OO!n", &PyArray_Type, (PyObject **)&ap_Q, &ob_R,
+                          &PyArray_Type, (PyObject **)&ap_u, &ob_v, &PyArray_Type, (PyObject **)&ap_aux,
+                          &kernel_idx)) {
+        return NULL;
+    }
+    if (PyArray_NDIM(ap_Q) < 2) { qr_update_internal_error(func, "Q"); return NULL; }
+    const int typenum = PyArray_TYPE(ap_Q);
+    const int nbatch = PyArray_NDIM(ap_Q) - 2;
+    const npy_intp *bshape = PyArray_SHAPE(ap_Q);
+    const QRUpdateKernel kernel = static_cast<QRUpdateKernel>(kernel_idx);
+    const bool form_only = (kernel == QRUpdateKernel::FORM_QTU);
+    npy_intp outer = 1;
+    for (int i = 0; i < nbatch; i++) { outer *= bshape[i]; }
+
+    QRUpdateOperand Q, R, u, v, aux;
+    const int u_core = PyArray_NDIM(ap_u) - nbatch;
+    if (u_core != 1 && u_core != 2) { qr_update_internal_error(func, "u"); return NULL; }
+    if (!qr_update_operand(ap_Q, func, "Q", typenum, nbatch, bshape, 2, !form_only, &Q)
+        || !qr_update_operand(ap_u, func, "u", typenum, nbatch, bshape, u_core, true, &u)
+        || !qr_update_operand(ap_aux, func, "aux", typenum, nbatch, bshape, PyArray_NDIM(ap_aux) - nbatch, true, &aux)) {
+        return NULL;
+    }
+    if (!form_only) {
+        if (!PyArray_Check(ob_R) || !PyArray_Check(ob_v)) { qr_update_internal_error(func, "R or v"); return NULL; }
+        PyArrayObject *ap_v = (PyArrayObject *)ob_v;
+        const int v_core = PyArray_NDIM(ap_v) - nbatch;
+        if ((v_core != 1 && v_core != 2)
+            || !qr_update_operand((PyArrayObject *)ob_R, func, "R", typenum, nbatch, bshape, 2, true, &R)
+            || !qr_update_operand(ap_v, func, "v", typenum, nbatch, bshape, v_core, true, &v)) {
+            return NULL;
+        }
+    }
+
+    const npy_intp m = Q.rows;
+    bool ok = true, qisF = false;
+    // form_qTu reads Q with leading dimension m or n and a matrix u with its own; a matrix
+    // output is written with leading dimension m
+    const bool qtu_ok = Q.rows == Q.cols && (Q.f_contiguous || Q.c_contiguous)
+                        && (u.is_vector ? (aux.is_vector && aux.rows == m)
+                                        : (u.f_contiguous || u.c_contiguous) && !aux.is_vector
+                                          && aux.rows == m && aux.cols == u.cols && aux.f_contiguous)
+                        && u.rows == m;
+
+    switch (kernel) {
+        case QRUpdateKernel::THIN_RANK_1:
+        case QRUpdateKernel::THIN_RANK_P: {
+            // Q is m-by-n, dense, read with leading dimension m or n; s holds 2n elements
+            const npy_intp n = Q.cols;
+            const bool rank_1 = (kernel == QRUpdateKernel::THIN_RANK_1);
+            ok = n >= 1 && R.rows == n && R.cols == n && (Q.f_contiguous || Q.c_contiguous)
+                 && u.rows == m && v.rows == n && u.is_vector == rank_1 && v.is_vector == rank_1
+                 && (rank_1 || u.cols == v.cols)
+                 && aux.is_vector && aux.rows == 2 * n && aux.s[0] == 1;
+            qisF = Q.f_contiguous;
+            break;
+        }
+        case QRUpdateKernel::FULL_RANK_1:
+            ok = qtu_ok && u.is_vector && v.is_vector && R.rows == m && v.rows == R.cols;
+            break;
+        case QRUpdateKernel::FULL_RANK_P:
+            // v holds v^T, p-by-n with leading dimension p; Q and R are read through ?larf
+            ok = qtu_ok && !u.is_vector && !v.is_vector && R.rows == m && Q.f_contiguous && R.f_contiguous
+                 && v.rows == u.cols && v.cols == R.cols && v.f_contiguous && u.cols <= m;
+            break;
+        case QRUpdateKernel::FORM_QTU:
+            ok = qtu_ok;
+            break;
+        default:
+            ok = false;
+    }
+    if (!ok) { qr_update_internal_error(func, "kernel operands"); return NULL; }
+
+    BatchStatus status;
+    Py_BEGIN_ALLOW_THREADS
+    status = dispatch_dtype(typenum, [&](auto tag) {
+        using T = decltype(tag);
+        return _qr_update<T>(kernel, Q, R, u, v, aux, qisF, nbatch, bshape, outer);
+    });
+    Py_END_ALLOW_THREADS
+    if (status.code != BatchCode::ok) { return set_batch_error(status, func, typenum); }
+
+    Py_RETURN_NONE;
+}
+
+
 static char doc_det[] = (
     "_linalg_det(a, overwrite_a, /)\n"
     "\n"
@@ -1177,6 +1609,9 @@ static char doc_eig[] = ("eigenvalue solver.");
 static char doc_eigh[] = ("eigenvalue solver for symmetric/hermitian matrices.");
 static char doc_cholesky[] = ("Cholesky factorization.");
 static char doc_qr[] = ("Compute the qr decomposition.");
+static char doc_qr_delete[] = ("Update a QR decomposition after deleting rows or columns.");
+static char doc_qr_insert[] = ("Update a QR decomposition after inserting rows or columns.");
+static char doc_qr_update[] = ("Update a QR decomposition after a rank-p modification.");
 
 static struct PyMethodDef module_methods[] = {
   {"_bandwidth", _linalg_bandwidth, METH_VARARGS, doc_bandwidth},
@@ -1190,6 +1625,9 @@ static struct PyMethodDef module_methods[] = {
   {"_eigh", _linalg_eigh, METH_VARARGS, doc_eigh},
   {"_cholesky", _linalg_cholesky, METH_VARARGS, doc_cholesky},
   {"_qr", _linalg_qr, METH_VARARGS, doc_qr},
+  {"_qr_delete", _linalg_qr_delete, METH_VARARGS, doc_qr_delete},
+  {"_qr_insert", _linalg_qr_insert, METH_VARARGS, doc_qr_insert},
+  {"_qr_update", _linalg_qr_update, METH_VARARGS, doc_qr_update},
   {NULL, NULL, 0, NULL}
 };
 
