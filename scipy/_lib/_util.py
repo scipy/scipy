@@ -543,10 +543,12 @@ class _FunctionWrapper:
 
 
 @xp_capabilities()
-def _item_for_scalar_function(x, xp=None):
+def _item_for_scalar_function(x, *, xp):
     """
     Extract a value from objects with a single value.
     e.g. 1.0, [1.0], array(1.0), array([1.0]), etc.
+    `xp` is the namespace of the problem being solved, i.e. of the arrays
+    passed *to* the objective function. It is never inferred from `x`.
     1.0 -> 1.0
     np.array([1.0]) -> np.float64(1.0)
     [1.0] -> 1.0
@@ -562,7 +564,7 @@ def _item_for_scalar_function(x, xp=None):
                 f"can only convert a sequence of size 1 to a Python scalar,"
                 f" got size {len(x)}"
             )
-        return _item_for_scalar_function(x[0])
+        return _item_for_scalar_function(x[0], xp=xp)
 
     # assume we're an xp array object from here
     # such as np.float64([1.0]), np.array(1.0)
@@ -571,9 +573,6 @@ def _item_for_scalar_function(x, xp=None):
         raise ValueError(
             f"can only convert an array of size 1 to a 0D array, got size {x.size}"
         )
-
-    # supply xp to save checking what namespace we're dealing with
-    xp = xp or array_namespace(x)
 
     # extract the scalar
     if x.ndim > 1:
@@ -592,11 +591,28 @@ def _item_for_scalar_function(x, xp=None):
 class _ScalarFunctionWrapper:
     """
     Object to wrap scalar user function, allowing picklability
+
+    `xp` is the array namespace of the problem being solved. Note that `x` is
+    currently always converted to NumPy via ``np.copy``, so callers should not
+    pass a non-NumPy `xp` until that is made array-API compatible.
     """
-    def __init__(self, f, args=None):
+    def __init__(self, f, args=None, *, xp=np):
         self.f = f
         self.args = [] if args is None else args
         self.nfev = 0
+        self._xp = xp
+
+    def __getstate__(self):
+        # Modules can't be pickled, so store an empty array of the namespace
+        # in place of `_xp`, and recover the namespace from it on unpickling.
+        state = get_pickle_state(self, exclude=("_xp",))
+        attrs = state[0] if isinstance(state, tuple) else state
+        attrs["_xp"] = self._xp.empty(0)  # skip device check
+        return state
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self.__dict__.pop("_xp"))
 
     def __call__(self, x):
         # Send a copy because the user may overwrite it.
@@ -606,7 +622,7 @@ class _ScalarFunctionWrapper:
 
         # Make sure the function returns a true scalar
         try:
-            fx = _item_for_scalar_function(fx)
+            fx = _item_for_scalar_function(fx, xp=self._xp)
         except (TypeError, ValueError) as e:
             raise ValueError(
                 "The user-provided objective function "

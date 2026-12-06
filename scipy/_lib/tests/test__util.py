@@ -20,8 +20,8 @@ from scipy._lib._util import (check_random_state, MapWrapper,
                               getfullargspec_no_self, FullArgSpec,
                               rng_integers, _validate_int, _rename_parameter,
                               _contains_nan, _workers_wrapper,
-                              _item_for_scalar_function, get_pickle_state,
-                              set_pickle_state)
+                              _item_for_scalar_function, _ScalarFunctionWrapper,
+                              get_pickle_state, set_pickle_state)
 import scipy._external.array_api_extra as xpx
 from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy import cluster, interpolate, linalg, optimize, sparse, spatial, stats
@@ -158,23 +158,44 @@ def test__item_for_scalar_function(xp):
     dtypes = [xp.float64, xp.float32, xp.int64, xp.bool]
     for dtype in dtypes:
         x = xp.asarray(1, dtype=dtype)
-        y = _item_for_scalar_function(x)
+        y = _item_for_scalar_function(x, xp=xp)
         assert xp_isscalar(y)
         assert y.dtype == dtype
 
         x = xp.asarray([1], dtype=dtype)
-        # ensure that we can pass the array namespace in as a parameter
         y = _item_for_scalar_function(x, xp=xp)
         assert xp_isscalar(y)
         assert y.dtype == dtype
 
     x = [1.0]
-    y = _item_for_scalar_function(x)
+    y = _item_for_scalar_function(x, xp=xp)
     assert xp_isscalar(y)
 
     x = xp.asarray([1.0, 2.0])
     with assert_raises(ValueError):
-        _item_for_scalar_function(x)
+        _item_for_scalar_function(x, xp=xp)
+
+
+def test__item_for_scalar_function_xp_required():
+    with pytest.raises(TypeError, match="xp"):
+        _item_for_scalar_function(1.0)
+
+
+@pytest.mark.uses_xp_capabilities(False)
+def test_scalar_function_wrapper_pickle(xp):
+    # Modules can't be pickled, so the namespace is recovered on unpickling
+    wrapper = _ScalarFunctionWrapper(math.fsum, xp=xp)
+    wrapper.nfev = 3
+    unpickled = pickle.loads(pickle.dumps(wrapper))
+    assert unpickled._xp == array_namespace(xp.empty(0))
+    assert unpickled.nfev == 3
+    assert unpickled.f is math.fsum
+
+
+def test_scalar_function_wrapper_pickle_default():
+    wrapper = pickle.loads(pickle.dumps(_ScalarFunctionWrapper(optimize.rosen)))
+    assert wrapper(np.ones(3)) == 0.0
+    assert wrapper.nfev == 1
 
 
 def test_rng_integers():
