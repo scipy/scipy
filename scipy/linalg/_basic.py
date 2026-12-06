@@ -7,7 +7,8 @@
 import warnings
 import numpy as np
 from scipy._lib._array_api import (
-    enter_numpy_sandwich, xp_capabilities, array_namespace, xp_result_device
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities, array_namespace,
+    xp_result_device,
 )
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from .lapack import (
@@ -1164,7 +1165,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
 
 
 # Determinant
-
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def det(a, overwrite_a=False, check_finite=True):
     """
     Compute the determinant of a matrix.
@@ -1230,6 +1231,8 @@ def det(a, overwrite_a=False, check_finite=True):
     >>> linalg.det(c[0, 0])  # Confirm the (0, 0) slice, [[1, 2], [3, 4]]
     -2.0
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     # The goal is to end up with a writable contiguous array to pass to Cython
 
     # First we check and make arrays.
@@ -1250,9 +1253,10 @@ def det(a, overwrite_a=False, check_finite=True):
     if min(*a1.shape) == 0:
         dtyp = np.float64 if a1.dtype.char not in 'FD' else np.complex128
         if a1.ndim == 2:
-            return dtyp(1.0)
+            res = dtyp(1.0)
         else:
-            return np.ones(shape=a1.shape[:-2], dtype=dtyp)
+            res = np.ones(shape=a1.shape[:-2], dtype=dtyp)
+        return exit_numpy_sandwich(res, xp, device)
 
     # Scalar case
     if a1.shape[-2:] == (1, 1):
@@ -1260,15 +1264,15 @@ def det(a, overwrite_a=False, check_finite=True):
         if a1.ndim == 0:
             a1 = a1[()]
         # Convert float32 to float64, and complex64 to complex128.
-        if a1.dtype.char in 'dD':
-            return a1
-        return a1.astype('d') if a1.dtype.char == 'f' else a1.astype('D')
+        if a1.dtype.char not in 'dD':
+            a1 = a1.astype('d') if a1.dtype.char == 'f' else a1.astype('D')
+        return exit_numpy_sandwich(a1, xp, device)
 
     # Single precision input gives a double precision determinant, computed in double
     # precision so that e.g. np.diag([1e+38, 1e+38]).astype(np.float32) does not
     # overflow.
     # A scalar for 2D input, else an array of the batch shape.
-    return _linalg_det(a1, overwrite_a)
+    return exit_numpy_sandwich(_linalg_det(a1, overwrite_a), xp, device)
 
 
 # Linear Least Squares

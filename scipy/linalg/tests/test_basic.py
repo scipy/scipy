@@ -2005,7 +2005,7 @@ class TestDet:
     @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_incompatible_dtype_input(self):
         # Double backslashes needed for escaping pytest regex.
-        msg = 'cannot be cast to float\\(32, 64\\)'
+        msg = "only boolean and numerical dtypes"
 
         for c, t in zip('SUO', ['bytes8', 'str32', 'object']):
             with assert_raises(TypeError, match=msg):
@@ -3737,6 +3737,26 @@ def test_norm_lange_alternative_backends(xp):
     ref = norm(a, ord=1)
     a = xp.asarray(a)
     res = norm(a, ord=1)
+
+    xp_assert_close(res, xp.asarray(ref, device=xp_device(a)),
+                    check_0d=False)
+
+
+@make_xp_test_case(det)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+@pytest.mark.parametrize("a", [
+    [[4., 1.], [1., 3.]],
+    [[2.]],
+    np.empty((0, 0)),
+])
+@pytest.mark.parametrize("dtype", [np.float32, np.complex64])
+def test_det_alternative_backends(xp, a, batch_shape, dtype):
+    a = np.asarray(a, dtype=dtype)
+    a = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+    ref = det(a)
+    a = xp.asarray(a)
+    res = det(a)
 
     xp_assert_close(res, xp.asarray(ref, device=xp_device(a)),
                     check_0d=False)
