@@ -937,9 +937,12 @@ def find_peaks(x, height=None, threshold=None, distance=None,
 
     Examples
     --------
-    To demonstrate this function's usage we use a signal `x` supplied with
-    SciPy (see `scipy.datasets.electrocardiogram`). Let's find all peaks (local
-    maxima) in `x` whose amplitude lies above 0.
+    To demonstrate this function's usage, we use the
+    `~scipy.datasets.electrocardiogram` dataset provided by SciPy. Note that the
+    optional dependency `Pooch <https://www.fatiando.org/pooch/latest/install.html/>`_ is required
+    to download the data.
+    
+    Let's find all peaks (local maxima) in `x` whose amplitude lies above 0.
 
     >>> import numpy as np
     >>> import matplotlib.pyplot as plt
