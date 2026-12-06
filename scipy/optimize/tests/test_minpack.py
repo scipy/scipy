@@ -14,7 +14,7 @@ import numpy as np
 from numpy import array, float64
 from multiprocessing.pool import ThreadPool
 
-from scipy import optimize, linalg
+from scipy import optimize, linalg, sparse
 from scipy.special import lambertw
 from scipy.optimize._minpack_py import leastsq, curve_fit, fixed_point
 from scipy.optimize import OptimizeWarning
@@ -221,6 +221,11 @@ class TestFSolve:
 
 
 class TestRootHybr:
+    def test_sparse_jacobian(self):
+        with pytest.raises(TypeError, match="must return a dense array"):
+            optimize.root(lambda x: x, [1.0, 1.0], method="hybr",
+                          jac=lambda x: sparse.eye_array(x.size))
+
     def test_pressure_network_no_gradient(self):
         # root/hybr without gradient, equal pipes -> equal flows
         k = np.full(4, 0.5)
