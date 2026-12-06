@@ -1579,14 +1579,17 @@ _linalg_qr_update(PyObject* Py_UNUSED(dummy), PyObject* args) {
     OwnedArray ap_Rout(ap_Qout ? qr_output(ap_R, call, overwrite) : NULL);
     if (!ap_Rout) { return NULL; }
 
+    // u and v without columns leave Q and R unchanged
     BatchStatus status;
-    Py_BEGIN_ALLOW_THREADS
-    status = dispatch_dtype(call.typenum, [&](auto tag) {
-        using T = decltype(tag);
-        return _qr_update<T>(ap_u, ap_v, rank_1, ap_Qout.get(), ap_Rout.get(),
-                             (CBLAS_INT)call.m, (CBLAS_INT)call.o, (CBLAS_INT)call.n, (CBLAS_INT)p);
-    });
-    Py_END_ALLOW_THREADS
+    if (p > 0) {
+        Py_BEGIN_ALLOW_THREADS
+        status = dispatch_dtype(call.typenum, [&](auto tag) {
+            using T = decltype(tag);
+            return _qr_update<T>(ap_u, ap_v, rank_1, ap_Qout.get(), ap_Rout.get(),
+                                 (CBLAS_INT)call.m, (CBLAS_INT)call.o, (CBLAS_INT)call.n, (CBLAS_INT)p);
+        });
+        Py_END_ALLOW_THREADS
+    }
     if (status.code != BatchCode::ok) { return set_batch_error(status, func, call.typenum); }
 
     return Py_BuildValue("NN", PyArray_Return(ap_Qout.release()), PyArray_Return(ap_Rout.release()));
