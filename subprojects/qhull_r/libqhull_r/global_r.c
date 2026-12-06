@@ -2231,11 +2231,11 @@ void qh_option(qhT *qh, const char *option, int *i, realT *r) {
         (int)strlen(option), (int)sizeof(buf)-30-30, option);
     qh_errexit(qh, qh_ERRqhull, NULL, NULL);
   }
-  sprintf(buf, "  %s", option);
+  snprintf(buf, sizeof(buf), "  %s", option);
   if (i)
-    sprintf(buf+strlen(buf), " %d", *i);
+    snprintf(buf+strlen(buf), sizeof(buf)-strlen(buf), " %d", *i);
   if (r)
-    sprintf(buf+strlen(buf), " %2.2g", *r);
+    snprintf(buf+strlen(buf), sizeof(buf)-strlen(buf), " %2.2g", *r);
   buflen= (int)strlen(buf);   /* WARN64 */
   qh->qhull_optionlen += buflen;
   remainder= (int)(sizeof(qh->qhull_options) - strlen(qh->qhull_options)) - 1;    /* WARN64 */
