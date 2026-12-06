@@ -297,6 +297,16 @@ class BaseQRdelete(BaseQRdeltas):
             a1 = np.delete(a, row, 0)
             check_qr(q1, r1, a1, self.rtol, self.atol, False)
 
+    def test_Mx1_economic_zero_rows_left(self):
+        # the rows left after the deletion are zero
+        a = np.zeros((6, 1), self.dtype)
+        a[2, 0] = 3
+        q, r = linalg.qr(a, mode='economic')
+        for k, p in [(2, 1), (1, 2), (2, 4)]:
+            q1, r1 = qr_delete(q, r, k, p, 'row', False)
+            a1 = np.delete(a, slice(k, k + p), 0)
+            check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
     def test_Mx1_economic_p_row(self):
         a, q, r = self.generate('Mx1', 'economic')
         for ndel in range(2, 6):
