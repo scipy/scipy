@@ -1264,6 +1264,18 @@ class BaseQRupdate(BaseQRdeltas):
             a1 = a + np.dot(u, v.T.conj())
             check_qr(q1, r1, a1, self.rtol, self.atol)
 
+    def test_tall_rank_p_above_m_minus_n(self):
+        # 12x7, so ranks above 12 - 7 = 5
+        for p in [6, 7]:
+            a, q, r, u, v = self.generate('tall', p=p)
+            q1, r1 = qr_update(q, r, u, v, False)
+            a1 = a + np.dot(u, v.T.conj())
+            check_qr(q1, r1, a1, self.rtol, self.atol)
+            # and with C-ordered Q and R, which take the transposed ?ormqr
+            qc, rc = np.ascontiguousarray(q), np.ascontiguousarray(r)
+            q1, r1 = qr_update(qc, rc, u, v, False)
+            check_qr(q1, r1, a1, self.rtol, self.atol)
+
     def test_fat_rank_1(self):
         a, q, r, u, v = self.generate('fat')
         q1, r1 = qr_update(q, r, u, v, False)

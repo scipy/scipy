@@ -1167,12 +1167,15 @@ BatchStatus qr_rank_p_update(const CBLAS_INT m, const CBLAS_INT n, const CBLAS_I
     T *work = nullptr;
 
     if (m > n) {
+        // the qr of the last m - n rows of u has min(m - n, p) reflectors
+        const CBLAS_INT nref = std::min(m - n, p);
+
         // query the workspace; p_subdiag_qr below needs m elements, which is also the minimum
         // of ?ormqr. tau points at something to keep new MKL working.
         tau = &c;
         info = geqrf(m - n, p, &u[n*us[0]], us[1], tau, &c, -1);
         if (info < 0) { return {BatchCode::lapack_error, "geqrf", info}; }
-        info = ormqr_right(m, m - n, p, &u[n*us[0]], us[1], tau, &q[n*qs[1]], qs, &s, -1);
+        info = ormqr_right(m, m - n, nref, &u[n*us[0]], us[1], tau, &q[n*qs[1]], qs, &s, -1);
         if (info < 0) { return {BatchCode::lapack_error, ormqr_name<T>(), info}; }
 
         // one allocation, so use the larger
@@ -1184,7 +1187,7 @@ BatchStatus qr_rank_p_update(const CBLAS_INT m, const CBLAS_INT n, const CBLAS_I
         const CBLAS_INT lwork = std::max(lwork_c, lwork_s);
 
         // workspace + tau
-        buffer = alloc_workspace<T>((std::uint64_t)lwork + std::min(m - n, p));
+        buffer = alloc_workspace<T>((std::uint64_t)lwork + nref);
         T *cursor = buffer.get();
         work = cursor; cursor += lwork;
         tau = cursor;
@@ -1194,12 +1197,13 @@ BatchStatus qr_rank_p_update(const CBLAS_INT m, const CBLAS_INT n, const CBLAS_I
         if (info < 0) { return {BatchCode::lapack_error, "geqrf", info}; }
 
         // apply the Q from this small qr to the last (m-n) columns of q.
-        info = ormqr_right(m, m - n, p, &u[n*us[0]], us[1], tau, &q[n*qs[1]], qs, work, lwork);
+        info = ormqr_right(m, m - n, nref, &u[n*us[0]], us[1], tau, &q[n*qs[1]], qs, work, lwork);
         if (info < 0) { return {BatchCode::lapack_error, ormqr_name<T>(), info}; }
 
-        // reduce u the rest of the way to upper triangular using givens.
+        // reduce u the rest of the way to upper triangular using givens; column i is zero below
+        // row n + i, or below the last row
         for (CBLAS_INT i = 0; i < p; i++) {
-            for (CBLAS_INT j = n + i - 1; j > i - 1; j--) {
+            for (CBLAS_INT j = std::min(n + i, m - 1) - 1; j > i - 1; j--) {
                 lartg(&u[j*us[0] + i*us[1]], &u[(j + 1)*us[0] + i*us[1]], &c, &s);
                 if (p - i - 1 != 0) {
                     rot(p - i - 1, &u[j*us[0] + (i + 1)*us[1]], us[1], &u[(j + 1)*us[0] + (i + 1)*us[1]], us[1], c, s);
