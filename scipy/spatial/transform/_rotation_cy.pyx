@@ -8,7 +8,7 @@ from scipy._lib._util import check_random_state, _transition_to_rng
 cimport numpy as np
 cimport cython
 from cython.view cimport array
-from libc.math cimport sqrt, sin, cos, atan2, isnan, NAN, pi
+from libc.math cimport sqrt, sin, cos, atan2, isnan, NAN, pi, fabs
 
 np.import_array()
 
@@ -49,18 +49,26 @@ cdef inline double _norm3(const double[:] elems) noexcept nogil:
 @cython.boundscheck(False)
 @cython.wraparound(False)
 cdef inline double _normalize4(double[:] elems) noexcept nogil:
-    cdef double norm = sqrt(_dot3(elems, elems) + elems[3]*elems[3])
+    cdef double scale = fabs(elems[0])
+    cdef double norm
+    cdef int i
 
-    if norm == 0:
+    for i in range(1, 4):
+        if fabs(elems[i]) > scale:
+            scale = fabs(elems[i])
+
+    if scale == 0:
         return NAN
 
-    elems[0] /= norm
-    elems[1] /= norm
-    elems[2] /= norm
-    elems[3] /= norm
+    for i in range(4):
+        elems[i] /= scale
 
-    return norm
+    norm = sqrt(_dot3(elems, elems) + elems[3]*elems[3])
 
+    for i in range(4):
+        elems[i] /= norm
+
+    return scale * norm
 @cython.boundscheck(False)
 @cython.wraparound(False)
 cdef inline int _argmax4(const double[:] a) noexcept nogil:
