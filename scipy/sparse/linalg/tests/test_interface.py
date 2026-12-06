@@ -1203,7 +1203,7 @@ def test_sparse_matmat_exception():
     xp_assert_equal((A @ B).toarray(), np.eye(2))
     xp_assert_equal((B @ A).toarray(), np.eye(2))
     # ill-defined matmat via default fallback to matvec
-    A = interface.LinearOperator((2, 2), matvec=lambda x: x)
+    A = interface.LinearOperator((2, 2), matvec=lambda x: x, rmatvec=lambda x: x)
     msg = "Try wrapping the matrix with `aslinearoperator` first."
     with assert_raises(TypeError, match=msg):
         A @ B
@@ -1437,3 +1437,64 @@ def test_rmatmat_only(forward, xp):
     xp_assert_close(op.T @ Y, A.T @ Y)
     x = xp.asarray([1, 2j], dtype=A.dtype)
     xp_assert_close(op.H.H @ x, A @ x)
+
+
+@pytest.mark.skip_xp_backends("dask.array", reason="https://github.com/dask/dask/issues/11711")
+@pytest.mark.parametrize("forward", ["matvec", "matmat"])
+def test_no_adjoint(forward, xp):
+    # Without `rmatvec`/`rmatmat`, the adjoint and transpose can still be
+    # constructed, and support the operations that only need `matvec`/`matmat`;
+    # operations that need the adjoint raise as soon as they are attempted.
+    A = xp.asarray([[1 + 1j, 2], [3j, 4], [5, 6 - 2j]])
+    kwargs = ({"matvec": lambda x: A @ x} if forward == "matvec"
+              else {"matmat": lambda X: A @ X})
+    op = interface.LinearOperator(A.shape, dtype=A.dtype, xp=xp, **kwargs)
+    x = xp.asarray([1, 2j], dtype=A.dtype)
+    X = xp.stack([x, 2 * x], axis=-1)
+    y = xp.asarray([1, 2j, 3], dtype=A.dtype)
+    Y = xp.stack([y, 2 * y], axis=-1)
+
+    adjoint_msg = "neither `rmatvec` nor `rmatmat` was provided"
+    forward_msg = "operator defined without `rmatvec` or `rmatmat`"
+
+    for H in [op.H, op.adjoint(), op.H.H.H]:
+        assert H.shape == (2, 3)
+        assert H.dtype == A.dtype
+        xp_assert_close(H.rmatvec(x), A @ x)
+        xp_assert_close(H.rmatmat(X), A @ X)
+        xp_assert_close(H.H @ x, A @ x)
+        with pytest.raises(NotImplementedError, match=forward_msg):
+            H @ y
+        with pytest.raises(NotImplementedError, match=forward_msg):
+            H.matmat(Y)
+
+    T = op.T
+    assert T.shape == (2, 3)
+    xp_assert_close(T.rmatvec(x), xp.conj(A) @ x)
+    xp_assert_close(T.rmatmat(X), xp.conj(A) @ X)
+    xp_assert_close(T.T @ x, A @ x)
+    with pytest.raises(NotImplementedError, match=adjoint_msg):
+        T @ y
+    xp_assert_close(op.H.T @ x, xp.conj(A) @ x)  # (A^H)^T = conj(A)
+
+    for f, arg in [(op.rmatvec, y), (op.rmatmat, Y),
+                   (op.H.matvec, y), (op.T.matvec, y)]:
+        with pytest.raises(NotImplementedError):
+            f(arg)
+    with pytest.raises(NotImplementedError, match=adjoint_msg):
+        op.rmatvec(y)
+    with pytest.raises(NotImplementedError, match=adjoint_msg):
+        op.rdot(y)  # i.e. `y @ op`
+
+    # composite operators can be constructed and partially used too
+    xp_assert_close((2 * op).H.rmatvec(x), 2 * (A @ x))
+    xp_assert_close((op + op).H.rmatvec(x), 2 * (A @ x))
+    with pytest.raises(NotImplementedError):
+        (op + op).rmatvec(y)
+
+
+def test_no_adjoint_sparse():
+    # missing adjoint is reported, rather than a misleading sparse-input error
+    A = interface.LinearOperator((2, 2), matvec=lambda x: x)
+    with pytest.raises(NotImplementedError, match="neither `rmatvec` nor"):
+        sparse.eye_array(2) @ A

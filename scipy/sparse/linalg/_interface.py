@@ -492,7 +492,9 @@ class LinearOperator:
         try:
             Y = self._rmatmat(X) if adjoint else self._matmat(X)
         except Exception as e:
-            if issparse(X) or is_pydata_spmatrix(X):
+            if (issparse(X) or is_pydata_spmatrix(X)) and not isinstance(
+                e, NotImplementedError
+            ):
                 raise TypeError(
                     "Multipliying LinearOperator with a sparse matrix failed."
                     " Try wrapping the matrix with `aslinearoperator` first,"
@@ -932,42 +934,63 @@ class _CustomLinearOperator(LinearOperator):
 
         self._init_dtype()
 
+    def _check_forward(self):
+        if self.__matvec_impl is None and self.__matmat_impl is None:
+            raise NotImplementedError(
+                "Cannot apply this operator: it is the adjoint or transpose of an "
+                "operator defined without `rmatvec` or `rmatmat`."
+            )
+
+    def _check_adjoint(self):
+        if self.__rmatvec_impl is None and self.__rmatmat_impl is None:
+            raise NotImplementedError(
+                "Cannot apply the adjoint or transpose of this operator: "
+                "neither `rmatvec` nor `rmatmat` was provided."
+            )
+
     def _matmat(self, X):
         if self.__matmat_impl is not None:
             return self.__matmat_impl(X)
-        else:
-            return super()._matmat(X)
+        self._check_forward()
+        return super()._matmat(X)
 
     def _matvec(self, x):
         if self.__matvec_impl is not None:
             return self.__matvec_impl(x)
-        else:
-            return super()._matvec(x)
+        self._check_forward()
+        return super()._matvec(x)
 
     def _rmatvec(self, x):
         if self.__rmatvec_impl is not None:
             return self.__rmatvec_impl(x)
-        elif self.__rmatmat_impl is not None:
-            return super()._rmatvec(x)
-        else:
-            raise NotImplementedError("rmatvec is not defined")
+        self._check_adjoint()
+        return super()._rmatvec(x)
 
     def _rmatmat(self, X):
         if self.__rmatmat_impl is not None:
             return self.__rmatmat_impl(X)
-        else:
-            return super()._rmatmat(X)
+        self._check_adjoint()
+        return super()._rmatmat(X)
 
     def _adjoint(self):
-        return _CustomLinearOperator(
-            shape=(*self.shape[:-2], self.shape[-1], self.shape[-2]),
-            matvec=self.__rmatvec_impl,
-            rmatvec=self.__matvec_impl,
-            matmat=self.__rmatmat_impl,
-            rmatmat=self.__matmat_impl,
+        # Swap the forward and adjoint implementations. Either pair may be
+        # missing; e.g. the adjoint of an operator defined only by `matvec` still
+        # supports `rmatvec`, and raises when its own `matvec` is called.
+        # Bypass `__init__`, which requires a forward implementation and
+        # would probe the dtype.
+        A = LinearOperator.__new__(_CustomLinearOperator)
+        LinearOperator.__init__(
+            A,
             dtype=self.dtype,
+            shape=(*self.shape[:-2], self.shape[-1], self.shape[-2]),
             xp=self._xp,
         )
+        A.args = ()
+        A.__matvec_impl = self.__rmatvec_impl
+        A.__rmatvec_impl = self.__matvec_impl
+        A.__matmat_impl = self.__rmatmat_impl
+        A.__rmatmat_impl = self.__matmat_impl
+        return A
 
 
 class _AdjointLinearOperator(LinearOperator):
