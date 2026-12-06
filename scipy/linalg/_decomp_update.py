@@ -592,19 +592,3 @@ def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
             raise ValueError('Update rank larger than np.dot(Q, R).')
     res = _batched_linalg._qr_update(Q, R, u, v, nb, bool(overwrite_qruv))
     return _exit_numpy(res, xp, device)
-
-
-def _form_qTu(a, b):
-    """ this function only exists to expose the compiled q^H u for testing
-        purposes. Here we perform minimal input validation to ensure that the
-        inputs meet the requirements below.
-    """
-    if not isinstance(a, np.ndarray) or not isinstance(b, np.ndarray):
-        raise ValueError('Inputs must be arrays')
-    if b.dtype.num != a.dtype.num:
-        raise ValueError('q and u must have the same type.')
-    if a.dtype.char not in 'fdFD':
-        raise ValueError('q and u must be a blas compatible type: f d F or D')
-    q = _asarray_validated(a, check_finite=True)
-    u = _asarray_validated(b, check_finite=True)
-    return _batched_linalg._qr_form_qTu(q, u)
