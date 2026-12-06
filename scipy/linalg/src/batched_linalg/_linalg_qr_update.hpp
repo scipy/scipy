@@ -535,8 +535,9 @@ CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const npy_int
         }
 
         if (!reorthx(m, n, q, qs, m - 1, u, s)) {
-            // this basis vector lies in span(q). s[:n+1] is still usable but a vector into
-            // null(q) is needed: try the row of q with the smallest norm (Daniel, p785).
+            // e_{m-1} lies in span(q): s[:n] holds its coefficients and p is 0, but w is still
+            // needed. Take it from the row of q with the smallest norm (Daniel, p785), with
+            // s[n:3n+1] as the workspace so that s[:n] is kept.
             min_row_norm = blas::nrm2(n, q, qs[1]);
             argmin_row_norm = 0;
             for (CBLAS_INT j = 1; j < m; j++) {
@@ -547,7 +548,7 @@ CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const npy_int
                 }
             }
             std::fill_n(u, m, T(0));
-            if (!reorthx(m, n, q, qs, argmin_row_norm, u, s)) {
+            if (!reorthx(m, n, q, qs, argmin_row_norm, u, &s[n])) {
                 return 0;
             }
             s[n] = T(0);
