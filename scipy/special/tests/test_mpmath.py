@@ -520,6 +520,40 @@ def test_gammainc_boundary():
     FuncData(sc.gammainc, dataset, (0, 1), 2, rtol=1e-12).check()
 
 
+@check_version(mpmath, '0.19')
+def test_gammainc_large_a_lower_tail_regression():
+    # Regression test for cancellation in igam_fac when |a - x| > 0.4*a.
+    cases = [
+        (float.fromhex('0x1.1bb9d5a718bb3p+12'), float.fromhex('0x1.49d468f0c82d9p+11')),
+        (float.fromhex('0x1.74d80466f9134p+12'), float.fromhex('0x1.b86ace35d5d52p+11')),
+        (float.fromhex('0x1.1b4e937e46dcbp+12'), float.fromhex('0x1.5305961513509p+11')),
+        (float.fromhex('0x1.1f805570f193bp+12'), float.fromhex('0x1.4f838a55aa9c9p+11')),
+    ]
+
+    with mpmath.workdps(120):
+        for a, x in cases:
+            got = sc.gammainc(a, x)
+            ref = float(mpmath.gammainc(a, 0, x, regularized=True))
+            assert_allclose(got, ref, rtol=2e-12)
+
+
+@check_version(mpmath, '0.19')
+def test_gammainc_large_a_lower_tail_boundary_neighborhood():
+    # Guard the former jump in relative error at the |a - x| = 0.4*a split.
+    ratios = [0.58, 0.595, 0.60, 0.61]
+
+    with mpmath.workdps(80):
+        for r in ratios:
+            worst = 0.0
+            for k in range(20):
+                a = 4540.0 + k*7.3
+                x = a*r*(1 + 1e-4*k)
+                ref = float(mpmath.gammainc(a, 0, x, regularized=True))
+                rel = abs((sc.gammainc(a, x) - ref) / ref)
+                worst = max(worst, rel)
+            assert worst < 8e-13
+
+
 # ------------------------------------------------------------------------------
 # spence
 # ------------------------------------------------------------------------------
