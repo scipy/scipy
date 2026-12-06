@@ -1277,6 +1277,8 @@ _B = [[1., 2.], [3., 4.]]
 
 
 _ALTERNATIVE_BACKEND_CASES = {
+    expm: ((_A,), {}),
+    sqrtm: ((_A,), {}),
     fractional_matrix_power: ((_A,), dict(t=0.5)),
     logm: ((_A,), {}),
     cosm: ((_A,), {}),
@@ -1310,3 +1312,23 @@ def test_alternative_backends(func, batch_shape, xp):
     ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
 
     tuple_aware_xp_assert_close(res, ref, check_0d=func is not expm_cond)
+
+
+@pytest.mark.parametrize(
+    "func", [make_xp_pytest_param(expm), make_xp_pytest_param(sqrtm)]
+)
+@pytest.mark.parametrize("shape", [(), (1,), (2, 1, 1), (0, 0)])
+def test_expm_sqrtm_shapes(xp, func, shape):
+    a = np.full(shape, 2., dtype=np.float32)
+    a_xp = xp.asarray(a)
+    device = xp_device(a_xp)
+    res = func(a_xp)
+    assert xp_device(res) == device
+    xp_assert_close(res, xp.asarray(func(a), device=device))
+
+
+@pytest.mark.parametrize("func", [expm, sqrtm])
+def test_object_array_rejected(func):
+    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+    with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
+        func(np.asarray(args[0], dtype=object), **kwargs)

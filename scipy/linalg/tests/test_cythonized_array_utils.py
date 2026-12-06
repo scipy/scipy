@@ -1,6 +1,8 @@
 import numpy as np
-from scipy._lib._array_api import (make_xp_pytest_param, xp_assert_equal,
-                                   xp_device)
+from scipy._lib._array_api import (
+    make_xp_pytest_param, make_xp_test_case, tuple_aware_to_xp,
+    tuple_aware_xp_assert_close, xp_assert_equal, xp_device,
+)
 from scipy.linalg import bandwidth, issymmetric, ishermitian
 import pytest
 from pytest import raises
@@ -13,6 +15,30 @@ BANDWIDTH_DTYPES = (
     np.float32, np.float64,
     np.complex64, np.complex128,
 )
+
+
+@make_xp_test_case(bandwidth)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+@pytest.mark.parametrize("shape", [(3, 4), (3, 0)])
+def test_bandwidth_alternative_backends(xp, batch_shape, shape):
+    a = np.arange(np.prod(shape), dtype=np.int32).reshape(shape)
+    a = np.broadcast_to(a, batch_shape + shape).copy()
+    ref = bandwidth(a)
+    a_xp = xp.asarray(a)
+    result = bandwidth(a_xp)
+    if batch_shape:
+        device = xp_device(a_xp)
+        assert all(xp_device(array) == device for array in result)
+        tuple_aware_xp_assert_close(result, tuple_aware_to_xp(ref, xp, device=device))
+    else:
+        assert result == ref
+        assert tuple(map(type, result)) == tuple(map(type, ref))
+
+
+def test_bandwidth_object_array_rejected():
+    a = np.asarray([[1, 2], [0, 3]], dtype=object)
+    with raises(TypeError, match="only boolean and numerical dtypes"):
+        bandwidth(a)
 
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")

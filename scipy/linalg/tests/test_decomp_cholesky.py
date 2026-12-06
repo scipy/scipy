@@ -4,8 +4,9 @@ from numpy.testing import assert_allclose, assert_equal
 from pytest import raises as assert_raises
 
 from numpy import array, transpose, zeros_like, empty
-from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
-                                   xp_assert_close, xp_device)
+from scipy._lib._array_api import (make_xp_pytest_param, make_xp_test_case,
+                                   tuple_aware_to_xp, xp_assert_close, xp_assert_equal,
+                                   xp_device)
 from scipy.linalg import (cholesky, cholesky_banded, cho_solve_banded,
      cho_factor, cho_solve, LinAlgError)
 
@@ -524,3 +525,30 @@ def test_alternative_backends(func, batch_shape, xp):
     res = func(*args_xp, **kwargs)
 
     xp_assert_close(res, xp.asarray(ref, device=device))
+
+
+@make_xp_test_case(cho_factor)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+@pytest.mark.parametrize("lower", [False, True])
+def test_cho_factor_alternative_backends(xp, batch_shape, lower):
+    a = np.array([[4., 1.], [2., 5.]], dtype=np.float32)
+    a = np.broadcast_to(a, batch_shape + a.shape).copy()
+    a_xp = xp.asarray(a)
+    device = xp_device(a_xp)
+    factor_ref, lower_ref = cho_factor(a, lower=lower)
+    factor, lower_result = cho_factor(a_xp, lower=lower)
+
+    # The unused triangle has no guarantees in the public API.
+    triangle = xp.tril if lower else xp.triu
+    assert xp_device(factor) == device
+    xp_assert_close(triangle(factor), triangle(xp.asarray(factor_ref, device=device)))
+    if batch_shape:
+        assert xp_device(lower_result) == device
+        xp_assert_equal(lower_result, xp.asarray(lower_ref, device=device))
+    else:
+        assert lower_result is lower_ref is lower
+
+
+def test_cho_factor_object_array_rejected():
+    with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
+        cho_factor(np.asarray([[4., 1.], [1., 5.]], dtype=object))

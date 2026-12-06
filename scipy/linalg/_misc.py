@@ -3,6 +3,10 @@ from numpy.linalg import LinAlgError
 from .blas import get_blas_funcs
 from .lapack import get_lapack_funcs, _ensure_aligned_and_native
 from ._batched_linalg import _bandwidth
+from scipy._lib._array_api import (
+    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device,
+    exit_numpy_sandwich,
+)
 from scipy._lib._util import _deprecate_dtypes
 
 __all__ = ['LinAlgError', 'LinAlgWarning', 'norm', 'bandwidth']
@@ -16,6 +20,7 @@ class LinAlgWarning(RuntimeWarning):
     pass
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     """
     Matrix or vector norm.
@@ -143,6 +148,9 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     0.0
 
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
+
     # Differs from numpy only in non-finite handling and the use of blas.
     if check_finite:
         a = np.asarray_chkfinite(a)
@@ -155,8 +163,7 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
         if ord in (None, 2) and (a.ndim == 1):
             # use blas for fast and stable euclidean norm
             nrm2 = get_blas_funcs('nrm2', dtype=a.dtype, ilp64='preferred')
-            return nrm2(a)
-
+            return exit_numpy_sandwich(nrm2(a), xp, device)
         if a.ndim == 2:
             # Use lapack for a couple fast matrix norms.
             # For some reason the *lange frobenius norm is slow.
@@ -175,10 +182,11 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
                     lange_args = '1', a.T
             if lange_args:
                 lange = get_lapack_funcs('lange', dtype=a.dtype, ilp64='preferred')
-                return lange(*lange_args)
-
+                return exit_numpy_sandwich(lange(*lange_args), xp, device)
     # fall back to numpy in every other case
-    return np.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)
+    return exit_numpy_sandwich(
+        np.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims), xp, device
+    )
 
 
 def _datacopied(arr, original):
@@ -208,6 +216,7 @@ _BANDWIDTH_SUPPORTED_DTYPES = {
 }
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def bandwidth(a):
     """Return the lower and upper bandwidth of a numeric array.
 
@@ -263,6 +272,8 @@ def bandwidth(a):
     (3, 1)
 
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a = np.asarray(a)
     if a.ndim < 2:
         raise ValueError('Input array must be at least 2D.')
@@ -276,11 +287,14 @@ def bandwidth(a):
             return (np.int64(0), np.int64(0))
 
         batch_shape = a.shape[:-2]
-        return (
+        result = (
             np.zeros(batch_shape, dtype=np.int64),
             np.zeros(batch_shape, dtype=np.int64)
         )
+    else:
+        a, _ = _ensure_aligned_and_native(a, False)
+        result = _bandwidth(a)
 
-    a, _ = _ensure_aligned_and_native(a, False)
-    return _bandwidth(a)
-
+    if a.ndim == 2:
+        return result
+    return tuple_aware_to_xp(result, xp, device=device)

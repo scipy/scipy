@@ -6,7 +6,10 @@
 
 import warnings
 import numpy as np
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities, array_namespace,
+    xp_result_device,
+)
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from .lapack import (
     get_lapack_funcs, _normalize_lapack_dtype, _normalize_lapack_dtype1,
@@ -55,6 +58,7 @@ def _format_emit_errors_warnings(err_lst):
         )
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve(a, b, lower=False, overwrite_a=False,
           overwrite_b=False, check_finite=True, assume_a=None,
           transposed=False):
@@ -200,6 +204,7 @@ def solve(a, b, lower=False, overwrite_a=False,
     if structure == 'unknown':
         raise ValueError(f'{assume_a} is not a recognized matrix structure')
 
+    (a, b), xp, device = enter_numpy_sandwich(a, b)
     a1 = np.atleast_2d(_asarray_validated(a, check_finite=check_finite))
     b1 = np.atleast_1d(_asarray_validated(b, check_finite=check_finite))
     _deprecate_dtypes("linalg.solve", a1, b1)
@@ -238,14 +243,14 @@ def solve(a, b, lower=False, overwrite_a=False,
         x = np.empty_like(b1)
         if b_is_1D:
             x = x[..., 0]
-        return x
+        return xp.asarray(x, device=device)
 
     if a_is_scalar:
         if a1.item() == 0:
             raise LinAlgError("A singular matrix detected.")
 
         out = b1 / a1
-        return out[..., 0] if b_is_1D else out
+        return xp.asarray(out[..., 0] if b_is_1D else out, device=device)
 
     # XXX a1.ndim > 2 ; b1.ndim > 2
     # XXX can do something if a1 C ordered & transposed==True ?
@@ -262,7 +267,7 @@ def solve(a, b, lower=False, overwrite_a=False,
 
     if b_is_1D:
         x = x[..., 0]
-    return x
+    return xp.asarray(x, device=device)
 
 
 def _to_banded(n_below, n_above, a):
@@ -811,6 +816,7 @@ def _get_axis_len(aname, a, axis):
     raise ValueError(f"'{aname}axis' entry is out of bounds")
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_circulant(c, b, singular='raise', tol=None,
                     caxis=-1, baxis=0, outaxis=0):
     """Solve the equation ``C @ x = b`` for ``x``, where ``C`` is a
@@ -954,6 +960,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
     array([ 0.856,  0.758,  1.149, -0.412,  0.831])
 
     """
+    (c, b), xp, device = enter_numpy_sandwich(c, b)
     c = np.atleast_1d(c)
     nc = _get_axis_len("c", c, caxis)
     b = np.atleast_1d(b)
@@ -967,7 +974,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
     if b.size == 0:
         dt = solve_circulant(np.arange(3, dtype=c.dtype),
                              np.ones(3, dtype=b.dtype)).dtype
-        return np.empty_like(b, dtype=dt)
+        return xp.asarray(np.empty_like(b, dtype=dt), device=device)
 
     fc = np.fft.fft(np.moveaxis(c, caxis, -1), axis=-1)
     abs_fc = np.abs(fc)
@@ -1007,10 +1014,11 @@ def solve_circulant(c, b, singular='raise', tol=None,
         x = x.real
     if outaxis != -1:
         x = np.moveaxis(x, -1, outaxis)
-    return x
+    return xp.asarray(x, device=device)
 
 
 # matrix inversion
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     r"""
     Compute the inverse of a matrix.
@@ -1114,6 +1122,8 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
            [[1.  , 2.  ],   # off-diagonal elements are incorrect
             [3.  , 0.25]]])
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("linalg.inv", a1)
 
@@ -1125,7 +1135,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     # accommodate empty matrices
     if a1.size == 0:
         dt = inv(np.eye(2, dtype=a1.dtype)).dtype
-        return np.empty_like(a1, dtype=dt)
+        return xp.asarray(np.empty_like(a1, dtype=dt), device=device)
 
     # Also check if dtype is LAPACK compatible
     a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
@@ -1153,11 +1163,11 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     if err_lst:
         _format_emit_errors_warnings(err_lst)
 
-    return inv_a
+    return xp.asarray(inv_a, device=device)
 
 
 # Determinant
-
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def det(a, overwrite_a=False, check_finite=True):
     """
     Compute the determinant of a matrix.
@@ -1223,6 +1233,8 @@ def det(a, overwrite_a=False, check_finite=True):
     >>> linalg.det(c[0, 0])  # Confirm the (0, 0) slice, [[1, 2], [3, 4]]
     -2.0
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     # The goal is to end up with a writable contiguous array to pass to Cython
 
     # First we check and make arrays.
@@ -1243,9 +1255,10 @@ def det(a, overwrite_a=False, check_finite=True):
     if min(*a1.shape) == 0:
         dtyp = np.float64 if a1.dtype.char not in 'FD' else np.complex128
         if a1.ndim == 2:
-            return dtyp(1.0)
+            res = dtyp(1.0)
         else:
-            return np.ones(shape=a1.shape[:-2], dtype=dtyp)
+            res = np.ones(shape=a1.shape[:-2], dtype=dtyp)
+        return exit_numpy_sandwich(res, xp, device)
 
     # Scalar case
     if a1.shape[-2:] == (1, 1):
@@ -1253,20 +1266,21 @@ def det(a, overwrite_a=False, check_finite=True):
         if a1.ndim == 0:
             a1 = a1[()]
         # Convert float32 to float64, and complex64 to complex128.
-        if a1.dtype.char in 'dD':
-            return a1
-        return a1.astype('d') if a1.dtype.char == 'f' else a1.astype('D')
+        if a1.dtype.char not in 'dD':
+            a1 = a1.astype('d') if a1.dtype.char == 'f' else a1.astype('D')
+        return exit_numpy_sandwich(a1, xp, device)
 
     # Single precision input gives a double precision determinant, computed in double
     # precision so that e.g. np.diag([1e+38, 1e+38]).astype(np.float32) does not
     # overflow.
     # A scalar for 2D input, else an array of the batch shape.
-    return _linalg_det(a1, overwrite_a)
+    return exit_numpy_sandwich(_linalg_det(a1, overwrite_a), xp, device)
 
 
 # Linear Least Squares
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
           check_finite=True, lapack_driver=None):
     """
@@ -1413,6 +1427,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     if driver not in ('gelsd', 'gelsy', 'gelss'):
         raise ValueError(f'LAPACK driver "{driver}" is not found')
 
+    (a, b), xp, device = enter_numpy_sandwich(a, b)
     if len(a.shape) < 2:
         raise ValueError(f'Input array a should be at least 2D, got {a.shape = }')
 
@@ -1435,7 +1450,9 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
             residues = np.linalg.norm(b1, axis=0)**2
         else:
             residues = np.empty((0,))
-        return x, residues, 0, np.empty((0,))
+        residues = exit_numpy_sandwich(residues, xp, device)
+        singular_values = xp.asarray(np.empty((0,)), device=device)
+        return xp.asarray(x, device=device), residues, 0, singular_values
 
     # align the shape of b with a
     # 1. make b1 at least 2D
@@ -1490,12 +1507,18 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     if m <= n: # residuals are empty for under- and exactly determined problems
         residuals = np.zeros(batch_shape + (0,), dtype=residuals.dtype)
 
-    return x1, residuals, rank, S
+    residuals = exit_numpy_sandwich(residuals, xp, device)
+    if isinstance(rank, np.ndarray):
+        rank = xp.asarray(rank, device=device)
+    if S is not None:
+        S = xp.asarray(S, device=device)
+    return xp.asarray(x1, device=device), residuals, rank, S
 
 
 lstsq.default_lapack_driver = 'gelsd'  # pyrefly:ignore[missing-attribute]
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     """
     Compute the (Moore-Penrose) pseudo-inverse of a matrix.
@@ -1608,6 +1631,8 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     >>> ranks
     array([0, 3])
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a = _asarray_validated(a, check_finite=check_finite)
     u, s, vh = _decomp_svd.svd(a.conj(), full_matrices=False, check_finite=False)
 
@@ -1627,13 +1652,17 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     s[~large] = 0
 
     B = vh.mT @ (s[..., None] * u.mT)
+    B = xp.asarray(B, device=device)
 
     if return_rank:
+        if isinstance(rank, np.ndarray):
+            rank = xp.asarray(rank, device=device)
         return B, rank
     else:
         return B
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
           check_finite=True):
     """
@@ -1702,6 +1731,8 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
     True
 
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a = _asarray_validated(a, check_finite=check_finite)
     s, u = _decomp.eigh(a, lower=lower, check_finite=False, driver='ev')
     t = u.dtype.char.lower()
@@ -1719,9 +1750,13 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
     psigma_diag = np.zeros_like(s)
     np.divide(1.0, s, where=above_cutoff, out=psigma_diag)
     B = (u * psigma_diag[..., None, :]) @ u.conj().mT
+    B = xp.asarray(B, device=device)
 
     if return_rank:
-        return B, np.count_nonzero(above_cutoff, axis=-1)
+        rank = np.count_nonzero(above_cutoff, axis=-1)
+        if isinstance(rank, np.ndarray):
+            rank = xp.asarray(rank, device=device)
+        return B, rank
     else:
         return B
 

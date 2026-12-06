@@ -109,6 +109,17 @@ _array_api_skip_dict = {
     'subspace_angles' : 'mM',
     'tanhm' : 'mM',
     'tanm' : 'mM',
+    'eig' : 'mM',
+    'eigvals' : 'mM',
+    'expm' : 'mM',
+    'inv' : 'mM',
+    'lstsq' : 'mM',
+    'lu' : 'mM',
+    'solve' : 'mM',
+    'sqrtm' : 'mM',
+    'svd' : 'mM',
+    'svdvals' : 'mM',
+    'norm': 'mM',
 }
 
 
