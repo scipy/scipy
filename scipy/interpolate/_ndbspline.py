@@ -249,7 +249,7 @@ class NdBSpline:
 
         """
         xvals = np.asarray(xvals, dtype=float)
-        ndim = xvals.shape[-1]
+        npts, ndim = xvals.shape
         if len(t) != ndim:
             raise ValueError(
                 f"Data and knots are inconsistent: len(t) = {len(t)} for "
@@ -273,7 +273,7 @@ class NdBSpline:
         data, indices, indptr = _dierckx._coloc_nd(xvals,
                 _t, len_t, k, _indices_k1d, cstrides)
 
-        return csr_array((data, indices, indptr))
+        return csr_array((data, indices, indptr), shape=(npts, prod(c_shape)))
 
     def _bspline_derivative_along_axis(self, c, t, k, axis, nu=1):
         # Move the selected axis to front
