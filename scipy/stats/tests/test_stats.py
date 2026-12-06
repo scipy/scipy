@@ -3099,6 +3099,19 @@ class TestZscore:
         expected = xp.concat([xp.asarray([xp.nan]), stats.zscore(x[1:], ddof=1)])
         xp_assert_close(z, expected)
 
+    @skip_xp_backends(np_only=True, reason="the test requires float64 precision")
+    def test_zscore_large_offset(self, xp):
+        x = xp.asarray([0.0, 2.0, 4.0, 6.0]) + 1e16
+        expected = xp.asarray([-3.0, -1.0, 1.0, 3.0]) / np.sqrt(5)
+        xp_assert_close(stats.zscore(x), expected)
+        xp_assert_close(stats.zmap(x, x), expected)
+
+    @skip_xp_backends(np_only=True, reason="the test requires float64 precision")
+    def test_zscore_large_offset_nan_omit(self, xp):
+        x = xp.asarray([xp.nan, 0.0, 2.0, 4.0, 6.0]) + 1e16
+        expected = xp.asarray([xp.nan, -3.0, -1.0, 1.0, 3.0]) / np.sqrt(5)
+        xp_assert_close(stats.zscore(x, nan_policy='omit'), expected)
+
     @skip_xp_backends(eager_only=True, reason="lazy arrays don't do 'raise'.")
     def test_zscore_nan_raise(self, xp):
         x = xp.asarray([1, 2, xp.nan, 4, 5])

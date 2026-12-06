@@ -2902,6 +2902,24 @@ def zmap(scores, compare, axis=0, ddof=0, nan_policy='propagate'):
     xp = array_namespace(scores, compare, masked_ok=True)
     scores, compare = xp_promote(scores, compare, force_floating=True, xp=xp)
 
+    unshifted_compare = compare
+    real_and_nonempty = (
+        xp_size(compare) != 0
+        and not xp.isdtype(compare.dtype, 'complex floating')
+    )
+    if real_and_nonempty:
+        # Center before computing the mean to retain low-order bits.
+        compare_for_offset = compare
+        if nan_policy == 'omit':
+            if isinstance(compare, ma.MaskedArray):
+                compare_for_offset = ma.filled(compare, -np.inf)
+            compare_for_offset = xp.where(
+                xp.isnan(compare_for_offset), -xp.inf, compare_for_offset
+            )
+        offset = xp.max(compare_for_offset, axis=axis, keepdims=True)
+        scores = scores - offset
+        compare = compare - offset
+
     with warnings.catch_warnings():
         if like_zscore:  # zscore should not emit SmallSampleWarning
             warnings.simplefilter('ignore', SmallSampleWarning)
@@ -2909,6 +2927,13 @@ def zmap(scores, compare, axis=0, ddof=0, nan_policy='propagate'):
         mn = _xp_mean(compare, axis=axis, keepdims=True, nan_policy=nan_policy)
         std = _xp_var(compare, axis=axis, correction=ddof,
                       keepdims=True, nan_policy=nan_policy)**0.5
+        if (
+            real_and_nonempty
+            and not is_lazy_array(std)
+            and xp.any(std == 0)
+        ):
+            # Preserve the precision-loss warning for degenerate slices.
+            _demean(unshifted_compare, offset, axis, xp=xp)
 
     with np.errstate(invalid='ignore', divide='ignore'):
         z = _demean(scores, mn, axis, xp=xp, precision_warning=False) / std
