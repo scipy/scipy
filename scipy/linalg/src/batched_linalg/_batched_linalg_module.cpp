@@ -1215,6 +1215,34 @@ qr_copy_block(PyArrayObject *dst, char *dst_data, PyArrayObject *src, char *src_
 
 
 /**
+ * @brief Check Q or R with _check_dtype_and_flags; on failure, raise the error for the failed
+ *        condition with the array named.
+ *
+ * @param ap    The array.
+ * @param name  "Q" or "R".
+ * @param func  Public function name for messages.
+ * @return true on success; false with an exception set.
+ */
+static bool
+qr_check_factor(PyArrayObject *ap, const char *name, const char *func)
+{
+    if (_check_dtype_and_flags(ap, func)) { return true; }
+    PyErr_Clear();
+    const int typenum = PyArray_TYPE(ap);
+    if (typenum != NPY_FLOAT32 && typenum != NPY_FLOAT64 && typenum != NPY_COMPLEX64 && typenum != NPY_COMPLEX128) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: %s is not a float32, float64, complex64 or complex128 array.",
+                     func, name);
+    } else if (!PyArray_ISBEHAVED_RO(ap)) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: %s is not an aligned array in native byte order.", func, name);
+    } else {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: %s has %d dimensions, expected at least 2.",
+                     func, name, PyArray_NDIM(ap));
+    }
+    return false;
+}
+
+
+/**
  * @brief Check Q and R of a QR update call and fill in its geometry.
  *
  * @param ap_Q, ap_R  The arrays.
@@ -1226,7 +1254,7 @@ qr_copy_block(PyArrayObject *dst, char *dst_data, PyArrayObject *src, char *src_
 static bool
 qr_check_q_and_r(PyArrayObject *ap_Q, PyArrayObject *ap_R, const int nbatch, const char *func, QRCall *call)
 {
-    if (!_check_dtype_and_flags(ap_Q, func) || !_check_dtype_and_flags(ap_R, func)) { return false; }
+    if (!qr_check_factor(ap_Q, "Q", func) || !qr_check_factor(ap_R, "R", func)) { return false; }
     if (PyArray_TYPE(ap_Q) != PyArray_TYPE(ap_R)) {
         PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: Q and R have different dtypes.", func);
         return false;
