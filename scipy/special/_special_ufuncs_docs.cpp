@@ -1276,8 +1276,7 @@ const char *elliprd_doc = R"(
     .. math::
 
         R_{\mathrm{D}}(x, y, z) =
-           \frac{3}{2} \int_0^{+\infty} [(t + x) (t + y)]^{-1/2} (t + z)^{-3/2}
-           dt
+           \frac{3}{2} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-3/2} dt
 
     Parameters
     ----------
@@ -1367,7 +1366,7 @@ const char *elliprf_doc = R"(
     .. math::
 
         R_{\mathrm{F}}(x, y, z) =
-           \frac{1}{2} \int_0^{+\infty} [(t + x) (t + y) (t + z)]^{-1/2} dt
+           \frac{1}{2} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-1/2} dt
 
     Parameters
     ----------
@@ -1456,7 +1455,7 @@ const char *elliprg_doc = R"(
     .. math::
 
         R_{\mathrm{G}}(x, y, z) =
-           \frac{1}{4} \int_0^{+\infty} [(t + x) (t + y) (t + z)]^{-1/2}
+           \frac{1}{4} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-1/2}
            \left(\frac{x}{t + x} + \frac{y}{t + y} + \frac{z}{t + z}\right) t
            dt
 
@@ -1564,7 +1563,7 @@ const char *elliprj_doc = R"(
     .. math::
 
         R_{\mathrm{J}}(x, y, z, p) =
-           \frac{3}{2} \int_0^{+\infty} [(t + x) (t + y) (t + z)]^{-1/2}
+           \frac{3}{2} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-1/2}
            (t + p)^{-1} dt
 
     .. warning::

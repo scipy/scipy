@@ -13,16 +13,19 @@ from numpy.testing import (assert_equal, assert_almost_equal, assert_,
                            assert_array_equal)
 import pytest
 from pytest import raises as assert_raises
-
+from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close,
+                                   xp_assert_close, xp_device)
 from scipy.linalg import (solve, inv, det, lstsq, pinv, pinvh, norm,
                           solve_banded, solveh_banded, solve_triangular,
                           solve_circulant, circulant, LinAlgError, block_diag,
                           matrix_balance, qr, lu, LinAlgWarning, svd, eig, eigh,
-                          cholesky, expm, sqrtm, bandwidth)
+                          cholesky, expm, sqrtm, bandwidth, solve_toeplitz,
+                          matmul_toeplitz)
 from scipy.linalg import _batched_linalg, _internal_matfuncs
 
 from scipy.linalg._testutils import assert_no_overwrite
-from scipy._lib._array_api import xp_assert_close
+
 from scipy._lib._testutils import check_free_memory, IS_MUSL, IS_WASM
 from scipy.linalg.blas import HAS_ILP64
 
@@ -3140,6 +3143,25 @@ class TestMatrix_Balance:
             assert_allclose(y, np.diag(s)[ip, :])
             assert_allclose(solve(y, A).dot(y), x)
 
+    @pytest.mark.parametrize('permute', [False, True])
+    def test_scaling_beyond_int_range(self, permute):
+        # The scaling factors here exceed the int range; casting them to int
+        # with the permutation indices raised a RuntimeWarning.
+        A = np.array([[1, 0, 1, 0, 1],
+                      [1, 2, 1, 1, 1],
+                      [0, 0, 3, 0, 0],
+                      [0, 0, 1, 1, 1e40],
+                      [1, 0, 1, 1e-40, 1]])
+        B, T = matrix_balance(A, permute=permute)
+        _, (s, p) = matrix_balance(A, permute=permute, separate=True)
+        assert_equal(p, [1, 0, 4, 3, 2] if permute else np.arange(5))
+        # T = P D with the permutation matrix P and the diagonal scaling D,
+        # so B = T^{-1} A T = D^{-1} P^T A P D
+        P = np.eye(5)[:, p]
+        D = np.diag(s)
+        assert_allclose(T, P @ D)
+        assert_allclose(B, np.diag(1 / s) @ P.T @ A @ P @ D)
+
     @pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
     def test_empty(self, dt):
         a = np.empty((0, 0), dtype=dt)
@@ -3584,3 +3606,52 @@ def test_output_allocation_error_from_numpy(func):
     }
     with pytest.raises(MemoryError, match="Unable to allocate"):
         calls[func]()
+
+
+_C = [4., 1. + 0.5j, 0.2]
+_R = [4., 0.5, 0.1j]
+_B = [1., 2., 3.]
+
+
+_ALTERNATIVE_BACKEND_CASES = [
+    (solve_triangular, dict(a=[[4., 1.], [0., 3.]], b=[1., 2.]), {}),
+    (
+        solve_banded,
+        dict(ab=[[0., 1.], [4., 3.], [1., 0.]], b=[1., 2.]),
+        dict(l_and_u=(1, 1)),
+    ),
+    (solveh_banded, dict(ab=[[0., 1.], [4., 3.]], b=[1., 2.]), {}),
+    (matrix_balance, dict(A=[[1., 1000.], [0.01, 2.]]), {}),
+    (solve_toeplitz, dict(c_or_cr=_C, b=_B), {}),
+    (solve_toeplitz, dict(c_or_cr=(_C, _R), b=_B), {}),
+    (matmul_toeplitz, dict(c_or_cr=_C, x=_B), {}),
+    (matmul_toeplitz, dict(c_or_cr=(_C, _R), x=_B), {}),
+]
+
+
+@pytest.mark.parametrize("func, args, kwargs", [
+    make_xp_pytest_param(func, args, kwargs)
+    for func, args, kwargs in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, args, kwargs, batch_shape, xp):
+    args_np = {k: tuple_aware_to_xp(v, np) for k, v in args.items()}
+
+    first = next(iter(args_np))
+    a = args_np[first]
+    if isinstance(a, tuple):
+        c, r = a
+        c = np.broadcast_to(c, batch_shape + c.shape).copy()
+        args_np[first] = (c, r)
+    else:
+        args_np[first] = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+    ref = func(**args_np, **kwargs)
+    args_xp = {k: tuple_aware_to_xp(v, xp) for k, v in args_np.items()}
+    res = func(**args_xp, **kwargs)
+
+    a = args_xp[first]
+    device = xp_device(a[0] if isinstance(a, tuple) else a)
+    ref = tuple_aware_to_xp(ref, xp, device=device)
+
+    tuple_aware_xp_assert_close(res, ref)

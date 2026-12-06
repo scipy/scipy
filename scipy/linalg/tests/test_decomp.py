@@ -3902,6 +3902,20 @@ class TestOrth:
         assert oa.dtype == orth(a0).dtype
         assert oa.shape == (0, 0)
 
+    @pytest.mark.parametrize("overwrite_a", [True, False])
+    @pytest.mark.parametrize("check_finite", [True, False])
+    def test_orth_options(self, overwrite_a, check_finite):
+        rng = np.random.default_rng(42887289350573064398746)
+        n = 10
+        X_ref = rng.standard_normal((n, 1 + n//2))
+        X = np.asfortranarray(X_ref)
+        Y = orth(X, overwrite_a=overwrite_a, check_finite=check_finite)
+        assert np.all(X == X_ref) != overwrite_a
+        tol = np.finfo(X.dtype).eps*100
+        assert_equal(Y.shape, X.shape)
+        assert_allclose(Y.T @ Y, np.eye(Y.shape[1]), atol=tol)
+        assert_allclose(Y @ Y.T @ X_ref, X_ref, atol=tol)
+
     @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
     def test_orth_array_like(self, a):
         result = orth(a)
@@ -4157,6 +4171,14 @@ _ALTERNATIVE_BACKEND_CASES = {
     eigvalsh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
     hessenberg: (([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]],),
                  dict(calc_q=True)),
+    qz: (([[2., 1.], [1., -3.]], [[2., 0.5], [0., 1.]]), {}),
+    subspace_angles: (([[1., 0.], [0., 1.], [0., 0.], [0., 0.]],
+                       [[1., 0.], [0., 2.], [1., 0.], [0., 1.]]), {}),
+    qr_multiply: (([[1., 2.], [3., 4.], [5., 7.]], [1., 2., 3.]),
+                  dict(pivoting=True)),
+    rq: (([[1., 2., 3.], [4., 5., 7.]],), dict(mode="economic")),
+    schur: (([[0., 2., 2.], [0., 1., 2.], [1., 0., 1.]],), {}),
+    rsf2csf: (([[1., -2.], [2., 1.]], [[1., 0.], [0., 1.]]), {}),
 }
 
 
@@ -4165,6 +4187,8 @@ _ALTERNATIVE_BACKEND_CASES = {
 ])
 @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
 def test_alternative_backends(func, batch_shape, xp):
+    if func.__name__ == "qr_multiply" and batch_shape == (0,):
+        pytest.skip("qr_multiply does not support zero-size batches")
     args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
     args_np = tuple(np.asarray(arg) for arg in args)
     args_np = (

@@ -111,7 +111,7 @@ def toeplitz(c, r=None):
     return _windows(vals, m - 1, -1, m, n, xp)
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities()
 def circulant(c):
     """
     Construct a circulant matrix.
@@ -161,20 +161,12 @@ def circulant(c):
             [5, 4, 6],
             [6, 5, 4]]])
     """
-    c = np.atleast_1d(c)
-    batch_shape, N = c.shape[:-1], c.shape[-1]
-    # Need to use `prod(batch_shape)` instead of `-1` in case array has zero size
-    c = c.reshape(math.prod(batch_shape), N) if batch_shape else c
-    # Form an extended array that could be strided to give circulant version
-    c_ext = np.concatenate((c[..., ::-1], c[..., :0:-1]), axis=-1).ravel()
-    L = c.shape[-1]
-    n = c_ext.strides[-1]
-    if c.ndim == 1:
-        A = as_strided(c_ext[L-1:], shape=(L, L), strides=(-n, n))
-    else:
-        m = c.shape[0]
-        A = as_strided(c_ext[L-1:], shape=(m, L, L), strides=(n*(2*L-1), -n, n))
-    return A.reshape(batch_shape + (N, N)).copy()
+    xp = array_namespace(c)
+    c = xpx.atleast_nd(xp.asarray(c), ndim=1, xp=xp)
+    n = c.shape[-1]
+    c = xp.flip(c, axis=-1)
+    vals = xp.concat((c, c[..., :max(0, n - 1)]), axis=-1)
+    return _windows(vals, n - 1, -1, n, n, xp)
 
 
 @xp_capabilities()
@@ -1166,20 +1158,7 @@ def fiedler_companion(a):
     return xp.reshape(c, shape)
 
 
-def _convolution_matrix_signature(a, n, mode='full'):
-    if mode == 'full':
-        return f"(m)->(m+{n}-1,{n})"
-    elif mode == 'same':  # avoid commas in max(m, n), etc..., due to signature parsing
-        return f"(m)->(m if m > {n} else {n},{n})"
-    elif mode == 'valid':
-        return f"(m)->(m-{n}+1 if m > {n} else {n}-m+1,{n})"
-    else:
-        raise ValueError("'mode' argument must be one of ('full', 'valid', 'same')")
-
-
-@xp_capabilities(np_only=True)
-@_apply_over_batch(("a", 1), signature=_convolution_matrix_signature,
-                   zero_size_fill=None)
+@xp_capabilities()
 def convolution_matrix(a, n, mode='full'):
     """
     Construct a convolution matrix.
@@ -1255,11 +1234,12 @@ def convolution_matrix(a, n, mode='full'):
 
     In 'valid' mode, the entries of `A` are given by::
 
-        A[i, j] == (a[i-j+m-1] if (0 <= (i-j+m-1) < m) else 0)
+        d = min(m, n) - 1
+        A[i, j] == (a[i-j+d] if (0 <= (i-j+d) < m) else 0)
 
     This corresponds to a matrix whose rows are the subset of those from
-    the 'full' case where all the coefficients in `a` are contained in the
-    row.  For input ``[x, y, z]``, this array looks like::
+    the 'full' case where ``min(m, n)`` coefficients of `a` are contained in
+    the row.  For input ``[x, y, z]``, this array looks like::
 
         [z, y, x, 0, 0, ..., 0, 0, 0]
         [0, z, y, x, 0, ..., 0, 0, 0]
@@ -1271,7 +1251,7 @@ def convolution_matrix(a, n, mode='full'):
 
     In the 'same' mode, the entries of `A` are given by::
 
-        d = (m - 1) // 2
+        d = (min(m, n) - 1) // 2
         A[i, j] == (a[i-j+d] if (0 <= (i-j+d) < m) else 0)
 
     The typical application of the 'same' mode is when one has a signal of
@@ -1339,9 +1319,11 @@ def convolution_matrix(a, n, mode='full'):
     """
     n = _validate_int(n, 'n', minimum=1)
 
-    a = np.asarray(a)
+    xp = array_namespace(a)
+    a = xp.asarray(a)
+    m = a.shape[-1]
 
-    if a.size == 0:
+    if m == 0:
         raise ValueError('len(a) must be at least 1.')
 
     if mode not in ('full', 'valid', 'same'):
@@ -1349,21 +1331,22 @@ def convolution_matrix(a, n, mode='full'):
             "'mode' argument must be one of ('full', 'valid', 'same')")
 
     # create zero padded versions of the array
-    az = np.pad(a, (0, n-1), 'constant')
-    raz = np.pad(a[::-1], (0, n-1), 'constant')
+    zeros = xp.zeros(a.shape[:-1] + (n-1,), dtype=a.dtype, device=xp_device(a))
+    az = xp.concat((a, zeros), axis=-1)
+    raz = xp.concat((xp.flip(a, axis=-1), zeros), axis=-1)
 
     if mode == 'same':
-        trim = min(n, len(a)) - 1
+        trim = min(n, m) - 1
         tb = trim//2
         te = trim - tb
-        col0 = az[tb:len(az)-te]
-        row0 = raz[-n-tb:len(raz)-tb]
+        col0 = az[..., tb:az.shape[-1]-te]
+        row0 = raz[..., -n-tb:raz.shape[-1]-tb]
     elif mode == 'valid':
-        tb = min(n, len(a)) - 1
+        tb = min(n, m) - 1
         te = tb
-        col0 = az[tb:len(az)-te]
-        row0 = raz[-n-tb:len(raz)-tb]
+        col0 = az[..., tb:az.shape[-1]-te]
+        row0 = raz[..., -n-tb:raz.shape[-1]-tb]
     else:  # 'full'
         col0 = az
-        row0 = raz[-n:]
+        row0 = raz[..., -n:]
     return toeplitz(col0, row0)
