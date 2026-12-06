@@ -1450,8 +1450,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
             residues = np.linalg.norm(b1, axis=0)**2
         else:
             residues = np.empty((0,))
-        if isinstance(residues, np.ndarray):
-            residues = xp.asarray(residues, device=device)
+        residues = exit_numpy_sandwich(residues, xp, device)
         singular_values = xp.asarray(np.empty((0,)), device=device)
         return xp.asarray(x, device=device), residues, 0, singular_values
 
@@ -1508,8 +1507,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     if m <= n: # residuals are empty for under- and exactly determined problems
         residuals = np.zeros(batch_shape + (0,), dtype=residuals.dtype)
 
-    if isinstance(residuals, np.ndarray):
-        residuals = xp.asarray(residuals, device=device)
+    residuals = exit_numpy_sandwich(residuals, xp, device)
     if isinstance(rank, np.ndarray):
         rank = xp.asarray(rank, device=device)
     if S is not None:

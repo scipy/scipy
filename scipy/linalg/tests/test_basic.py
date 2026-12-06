@@ -17,7 +17,7 @@ from scipy._lib._array_api import (make_xp_pytest_param,
                                    make_xp_test_case,
                                    tuple_aware_to_xp,
                                    tuple_aware_xp_assert_close,
-                                   xp_assert_close, xp_device)
+                                   xp_assert_close, xp_device, is_numpy)
 from scipy.linalg import (solve, inv, det, lstsq, pinv, pinvh, norm,
                           solve_banded, solveh_banded, solve_triangular,
                           solve_circulant, circulant, LinAlgError, block_diag,
@@ -2004,7 +2004,6 @@ class TestDet:
 
     @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_incompatible_dtype_input(self):
-        # Double backslashes needed for escaping pytest regex.
         msg = "only boolean and numerical dtypes"
 
         for c, t in zip('SUO', ['bytes8', 'str32', 'object']):
@@ -3682,18 +3681,19 @@ def test_lstsq_alternative_backends(xp, batch_shape):
     a_xp = xp.asarray(a)
     device = xp_device(a_xp)
 
-    ref = lstsq(a, b)
-    res = lstsq(a_xp, xp.asarray(b, device=device))
+    x_ref, residuals_ref, rank_ref, s_ref = lstsq(a, b)
+    x, residuals, rank, s = lstsq(a_xp, xp.asarray(b, device=device))
 
-    assert isinstance(res, tuple)
-    assert len(res) == len(ref)
+    xp_assert_close(x, xp.asarray(x_ref, device=device))
+    xp_assert_close(s, xp.asarray(s_ref, device=device))
+    xp_assert_close(residuals, xp.asarray(residuals_ref, device=device),
+                    check_0d=not is_numpy(xp))
 
-    for actual, expected in zip(res, ref):
-        if isinstance(expected, np.ndarray):
-            xp_assert_close(actual, xp.asarray(expected, device=device))
-        else:
-            assert type(actual) is type(expected)
-            assert_allclose(actual, expected)
+    if batch_shape:
+        xp_assert_close(rank, xp.asarray(rank_ref, device=device))
+    else:
+        assert type(rank) is type(rank_ref)
+        assert rank == rank_ref
 
 
 @make_xp_test_case(solve_banded)
