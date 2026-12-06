@@ -138,6 +138,8 @@ def _c_int(x):
 
 def _c_int_slices(k):
     """Convert every 0-d slice of `k` like ``cdef int k1 = k`` does, to int64."""
+    if k.ndim == 0:
+        return np.array(_c_int(int(k[...])), dtype=np.int64)
     if k.dtype.kind in 'biu':
         out_of_range = (k < _INT_MIN) | (k > _INT_MAX)
         if out_of_range.any():
@@ -159,6 +161,31 @@ def _c_double(x):
     if getattr(type(x), '__index__', None) is not None:
         return float(operator.index(x))
     raise TypeError(f'must be real number, not {type(x).__name__}')
+
+
+def _normalize_k(k, n, inclusive, p=None):
+    """Check every k against -n <= k < n, or k <= n if `inclusive`, count negative ones
+    from n and, if `p` is given, check k + p <= n and p > 0.
+
+    Raises the error of the first slice, in C order, that fails a check; within a slice
+    the checks are made in that order.
+    """
+    if k.ndim == 0:
+        kk = int(k)
+        if not (-n <= kk < n or (inclusive and kk == n)):
+            raise ValueError("'k' is out of bounds")
+        if kk < 0:
+            kk += n
+        if p is not None and (kk + p > n or p <= 0):
+            raise ValueError("'p' is out of range")
+        return np.array(kk, dtype=np.int64)
+    upper = (k <= n) if inclusive else (k < n)
+    checks = [(~((-n <= k) & upper), "'k' is out of bounds")]
+    k = np.where(k < 0, k + n, k)
+    if p is not None:
+        checks.append(((k + p > n) | (p <= 0), "'p' is out of range"))
+    _raise_first(*checks)
+    return k
 
 
 def _raise_first(*checks):
@@ -257,10 +284,16 @@ def _apply_slices(f, bshape, *args):
 def _insert_gap(dst, src, k, p):
     """Copy the columns of `src` into `dst`, leaving the p columns from k[i] on of
     slice i free: ``dst[:, :k] = src[:, :k]; dst[:, k+p:] = src[:, k:]``."""
-    cols = np.arange(src.shape[-1])
-    dst_cols = np.where(cols < k[..., np.newaxis], cols, cols + p)
-    dst_cols = np.broadcast_to(dst_cols[..., np.newaxis, :], src.shape)
-    np.put_along_axis(dst, dst_cols, src, axis=-1)
+    k0 = int(k.flat[0])
+    if k.ndim == 0 or (k == k0).all():
+        dst[..., :, :k0] = src[..., :, :k0]
+        dst[..., :, k0 + p:] = src[..., :, k0:]
+        return
+    for kk in np.unique(k):
+        kk = int(kk)
+        sel = (k == kk)
+        dst[sel, :, :kk] = src[sel, :, :kk]
+        dst[sel, :, kk + p:] = src[sel, :, kk:]
 
 
 def _exit_numpy(res, xp, device):
@@ -403,10 +436,7 @@ def _qr_delete(Q, R, k, p, which, overwrite_qr, check_finite):
     if which == 'row':
         q1, r1, typecode, m, n, economic = _validate_qr(
             Q, R, nb, overwrite, False, overwrite, False, chkfinite)
-        k_out = ~((-m <= k1) & (k1 < m))
-        k1 = np.where(k1 < 0, k1 + m, k1)
-        _raise_first((k_out, "'k' is out of bounds"),
-                     ((k1 + p > m) | (p <= 0), "'p' is out of range"))
+        k1 = _normalize_k(k1, m, False, p)
         if economic:
             # handle the special case of (M,1), (1,1)
             if n == 1:
@@ -435,10 +465,7 @@ def _qr_delete(Q, R, k, p, which, overwrite_qr, check_finite):
         # inputs and to avoid allocating a work array for that case.
         q1, r1, typecode, m, n, economic = _validate_qr(
             Q, R, nb, overwrite, p > 1, overwrite, p > 1, chkfinite)
-        k_out = ~((-n <= k1) & (k1 < n))
-        k1 = np.where(k1 < 0, k1 + n, k1)
-        _raise_first((k_out, "'k' is out of bounds"),
-                     ((k1 + p > n) | (p <= 0), "'p' is out of range"))
+        k1 = _normalize_k(k1, n, False, p)
 
         kernel = _DELETE['col'] if p == 1 else _DELETE['col_block']
         _batched_linalg._qr_delete(q1, r1, k1, kernel, p)
@@ -623,8 +650,7 @@ def _qr_insert_row(Q, R, u, k, overwrite_qru, check_finite, nb):
     if u1.dtype.num != typecode:
         raise ValueError("'u' must have the same type as 'Q' and 'R'")
 
-    _raise_first((~((-m <= k) & (k <= m)), "'k' is out of bounds"))
-    k = np.where(k < 0, k + m, k)
+    k = _normalize_k(k, m, True)
 
     if len(u_shape) == 2:
         p = u_shape[0]
@@ -686,8 +712,7 @@ def _qr_insert_col(Q, R, u, k, rcond, overwrite_qru, check_finite, nb, bshape):
 
     if u1.dtype.num != typecode:
         raise ValueError("'u' must have the same type as Q and R")
-    _raise_first((~((-n <= k) & (k <= n)), "'k' is out of bounds"))
-    k = np.where(k < 0, k + n, k)
+    k = _normalize_k(k, n, True)
 
     if len(u_shape) == 2:
         p = u_shape[1]
