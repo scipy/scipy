@@ -826,6 +826,23 @@ class BaseQRinsert(BaseQRdeltas):
         u = np.array([1, 0, 0, 0, 0], self.dtype)
         assert_raises(linalg.LinAlgError, qr_insert, q, r, u, 0, 'col')
 
+    def test_economic_col_in_span_without_rcond_check(self):
+        # with the check off, a column in the span of Q adds a unit vector orthogonal
+        # to Q to Q and a zero to the diagonal of R
+        a, q, r, u = self.generate('tall', 'economic', which='col')
+        q0 = np.eye(5, 3, dtype=self.dtype)
+        r0 = np.eye(3, dtype=self.dtype)
+        cases = [(q0, r0, q0 @ r0, np.array([1, 0, 0, 0, 0], self.dtype)),
+                 (q0, r0, q0 @ r0, np.zeros(5, self.dtype)),
+                 (q, r, a, a[:, 0] + 2 * a[:, 2]),
+                 (q, r, a, np.column_stack([u, u]))]
+        for q, r, a, u in cases:
+            for rcond in [0, -1]:
+                q1, r1 = qr_insert(q, r, u, 1, 'col', rcond=rcond)
+                u2 = u.reshape(u.shape[0], -1)
+                a1 = np.insert(a, np.full(u2.shape[1], 1, np.intp), u2, 1)
+                check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
     def test_economic_col_into_1x0(self):
         # the economic decomposition of a 1x0 matrix: Q is 1x0, R is 0x0
         q = np.zeros((1, 0), self.dtype)
