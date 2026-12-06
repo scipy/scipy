@@ -206,13 +206,25 @@ def _fit_edge(x, window_start, window_stop, interp_start, interp_stop,
         swapped = True
     xx_edge = xp.reshape(xx_edge, (xx_edge.shape[0], -1))
 
+    # For complex input, fit the real and imaginary parts as separate real
+    # columns, so that the polynomial fit only ever works with real numbers.
+    is_complex = xp.isdtype(xx_edge.dtype, "complex floating")
+    if is_complex:
+        n = xx_edge.shape[1]
+        xx_edge = xp.concat([xp.real(xx_edge), xp.imag(xx_edge)], axis=1)
+
     # Fit the edges.  poly_coeffs has shape (polyorder + 1, -1),
     # where '-1' is the same as in xx_edge.
     poly_coeffs = _pu.polyfit(
         xp.arange(
-            0, window_stop - window_start, dtype=x.dtype, device=xp_device(x)
+            0, window_stop - window_start, dtype=xx_edge.dtype,
+            device=xp_device(x)
         ), xx_edge, polyorder, xp=xp
     )
+
+    if is_complex:
+        poly_coeffs = (xp.astype(poly_coeffs[:, :n], x.dtype)
+                       + xp.astype(poly_coeffs[:, n:], x.dtype) * 1j)
 
     if deriv > 0:
         poly_coeffs = _polyder(poly_coeffs, deriv, xp=xp)
