@@ -1217,9 +1217,6 @@ qr_copy_block(PyArrayObject *dst, char *dst_data, PyArrayObject *src, char *src_
 /**
  * @brief Check Q and R of a QR update call and fill in its geometry.
  *
- * The Python layer raises for the shapes and dtypes users get wrong, so a failure here is an
- * internal error, but for dimensions that BLAS and LAPACK cannot take.
- *
  * @param ap_Q, ap_R  The arrays.
  * @param nbatch      Number of batch dimensions, leading in both.
  * @param func        Public function name for messages.
@@ -1230,16 +1227,29 @@ static bool
 qr_check_q_and_r(PyArrayObject *ap_Q, PyArrayObject *ap_R, const int nbatch, const char *func, QRCall *call)
 {
     if (!_check_dtype_and_flags(ap_Q, func) || !_check_dtype_and_flags(ap_R, func)) { return false; }
+    if (PyArray_TYPE(ap_Q) != PyArray_TYPE(ap_R)) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: Q and R have different dtypes.", func);
+        return false;
+    }
+    if (nbatch < 0) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: the number of batch dimensions, %d, is negative.", func, nbatch);
+        return false;
+    }
+    if (PyArray_NDIM(ap_Q) != nbatch + 2 || PyArray_NDIM(ap_R) != nbatch + 2) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: Q has %d dimensions and R has %d, expected %d.",
+                     func, PyArray_NDIM(ap_Q), PyArray_NDIM(ap_R), nbatch + 2);
+        return false;
+    }
     const npy_intp *sq = PyArray_SHAPE(ap_Q), *sr = PyArray_SHAPE(ap_R);
-    if (nbatch < 0 || PyArray_NDIM(ap_Q) != nbatch + 2 || PyArray_NDIM(ap_R) != nbatch + 2
-        || PyArray_TYPE(ap_Q) != PyArray_TYPE(ap_R) || !std::equal(sq, sq + nbatch, sr)) {
-        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: internal error, Q and R.", func);
+    if (!std::equal(sq, sq + nbatch, sr)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: Q and R have different batch shapes.", func);
         return false;
     }
     // either Q is square, or Q is m-by-n with m > n and R is n-by-n
     const npy_intp m = sq[nbatch], o = sq[nbatch + 1], n = sr[nbatch + 1];
     if (sr[nbatch] != o || (m != o && (n != o || m < o))) {
-        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: internal error, Q and R.", func);
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: Q is %zd-by-%zd and R is %zd-by-%zd, expected (M,M) (M,N) "
+                     "or (M,N) (N,N) with M > N.", func, m, o, sr[nbatch], n);
         return false;
     }
     if (m > CBLAS_INT_MAX || n > CBLAS_INT_MAX || o > CBLAS_INT_MAX) {
@@ -1263,15 +1273,31 @@ qr_check_q_and_r(PyArrayObject *ap_Q, PyArrayObject *ap_R, const int nbatch, con
  * @brief Check that an operand has the dtype of Q, is aligned in native byte order, has the
  *        batch shape of Q and one or two core dimensions.
  *
+ * @param ap    The operand.
+ * @param name  Its name for messages.
+ * @param call  The call.
+ * @param func  Public function name for messages.
  * @return The number of core dimensions, or -1 with an exception set.
  */
 static int
-qr_check_operand(PyArrayObject *ap, const QRCall &call, const char *func)
+qr_check_operand(PyArrayObject *ap, const char *name, const QRCall &call, const char *func)
 {
+    if (PyArray_TYPE(ap) != call.typenum) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: %s and Q have different dtypes.", func, name);
+        return -1;
+    }
+    if (!PyArray_ISBEHAVED_RO(ap)) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: %s is not an aligned array in native byte order.", func, name);
+        return -1;
+    }
     const int core = PyArray_NDIM(ap) - call.nbatch;
-    if (PyArray_TYPE(ap) != call.typenum || !PyArray_ISBEHAVED_RO(ap) || core < 1 || core > 2
-        || !std::equal(call.batch_shape, call.batch_shape + call.nbatch, PyArray_SHAPE(ap))) {
-        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: internal error, an operand.", func);
+    if (core < 1 || core > 2) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: %s has %d dimensions, expected %d or %d.",
+                     func, name, PyArray_NDIM(ap), call.nbatch + 1, call.nbatch + 2);
+        return -1;
+    }
+    if (!std::equal(call.batch_shape, call.batch_shape + call.nbatch, PyArray_SHAPE(ap))) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: %s and Q have different batch shapes.", func, name);
         return -1;
     }
     return core;
@@ -1286,10 +1312,16 @@ qr_check_operand(PyArrayObject *ap, const QRCall &call, const char *func)
 static const int64_t*
 qr_check_k(PyArrayObject *ap_k, const QRCall &call, const char *func)
 {
-    if (PyArray_TYPE(ap_k) != NPY_INT64 || !PyArray_IS_C_CONTIGUOUS(ap_k) || !PyArray_ISALIGNED(ap_k)
-        || PyArray_NDIM(ap_k) != call.nbatch
-        || !std::equal(call.batch_shape, call.batch_shape + call.nbatch, PyArray_SHAPE(ap_k))) {
-        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: internal error, k.", func);
+    if (PyArray_TYPE(ap_k) != NPY_INT64) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: k is not an int64 array.", func);
+        return NULL;
+    }
+    if (!PyArray_IS_C_CONTIGUOUS(ap_k) || !PyArray_ISALIGNED(ap_k)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: k is not a C-contiguous aligned array.", func);
+        return NULL;
+    }
+    if (PyArray_NDIM(ap_k) != call.nbatch || !std::equal(call.batch_shape, call.batch_shape + call.nbatch, PyArray_SHAPE(ap_k))) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: k does not have the batch shape of Q.", func);
         return NULL;
     }
     return static_cast<const int64_t *>(PyArray_DATA(ap_k));
@@ -1383,7 +1415,7 @@ _linalg_qr_insert(PyObject* Py_UNUSED(dummy), PyObject* args) {
     }
     QRCall call;
     if (!qr_check_q_and_r(ap_Q, ap_R, nbatch, func, &call)) { return NULL; }
-    const int u_core = qr_check_operand(ap_u, call, func);
+    const int u_core = qr_check_operand(ap_u, "u", call, func);
     if (u_core < 0) { return NULL; }
     const int64_t *k = qr_check_k(ap_k, call, func);
     if (!k) { return NULL; }
@@ -1399,10 +1431,16 @@ _linalg_qr_insert(PyObject* Py_UNUSED(dummy), PyObject* args) {
 
     // u: p new rows of length n, or p new columns of length m
     const npy_intp *su = PyArray_SHAPE(ap_u) + nbatch;
+    const char *what = cols ? "columns" : "rows";
     const npy_intp u_len = (u_core == 1 || cols) ? su[0] : su[1];
     const npy_intp p = (u_core == 1) ? 1 : (cols ? su[1] : su[0]);
-    if (u_len != (cols ? m : n) || p < 1) {
-        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: internal error, u.", func);
+    if (u_len != (cols ? m : n)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: the new %s in u have length %zd, expected %zd.",
+                     func, what, u_len, cols ? m : n);
+        return NULL;
+    }
+    if (p < 1) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: u holds no new %s.", func, what);
         return NULL;
     }
     if (p > CBLAS_INT_MAX - std::max(m, n)) {
@@ -1507,15 +1545,33 @@ _linalg_qr_update(PyObject* Py_UNUSED(dummy), PyObject* args) {
     }
     QRCall call;
     if (!qr_check_q_and_r(ap_Q, ap_R, nbatch, func, &call)) { return NULL; }
-    const int u_core = qr_check_operand(ap_u, call, func), v_core = qr_check_operand(ap_v, call, func);
-    if (u_core < 0 || v_core < 0) { return NULL; }
+    const int u_core = qr_check_operand(ap_u, "u", call, func);
+    if (u_core < 0) { return NULL; }
+    const int v_core = qr_check_operand(ap_v, "v", call, func);
+    if (v_core < 0) { return NULL; }
     // u is m or m-by-p, v is n or n-by-p; u and v with one column are a rank-1 update
     const npy_intp *su = PyArray_SHAPE(ap_u) + nbatch, *sv = PyArray_SHAPE(ap_v) + nbatch;
+    if (u_core != v_core) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: u has %d core dimensions and v has %d.", func, u_core, v_core);
+        return NULL;
+    }
+    if (su[0] != call.m) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: u has %zd rows and Q has %zd.", func, su[0], call.m);
+        return NULL;
+    }
+    if (sv[0] != call.n) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: v has %zd rows and R has %zd columns.", func, sv[0], call.n);
+        return NULL;
+    }
+    if (u_core == 2 && su[1] != sv[1]) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: u has %zd columns and v has %zd.", func, su[1], sv[1]);
+        return NULL;
+    }
     const bool rank_1 = (u_core == 1) || (su[1] == 1);
     const npy_intp p = rank_1 ? 1 : su[1];
-    if (su[0] != call.m || sv[0] != call.n || u_core != v_core || (u_core == 2 && su[1] != sv[1])
-        || p > std::min(call.m, call.n)) {
-        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: internal error, u and v.", func);
+    if (p > std::min(call.m, call.n)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: the update rank, %zd, is larger than min(M, N) = %zd.",
+                     func, p, std::min(call.m, call.n));
         return NULL;
     }
 
