@@ -613,7 +613,6 @@ class LinprogCommonTests:
         if do_presolve:
             assert_equal(res.nit, 0)
 
-    @pytest.mark.xfail(IS_WASM, reason="no FPE support, see pyodide#4859")
     def test_bounds_infeasible_2(self):
 
         # Test ill-valued bounds (lower inf, upper -inf)
@@ -631,6 +630,9 @@ class LinprogCommonTests:
         bounds_2 = [(1, 2), (-np.inf, -np.inf), (3, 4)]
 
         if simplex_without_presolve:
+            if IS_WASM:
+                pytest.xfail("no FPE support, see pyodide#4859")
+
             def g(c, bounds):
                 res = linprog(c, bounds=bounds,
                               method=self.method, options=self.options)
