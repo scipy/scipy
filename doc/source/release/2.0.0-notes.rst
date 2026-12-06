@@ -267,15 +267,1191 @@ Other changes
 Authors
 *******
 
+* Name (commits)
+* h-vetinari (1)
+* Kumar Aditya (1) +
+* Khushi Agrawal (1) +
+* Devin AI (1) +
+* Wasim Akram (6) +
+* alvaroborras (2) +
+* Jash Ambaliya (3) +
+* amir (2) +
+* William Andrea (1) +
+* anuanas2007 (2) +
+* Florian Aymanns (2) +
+* Azhar (1) +
+* Rahul B (1) +
+* Kadir Barut (3) +
+* Christoph Baumgarten (6)
+* Yong Yi Bay (1) +
+* berce (1) +
+* Parijat Biswas (1) +
+* Florian Bourgey (163)
+* Jake Bowhay (166)
+* Amadeus Brandes (1) +
+* Michael Bratsch (1)
+* Dietrich Brunn (44)
+* Evgeni Burovski (80)
+* Matthias Bussonnier (4)
+* CJ Carey (2)
+* Christine P. Chai (1)
+* Yi-Han Chen (1) +
+* Aadya Chinubhai (50)
+* Clément_Basdevant (1) +
+* Lucas Colley (228)
+* Arthur Araujo da Silva (2) +
+* Daniel Sánchez Pagán (1) +
+* William Davies (1) +
+* Davis (1) +
+* Deshan (1) +
+* Monika Dvorackova (1) +
+* eeshsaxena (1) +
+* Sylvanus Chinedu Egbosiuba (1) +
+* Enricoftw (3) +
+* Tekin Ertekin (4) +
+* evfrpol (1) +
+* William Flores (2) +
+* Travis Fortney (1) +
+* Michael Fowler (1) +
+* Fuyugithub (4) +
+* John Gallagher-Post (1) +
+* Gabriel Gerlero (1)
+* Abhirav Gholba (4) +
+* GiulioDER (2) +
+* GokulP (1) +
+* Ralf Gommers (147)
+* Max Gorbuk (1) +
+* Rohit Goswami (1)
+* Mohith GR (1) +
+* gr-0x076 (2) +
+* Ilia Gradina (1) +
+* gspr (1) +
+* Kaushik Gunasekaren (2) +
+* Matt Haberland (64)
+* Claude Haiku (1) +
+* Asem Hamid (1) +
+* Joren Hammudoglu (17)
+* Tristan Hearn (1)
+* Ian Henriksen (20)
+* Samuel Hills (1) +
+* Daragh Hollman (1) +
+* Alexander V. Hopp (1) +
+* Huzaifa Iftikhar (1) +
+* Ivan Ilyin (1) +
+* Graham Inggs (3) +
+* Gert-Ludwig Ingold (9)
+* David Ivanov (1) +
+* Likhitha J (1) +
+* Seairth Jacobs (1) +
+* VeeraBabu Jakkula (3) +
+* Jay (1) +
+* William Johns (1) +
+* Ethan Ju (1) +
+* Rahul Rathnavel K (2) +
+* Omkar Kabde (1) +
+* Johnny Kao (1) +
+* Zuhal Karadavut (1) +
+* Atishay Kasliwal (2) +
+* KenX049 (1) +
+* Mohd Maaz Khan (2) +
+* Agriya Khetarpal (14)
+* Ijtihed Kilani (3) +
+* Yeonho Kim (7) +
+* Kiril1Shevtsov (1) +
+* Jakub Krasuski (2) +
+* krishneetRAJ (1)
+* Amit Kumar (1) +
+* Sagar Kurada (2) +
+* Veronika Kurth (1) +
+* Arthur Lacote (2)
+* Auguste Lalande (1) +
+* Eric Larson (22)
+* layeh (4) +
+* Jungeun Lee (1) +
+* lesshaste (2) +
+* Basil Liekens (21)
+* Jesse Livezey (2)
+* Enrico Lockner (7) +
+* Christian Lorentzen (3)
+* Anugraha Mahesh (1) +
+* Shane Maloney (1) +
+* Cory McLean (1) +
+* Alex Mitre (1) +
+* Elle Musoke (3)
+* Samarth D N (1) +
+* Andrew Nelson (60)
+* Nevsor (1) +
+* Michael Newman (3) +
+* nightcityblade (4) +
+* nikolasvalsamidis97 (1) +
+* nileshpatil6 (2) +
+* Chris Ninham (2) +
+* Nick ODell (6)
+* Claude Opus (12)
+* Dimitri Papadopoulos Orfanos (2)
+* MUHAMMED IRFAN P (1) +
+* Jaesung Park (1) +
+* RYAN AKMAL PASYA (1) +
+* Nilesh Patil (1) +
+* Matti Picus (6)
+* Ilhan Polat (32)
+* Pratham (1) +
+* pratik9751 (3) +
+* Jaideep Pyne (1) +
+* Yash Raghubanshi (3) +
+* Tom Ragonneau (1) +
+* Pradyot Ranjan (8) +
+* Tyler Reddy (54)
+* Martin Reinecke (1)
+* Nicholas Riley (1) +
+* Hannah Rittich (1) +
+* Lucas Roberts (3)
+* Eden Rochman (2) +
+* romao05 (1) +
+* Pamphile Roy (1)
+* Himesh Rupchandani (1) +
+* SamTonetto (1) +
+* Sanjay (1) +
+* Vladimir Saraikin (21) +
+* Thomas Schmelzer (3)
+* Daniel Schmitz (19)
+* Martin Schuck (95)
+* Nikolaus Schuetz (1) +
+* Dan Schult (7)
+* Wanja Schulze (5) +
+* Senanur Çetin (1) +
+* serge-sans-paille (2)
+* sferguson-dal (1) +
+* Shivam Shrivastava (4) +
+* Michael Simacek (1) +
+* sleshaaineni (1) +
+* SpookyJumpyBeans (1) +
+* Sreeram (1) +
+* Sangeetha Grama Srinivasan (1) +
+* Albert Steppi (38)
+* Harmen Stoppels (4) +
+* Veerendra Sunkavalli (1) +
+* Veerendra Kumar Sunkavalli (9) +
+* Swapnil-J20 (1) +
+* Tatvagna (1) +
+* Julia Tatz (1)
+* tecruz (1) +
+* TheRestarted1 (1) +
+* Faris Basha TM (1) +
+* Charlie Tonneslan (1) +
+* Tryndaron (2) +
+* Nikolas Valsamidis (14) +
+* Jules Vanaret (1) +
+* Jacob Vanderplas (4)
+* Siteshwar Vashisht (2) +
+* Christian Veenhuis (1)
+* vsaraikin (1) +
+* Martin Waser (1) +
+* Warren Weckesser (19)
+* whn (3) +
+* Will (3) +
+* Michael Wittland (2) +
+* Benoît Wygas (4)
+* Ayush Yadav (9) +
+* Albert Yau (5) +
+* Kallie Yearick (2) +
+* Ruizhi Yu (1) +
+* Yichao Yu (1) +
+* Eugenio "Jay" Zuccarelli (1) +
+* ਗਗਨਦੀਪ ਸਿੰਘ (Gagandeep Singh) (2)
+* 陈志谦 (2) +
+
+    A total of 192 people contributed to this release.
+    People with a "+" by their names contributed a patch for the first time.
+    This list of names is automatically generated, and may not be fully complete.
 
 
 ************************
 Issues closed for 2.0.0
 ************************
 
+* `#1682 <https://github.com/scipy/scipy/issues/1682>`__: ndimage.filters and ndimage.interpolation is incompatible with...
+* `#1871 <https://github.com/scipy/scipy/issues/1871>`__: scipy.ndimage.measurements.center_of_mass does not work with...
+* `#2579 <https://github.com/scipy/scipy/issues/2579>`__: ENH: interpolate: flexible ways of constructing smoothing splines...
+* `#3588 <https://github.com/scipy/scipy/issues/3588>`__: Running scipy test suite alters Matplotlib backend
+* `#3737 <https://github.com/scipy/scipy/issues/3737>`__: scipy.special.hankel1(0, 10\*\*10) return ``nan``\ ?
+* `#3777 <https://github.com/scipy/scipy/issues/3777>`__: Incorrect return for oblate spheroidal radial function of the...
+* `#3983 <https://github.com/scipy/scipy/issues/3983>`__: Off by one error in fblas_l1.pyf.src
+* `#4146 <https://github.com/scipy/scipy/issues/4146>`__: BUG: io.loadmat: buffer is too small for requested array
+* `#5134 <https://github.com/scipy/scipy/issues/5134>`__: Better error messages for ode
+* `#5551 <https://github.com/scipy/scipy/issues/5551>`__: sparse.linalg.inv returns ndarray for 1 element csc_matrix
+* `#6038 <https://github.com/scipy/scipy/issues/6038>`__: Create base classes for distributions to define their support
+* `#6644 <https://github.com/scipy/scipy/issues/6644>`__: Circular median
+* `#7001 <https://github.com/scipy/scipy/issues/7001>`__: scipy.special.eval_jacobi() returns nan for some parameter combinations
+* `#7260 <https://github.com/scipy/scipy/issues/7260>`__: BUG: io.savemat: not thread-safe
+* `#7752 <https://github.com/scipy/scipy/issues/7752>`__: loadmat returns uint8 arrays that allow mutating a constant
+* `#7894 <https://github.com/scipy/scipy/issues/7894>`__: dfreqresp and dbode linearly space frequencies
+* `#8063 <https://github.com/scipy/scipy/issues/8063>`__: BUG: Scipy.cluster.hierarchy.cut_tree() doesn't return requested...
+* `#8231 <https://github.com/scipy/scipy/issues/8231>`__: xGESVDX binding for faster low-rank SVD
+* `#8567 <https://github.com/scipy/scipy/issues/8567>`__: Wrong interpretation of a logical array with a length of 1 in...
+* `#8976 <https://github.com/scipy/scipy/issues/8976>`__: scipy.integrate.solve_bvp BC Jacobian Size
+* `#10230 <https://github.com/scipy/scipy/issues/10230>`__: Modifying values of dict returned by io.loadmat affects subsequent...
+* `#12503 <https://github.com/scipy/scipy/issues/12503>`__: Trust-exact subproblem created before it is needed, leading to...
+* `#12536 <https://github.com/scipy/scipy/issues/12536>`__: ``scipy.fft.next_fast_len()`` should be backend-aware
+* `#13281 <https://github.com/scipy/scipy/issues/13281>`__: BUG: integrate: Exception raised by ``odeint`` when t=[] and...
+* `#13750 <https://github.com/scipy/scipy/issues/13750>`__: instability in besselpoly
+* `#14266 <https://github.com/scipy/scipy/issues/14266>`__: Auto-register fft backend to avoid context manager
+* `#14452 <https://github.com/scipy/scipy/issues/14452>`__: ENH: spatial: ``Rotation.__mul__`` seems slow compared to ``np.matmul``
+* `#14543 <https://github.com/scipy/scipy/issues/14543>`__: Erroneous outputs for scipy.special.mathieu_cem and scipy.special.mathieu_sem
+* `#14580 <https://github.com/scipy/scipy/issues/14580>`__: Behavior of scipy.special.mathieu_sem's derivative
+* `#14664 <https://github.com/scipy/scipy/issues/14664>`__: BUG: inconsistent behavior in scipy.signal.lfiltic
+* `#15036 <https://github.com/scipy/scipy/issues/15036>`__: BUG: zeta(1/2, 1) returns nan
+* `#16601 <https://github.com/scipy/scipy/issues/16601>`__: ENH: LIL sparse matrix assigning should be optimized rather than...
+* `#17294 <https://github.com/scipy/scipy/issues/17294>`__: ENH: Custom kernel for RBFInterpolator
+* `#17413 <https://github.com/scipy/scipy/issues/17413>`__: pyodide patches
+* `#17470 <https://github.com/scipy/scipy/issues/17470>`__: BUG: Invalid package metadata: licensing
+* `#17641 <https://github.com/scipy/scipy/issues/17641>`__: BUG: loadmat(file, mat_dtype=True) causes complex arrays to be...
+* `#18088 <https://github.com/scipy/scipy/issues/18088>`__: BUG: special: ive(v, z) returns nan for sufficiently large z
+* `#18583 <https://github.com/scipy/scipy/issues/18583>`__: DEP: replace ``scipy.interpolate.interp2d`` by a stub
+* `#18703 <https://github.com/scipy/scipy/issues/18703>`__: DEP: deprecate positional arguments for signatures being changed...
+* `#18908 <https://github.com/scipy/scipy/issues/18908>`__: BUG: infinite loop for some inputs in lsq_linear / trf_linear...
+* `#19125 <https://github.com/scipy/scipy/issues/19125>`__: ENH: optimization of all eigenvector analytic computation in...
+* `#19283 <https://github.com/scipy/scipy/issues/19283>`__: ENH: ``special.gauss_legendre``\ : improve accuracy of weights
+* `#19389 <https://github.com/scipy/scipy/issues/19389>`__: BENCH: fix disabled (broken) benchmarks
+* `#19498 <https://github.com/scipy/scipy/issues/19498>`__: BUG: discontinuity in ellipeinc
+* `#19798 <https://github.com/scipy/scipy/issues/19798>`__: RFC: Von Mises distribution (circular) moments
+* `#20253 <https://github.com/scipy/scipy/issues/20253>`__: ENH: special function to compute iv(v+1,x)/iv(v,x) and its inverse
+* `#20372 <https://github.com/scipy/scipy/issues/20372>`__: Linalg empty array support
+* `#20731 <https://github.com/scipy/scipy/issues/20731>`__: MAINT:RFC:Adopt IEEE semantics for scipy.special.sindg, cosdg,...
+* `#20747 <https://github.com/scipy/scipy/issues/20747>`__: ENH: interpolate.make_lsq_spline: add boundary conditions
+* `#21206 <https://github.com/scipy/scipy/issues/21206>`__: BUG: ``cluster.hierarchy.fcluster``\ : ``criterion="maxclust"``...
+* `#21327 <https://github.com/scipy/scipy/issues/21327>`__: BUG: sparse: ``CSR.dot()`` should warn in docs that indices of...
+* `#21370 <https://github.com/scipy/scipy/issues/21370>`__: BUG: stats.tukeylambda: Bad behavior of the ``cdf()`` and ``sf()``...
+* `#21725 <https://github.com/scipy/scipy/issues/21725>`__: MAINT: consolidate beta quantile wrappers ``special.betaincinv``...
+* `#22001 <https://github.com/scipy/scipy/issues/22001>`__: BLD: ``ld: warning: ignoring duplicate libraries: '-lgfortran'``
+* `#22232 <https://github.com/scipy/scipy/issues/22232>`__: BUG: sparse.linalg.lsqr: variance returned appears systematically...
+* `#22254 <https://github.com/scipy/scipy/issues/22254>`__: ENH: stats: Add a new infrastructure version of the Von Mises...
+* `#22318 <https://github.com/scipy/scipy/issues/22318>`__: DOC: sparse.linalg.LinearOperator: meaning of "exponentiated"?
+* `#22368 <https://github.com/scipy/scipy/issues/22368>`__: BUG: signal filter functions raises TypeError when np.int64 dtype...
+* `#22545 <https://github.com/scipy/scipy/issues/22545>`__: BUG: TSAN reports data race in ``fast_matrix_market::line_count_result_s``
+* `#22571 <https://github.com/scipy/scipy/issues/22571>`__: BUG: ``lfilter`` returns a leaked state from a previous call...
+* `#22622 <https://github.com/scipy/scipy/issues/22622>`__: BUG: stats.binom.isf gives wrong result
+* `#22680 <https://github.com/scipy/scipy/issues/22680>`__: BUG: error for arrays on non-default device
+* `#22706 <https://github.com/scipy/scipy/issues/22706>`__: BUG: special.j1: incorrect for small and large x
+* `#22709 <https://github.com/scipy/scipy/issues/22709>`__: QUERY: no longer need to convert ``desired`` of ``xp_assert_``\...
+* `#22901 <https://github.com/scipy/scipy/issues/22901>`__: DOC: interpolate.make_splrep: result depends on scaling of data
+* `#23011 <https://github.com/scipy/scipy/issues/23011>`__: DOC: integrate: incorrect code or math notation in ``dblquad``...
+* `#23030 <https://github.com/scipy/scipy/issues/23030>`__: DEV/TST: print relevant env vars values in test header
+* `#23037 <https://github.com/scipy/scipy/issues/23037>`__: BUG: circular import error with ``linalg._matfuncs_sqrtm_triu``...
+* `#23147 <https://github.com/scipy/scipy/issues/23147>`__: DOC: fft: tutorial example improvements
+* `#23185 <https://github.com/scipy/scipy/issues/23185>`__: BUG: io.matlab: two ``TestZlibInputStream`` failures for Python...
+* `#23236 <https://github.com/scipy/scipy/issues/23236>`__: BUG: AttributeError: 'BooleanArray' object has no attribute 'nonzero'...
+* `#23252 <https://github.com/scipy/scipy/issues/23252>`__: DOC: stats.wasserstein_distance: disagrees with linked article
+* `#23356 <https://github.com/scipy/scipy/issues/23356>`__: DOC: interpolate: RegularGridInterpolator with cubic interpolation...
+* `#23364 <https://github.com/scipy/scipy/issues/23364>`__: DOC: interpolate: add a demo for the connection between spline...
+* `#23398 <https://github.com/scipy/scipy/issues/23398>`__: DOC: array API support table follow ups
+* `#23506 <https://github.com/scipy/scipy/issues/23506>`__: DEV: The ``CODEOWNERS`` contain files and directories which have...
+* `#23516 <https://github.com/scipy/scipy/issues/23516>`__: DOC: SLSQP - different sign convention of Lagrange multiplier
+* `#23660 <https://github.com/scipy/scipy/issues/23660>`__: BUG: ``cobyqa`` reports ``success`` status when ``callback``...
+* `#23682 <https://github.com/scipy/scipy/issues/23682>`__: DOC: ``BSpline.derivative`` returns an invalid ``BSpline`` control...
+* `#23701 <https://github.com/scipy/scipy/issues/23701>`__: CI: pyparsing 3.3.0a1 deprecation warnings
+* `#23707 <https://github.com/scipy/scipy/issues/23707>`__: TST: FAILED scipy/interpolate/tests/test_bary_rational.py::TestAAA::test_spiral_...
+* `#23785 <https://github.com/scipy/scipy/issues/23785>`__: DOC: ndimage.convolve "weights" parameter is ambiguously documented
+* `#23896 <https://github.com/scipy/scipy/issues/23896>`__: DOC: batched ``linalg.orth`` and ``linalg.null_space`` assumes...
+* `#23965 <https://github.com/scipy/scipy/issues/23965>`__: ENH: special: functions should accept Python scalars with non-NumPy...
+* `#24142 <https://github.com/scipy/scipy/issues/24142>`__: CI/DEV: consider adding ``actionlint`` to lint suite
+* `#24148 <https://github.com/scipy/scipy/issues/24148>`__: ENH: linalg: consistent support for zero-size batch
+* `#24190 <https://github.com/scipy/scipy/issues/24190>`__: MAINT:optimize: Add license details of optimize solvers
+* `#24227 <https://github.com/scipy/scipy/issues/24227>`__: BUG: integrate: odeint with float-valued func fails with numpy...
+* `#24276 <https://github.com/scipy/scipy/issues/24276>`__: DOC: linalg: incorrect comparison to ``np.linalg``
+* `#24566 <https://github.com/scipy/scipy/issues/24566>`__: BUG: ``scipy.special.betainc`` returns NaN in unexpected cases...
+* `#24693 <https://github.com/scipy/scipy/issues/24693>`__: BUG: make_splrep with bc_type='periodic' unnecessarily requires...
+* `#24722 <https://github.com/scipy/scipy/issues/24722>`__: DOC: optimize.root: inexact newton methods and the ``jac`` option
+* `#24777 <https://github.com/scipy/scipy/issues/24777>`__: BUG: Unstable behavior of ``stats.mannwhitneyu`` from v1.17.0
+* `#24821 <https://github.com/scipy/scipy/issues/24821>`__: TST: optimize: test_linprog.py::TestLinprogHiGHSMIP::test_mip_rel_gap_passdown f...
+* `#24880 <https://github.com/scipy/scipy/issues/24880>`__: DOC: return _RichResult is a bit strange with leading underscore
+* `#24890 <https://github.com/scipy/scipy/issues/24890>`__: ENH: interpolate.RBFInterpolator: add Matérn kernel
+* `#24924 <https://github.com/scipy/scipy/issues/24924>`__: BLD: warnings from SuperLU on Windows
+* `#24959 <https://github.com/scipy/scipy/issues/24959>`__: RFC: ``array_namespace`` behavior when ``SCIPY_ARRAY_API=1``...
+* `#24990 <https://github.com/scipy/scipy/issues/24990>`__: CI: Cirrus Runners will disappear soon
+* `#25096 <https://github.com/scipy/scipy/issues/25096>`__: BUG: unnecessary warning before correct answer in scipy.stats.invgauss.ppf
+* `#25132 <https://github.com/scipy/scipy/issues/25132>`__: DEV/BENCH: do not hardcode ``--dry-run`` in ``spin bench``
+* `#25142 <https://github.com/scipy/scipy/issues/25142>`__: CI: interpolate: test_spline_large_2d fails on Windows approx...
+* `#25144 <https://github.com/scipy/scipy/issues/25144>`__: BUG: Inconsistent definition of ``btype`` in signal processing
+* `#25176 <https://github.com/scipy/scipy/issues/25176>`__: BUG?: nyquist frequency zeroed out for even sized signals in...
+* `#25190 <https://github.com/scipy/scipy/issues/25190>`__: API/DEP: special: rename ``inv_boxcox{1p}`` to ``boxcox{1p}inv``
+* `#25199 <https://github.com/scipy/scipy/issues/25199>`__: BUG: special: y0(1e-200) generates an incorrect overflow warning...
+* `#25208 <https://github.com/scipy/scipy/issues/25208>`__: TST: ``PytestUnknownMarkWarning`` generated for installed ``scipy``
+* `#25223 <https://github.com/scipy/scipy/issues/25223>`__: DOC: spatial.transform.RigidTransform.from_exp_coords: incorrect...
+* `#25241 <https://github.com/scipy/scipy/issues/25241>`__: DOC/DEV: remove Fortran mentions
+* `#25274 <https://github.com/scipy/scipy/issues/25274>`__: BUG: interpolate._fitpack2: reference counting audit
+* `#25287 <https://github.com/scipy/scipy/issues/25287>`__: BUG: special: ``spherical_in`` returns 0 instead of the correct...
+* `#25305 <https://github.com/scipy/scipy/issues/25305>`__: ENH: save_npz / load_npz should support LIL and DOK formats
+* `#25338 <https://github.com/scipy/scipy/issues/25338>`__: BUG: wrong dtype when computing the kronecker product/sum if...
+* `#25346 <https://github.com/scipy/scipy/issues/25346>`__: BUG: 3 failing tests with scipy 1.17.1 on Arm ``neoverse_v1``...
+* `#25370 <https://github.com/scipy/scipy/issues/25370>`__: BUG: Internal Error when k=0 in make_splrep
+* `#25394 <https://github.com/scipy/scipy/issues/25394>`__: BUG: ``scipy/integrate/__quadpack.c`` — ``dqk15w`` forward declaration...
+* `#25404 <https://github.com/scipy/scipy/issues/25404>`__: [BUG] SuperLUGlobal_dealloc reads value instead of key - all...
+* `#25448 <https://github.com/scipy/scipy/issues/25448>`__: BUG: stats.kstest(data, "norm", args=(loc, scale)) raises "ndtr()...
+* `#25499 <https://github.com/scipy/scipy/issues/25499>`__: CI: use linux-aarch64 in latest clang job
+* `#25524 <https://github.com/scipy/scipy/issues/25524>`__: TST: ``scipy/fft/tests/test_basic.py::test_multiprocess[rfft]``...
+* `#25525 <https://github.com/scipy/scipy/issues/25525>`__: TST/CI: ``test_decomp_cossin.py::test_cossin`` flaky on non-default...
+* `#25532 <https://github.com/scipy/scipy/issues/25532>`__: DOC: Line printed by matplotlib when building the docs.
+* `#25553 <https://github.com/scipy/scipy/issues/25553>`__: DOC: cluster.hierarchy.linkage: results encoded as floating point...
+* `#25588 <https://github.com/scipy/scipy/issues/25588>`__: BUG: ``csr_matrix`` and ``csr_array`` have unexpected complex...
+* `#25610 <https://github.com/scipy/scipy/issues/25610>`__: BUG: ``scipy.linalg.sqrtm`` returns ``exp(x)`` for scalar input.
+* `#25616 <https://github.com/scipy/scipy/issues/25616>`__: TST: stats: device/dtype tests fail with ``array-api-strict==2.6``
+* `#25627 <https://github.com/scipy/scipy/issues/25627>`__: DOC: ``gaussian_kde`` examples set matplotlib ``label`` parameters...
+* `#25641 <https://github.com/scipy/scipy/issues/25641>`__: BUG: ndimage: some functions never call PyArray_ResolveWritebackIfCopy...
+* `#25648 <https://github.com/scipy/scipy/issues/25648>`__: ENH: use Python raw memory allocators instead of system allocator
+* `#25663 <https://github.com/scipy/scipy/issues/25663>`__: DOC: Merge "SciPy API Development Guide" page into "Developer...
+* `#25668 <https://github.com/scipy/scipy/issues/25668>`__: BUG: special.spherical_jn: unexpected run-time difference for...
+* `#25684 <https://github.com/scipy/scipy/issues/25684>`__: TYP: Remove ``NotImplementedType`` from scipy.spatial.transform
+* `#25702 <https://github.com/scipy/scipy/issues/25702>`__: BUG: scipy.special.bernoulli: poor accuracy
+* `#25713 <https://github.com/scipy/scipy/issues/25713>`__: CI: pyodide job can hang
+* `#25723 <https://github.com/scipy/scipy/issues/25723>`__: ENH: Support for periodic splines in ``scipy.interpolate.make_lsq_spline``
+* `#25732 <https://github.com/scipy/scipy/issues/25732>`__: DOC: ``orthogonalize`` only documented as keyword only in ``fft.dctn``
+* `#25766 <https://github.com/scipy/scipy/issues/25766>`__: MAINT, DEP: a few more locations for ``2.x`` version updates
+* `#25792 <https://github.com/scipy/scipy/issues/25792>`__: DOC/DEV: update special ufunc contributor guide for XSF machinery
+* `#25799 <https://github.com/scipy/scipy/issues/25799>`__: MAINT: signal.normalize: typo in error message
+* `#25820 <https://github.com/scipy/scipy/issues/25820>`__: DOC: mention XSF in scipy.special roadmap
+* `#25823 <https://github.com/scipy/scipy/issues/25823>`__: BUG: scipy.special.i0 prematurely overflows to inf at x=713 despite...
+* `#25827 <https://github.com/scipy/scipy/issues/25827>`__: BUG: ``scipy.integrate.solve_ivp(..., method="LSODA", ...)``...
+* `#25878 <https://github.com/scipy/scipy/issues/25878>`__: RFC: plan for ``uarray`` in SciPy 2.0 and beyond
+* `#25888 <https://github.com/scipy/scipy/issues/25888>`__: TST: spatial: test_rotation::test_mean_compare_axis failing
+* `#25892 <https://github.com/scipy/scipy/issues/25892>`__: BUG: ``spin test`` fails due to ``ModuleNotFoundError: No module``...
+* `#25893 <https://github.com/scipy/scipy/issues/25893>`__: BUG: _RichResult does not support items with an empty dictionary
+* `#25921 <https://github.com/scipy/scipy/issues/25921>`__: ENH: special: Make what is now ``special._spfun_stats._poisson_binom_cdf``...
+* `#25955 <https://github.com/scipy/scipy/issues/25955>`__: BUG: ``root_scalar``\ : ``iterations`` is garbage when the root...
+* `#25965 <https://github.com/scipy/scipy/issues/25965>`__: BUG: zeroslike in sparse module
+* `#26005 <https://github.com/scipy/scipy/issues/26005>`__: DOC: get rid of distutils vs. meson page
+* `#26023 <https://github.com/scipy/scipy/issues/26023>`__: BUG: assoc_legendre_p NaN results for branch_cut=3 & m<=n
+* `#26028 <https://github.com/scipy/scipy/issues/26028>`__: DOC: wilcoxon — note that method='exact' with ties/zeros can...
+* `#26034 <https://github.com/scipy/scipy/issues/26034>`__: BUG: Airy function implementation gives differing results for...
+* `#26035 <https://github.com/scipy/scipy/issues/26035>`__: BUG: interpolate.make_splrep: Internal error for k=4 with small...
+* `#26043 <https://github.com/scipy/scipy/issues/26043>`__: BLD: duccfft: unused-template warnings from clang-23
+* `#26082 <https://github.com/scipy/scipy/issues/26082>`__: DOC: wilcoxon test and precision when detecting zeros
+* `#26136 <https://github.com/scipy/scipy/issues/26136>`__: BUG: ``scipy.spatial.ConvexHull()`` segfaults when given a rank-3...
+* `#26147 <https://github.com/scipy/scipy/issues/26147>`__: BUG: maximum_bipartite_matching takes exponential time on layered...
+* `#26148 <https://github.com/scipy/scipy/issues/26148>`__: DOC: sparse.linalg.LinearOperator: subclass ``__init__`` needs...
+* `#26157 <https://github.com/scipy/scipy/issues/26157>`__: BLD: Re-enable duccfft SIMD on i686
+* `#26164 <https://github.com/scipy/scipy/issues/26164>`__: BUG: ``make_interp_spline`` does not return a periodic spline...
+* `#26177 <https://github.com/scipy/scipy/issues/26177>`__: BUG: linalg.solve_lyapunov/solve_sylvester: incorrect solution...
+* `#26231 <https://github.com/scipy/scipy/issues/26231>`__: MAINT: fix pre-existing cython-lint findings in cluster, spatial
+* `#26281 <https://github.com/scipy/scipy/issues/26281>`__: BUG: scipy.sparse.linalg.norm returns inconsistent dtype depending...
+* `#26331 <https://github.com/scipy/scipy/issues/26331>`__: DOC: Typo in very first formula for scipy.fft
+* `#26345 <https://github.com/scipy/scipy/issues/26345>`__: Two entries in LICENSES_bundled.txt have invalid SPDX expressions
+* `#26353 <https://github.com/scipy/scipy/issues/26353>`__: BUG: Subclassing LinearOperator without calling __init__ breaks...
+* `#26373 <https://github.com/scipy/scipy/issues/26373>`__: BUG: integrate: ``ode`` "lsoda" integrator and ``solve_ivp(method="LSODA")``...
+* `#26384 <https://github.com/scipy/scipy/issues/26384>`__: BUG: integrate: vode, when applied to stiff problems, is much...
+* `#26389 <https://github.com/scipy/scipy/issues/26389>`__: DOC: Unclear distinction between ``nnz`` and ``size``
+* `#26395 <https://github.com/scipy/scipy/issues/26395>`__: BUG: sparse.linalg.eigsh/eigs: 32-bit overflow in arnaud basis...
+* `#26406 <https://github.com/scipy/scipy/issues/26406>`__: BUG: signal.lfilter returns uninitialised zf (IIR) or raises...
+* `#26420 <https://github.com/scipy/scipy/issues/26420>`__: ENH: optimize: L-BFGS-B bounds setup is an O(n) Python loop that...
+* `#26423 <https://github.com/scipy/scipy/issues/26423>`__: scipy.special.betaln returns NaN for large arguments with ratio...
+* `#26427 <https://github.com/scipy/scipy/issues/26427>`__: ENH: interpolate: solve make_ndbspl separably along each axis...
+* `#26432 <https://github.com/scipy/scipy/issues/26432>`__: DEV: re-introduce an optional pre-commit hook
+* `#26479 <https://github.com/scipy/scipy/issues/26479>`__: BUG: differential_evolution discards a better polished point...
+* `#26486 <https://github.com/scipy/scipy/issues/26486>`__: BUG: spatial.distance.canberra returns negative distances and...
+* `#26495 <https://github.com/scipy/scipy/issues/26495>`__: DOC: Incorrect citation for Directional Statistics
+* `#26500 <https://github.com/scipy/scipy/issues/26500>`__: BUG: constants: 'natural unit of momentum' returns CODATA 2014...
+* `#26526 <https://github.com/scipy/scipy/issues/26526>`__: BUG: spatial.distance.pdist and cdist do not validate VI shape...
+* `#26551 <https://github.com/scipy/scipy/issues/26551>`__: BUG: qmc.Sobol.fast_forward() not working in combination with...
+* `#26554 <https://github.com/scipy/scipy/issues/26554>`__: BUG: linalg.solve_banded: 1 × 1 complex band with a real right-hand...
+* `#26555 <https://github.com/scipy/scipy/issues/26555>`__: BUG: linalg.solve_continuous_are, solve_discrete_are: wrong solution...
+* `#26567 <https://github.com/scipy/scipy/issues/26567>`__: BUG: sparse: adding an integer ``dia_array`` to a float one raises...
+* `#26579 <https://github.com/scipy/scipy/issues/26579>`__: BUG: linalg.bandwidth: misses the upper band in a wide matrix's...
+* `#26588 <https://github.com/scipy/scipy/issues/26588>`__: DOC: Misdocumentation of the dia_array storage format
+* `#26602 <https://github.com/scipy/scipy/issues/26602>`__: BUG: linalg.helmert: raises unhandled IndexError for non-positive...
+* `#26630 <https://github.com/scipy/scipy/issues/26630>`__: BUG: linalg.cossin: p=0 or q=0 bypasses parameter validation...
+* `#26631 <https://github.com/scipy/scipy/issues/26631>`__: BUG: linalg.cho_factor: raises AttributeError for array_like...
+* `#26663 <https://github.com/scipy/scipy/issues/26663>`__: BUG: out-of-bounds write in ndimage.binary_erosion
+* `#26664 <https://github.com/scipy/scipy/issues/26664>`__: BUG: linalg.solve: work buffer element counts narrowed to 32-bit...
+* `#26690 <https://github.com/scipy/scipy/issues/26690>`__: DOC: minimize(method='trust-constr') barrier parameter explanation
+* `#26738 <https://github.com/scipy/scipy/issues/26738>`__: DOC: savgol_filter deriv error depends heavily on window_length,...
+* `#26745 <https://github.com/scipy/scipy/issues/26745>`__: CI: optimize: ``scipy/optimize/tests/test_linprog.py::*::test_bug_6139``...
+* `#26769 <https://github.com/scipy/scipy/issues/26769>`__: TST: ``test_overwrite_f_contiguous()`` failure on ARM Mac locally
+* `#26787 <https://github.com/scipy/scipy/issues/26787>`__: BLD: Windows wheel build fails with STL1000 (clang-cl 20 vs MSVC...
+* `#26789 <https://github.com/scipy/scipy/issues/26789>`__: BUG: BPoly.integrate gives the wrong periodic integral with decreasing...
+* `#26794 <https://github.com/scipy/scipy/issues/26794>`__: BUG: integrate.ode: lsoda returns its internal state array instead...
+* `#26797 <https://github.com/scipy/scipy/issues/26797>`__: BUG: stats.rice.sf and stats.rice.logsf underflow to 0.0 / -inf...
+* `#26804 <https://github.com/scipy/scipy/issues/26804>`__: BUG : linalg.solve_sylvester and solve_continuous_lyapunov return...
+* `#26841 <https://github.com/scipy/scipy/issues/26841>`__: BUG: stats.quantile uses the wrong tie-break for weighted closest_observation
+* `#26860 <https://github.com/scipy/scipy/issues/26860>`__: BUG: optimize.nnls: returns uninitialized memory when A has zero...
+* `#26885 <https://github.com/scipy/scipy/issues/26885>`__: BUG: scipy.optimize.direct skips a rectangle rejection check...
+* `#26899 <https://github.com/scipy/scipy/issues/26899>`__: BUG: integrate.solve_bvp fails to converge when the right-hand...
+* `#26945 <https://github.com/scipy/scipy/issues/26945>`__: DOC: sparse.linalg: ``norm(..., ord=0)`` counts elements rather...
+* `#26960 <https://github.com/scipy/scipy/issues/26960>`__: BUG: optimize: incorrect constraint Jacobians in two Maratos...
+* `#26966 <https://github.com/scipy/scipy/issues/26966>`__: BUG: optimize.least_squares with loss='soft_l1' can return incorrect...
+* `#26968 <https://github.com/scipy/scipy/issues/26968>`__: BUG: signal.upfirdn crashes on single-sample input with reflect...
+* `#27004 <https://github.com/scipy/scipy/issues/27004>`__: CI: circle devdocs update is failing
 
 ************************
 Pull requests for 2.0.0
 ************************
 
+* `#23438 <https://github.com/scipy/scipy/pull/23438>`__: DOC: fix documentation bug in ``Rotation.as_davenport``
+* `#23451 <https://github.com/scipy/scipy/pull/23451>`__: MAINT: improve license handling, use PEP 639 license files inclusion
+* `#23700 <https://github.com/scipy/scipy/pull/23700>`__: CI: use Pixi for some linux jobs
+* `#23888 <https://github.com/scipy/scipy/pull/23888>`__: ENH: stats.median_test: vectorize implementation
+* `#24066 <https://github.com/scipy/scipy/pull/24066>`__: BLD/DEV: ASAN at your fingertips!
+* `#24158 <https://github.com/scipy/scipy/pull/24158>`__: ENH: linalg: toward zero-size batch support
+* `#24166 <https://github.com/scipy/scipy/pull/24166>`__: ENH: stats.circmedian: function for calculating the circular...
+* `#24336 <https://github.com/scipy/scipy/pull/24336>`__: CI/DEV: move circleci to Pixi (reproducible ``pixi run docs doc-dist``\...
+* `#24586 <https://github.com/scipy/scipy/pull/24586>`__: ENH: stats.make_distribution: support custom discrete distributions
+* `#24647 <https://github.com/scipy/scipy/pull/24647>`__: DOC: stats.wasserstein_distance: add explanatory text to examples.
+* `#24657 <https://github.com/scipy/scipy/pull/24657>`__: ENH: add/improve option ``preserve_shape`` in elementwise iterative...
+* `#24660 <https://github.com/scipy/scipy/pull/24660>`__: ENH: stats.ShiftedScaledDistribution: speed up handling of negative...
+* `#24686 <https://github.com/scipy/scipy/pull/24686>`__: TST: remove skip for bug fixed in CuPy 14.0.0
+* `#24813 <https://github.com/scipy/scipy/pull/24813>`__: MAINT: stats: ``nan_policy`` for multidimensional non-NumPy arrays
+* `#24840 <https://github.com/scipy/scipy/pull/24840>`__: ENH: mparray: support arbitrary precision array backend
+* `#24876 <https://github.com/scipy/scipy/pull/24876>`__: TST/MAINT: stats: test marray with all-masked slices
+* `#24884 <https://github.com/scipy/scipy/pull/24884>`__: DOC: fft.{fht, ifht}: add new examples
+* `#24888 <https://github.com/scipy/scipy/pull/24888>`__: DEP: sparse: spmatrix DeprecationWarnings, tests of warnings...
+* `#24893 <https://github.com/scipy/scipy/pull/24893>`__: ENH: interpolate.RBFInterpolator: add Matérn kernel for nu=1/2,3/2...
+* `#24908 <https://github.com/scipy/scipy/pull/24908>`__: DOC: optimize.root: clarify which solvers use jac and fallback...
+* `#24916 <https://github.com/scipy/scipy/pull/24916>`__: MAINT: Fix typos
+* `#24994 <https://github.com/scipy/scipy/pull/24994>`__: ENH:linalg.bandwidth: Implement AVX2 SIMD enabled branches for...
+* `#25022 <https://github.com/scipy/scipy/pull/25022>`__: MAINT: optimize.line_search: bring closer to array API compatibility
+* `#25115 <https://github.com/scipy/scipy/pull/25115>`__: ENH: migrate ``special.nctdtrinc`` to boost
+* `#25128 <https://github.com/scipy/scipy/pull/25128>`__: ENH: special: Add new implementations of some of the Mathieu...
+* `#25136 <https://github.com/scipy/scipy/pull/25136>`__: DEV/BENCH: make ``--dry-run`` configurable in ``spin bench``
+* `#25138 <https://github.com/scipy/scipy/pull/25138>`__: ENH: migrate ``special.ncfdtrinc`` to boost
+* `#25143 <https://github.com/scipy/scipy/pull/25143>`__: TST: use ``xpx.testing`` assertions
+* `#25146 <https://github.com/scipy/scipy/pull/25146>`__: MAINT: signal: use full names for btype argument
+* `#25150 <https://github.com/scipy/scipy/pull/25150>`__: DOC: signal.vectorstrength: add example to docstring
+* `#25153 <https://github.com/scipy/scipy/pull/25153>`__: BLD: replace improper ``project.optional-dependencies`` with...
+* `#25161 <https://github.com/scipy/scipy/pull/25161>`__: ENH: add logs of upper and lower incomplete gamma functions from...
+* `#25166 <https://github.com/scipy/scipy/pull/25166>`__: MAINT/DOC: io.matlab: guard dim-product overflow and document...
+* `#25172 <https://github.com/scipy/scipy/pull/25172>`__: REL: set version to ``1.19.0.dev0``
+* `#25177 <https://github.com/scipy/scipy/pull/25177>`__: ENH: signal.welch: Add Array API support
+* `#25185 <https://github.com/scipy/scipy/pull/25185>`__: BUG: signal/ndimage: make ``medfilt`` / ``rank_filter`` treatment...
+* `#25186 <https://github.com/scipy/scipy/pull/25186>`__: MAINT: special: Add von Mises CDF from xsf
+* `#25187 <https://github.com/scipy/scipy/pull/25187>`__: MAINT: special: Add bivariate normal CDF from xsf
+* `#25188 <https://github.com/scipy/scipy/pull/25188>`__: ENH: special: Add inverse of digamma function
+* `#25198 <https://github.com/scipy/scipy/pull/25198>`__: MAINT, DOC: remove build notes re: NumPy 1.x
+* `#25200 <https://github.com/scipy/scipy/pull/25200>`__: DOC: signal.medfilt: add example
+* `#25203 <https://github.com/scipy/scipy/pull/25203>`__: DOC: signal.vectorstrength: fix references
+* `#25205 <https://github.com/scipy/scipy/pull/25205>`__: DOC: fix 'paramater' typo in resample docstring
+* `#25209 <https://github.com/scipy/scipy/pull/25209>`__: TST: suppress unknown mark warnings for ``pytest_configure``
+* `#25225 <https://github.com/scipy/scipy/pull/25225>`__: TYP: ``_lib._util``\ : remove ``GeneratorType`` type variable
+* `#25230 <https://github.com/scipy/scipy/pull/25230>`__: DOC: fix tau matrix in ``RigidTransform.from_exp_coords`` docstring
+* `#25232 <https://github.com/scipy/scipy/pull/25232>`__: MAINT: linalg: guard for float overflows, flagged by CodeQL
+* `#25234 <https://github.com/scipy/scipy/pull/25234>`__: DEP: signal.lombscargle: remove deprecated ``precenter`` param
+* `#25235 <https://github.com/scipy/scipy/pull/25235>`__: DEP/ENH: linalg.hankel: stop ravelling inputs and add batch support
+* `#25236 <https://github.com/scipy/scipy/pull/25236>`__: DEP: remove scipy.odr
+* `#25245 <https://github.com/scipy/scipy/pull/25245>`__: DEP: sparse.diags/diags_array: change default dtype behavior
+* `#25246 <https://github.com/scipy/scipy/pull/25246>`__: ENH: signal.firwin2: add JAX CPU support
+* `#25247 <https://github.com/scipy/scipy/pull/25247>`__: TST: stats: fix TestLevyStable::test_{pdf/cdf}_nolan_samples...
+* `#25248 <https://github.com/scipy/scipy/pull/25248>`__: MAINT: remove line_search_BFGS
+* `#25249 <https://github.com/scipy/scipy/pull/25249>`__: DEV: add linux-aarch64 to pixi config
+* `#25250 <https://github.com/scipy/scipy/pull/25250>`__: DEV: fix CPU count when building with ``spin``
+* `#25252 <https://github.com/scipy/scipy/pull/25252>`__: ENH: signal: enable JAX support for ``signal.sosfilt`` and ``signal.sosfiltfilt```...
+* `#25253 <https://github.com/scipy/scipy/pull/25253>`__: ENH: signal: enable JAX support for ``signal.chebwin`` and ``signal.taylor``
+* `#25254 <https://github.com/scipy/scipy/pull/25254>`__: ENH: signal: Remove JAX skips in ``test_splines``
+* `#25255 <https://github.com/scipy/scipy/pull/25255>`__: ENH: signal: Add JAX support for ``signal.resample``
+* `#25256 <https://github.com/scipy/scipy/pull/25256>`__: BUG: interpolate: fix incorrect variable passed to Py_DECREF.
+* `#25258 <https://github.com/scipy/scipy/pull/25258>`__: BLD/CI: remove dead Fortran tooling
+* `#25265 <https://github.com/scipy/scipy/pull/25265>`__: TST: special: test IEEE special values
+* `#25266 <https://github.com/scipy/scipy/pull/25266>`__: ENH: signal.lfiltic: add JAX support
+* `#25267 <https://github.com/scipy/scipy/pull/25267>`__: BUG: signal.hilbert2: keep Nyquist bin for even-length axes (gh-25176)
+* `#25268 <https://github.com/scipy/scipy/pull/25268>`__: TST: add regressiosn test for gh-25199
+* `#25269 <https://github.com/scipy/scipy/pull/25269>`__: TST: add regression tests for gh-22706
+* `#25270 <https://github.com/scipy/scipy/pull/25270>`__: DOC: Space after directive in method.
+* `#25273 <https://github.com/scipy/scipy/pull/25273>`__: ENH: special.hyp2f1: enable delegation
+* `#25276 <https://github.com/scipy/scipy/pull/25276>`__: DOC: Minor RST alignement
+* `#25278 <https://github.com/scipy/scipy/pull/25278>`__: ENH: signal.sawtooth: Remove from untested list
+* `#25284 <https://github.com/scipy/scipy/pull/25284>`__: TST: special: Tweak a few tests that consistently fail when running...
+* `#25285 <https://github.com/scipy/scipy/pull/25285>`__: MAINT: NumPy 2.x C level cleanups
+* `#25288 <https://github.com/scipy/scipy/pull/25288>`__: MAINT: special: removed duplicated docstrings
+* `#25289 <https://github.com/scipy/scipy/pull/25289>`__: MAINT: special: Use XSF ufuncs for ``gdtrix``\ , ``gdtria``\...
+* `#25292 <https://github.com/scipy/scipy/pull/25292>`__: DOC: special: minor improvement to the formatting formulas
+* `#25296 <https://github.com/scipy/scipy/pull/25296>`__: MAINT: special: Renaming for bivariate normal SF
+* `#25298 <https://github.com/scipy/scipy/pull/25298>`__: DOC: remove fortran mentions
+* `#25299 <https://github.com/scipy/scipy/pull/25299>`__: MAINT: special: remove ``_ellip_norm`` doc and rename tests
+* `#25300 <https://github.com/scipy/scipy/pull/25300>`__: MAINT: special: remove unused ``_sici.pxd``
+* `#25301 <https://github.com/scipy/scipy/pull/25301>`__: MAINT: special: remove unused ``_ellipk.pxd``
+* `#25302 <https://github.com/scipy/scipy/pull/25302>`__: MAINT: special: remove ``_factorial.pxd``
+* `#25306 <https://github.com/scipy/scipy/pull/25306>`__: ENH: optimize: add jax support to a rosen_der and rosen_hess_prod
+* `#25309 <https://github.com/scipy/scipy/pull/25309>`__: MAINT: special: Use ``agm`` from XSF
+* `#25311 <https://github.com/scipy/scipy/pull/25311>`__: MAINT: special: Use ``entr``\ , ``huber``\ , ``kl_div``\ , ``pseudo_huber``\...
+* `#25312 <https://github.com/scipy/scipy/pull/25312>`__: MAINT: more NumPy >= 2 cleanups
+* `#25315 <https://github.com/scipy/scipy/pull/25315>`__: CI: use Pixi for Linux Intel oneAPI job
+* `#25317 <https://github.com/scipy/scipy/pull/25317>`__: MAINT, TST: another round of np 2 cleanups
+* `#25319 <https://github.com/scipy/scipy/pull/25319>`__: ENH: linalg.eigh: move batching loop into C
+* `#25321 <https://github.com/scipy/scipy/pull/25321>`__: BLD/CI: drop scipy-openblas32 from scipy-openblas64 requirements
+* `#25322 <https://github.com/scipy/scipy/pull/25322>`__: BLD: improve parity between ``pyproject`` and ``pixi`` deps
+* `#25323 <https://github.com/scipy/scipy/pull/25323>`__: BLD: minor dependency declaration improvements
+* `#25324 <https://github.com/scipy/scipy/pull/25324>`__: DOC: update ``project.urls`` and ``project.maintainers.email``
+* `#25325 <https://github.com/scipy/scipy/pull/25325>`__: MAINT: bump array-api-extra and array-api-compat
+* `#25326 <https://github.com/scipy/scipy/pull/25326>`__: TST: remove redundant ``xp`` enforcement for ``desired``
+* `#25328 <https://github.com/scipy/scipy/pull/25328>`__: TST: optimize: remove an invalid check from a test
+* `#25332 <https://github.com/scipy/scipy/pull/25332>`__: ENH: linalg.leslie: add array api support
+* `#25334 <https://github.com/scipy/scipy/pull/25334>`__: BUG: signal: handle empty input array in lfilter
+* `#25344 <https://github.com/scipy/scipy/pull/25344>`__: BUG: sparse.kron: preserve dtype in zero-result fast path
+* `#25353 <https://github.com/scipy/scipy/pull/25353>`__: TST: spatial: Use atol in some assert_allclose calls.
+* `#25354 <https://github.com/scipy/scipy/pull/25354>`__: DOC: update the scipy.interpolate roadmap
+* `#25356 <https://github.com/scipy/scipy/pull/25356>`__: BLD/CI: use ``dependency-groups`` for ``pip install``
+* `#25358 <https://github.com/scipy/scipy/pull/25358>`__: MAINT: bump array-api-extra to v0.11.0
+* `#25362 <https://github.com/scipy/scipy/pull/25362>`__: MAINT: special: use ``boxcox`` from XSF
+* `#25364 <https://github.com/scipy/scipy/pull/25364>`__: TST: spatial/distance: move testing to xp_assert_close, drop...
+* `#25366 <https://github.com/scipy/scipy/pull/25366>`__: MAINT: sparse: improve save_npz error message for unsupported...
+* `#25368 <https://github.com/scipy/scipy/pull/25368>`__: MAINT: special: use ``ndtri_exp`` from XSF
+* `#25372 <https://github.com/scipy/scipy/pull/25372>`__: DOC: special: improve doc for ``ellip_harm``\ , ``ellip_harm2``\...
+* `#25377 <https://github.com/scipy/scipy/pull/25377>`__: MAINT: special: remove ``_igam_fac`` from ``functions.json``
+* `#25380 <https://github.com/scipy/scipy/pull/25380>`__: MAINT: special.cython_special: remove unnecessary NAN branches
+* `#25381 <https://github.com/scipy/scipy/pull/25381>`__: BUG: interpolate: raise ValueError for k<1 in make splrep
+* `#25383 <https://github.com/scipy/scipy/pull/25383>`__: MAINT: special: use ``hyperu`` from XSF
+* `#25384 <https://github.com/scipy/scipy/pull/25384>`__: ENH: migrate ``special.nctdtridf`` to boost
+* `#25385 <https://github.com/scipy/scipy/pull/25385>`__: MAINT: special: remove unused functions from xsf_wrappers
+* `#25386 <https://github.com/scipy/scipy/pull/25386>`__: MAINT: special: remove ``_lgam1p`` from ``functions.json``
+* `#25387 <https://github.com/scipy/scipy/pull/25387>`__: MAINT: special: remove _bench_ functions from cython_special
+* `#25390 <https://github.com/scipy/scipy/pull/25390>`__: MAINT: special: remove some unused private ufuncs
+* `#25391 <https://github.com/scipy/scipy/pull/25391>`__: TST: add regression test for gh-15306
+* `#25393 <https://github.com/scipy/scipy/pull/25393>`__: DOC: roadmap: remove "flapack" entry
+* `#25396 <https://github.com/scipy/scipy/pull/25396>`__: MAINT: special: remove ``gdtr``\ , ``gdtrc``\ , ``gdtrib`` from...
+* `#25398 <https://github.com/scipy/scipy/pull/25398>`__: MAINT: special: Remove special kolmogorov functions from ``functions.json``
+* `#25399 <https://github.com/scipy/scipy/pull/25399>`__: MAINT: special: Remove ``chdtr{ic}``\ , ``erfcinv``\ , ``lpmv``...
+* `#25400 <https://github.com/scipy/scipy/pull/25400>`__: MAINT: special: More cleaning for special ``functions.json``
+* `#25402 <https://github.com/scipy/scipy/pull/25402>`__: BUG: integrate: fix \dqk15w\ forward declaration for C23
+* `#25403 <https://github.com/scipy/scipy/pull/25403>`__: DOC: building: some tweaks to the content about BLAS/LAPACK
+* `#25408 <https://github.com/scipy/scipy/pull/25408>`__: ENH: signal.gausspulse: Add Array API support
+* `#25411 <https://github.com/scipy/scipy/pull/25411>`__: MAINT: special: remove ``_comb.pyx``
+* `#25412 <https://github.com/scipy/scipy/pull/25412>`__: TST: spatial: skip a test on Intel Mac
+* `#25413 <https://github.com/scipy/scipy/pull/25413>`__: DOC: special: improve kolmogorov functions documentation
+* `#25414 <https://github.com/scipy/scipy/pull/25414>`__: MAINT: special: use xsf ufunc instrastructure for boost-based...
+* `#25419 <https://github.com/scipy/scipy/pull/25419>`__: DOC: fix several typos across scipy (batch 2)
+* `#25421 <https://github.com/scipy/scipy/pull/25421>`__: MAINT: Replace xp.matrix_transpose with .mT now that numpy>=2.0...
+* `#25437 <https://github.com/scipy/scipy/pull/25437>`__: TST: improve handling of incompatible ``SCIPY_DEVICE`` settings
+* `#25438 <https://github.com/scipy/scipy/pull/25438>`__: ENH: signal: use ``cupyx.signal.freqz_sos`` when available
+* `#25439 <https://github.com/scipy/scipy/pull/25439>`__: ENH: signal: remove JAX skip for ``test_medfilt2d_parallel()``
+* `#25440 <https://github.com/scipy/scipy/pull/25440>`__: ENH: interpolate: Add JAX support for ``Akima1DInterpolator``
+* `#25442 <https://github.com/scipy/scipy/pull/25442>`__: MAINT, DOC: forward port SciPy 1.18.0 release notes
+* `#25444 <https://github.com/scipy/scipy/pull/25444>`__: MAINT: type coercion to silence codeql alerts
+* `#25445 <https://github.com/scipy/scipy/pull/25445>`__: MAINT: integrate/linalg/ndimage/signal/sparse: codeql fixes
+* `#25446 <https://github.com/scipy/scipy/pull/25446>`__: ENH: Relax periodic check in ``make_splrep`` when ``s > 0``
+* `#25447 <https://github.com/scipy/scipy/pull/25447>`__: ENH: signal: Add Array API support for ``chirp``
+* `#25453 <https://github.com/scipy/scipy/pull/25453>`__: ENH: interpolate: remove array_api_strict skip for ``Akima1DInterpolator``
+* `#25454 <https://github.com/scipy/scipy/pull/25454>`__: ENH: interpolate: add Array API support for remaining ``Akima1DInterpolator``...
+* `#25456 <https://github.com/scipy/scipy/pull/25456>`__: ENH: integrate: remove JAX skip for ``cumulative_simpson``
+* `#25457 <https://github.com/scipy/scipy/pull/25457>`__: ENH: integrate: Remove JAX skip for ``trapezoid``
+* `#25458 <https://github.com/scipy/scipy/pull/25458>`__: ENH: stats: Add JAX support for ``_continued_fraction``
+* `#25460 <https://github.com/scipy/scipy/pull/25460>`__: DOC: special: remove outdated cdflib reference
+* `#25461 <https://github.com/scipy/scipy/pull/25461>`__: ENH: integrate: add JAX support in cubature infinite-limit transforms
+* `#25462 <https://github.com/scipy/scipy/pull/25462>`__: DEV/STY: refactor ``tools`` directory
+* `#25464 <https://github.com/scipy/scipy/pull/25464>`__: CI: install minimal deps in ``codeql`` workflow
+* `#25466 <https://github.com/scipy/scipy/pull/25466>`__: ENH: interpolate: Add Array API support for ``PchipInterpolator``
+* `#25473 <https://github.com/scipy/scipy/pull/25473>`__: DEV/TYP: add ``mypy`` task to Pixi workspace, fix errors
+* `#25475 <https://github.com/scipy/scipy/pull/25475>`__: ENH: interpolate: add CuPy delegation for make_interp_spline
+* `#25481 <https://github.com/scipy/scipy/pull/25481>`__: TYP/DEV: ``pyrefly`` Pixi task, bump ``pyrefly`` and ``mypy``...
+* `#25482 <https://github.com/scipy/scipy/pull/25482>`__: MAINT: special.wrightomega: migrate to xsf
+* `#25483 <https://github.com/scipy/scipy/pull/25483>`__: MAINT: special: remove orphaned cdflib code
+* `#25491 <https://github.com/scipy/scipy/pull/25491>`__: CI: revive latest clang job, use Pixi
+* `#25492 <https://github.com/scipy/scipy/pull/25492>`__: MAINT: special: remove unused code
+* `#25493 <https://github.com/scipy/scipy/pull/25493>`__: ENH: add internal LSQ constructor for NdBSpline
+* `#25494 <https://github.com/scipy/scipy/pull/25494>`__: TYP: towards a better ``mypy.ini``
+* `#25495 <https://github.com/scipy/scipy/pull/25495>`__: DEV/CI: bump to Pixi 0.71.0
+* `#25496 <https://github.com/scipy/scipy/pull/25496>`__: ENH: add biteopt global optimization algorithm
+* `#25497 <https://github.com/scipy/scipy/pull/25497>`__: DOC: integrate.DOP853: add example to docstring
+* `#25501 <https://github.com/scipy/scipy/pull/25501>`__: ENH: add internal gridded LSQ NdBSpline helper
+* `#25502 <https://github.com/scipy/scipy/pull/25502>`__: CI: move latest clang job to linux-aarch64
+* `#25504 <https://github.com/scipy/scipy/pull/25504>`__: ENH: interpolate: add CuPy support for ``CubicHermiteSpline``\...
+* `#25506 <https://github.com/scipy/scipy/pull/25506>`__: TYP: fix some mypy errors
+* `#25510 <https://github.com/scipy/scipy/pull/25510>`__: MAINT: interpolate: use ``xp.square`` instead of ``r**2``
+* `#25512 <https://github.com/scipy/scipy/pull/25512>`__: TYP: integrate: fix some ``mypy`` errors
+* `#25513 <https://github.com/scipy/scipy/pull/25513>`__: TYP: optimize: fix some ``mypy`` errors
+* `#25514 <https://github.com/scipy/scipy/pull/25514>`__: TYP: stats: fix some ``mypy`` errors
+* `#25515 <https://github.com/scipy/scipy/pull/25515>`__: DOC: mention eig strides change in 1.18 release notes
+* `#25516 <https://github.com/scipy/scipy/pull/25516>`__: TYP: sparse: fix some ``mypy`` errors
+* `#25517 <https://github.com/scipy/scipy/pull/25517>`__: TYP: make ``pyrefly`` config more strict
+* `#25518 <https://github.com/scipy/scipy/pull/25518>`__: MAINT: signal: clean overrides list
+* `#25523 <https://github.com/scipy/scipy/pull/25523>`__: MAINT/DOC: Remove duplicate hidden toctree entries
+* `#25526 <https://github.com/scipy/scipy/pull/25526>`__: DOC: signal.windows.{boxcar,hann}: Improve docstr
+* `#25527 <https://github.com/scipy/scipy/pull/25527>`__: TST: fft: add the marker fail_slow(2) to test_multiprocess
+* `#25531 <https://github.com/scipy/scipy/pull/25531>`__: DOC: integrate: Note that y argument of odeint callables will...
+* `#25541 <https://github.com/scipy/scipy/pull/25541>`__: BUG: Copy non-writable array when all bounds are equal to prevent...
+* `#25548 <https://github.com/scipy/scipy/pull/25548>`__: DOC: special: add Examples section for bdtr, bdtrc, bdtri, bdtrik.
+* `#25550 <https://github.com/scipy/scipy/pull/25550>`__: DOC/MAINT: optimize: Fix when legacy linprog methods will be...
+* `#25551 <https://github.com/scipy/scipy/pull/25551>`__: CI: Skip running benchmarks on CircleCI when job is docs only.
+* `#25554 <https://github.com/scipy/scipy/pull/25554>`__: TST: ndimage: test array_like inputs
+* `#25559 <https://github.com/scipy/scipy/pull/25559>`__: Optimize _group_columns implementation
+* `#25560 <https://github.com/scipy/scipy/pull/25560>`__: DOC fix parameter name typos in docstrings (3 locations)
+* `#25562 <https://github.com/scipy/scipy/pull/25562>`__: DEV: improve coverage of pixi tasks on linux-aarch64
+* `#25563 <https://github.com/scipy/scipy/pull/25563>`__: BLD: fix Wpsabi warnings from GCC on Linux aarch64
+* `#25566 <https://github.com/scipy/scipy/pull/25566>`__: DOC: move Array API tables to a user-visible location
+* `#25567 <https://github.com/scipy/scipy/pull/25567>`__: MAINT: add linter for non-default device handling
+* `#25569 <https://github.com/scipy/scipy/pull/25569>`__: DOC: avoid czt example aspect warning
+* `#25570 <https://github.com/scipy/scipy/pull/25570>`__: ENH: add ``clamp_values`` parameter to ``make_lsq_spline``\ .
+* `#25573 <https://github.com/scipy/scipy/pull/25573>`__: BUG: ``interpolate.splint`` did not warn when ``tck: BSpline``...
+* `#25575 <https://github.com/scipy/scipy/pull/25575>`__: CI: work around broken ``cirruslabs/cache`` restore-key
+* `#25578 <https://github.com/scipy/scipy/pull/25578>`__: ENH: improve device handling more, add pytorch meta device testing
+* `#25582 <https://github.com/scipy/scipy/pull/25582>`__: TYP: Remove mypy in favor of pyrefly
+* `#25585 <https://github.com/scipy/scipy/pull/25585>`__: MAINT: fix error handling and use of legacy/deprecated functions...
+* `#25589 <https://github.com/scipy/scipy/pull/25589>`__: BUG: ``csr_matrix`` and ``csr_array`` have unexpected fancy indexing...
+* `#25590 <https://github.com/scipy/scipy/pull/25590>`__: DOC: special: Add Examples for mathieu_even_coef and mathieu_odd_coef.
+* `#25592 <https://github.com/scipy/scipy/pull/25592>`__: MAINT/BLD: correct ``?getrf``\ /``?getri`` return types and ``trlib``...
+* `#25593 <https://github.com/scipy/scipy/pull/25593>`__: DOC: document reason for dtype in return of ``linkage``
+* `#25595 <https://github.com/scipy/scipy/pull/25595>`__: DEP: remove private but present modules ready for SciPy 2.0
+* `#25597 <https://github.com/scipy/scipy/pull/25597>`__: BENCH: re-enable MILP benchmarks
+* `#25599 <https://github.com/scipy/scipy/pull/25599>`__: MAINT: special: Use ``gen_harmonic`` from XSF
+* `#25603 <https://github.com/scipy/scipy/pull/25603>`__: DOC: fft: Add Examples section to irfft2.
+* `#25605 <https://github.com/scipy/scipy/pull/25605>`__: MAINT: linalg: drop g77 ABI hidden string-length args from ``?gees``...
+* `#25606 <https://github.com/scipy/scipy/pull/25606>`__: ENH: add a function to extract a scalar/array(1.0) for ScalarFunction
+* `#25607 <https://github.com/scipy/scipy/pull/25607>`__: BENCH: stats: fix ContinuousFitAnalyticalMLEOverride param alignment
+* `#25611 <https://github.com/scipy/scipy/pull/25611>`__: ENH:MAINT:linalg.blas: Wrap BLAS functions through C++ instead...
+* `#25615 <https://github.com/scipy/scipy/pull/25615>`__: BUG/TST: linalg.sqrtm: fix scalar input handling
+* `#25617 <https://github.com/scipy/scipy/pull/25617>`__: MAINT/DEP: linalg: deprecate remaining ``lwork`` arguments in...
+* `#25618 <https://github.com/scipy/scipy/pull/25618>`__: ENH/CI/BLD: Add WebAssembly CI
+* `#25619 <https://github.com/scipy/scipy/pull/25619>`__: TYP: ``optimize``\ : generic ``NonlinearConstraint`` type
+* `#25620 <https://github.com/scipy/scipy/pull/25620>`__: TST: stats: filter ``device_dtype`` tests to compatible combinations
+* `#25621 <https://github.com/scipy/scipy/pull/25621>`__: MAINT: special: use cosine CDF/SF from XSF
+* `#25622 <https://github.com/scipy/scipy/pull/25622>`__: ENH/MAINT: linalg.eigh: re-enable ``overwrite_x``
+* `#25623 <https://github.com/scipy/scipy/pull/25623>`__: DEV/CI: add ``actionlint``\ , fix macos ccache use
+* `#25628 <https://github.com/scipy/scipy/pull/25628>`__: DOC: Adds missing ``ax.legend()`` calls to kde tutorial figures
+* `#25636 <https://github.com/scipy/scipy/pull/25636>`__: ENH: special: Add negative m for Jacobi elliptic functions
+* `#25637 <https://github.com/scipy/scipy/pull/25637>`__: ENH: signal: add full Array API support for sawtooth
+* `#25642 <https://github.com/scipy/scipy/pull/25642>`__: DOC/MAINT: Update "API Reference" start page and miscellaneous...
+* `#25643 <https://github.com/scipy/scipy/pull/25643>`__: DOC: scipy.constants: Beautify units in "Physical constants"...
+* `#25646 <https://github.com/scipy/scipy/pull/25646>`__: BUG: ndimage: resolve writeback on output arrays that NumPy had...
+* `#25649 <https://github.com/scipy/scipy/pull/25649>`__: TYP: spatial.transform: drop ``NotImplementedType`` from operator...
+* `#25650 <https://github.com/scipy/scipy/pull/25650>`__: MAINT: special: use stirling2 from XSF
+* `#25652 <https://github.com/scipy/scipy/pull/25652>`__: DOC: special: add Examples section for riccati_jn and riccati_yn
+* `#25653 <https://github.com/scipy/scipy/pull/25653>`__: MAINT: signal: fix a few typos
+* `#25655 <https://github.com/scipy/scipy/pull/25655>`__: DOC: special: added Examples sections to elliptic functions and...
+* `#25661 <https://github.com/scipy/scipy/pull/25661>`__: MAINT: interpolate: do not include Python.h where not needed
+* `#25662 <https://github.com/scipy/scipy/pull/25662>`__: DOC: special: added Examples section to roots and weights of...
+* `#25664 <https://github.com/scipy/scipy/pull/25664>`__: CI: on-prem GPU CI via cirun (meda)
+* `#25669 <https://github.com/scipy/scipy/pull/25669>`__: MAINT: update openblas to 0.3.34.0.0
+* `#25671 <https://github.com/scipy/scipy/pull/25671>`__: BUG: signal: accept scalar initial conditions in lfiltic
+* `#25672 <https://github.com/scipy/scipy/pull/25672>`__: DOC: special.eval_sh_jacobi: added description of parameter x
+* `#25673 <https://github.com/scipy/scipy/pull/25673>`__: DOC/MAINT: Make "Array API Standard Support" part a dropdown...
+* `#25674 <https://github.com/scipy/scipy/pull/25674>`__: DOC/DEV: merge API dev toc into dev docs page
+* `#25675 <https://github.com/scipy/scipy/pull/25675>`__: ENH: special.spherical_jn: move reflection down to ``xsf`` for...
+* `#25677 <https://github.com/scipy/scipy/pull/25677>`__: ENH: _lib/cluster: device-propagation machinery for the array...
+* `#25679 <https://github.com/scipy/scipy/pull/25679>`__: TST: Run Pyodide test suite with increased verbosity
+* `#25681 <https://github.com/scipy/scipy/pull/25681>`__: DOC: fix typo in "Sparse Matrix Legacy Interface"
+* `#25686 <https://github.com/scipy/scipy/pull/25686>`__: MAINT: interpolate: correct NdBSpline nu error message ("non-negative",...
+* `#25687 <https://github.com/scipy/scipy/pull/25687>`__: ENH: spatial: Rotation: avoid allocation in ``_compose_quat_single``...
+* `#25688 <https://github.com/scipy/scipy/pull/25688>`__: MAINT: replace ``xp_default_dtype`` with ``xpx.default_dtype``
+* `#25689 <https://github.com/scipy/scipy/pull/25689>`__: DOC: fix typos in Array API documentation
+* `#25691 <https://github.com/scipy/scipy/pull/25691>`__: ENH: spatial: Rotation: improve ``apply`` performance (xp backend)
+* `#25693 <https://github.com/scipy/scipy/pull/25693>`__: ENH: spatial: Rotation: improve mul performance (xp backend)
+* `#25694 <https://github.com/scipy/scipy/pull/25694>`__: ENH: spatial: Rotation: improve from_rotvec performance (xp backend)
+* `#25696 <https://github.com/scipy/scipy/pull/25696>`__: BUG: portable ``__call__`` for ``test_spiral_cleanup``
+* `#25699 <https://github.com/scipy/scipy/pull/25699>`__: MAINT: propagate the input device in array creation (batch 1)
+* `#25701 <https://github.com/scipy/scipy/pull/25701>`__: MAINT: migrate bdtrin wrapper to xsf ufunc machinery
+* `#25706 <https://github.com/scipy/scipy/pull/25706>`__: ENH: spatial: Rotation: improve from_matrix performance (xp backend)
+* `#25709 <https://github.com/scipy/scipy/pull/25709>`__: MAINT/STY: tidy ``tools`` dir
+* `#25711 <https://github.com/scipy/scipy/pull/25711>`__: DEP: banish ``scipy.misc``
+* `#25712 <https://github.com/scipy/scipy/pull/25712>`__: MAINT/DEP: adjust next release to 2.0.0
+* `#25714 <https://github.com/scipy/scipy/pull/25714>`__: MAINT: fft/ndimage/special: NumPy round-trips return on the input's...
+* `#25716 <https://github.com/scipy/scipy/pull/25716>`__: MAINT: linalg: unify includes in ``_batched_linalg.cc``
+* `#25717 <https://github.com/scipy/scipy/pull/25717>`__: MAINT: integrate: propagate the input device in array creation
+* `#25719 <https://github.com/scipy/scipy/pull/25719>`__: ENH: spherical_yn: move reflection to ``xsf``
+* `#25720 <https://github.com/scipy/scipy/pull/25720>`__: MAINT: special: migrate _binom_ppf to xsf ufunc infrastructure
+* `#25722 <https://github.com/scipy/scipy/pull/25722>`__: MAINT: stats: propagate the input device in array creation
+* `#25724 <https://github.com/scipy/scipy/pull/25724>`__: ENH: spatial: Rotation: improve ``mean`` performance (xp backend)
+* `#25725 <https://github.com/scipy/scipy/pull/25725>`__: ENH: spatial: Rotation: further improve ``from_rotvec`` performance...
+* `#25727 <https://github.com/scipy/scipy/pull/25727>`__: BUG: integrate.ode.set_integrator: add ValueError for method...
+* `#25728 <https://github.com/scipy/scipy/pull/25728>`__: MAINT: special.bernoulli: improve accuracy
+* `#25729 <https://github.com/scipy/scipy/pull/25729>`__: CI: Add a timeout to the Emscripten/Pyodide job
+* `#25731 <https://github.com/scipy/scipy/pull/25731>`__: TST: bump array-api-strict to 2.6.1
+* `#25733 <https://github.com/scipy/scipy/pull/25733>`__: DOC: fix duplicated word and incorrect frequency values in fft...
+* `#25735 <https://github.com/scipy/scipy/pull/25735>`__: ENH: spatial: Rotation: improve ``__pow__`` performance (xp backend)
+* `#25736 <https://github.com/scipy/scipy/pull/25736>`__: ENH: special.spherical_in: move reflection to ``xsf``
+* `#25737 <https://github.com/scipy/scipy/pull/25737>`__: ENH: spatial: Rotation: improve ``as_rotvec`` performance (xp...
+* `#25738 <https://github.com/scipy/scipy/pull/25738>`__: MAINT: interpolate: propagate the input device in array creation
+* `#25739 <https://github.com/scipy/scipy/pull/25739>`__: TST: linalg: skip flaky ``test_decomp_cossin.py::test_cossin``
+* `#25740 <https://github.com/scipy/scipy/pull/25740>`__: STY: Make ``spin lint --all`` happy
+* `#25742 <https://github.com/scipy/scipy/pull/25742>`__: STY: Remove unused ``noqa``
+* `#25743 <https://github.com/scipy/scipy/pull/25743>`__: DEV: update CODEOWNERS and fix ``tools/`` clobbering
+* `#25744 <https://github.com/scipy/scipy/pull/25744>`__: MAINT: special: migrate ``nctdtridf`` to XSF ufunc machinery
+* `#25745 <https://github.com/scipy/scipy/pull/25745>`__: MAINT/STY: tidy whitespace, enable ``W`` lint rules
+* `#25746 <https://github.com/scipy/scipy/pull/25746>`__: MAINT: signal: propagate the input device in array creation
+* `#25747 <https://github.com/scipy/scipy/pull/25747>`__: MAINT: bump SuperLU to latest main
+* `#25748 <https://github.com/scipy/scipy/pull/25748>`__: TST: spatial: fix ``RigidTransform`` whitespace test
+* `#25749 <https://github.com/scipy/scipy/pull/25749>`__: MAINT: special: migrate ``nbdtrik``\ , ``nbdtrin``\ , ``ncfdtrinc``\...
+* `#25753 <https://github.com/scipy/scipy/pull/25753>`__: ENH: spatial.distance: Add generic backend with minkowski distance
+* `#25755 <https://github.com/scipy/scipy/pull/25755>`__: DOC: ``orthogonalize`` keyword only in ``fft.idctn`` & ``fft.idstn``
+* `#25758 <https://github.com/scipy/scipy/pull/25758>`__: DOC: fix typo in "Design Conventions for Modules"
+* `#25762 <https://github.com/scipy/scipy/pull/25762>`__: CI: fix various cache-related issues
+* `#25763 <https://github.com/scipy/scipy/pull/25763>`__: BUG: fix OOB Memory Access in SciPy SuperLU Path
+* `#25765 <https://github.com/scipy/scipy/pull/25765>`__: MNT/TST: Use pytest-split for Emscripten/Pyodide CI
+* `#25767 <https://github.com/scipy/scipy/pull/25767>`__: ENH: spatial.transform: improve performance and fix gradients...
+* `#25771 <https://github.com/scipy/scipy/pull/25771>`__: CI: Move (back) to redirector action
+* `#25772 <https://github.com/scipy/scipy/pull/25772>`__: DOC: Fix np array alignment in Sparse user guide
+* `#25773 <https://github.com/scipy/scipy/pull/25773>`__: MAINT: special: migrate ``erfinv`` to XSF ufunc machinery
+* `#25775 <https://github.com/scipy/scipy/pull/25775>`__: MAINT: special: migrate ``log_gammainc`` and ``log_gammaincc``...
+* `#25778 <https://github.com/scipy/scipy/pull/25778>`__: BLD/CI: Set up Emscripten ccache
+* `#25780 <https://github.com/scipy/scipy/pull/25780>`__: MAINT: special: migrate ``nctdtr`` and ``nctdtrit`` to XSF ufunc...
+* `#25782 <https://github.com/scipy/scipy/pull/25782>`__: DOC: special: fix bdtrik documentation
+* `#25783 <https://github.com/scipy/scipy/pull/25783>`__: MAINT: special: migrate ``stdtr`` and ``stdtrit`` to XSF ufunc...
+* `#25784 <https://github.com/scipy/scipy/pull/25784>`__: DOC/DEV: fix typos in developer documentation
+* `#25787 <https://github.com/scipy/scipy/pull/25787>`__: DOC: special: add examples to ``eval_*`` functions
+* `#25789 <https://github.com/scipy/scipy/pull/25789>`__: ENH/BUG: linalg.eig: deal with ``b`` upcasting ``a`` for empty...
+* `#25790 <https://github.com/scipy/scipy/pull/25790>`__: MAINT: special: migrate ``fdtr``\ , ``fdtrc`` and ``fdtri`` to...
+* `#25793 <https://github.com/scipy/scipy/pull/25793>`__: DEV/BLD: fix win-64 build env for clang-cl & vs2026
+* `#25795 <https://github.com/scipy/scipy/pull/25795>`__: MAINT: spatial.distance: Move files into their own folder
+* `#25796 <https://github.com/scipy/scipy/pull/25796>`__: DOC: signal: add examples for ``buttap`` and ``cheb1ap``
+* `#25798 <https://github.com/scipy/scipy/pull/25798>`__: TST: spatial.transform: update float32 test tolerances
+* `#25800 <https://github.com/scipy/scipy/pull/25800>`__: MAINT: special: migrate ``ncfdtr`` and ``ncfdtri`` to XSF ufunc...
+* `#25802 <https://github.com/scipy/scipy/pull/25802>`__: TST: signal: unskip filtfilt/sosfiltfilt torch tests
+* `#25806 <https://github.com/scipy/scipy/pull/25806>`__: ENH: special.spherical_kn: use xsf for negative real inputs
+* `#25808 <https://github.com/scipy/scipy/pull/25808>`__: MAINT: special: migrate ``chndtr``\ , ``chndtridf``\ , ``chndtrinc``\...
+* `#25809 <https://github.com/scipy/scipy/pull/25809>`__: DOC/DEV: update special ufuncs documentation
+* `#25810 <https://github.com/scipy/scipy/pull/25810>`__: DOC: special.zeta: correct comment for q=1.0
+* `#25811 <https://github.com/scipy/scipy/pull/25811>`__: MAINT: signal.normalize: fix a typo in error message
+* `#25812 <https://github.com/scipy/scipy/pull/25812>`__: MAINT: special: migrate beta family to XSF ufunc machinery
+* `#25813 <https://github.com/scipy/scipy/pull/25813>`__: DEV: add description for ``gha-update`` in pixi task list
+* `#25816 <https://github.com/scipy/scipy/pull/25816>`__: CI: Skip redirector icon on no-artifact
+* `#25817 <https://github.com/scipy/scipy/pull/25817>`__: MAINT: special: migrate ``chdtriv``\ , ``pdtrik`` and ``powm1``...
+* `#25821 <https://github.com/scipy/scipy/pull/25821>`__: MAINT: special: migrate Landau family to XSF ufunc machinery
+* `#25830 <https://github.com/scipy/scipy/pull/25830>`__: MAINT: special: migrate ``_beta_pdf/ppf``\ , ``_cauchy_isf/ppf``\...
+* `#25832 <https://github.com/scipy/scipy/pull/25832>`__: DOC: stats: fix typo for Chi-squared distribution tutorial documentation
+* `#25833 <https://github.com/scipy/scipy/pull/25833>`__: TST: signal: convert test to array api and clean-up array-like...
+* `#25835 <https://github.com/scipy/scipy/pull/25835>`__: MAINT: special: migrate ``_ncx2_isf/pdf/sf`` to XSF ufunc machinery
+* `#25844 <https://github.com/scipy/scipy/pull/25844>`__: MAINT: special: migrate ``_ncf_pdf/sf/isf/mean/skewness/variance/kurtosis_excess``...
+* `#25846 <https://github.com/scipy/scipy/pull/25846>`__: DOC: special: improve Bernoulli documentation
+* `#25847 <https://github.com/scipy/scipy/pull/25847>`__: BENCH: bump ``asv`` pin to 0.6.5
+* `#25848 <https://github.com/scipy/scipy/pull/25848>`__: MAINT: special: migrate ``_nct_pdf/sf/isf/mean/skewness/variance/kurtosis_excess``...
+* `#25850 <https://github.com/scipy/scipy/pull/25850>`__: MAINT/DEV: bump xsf and change Mathieu header
+* `#25851 <https://github.com/scipy/scipy/pull/25851>`__: MAINT: special: Migrate ``_skewnorm_cdf/ppf/isf`` to XSF ufunc...
+* `#25854 <https://github.com/scipy/scipy/pull/25854>`__: MAINT: special: migrate ``_binom_pmf/cdf/sf/isf`` to XSF ufunc...
+* `#25855 <https://github.com/scipy/scipy/pull/25855>`__: MAINT: special: remove some precompute scripts
+* `#25857 <https://github.com/scipy/scipy/pull/25857>`__: TST: ndimage: fix flaky (slow)test
+* `#25859 <https://github.com/scipy/scipy/pull/25859>`__: MAINT: special: migrate ``_nbinom_*`` to XSF ufunc machinery
+* `#25862 <https://github.com/scipy/scipy/pull/25862>`__: ENH: interpolate.make_smoothing_spline: add ``t`` param
+* `#25869 <https://github.com/scipy/scipy/pull/25869>`__: MAINT: special: migrate ``_hypergeom_*`` to xsf unfunc infrastructure
+* `#25873 <https://github.com/scipy/scipy/pull/25873>`__: REV: Revert accidental push
+* `#25875 <https://github.com/scipy/scipy/pull/25875>`__: TST: Fix flaky test tolerances and errant mutability
+* `#25876 <https://github.com/scipy/scipy/pull/25876>`__: DOC: Fix incremental doc building for some built extensions
+* `#25880 <https://github.com/scipy/scipy/pull/25880>`__: BUG: optimize.minimize: do not mutate the caller's Bounds object
+* `#25882 <https://github.com/scipy/scipy/pull/25882>`__: MAINT: special: migrate hyp1f1 to XSF ufunc machinery
+* `#25885 <https://github.com/scipy/scipy/pull/25885>`__: DOC: stats: fix misspellings in continuous distribution tutorial...
+* `#25889 <https://github.com/scipy/scipy/pull/25889>`__: TST: spatial: Update absolute tolerance value in test_mean_compare_axis
+* `#25891 <https://github.com/scipy/scipy/pull/25891>`__: BUG: spatial.transform: fix ``Rotation.mean`` float32 precision...
+* `#25894 <https://github.com/scipy/scipy/pull/25894>`__: DOC: link AI policy in readme
+* `#25895 <https://github.com/scipy/scipy/pull/25895>`__: DEP: update version number to account for 2.0 release
+* `#25896 <https://github.com/scipy/scipy/pull/25896>`__: DOC: remove more outdated special ufunc info
+* `#25899 <https://github.com/scipy/scipy/pull/25899>`__: Replace period with a comma.
+* `#25901 <https://github.com/scipy/scipy/pull/25901>`__: DOC: improve stats tutorial
+* `#25903 <https://github.com/scipy/scipy/pull/25903>`__: MAINT: signal: remove JAX skip for ``iircomb``
+* `#25906 <https://github.com/scipy/scipy/pull/25906>`__: MAINT: bump array-api-extra to v0.11.1
+* `#25908 <https://github.com/scipy/scipy/pull/25908>`__: MAINT: spatial: mark plotting functions as out of scope for array...
+* `#25909 <https://github.com/scipy/scipy/pull/25909>`__: BUG: linalg: fix zero-sized batch errors for ``svd`` and ``qr``
+* `#25911 <https://github.com/scipy/scipy/pull/25911>`__: MAINT: cluster: complete array api coverage table by marking...
+* `#25914 <https://github.com/scipy/scipy/pull/25914>`__: MAINT: use array-api-extra ``deg2rad``\ , ``rad2deg``
+* `#25915 <https://github.com/scipy/scipy/pull/25915>`__: MAINT: special: use vendored ``packaging.version``
+* `#25918 <https://github.com/scipy/scipy/pull/25918>`__: TST: exclude ILP64 example package from test collection
+* `#25927 <https://github.com/scipy/scipy/pull/25927>`__: DOC: sparse.linalg.LinearOperator: clarify powers
+* `#25928 <https://github.com/scipy/scipy/pull/25928>`__: DOC: stats: clarify moments section for alpha distribution
+* `#25929 <https://github.com/scipy/scipy/pull/25929>`__: DOC: stats._ProbabilityDistribution: minor doc fixups
+* `#25930 <https://github.com/scipy/scipy/pull/25930>`__: DOC: stats: fix typos
+* `#25933 <https://github.com/scipy/scipy/pull/25933>`__: MAINT: ndimage.vectorized_filter: restore CuPy support
+* `#25935 <https://github.com/scipy/scipy/pull/25935>`__: ENH: special.softplus: add array API standard support
+* `#25937 <https://github.com/scipy/scipy/pull/25937>`__: DEP: spatial: kdtree deprecation warnings for output_type values
+* `#25940 <https://github.com/scipy/scipy/pull/25940>`__: MAINT: linalg: more zero-size batch support signatures
+* `#25942 <https://github.com/scipy/scipy/pull/25942>`__: BUG: _lib: fix OptimizeResult repr crash on empty-dict values
+* `#25944 <https://github.com/scipy/scipy/pull/25944>`__: DOC: stats.sampling: improve tutorial
+* `#25945 <https://github.com/scipy/scipy/pull/25945>`__: MAINT: reduce SuperLU patches
+* `#25946 <https://github.com/scipy/scipy/pull/25946>`__: MAINT: linalg: even more signatures for zero-size batches
+* `#25948 <https://github.com/scipy/scipy/pull/25948>`__: ENH: stats.median_test: add array API support
+* `#25949 <https://github.com/scipy/scipy/pull/25949>`__: REV: Revert "TST: signal: convert test to array api and clean-up...
+* `#25952 <https://github.com/scipy/scipy/pull/25952>`__: TST: signal: remove JAX skips
+* `#25956 <https://github.com/scipy/scipy/pull/25956>`__: MAINT: linalg.cython_lapack: Increase Baseline LAPACK Version
+* `#25957 <https://github.com/scipy/scipy/pull/25957>`__: DOC: eval_sh_legendre, roots_sh_legendre: fix reference to Abramowitz
+* `#25960 <https://github.com/scipy/scipy/pull/25960>`__: CI: add editable Linux CI job and limit sudo apt runtime
+* `#25962 <https://github.com/scipy/scipy/pull/25962>`__: TST: signal: remove CuPy test skip in ``TestWiener``
+* `#25963 <https://github.com/scipy/scipy/pull/25963>`__: DOC: spatial: complete xp_capabilities coverage
+* `#25967 <https://github.com/scipy/scipy/pull/25967>`__: MAINT: linalg: correct zero-size batch dtypes when rules are...
+* `#25969 <https://github.com/scipy/scipy/pull/25969>`__: BLD/CI: remove openblas requirements files, add them as dependency...
+* `#25970 <https://github.com/scipy/scipy/pull/25970>`__: ENH: update boost to version 1.92
+* `#25971 <https://github.com/scipy/scipy/pull/25971>`__: DOC: remove "experimental" from xp_capabilities decorator
+* `#25973 <https://github.com/scipy/scipy/pull/25973>`__: TST: special: fix xp_capabilities test
+* `#25974 <https://github.com/scipy/scipy/pull/25974>`__: DOC: remove scipy.io from the array api coverage table
+* `#25981 <https://github.com/scipy/scipy/pull/25981>`__: BUG: special: fix premature overflow in i0 and i1
+* `#25982 <https://github.com/scipy/scipy/pull/25982>`__: CI: respect commit message skips in GPU job
+* `#25983 <https://github.com/scipy/scipy/pull/25983>`__: DOC: special: fix and improve hypergeometric functions doc
+* `#25985 <https://github.com/scipy/scipy/pull/25985>`__: CI: fix skip messages for GPU job (take 2)
+* `#25987 <https://github.com/scipy/scipy/pull/25987>`__: DOC, MAINT: forward port 1.18.1 release notes
+* `#25989 <https://github.com/scipy/scipy/pull/25989>`__: BUG: sparse: fix broadcast-assigning a lower-dim sparse array...
+* `#25991 <https://github.com/scipy/scipy/pull/25991>`__: MAINT: fft: ``fftfreq``\ /``rfftfreq`` ``device`` argument supported...
+* `#25992 <https://github.com/scipy/scipy/pull/25992>`__: ENH:MAINT:linalg.lapack: Wrap LAPACK functions through C++ and...
+* `#26000 <https://github.com/scipy/scipy/pull/26000>`__: ENH: use Python raw memory allocators in code which includes...
+* `#26002 <https://github.com/scipy/scipy/pull/26002>`__: TYP: sparse: ``_spbase`` as base class for ``sparray`` and ``spmatrix``
+* `#26003 <https://github.com/scipy/scipy/pull/26003>`__: DEV: update pixi.lock to openblas 0.3.34
+* `#26006 <https://github.com/scipy/scipy/pull/26006>`__: MAINT: stats: migrate circular statistics functions to _circstats.py
+* `#26013 <https://github.com/scipy/scipy/pull/26013>`__: DOC/DEV: split contributor building guide into separate page
+* `#26016 <https://github.com/scipy/scipy/pull/26016>`__: MAINT: stats: improve input validation of circular statistics...
+* `#26017 <https://github.com/scipy/scipy/pull/26017>`__: MAINT: purge distutils cruft
+* `#26018 <https://github.com/scipy/scipy/pull/26018>`__: DEP: stats.mstats: deprecate functions, namespace, and other...
+* `#26019 <https://github.com/scipy/scipy/pull/26019>`__: MAINT: stats: don't propagate NaNs over masked elements
+* `#26020 <https://github.com/scipy/scipy/pull/26020>`__: ENH: stats.circmedian: add geometric median
+* `#26027 <https://github.com/scipy/scipy/pull/26027>`__: MAINT: stats.wilcoxon: correct sf tail choice logic
+* `#26029 <https://github.com/scipy/scipy/pull/26029>`__: TST: signal.lfiltic: add CuPy skip and avoid unecessary repeats
+* `#26032 <https://github.com/scipy/scipy/pull/26032>`__: ENH: special: add UFunc wrapper which preserves UFunc behavior...
+* `#26033 <https://github.com/scipy/scipy/pull/26033>`__: DOC: mirroring numpy docstring update for numpy.trapezoid
+* `#26036 <https://github.com/scipy/scipy/pull/26036>`__: BUG: special: update xsf to fix Airy functions
+* `#26041 <https://github.com/scipy/scipy/pull/26041>`__: CI/BLD: bump latest clang job to clang-23
+* `#26042 <https://github.com/scipy/scipy/pull/26042>`__: BLD/DEV: adopt minimally-activated compilers in Pixi workspace
+* `#26044 <https://github.com/scipy/scipy/pull/26044>`__: BUG: optimize: defer trust-region subproblem creation
+* `#26047 <https://github.com/scipy/scipy/pull/26047>`__: CI: fix docs artifact redirect
+* `#26048 <https://github.com/scipy/scipy/pull/26048>`__: MAINT: stats.kstest: fix use of cdf='norm' with args
+* `#26049 <https://github.com/scipy/scipy/pull/26049>`__: DOC: correct p_lb to slice index in ShortTimeFFT tutorial
+* `#26053 <https://github.com/scipy/scipy/pull/26053>`__: ENH: migrate ``special.stdtridf`` to boost
+* `#26054 <https://github.com/scipy/scipy/pull/26054>`__: REV:linalg.lapack: Restore the ``heequb`` test skip
+* `#26059 <https://github.com/scipy/scipy/pull/26059>`__: BLD: restore ``COMP_{LINK_}ARGS`` to ``__config__.py``
+* `#26060 <https://github.com/scipy/scipy/pull/26060>`__: MAINT: update ``ducc0`` to fix compiler warnings
+* `#26061 <https://github.com/scipy/scipy/pull/26061>`__: BLD/DOC: minor updates after f2py removal
+* `#26063 <https://github.com/scipy/scipy/pull/26063>`__: BLD/DOC: update numpy detection, fix multiple small bugs, update...
+* `#26067 <https://github.com/scipy/scipy/pull/26067>`__: ENH: special: add _iv_ratioinv
+* `#26068 <https://github.com/scipy/scipy/pull/26068>`__: BUG: Update COBYQA to v1.1.4
+* `#26073 <https://github.com/scipy/scipy/pull/26073>`__: MAINT: stats: use ``_iv_ratioinv``
+* `#26075 <https://github.com/scipy/scipy/pull/26075>`__: DEV: update ``pixi.lock`` file
+* `#26078 <https://github.com/scipy/scipy/pull/26078>`__: MAINT: Move ``compute_b_inv`` to module level as ``_compute_b_inv``
+* `#26079 <https://github.com/scipy/scipy/pull/26079>`__: DOC: remove API reference links from the User Guide index
+* `#26080 <https://github.com/scipy/scipy/pull/26080>`__: BLD: bump NumPy C API version to gate deprecated API usage on
+* `#26086 <https://github.com/scipy/scipy/pull/26086>`__: DOC: spatial.Rotation.as_davenport: fix angle ranges
+* `#26087 <https://github.com/scipy/scipy/pull/26087>`__: MAINT: linalg: consistent output when core dimensions have zero...
+* `#26088 <https://github.com/scipy/scipy/pull/26088>`__: DOC: special.erf: add a more interesting example
+* `#26090 <https://github.com/scipy/scipy/pull/26090>`__: ENH: interpolate.make_lsq_spline: support periodic splines
+* `#26091 <https://github.com/scipy/scipy/pull/26091>`__: DOC: stats.wilcoxon: generalize warning message about ties/zeros
+* `#26092 <https://github.com/scipy/scipy/pull/26092>`__: BUG: integrate: honor min_step in LSODA
+* `#26093 <https://github.com/scipy/scipy/pull/26093>`__: ENH: special: make ``poisson_binom_cdf`` gufunc public and add...
+* `#26096 <https://github.com/scipy/scipy/pull/26096>`__: DOC: special: fix various typos
+* `#26099 <https://github.com/scipy/scipy/pull/26099>`__: MAINT: remove duplicated beta quantile wrapper
+* `#26100 <https://github.com/scipy/scipy/pull/26100>`__: BUG: cluster.hierarchy.fcluster: reject t < 1 for maxclust criteria
+* `#26101 <https://github.com/scipy/scipy/pull/26101>`__: MAINT: linalg: enable JAX jit for ``block_diag``
+* `#26104 <https://github.com/scipy/scipy/pull/26104>`__: CI: add ``pkgconf`` to the dependency groups for scipy-openblas...
+* `#26106 <https://github.com/scipy/scipy/pull/26106>`__: MAINT: remove old Cython cruft
+* `#26109 <https://github.com/scipy/scipy/pull/26109>`__: MAINT: Fix annoying blue underscores in ``README.rst``
+* `#26110 <https://github.com/scipy/scipy/pull/26110>`__: DOC: stats.sampling: fix accidental block quote for qrvs notes
+* `#26111 <https://github.com/scipy/scipy/pull/26111>`__: TST: bump rtol in ``test_morestats.py::TestBoxcoxNormmax::test_nan_policy``
+* `#26116 <https://github.com/scipy/scipy/pull/26116>`__: TST: fix all test suite warnings visible in wheel build jobs
+* `#26117 <https://github.com/scipy/scipy/pull/26117>`__: DOC: stats.sobol_indicies: fix rendering of returns section
+* `#26118 <https://github.com/scipy/scipy/pull/26118>`__: BUG: interpolate.make_splrep: add knots in batches like FITPACK...
+* `#26121 <https://github.com/scipy/scipy/pull/26121>`__: MAINT: linalg/pinvh: use low-level batching of eigh
+* `#26122 <https://github.com/scipy/scipy/pull/26122>`__: docs: drop duplicated words in stats/integrate docstrings
+* `#26123 <https://github.com/scipy/scipy/pull/26123>`__: MAINT: stats: drop duplicated 'be' in broadcast ValueError
+* `#26128 <https://github.com/scipy/scipy/pull/26128>`__: BLD: workaround for Cython reproducibility issue
+* `#26129 <https://github.com/scipy/scipy/pull/26129>`__: CI: wheels: bring in line with scipy-release
+* `#26131 <https://github.com/scipy/scipy/pull/26131>`__: DOC: special: improve dawsn documentation
+* `#26132 <https://github.com/scipy/scipy/pull/26132>`__: DEV: update myst-parser to fix docs build
+* `#26133 <https://github.com/scipy/scipy/pull/26133>`__: DOC/DEV: fix long-time warnings about ``stats.{Logistic, Uniform}``
+* `#26134 <https://github.com/scipy/scipy/pull/26134>`__: DOC/DEV: suppress ``stats.mstats`` deprecation warning
+* `#26139 <https://github.com/scipy/scipy/pull/26139>`__: BUG: spatial.ConvexHull: improve input validation to prevent...
+* `#26140 <https://github.com/scipy/scipy/pull/26140>`__: BUG:stats.kruskal: count the samples before promoting them
+* `#26141 <https://github.com/scipy/scipy/pull/26141>`__: ENH: interpolate.make_smoothing_spline: support GCV algorithm...
+* `#26143 <https://github.com/scipy/scipy/pull/26143>`__: BLD: add portable configuration output for reproducible wheels
+* `#26150 <https://github.com/scipy/scipy/pull/26150>`__: DOC: sparse.linalg.LinearOperator: explain subclass ``super().__init__``...
+* `#26151 <https://github.com/scipy/scipy/pull/26151>`__: DEV: fix description of ``refguide-check`` Pixi task
+* `#26152 <https://github.com/scipy/scipy/pull/26152>`__: DOC/BLD: windows: update clang-cl vs. mingw-w64 advice
+* `#26153 <https://github.com/scipy/scipy/pull/26153>`__: BUG: sparse.linalg.LinearOperator: fix pickling ``__slots__``
+* `#26158 <https://github.com/scipy/scipy/pull/26158>`__: BLD: Update vendored duccfft and remove SIMD workaround
+* `#26159 <https://github.com/scipy/scipy/pull/26159>`__: BUG: sparse.csgraph: fix exponential time in ``maximum_bipartite_matching``
+* `#26161 <https://github.com/scipy/scipy/pull/26161>`__: TST: stats.UnivariateDistribution: eliminate hypothesis from...
+* `#26162 <https://github.com/scipy/scipy/pull/26162>`__: DEP: interpolate: remove interp2d stub
+* `#26163 <https://github.com/scipy/scipy/pull/26163>`__: DEV: add matplotlib to ipython pixi task
+* `#26165 <https://github.com/scipy/scipy/pull/26165>`__: DOC: LaplacianNd: stop version added showing up as method
+* `#26166 <https://github.com/scipy/scipy/pull/26166>`__: DEP: stats.anderson: follow up on ``method=None`` deprecation
+* `#26167 <https://github.com/scipy/scipy/pull/26167>`__: DEP: stats.anderson_ksamp: follow up on midrank deprecation
+* `#26168 <https://github.com/scipy/scipy/pull/26168>`__: DOC: interpolate.make_smoothing_spline: add tutorial for ``t``...
+* `#26170 <https://github.com/scipy/scipy/pull/26170>`__: DOC: special: fix ``branch_cut`` description in ``assoc_legendre_p``
+* `#26172 <https://github.com/scipy/scipy/pull/26172>`__: Set extrapolate='periodic' for k=0,1 when make_interp_spline...
+* `#26174 <https://github.com/scipy/scipy/pull/26174>`__: MAINT:linalg: More fixes and cleanup for C++ wrappers
+* `#26175 <https://github.com/scipy/scipy/pull/26175>`__: TST: linalg: skip TestDTypes.test_det[g] on any arm
+* `#26179 <https://github.com/scipy/scipy/pull/26179>`__: BLD: fft: workaround for a build reproducibility issue with pyduccfft
+* `#26180 <https://github.com/scipy/scipy/pull/26180>`__: BUG:optimize.nnls: Fix the column rejection behavior
+* `#26181 <https://github.com/scipy/scipy/pull/26181>`__: MAINT: use normal bivariate normal CDF instead of SF
+* `#26182 <https://github.com/scipy/scipy/pull/26182>`__: DOC/DEV: add short XSF section in contributor documentation
+* `#26183 <https://github.com/scipy/scipy/pull/26183>`__: DEV: add a jupyter pixi task
+* `#26184 <https://github.com/scipy/scipy/pull/26184>`__: DEV: add open-docs pixi task
+* `#26185 <https://github.com/scipy/scipy/pull/26185>`__: MAINT: special: use alphabetical order in ``cython_special``
+* `#26187 <https://github.com/scipy/scipy/pull/26187>`__: ENH: linalg: Add Python wrapper for LAPACK ``?pbcon``
+* `#26190 <https://github.com/scipy/scipy/pull/26190>`__: CI/DOC: Improve CircleCI docs build and NumpyDoc patching
+* `#26192 <https://github.com/scipy/scipy/pull/26192>`__: MAINT: f-string fix for error message
+* `#26193 <https://github.com/scipy/scipy/pull/26193>`__: MAINT: use OpenBLAS ``0.3.34.237.0``
+* `#26194 <https://github.com/scipy/scipy/pull/26194>`__: ENH: stats: Implement _log{cdf,sf} for gennorm
+* `#26198 <https://github.com/scipy/scipy/pull/26198>`__: DOC: stats: fix typos in stats
+* `#26200 <https://github.com/scipy/scipy/pull/26200>`__: DEV: remove stale CODEOWNERS entries
+* `#26203 <https://github.com/scipy/scipy/pull/26203>`__: DOC: linalg: clarify that scipy.linalg does not contain all numpy.linalg...
+* `#26204 <https://github.com/scipy/scipy/pull/26204>`__: DOC: sparse.linalg.lsqr: document accuracy limits of ``calc_var``
+* `#26205 <https://github.com/scipy/scipy/pull/26205>`__: ENH/DEP: special: add radian-based Mathieu functions and deprecate...
+* `#26206 <https://github.com/scipy/scipy/pull/26206>`__: TST: linalg: tighten ``test_gbcon`` tolerance
+* `#26210 <https://github.com/scipy/scipy/pull/26210>`__: MAINT: break a few circular imports
+* `#26211 <https://github.com/scipy/scipy/pull/26211>`__: DOC: stats: add references to ``genpareto``\ , ``genextreme``\...
+* `#26212 <https://github.com/scipy/scipy/pull/26212>`__: DOC: stats: fix reference formatting in continuous distributions
+* `#26213 <https://github.com/scipy/scipy/pull/26213>`__: ENH: expose least-squares NdBSpline constructor
+* `#26214 <https://github.com/scipy/scipy/pull/26214>`__: MAINT: linalg.eig: follow regular output dtype rules
+* `#26215 <https://github.com/scipy/scipy/pull/26215>`__: MAINT: lint.py: update history limit to facilitate linting of...
+* `#26216 <https://github.com/scipy/scipy/pull/26216>`__: DOC: clarify FortranFile.read_record return type
+* `#26221 <https://github.com/scipy/scipy/pull/26221>`__: MAINT: simplify ``SphericalVoronoi._calculate_areas_3d()``
+* `#26222 <https://github.com/scipy/scipy/pull/26222>`__: ENH: special.p_roots faster calc
+* `#26224 <https://github.com/scipy/scipy/pull/26224>`__: MAINT: linalg/pinv: remove the batch decorator
+* `#26225 <https://github.com/scipy/scipy/pull/26225>`__: BUG: initialize bracketing solver iteration counts
+* `#26227 <https://github.com/scipy/scipy/pull/26227>`__: Fix bug when mixed dtype inputs are given to solve_discrete_lyapunov...
+* `#26235 <https://github.com/scipy/scipy/pull/26235>`__: MAINT: cluster, spatial: fix pre-existing ``cython-lint`` findings
+* `#26237 <https://github.com/scipy/scipy/pull/26237>`__: BUG: stats.mannwhitneyu: reduce float32 error in the U statistic
+* `#26243 <https://github.com/scipy/scipy/pull/26243>`__: MAINT:DOC:TST:linalg.lapack: Add more tests and docs to the wrappers
+* `#26244 <https://github.com/scipy/scipy/pull/26244>`__: DOC: integrate: Fix confusing naming on example and clarify result...
+* `#26245 <https://github.com/scipy/scipy/pull/26245>`__: BLD: relax ``meson`` pin on ``win-64`` following upstream release
+* `#26246 <https://github.com/scipy/scipy/pull/26246>`__: DEV/BLD: workspace compatibility with macOS 27 SDK
+* `#26247 <https://github.com/scipy/scipy/pull/26247>`__: ENH: linalg: Add Python wrapper for LAPACK ``?lansb``
+* `#26249 <https://github.com/scipy/scipy/pull/26249>`__: TST: restore the matplotlib backend after plotting tests
+* `#26253 <https://github.com/scipy/scipy/pull/26253>`__: DOC: correct location of array-api-compat
+* `#26255 <https://github.com/scipy/scipy/pull/26255>`__: BUG: fix energy_distance underflow for highly skewed weights
+* `#26256 <https://github.com/scipy/scipy/pull/26256>`__: ENH: linalg.khatri_rao: add array api support
+* `#26258 <https://github.com/scipy/scipy/pull/26258>`__: BUG: linalg: correct and use _funm_signature
+* `#26259 <https://github.com/scipy/scipy/pull/26259>`__: DEV: Update devcontainer image to resolve storage error
+* `#26260 <https://github.com/scipy/scipy/pull/26260>`__: TST: mark plotting tests thread_unsafe and use mpl_agg in two...
+* `#26271 <https://github.com/scipy/scipy/pull/26271>`__: ENH: linalg.diagsvd: add array api support
+* `#26278 <https://github.com/scipy/scipy/pull/26278>`__: BUG: linalg.fiedler: fix dtype preservation for size 1 inputs
+* `#26280 <https://github.com/scipy/scipy/pull/26280>`__: TST: io.matlab: make checksum boundary tests compressor-independent
+* `#26282 <https://github.com/scipy/scipy/pull/26282>`__: MAINT: interpolate.make_smoothing_spline: Make URLs in ``scipy.interpolate``...
+* `#26284 <https://github.com/scipy/scipy/pull/26284>`__: DEV: disable assertion rewriting in the xp marker checker
+* `#26285 <https://github.com/scipy/scipy/pull/26285>`__: DEV: ``spin lint``\ : run cython-lint by default
+* `#26287 <https://github.com/scipy/scipy/pull/26287>`__: DOC: interpolate/tutorial: avoid UnivariateSpline in the RBF...
+* `#26288 <https://github.com/scipy/scipy/pull/26288>`__: BUG: linalg.solve/inv: fix 1-norm computation
+* `#26293 <https://github.com/scipy/scipy/pull/26293>`__: CI: bump jobs with system OpenBLAS to ubuntu-24.04, capture CPU...
+* `#26299 <https://github.com/scipy/scipy/pull/26299>`__: MAINT: stats: use lower triangle covariance matrix entry for...
+* `#26302 <https://github.com/scipy/scipy/pull/26302>`__: ENH: sparse.linalg: vectorize LaplacianNd.eigenvectors
+* `#26303 <https://github.com/scipy/scipy/pull/26303>`__: ENH: stats.anderson: add axis/nan_policy/keepdims/array API support
+* `#26312 <https://github.com/scipy/scipy/pull/26312>`__: MAINT: special: use Carlson elliptic integrals from xsf
+* `#26313 <https://github.com/scipy/scipy/pull/26313>`__: ENH: linalg: Add Python wrapper to expose LAPACK ``?gesvdx``
+* `#26316 <https://github.com/scipy/scipy/pull/26316>`__: TST: stats, special: make slow tests thread-safe under pytest-run-parallel
+* `#26318 <https://github.com/scipy/scipy/pull/26318>`__: MAINT: remove unreachable cdflib code
+* `#26321 <https://github.com/scipy/scipy/pull/26321>`__: ENH: interpolate.make_smoothing_spline: Detect and Warn when...
+* `#26323 <https://github.com/scipy/scipy/pull/26323>`__: BUG: ndimage: safely handle extreme interpolation coordinates
+* `#26324 <https://github.com/scipy/scipy/pull/26324>`__: ENH: stats.anderson_ksamp: add axis / nan_policy / keepdims /...
+* `#26325 <https://github.com/scipy/scipy/pull/26325>`__: ENH: stats: speed up the trivariate normal CDF
+* `#26326 <https://github.com/scipy/scipy/pull/26326>`__: ENH: special: use Jacobi polynomials from XSF
+* `#26327 <https://github.com/scipy/scipy/pull/26327>`__: BUG: stop masking non-tuple SystemErrors in ode.integrate
+* `#26328 <https://github.com/scipy/scipy/pull/26328>`__: MAINT: linalg: unify C++ LAPACK wrappers
+* `#26334 <https://github.com/scipy/scipy/pull/26334>`__: DOC: signal: add examples for ``besselap``\ , ``cheb2ap`` and...
+* `#26336 <https://github.com/scipy/scipy/pull/26336>`__: DOC: interpolate.BSpline: clarify coefficient padding in derivative/antiderivati...
+* `#26337 <https://github.com/scipy/scipy/pull/26337>`__: BUG: sparse.linalg.norm: keep float32 result dtype for all ``ord``
+* `#26343 <https://github.com/scipy/scipy/pull/26343>`__: DOC: Fix typos in scipy.optimize (User Guide)
+* `#26346 <https://github.com/scipy/scipy/pull/26346>`__: MAINT: fix invalid SPDX identifiers in LICENSES_bundled.txt
+* `#26347 <https://github.com/scipy/scipy/pull/26347>`__: DOC: fft tutorial: fix index typos in DFT formulas
+* `#26348 <https://github.com/scipy/scipy/pull/26348>`__: DOC: stats: correct Landau PDF standardization
+* `#26351 <https://github.com/scipy/scipy/pull/26351>`__: DOC: Added a Demo depicting the connection between spline coefficients...
+* `#26352 <https://github.com/scipy/scipy/pull/26352>`__: DOC: remove remaining Fortran mentions from the developer docs
+* `#26354 <https://github.com/scipy/scipy/pull/26354>`__: ENH: sparse.linalg.LinearOperator: restore ability to initialise...
+* `#26356 <https://github.com/scipy/scipy/pull/26356>`__: REF: special: reorganize includes in ``_special_ufuncs.cpp``
+* `#26357 <https://github.com/scipy/scipy/pull/26357>`__: DOC: integrate: complete xp_capabilities coverage
+* `#26358 <https://github.com/scipy/scipy/pull/26358>`__: DOC: document return type as ``object`` instead of private ``_RichResult``
+* `#26359 <https://github.com/scipy/scipy/pull/26359>`__: BUG: linalg.matrix_balance: do not cast scaling factors to int
+* `#26361 <https://github.com/scipy/scipy/pull/26361>`__: ENH: special: use Hermite polynomials from XSF
+* `#26362 <https://github.com/scipy/scipy/pull/26362>`__: DOC: stats: fix typos
+* `#26363 <https://github.com/scipy/scipy/pull/26363>`__: MAINT: spatial.transform.Rotation: Fix numerical conditioning...
+* `#26366 <https://github.com/scipy/scipy/pull/26366>`__: DOC: stats: complete xp_capabilities coverage for qmc and contingency
+* `#26367 <https://github.com/scipy/scipy/pull/26367>`__: MAINT: special: migrate ``sici`` and ``shichi`` to ``_special_ufuncs``
+* `#26368 <https://github.com/scipy/scipy/pull/26368>`__: ENH: interpolate: speed up the bounds check of ``BSpline.design_matrix``
+* `#26370 <https://github.com/scipy/scipy/pull/26370>`__: ENH: interpolate: run the de Boor recursion in place in ``_deBoor_D``
+* `#26372 <https://github.com/scipy/scipy/pull/26372>`__: ENH: spatial.sokalsneath: add batch support and prepare for array...
+* `#26375 <https://github.com/scipy/scipy/pull/26375>`__: BUG: integrate: release LSODA work array references
+* `#26377 <https://github.com/scipy/scipy/pull/26377>`__: BUG: fix sparse boolean indexing for boolean-like arrays without...
+* `#26378 <https://github.com/scipy/scipy/pull/26378>`__: TST/MAINT: spatial:distance: improve broadcasting test / error...
+* `#26379 <https://github.com/scipy/scipy/pull/26379>`__: ENH/TST: spatial.distance: add xp support for ``euclidean`` and...
+* `#26381 <https://github.com/scipy/scipy/pull/26381>`__: ENH: stats._distribution_infrastructure: add CuPy support
+* `#26383 <https://github.com/scipy/scipy/pull/26383>`__: BUG: sparse.linalg.lsmr: avoid spurious overflow warning for...
+* `#26387 <https://github.com/scipy/scipy/pull/26387>`__: BUG:integrate: Fix a few F77 translation errors in ``dzvode``
+* `#26390 <https://github.com/scipy/scipy/pull/26390>`__: DEV: show SciPy test environment variables in the pytest header
+* `#26391 <https://github.com/scipy/scipy/pull/26391>`__: DOC: interpolate.make_splrep: Illustrate scaling effects on make_splrep...
+* `#26392 <https://github.com/scipy/scipy/pull/26392>`__: DOC: clarify sparse size and nnz counts
+* `#26396 <https://github.com/scipy/scipy/pull/26396>`__: MAINT:sparse.linalg: Fix overflowing 32bit index arithmetic in...
+* `#26402 <https://github.com/scipy/scipy/pull/26402>`__: DOC: special: improve docs for ``sici`` and ``shichi``
+* `#26403 <https://github.com/scipy/scipy/pull/26403>`__: MAINT: special: migrate Laguerre polynomials to ``_special_ufuncs``
+* `#26405 <https://github.com/scipy/scipy/pull/26405>`__: BUG: spatial: reject object arrays in ``squareform``
+* `#26415 <https://github.com/scipy/scipy/pull/26415>`__: BUG: signal.lfilter, signal.sosfilt: handle all empty inputs
+* `#26418 <https://github.com/scipy/scipy/pull/26418>`__: BUG: signal.ShortTimeFFT: Fix padding for short signal slices.
+* `#26419 <https://github.com/scipy/scipy/pull/26419>`__: DOC: ndimage: clarify that ``weights`` is the filter kernel
+* `#26421 <https://github.com/scipy/scipy/pull/26421>`__: ENH: spatial.distance.russellrao: add batch support
+* `#26422 <https://github.com/scipy/scipy/pull/26422>`__: ENH: spatial.distance.rogerstanimoto: add batch support
+* `#26426 <https://github.com/scipy/scipy/pull/26426>`__: DOC: special: fix ``bdtrin`` example
+* `#26430 <https://github.com/scipy/scipy/pull/26430>`__: MAINT: sparse.linalg.LinearOperator: more robust pickling support
+* `#26431 <https://github.com/scipy/scipy/pull/26431>`__: MAINT: io: adjust for ``np.append`` dtype change
+* `#26433 <https://github.com/scipy/scipy/pull/26433>`__: BLD: bump ``pkgconf`` to ``3.0.7.post0``\ , try removing workaround
+* `#26435 <https://github.com/scipy/scipy/pull/26435>`__: DEV: add pre-commit hook
+* `#26436 <https://github.com/scipy/scipy/pull/26436>`__: CI: add win-arm64 Pixi package job
+* `#26442 <https://github.com/scipy/scipy/pull/26442>`__: CI: Revert pyparsing 3.3.0a1 deprecation warning filter
+* `#26444 <https://github.com/scipy/scipy/pull/26444>`__: ENH: spatial.distance.dice: add batch support
+* `#26445 <https://github.com/scipy/scipy/pull/26445>`__: ENH: io.matlab: linear-time duplicate check for struct field...
+* `#26447 <https://github.com/scipy/scipy/pull/26447>`__: MAINT: update scipy-openblas to 0.3.34.237.2
+* `#26448 <https://github.com/scipy/scipy/pull/26448>`__: ENH: special: migrate ``gegenbauer`` from ``functions.json``...
+* `#26454 <https://github.com/scipy/scipy/pull/26454>`__: TST: interpolate: Add tests to check GCV search doesn't raise...
+* `#26455 <https://github.com/scipy/scipy/pull/26455>`__: ENH: special: migrate ``eval_legendre`` and ``eval_sh_legendre``...
+* `#26460 <https://github.com/scipy/scipy/pull/26460>`__: ENH: spatial.distance: add batching and xp support for seuclidean
+* `#26461 <https://github.com/scipy/scipy/pull/26461>`__: ENH: spatial.distance: add batching and xp support for sqeuclidean
+* `#26462 <https://github.com/scipy/scipy/pull/26462>`__: ENH: spatial.distance: add batching and xp support for correlation
+* `#26463 <https://github.com/scipy/scipy/pull/26463>`__: TST: ``test_dot_nd()`` shim for NumPy dot deprecate
+* `#26466 <https://github.com/scipy/scipy/pull/26466>`__: BUG: sparse.linalg.lsmr: cast ``x0`` to the working dtype
+* `#26467 <https://github.com/scipy/scipy/pull/26467>`__: ENH: special: migrate Chebyshev polynomials from ``functions.json``...
+* `#26472 <https://github.com/scipy/scipy/pull/26472>`__: ENH: spatial.distance.yule: add batch support
+* `#26473 <https://github.com/scipy/scipy/pull/26473>`__: DOC: interpolate.BSpline: Port splder and splantider examples...
+* `#26474 <https://github.com/scipy/scipy/pull/26474>`__: TST: linalg, interpolate: fix test failures with Accelerate on...
+* `#26484 <https://github.com/scipy/scipy/pull/26484>`__: DOC: polish has to be successful for OptimizeResult to be updated
+* `#26488 <https://github.com/scipy/scipy/pull/26488>`__: MAINT: security updates for eMudhra incident
+* `#26491 <https://github.com/scipy/scipy/pull/26491>`__: BUG: io.matlab: make savemat thread-safe
+* `#26492 <https://github.com/scipy/scipy/pull/26492>`__: BUG: spatial: fix negative, asymmetric canberra distance for...
+* `#26493 <https://github.com/scipy/scipy/pull/26493>`__: DOC: differentiate/optimize.elementwise: fix copy-paste documentation...
+* `#26494 <https://github.com/scipy/scipy/pull/26494>`__: TST: _array_api_no_0d.py: fix scalar check logic
+* `#26497 <https://github.com/scipy/scipy/pull/26497>`__: ENH: spatial.distance.braycurtis: add batch support
+* `#26501 <https://github.com/scipy/scipy/pull/26501>`__: BUG: constants: fix momentum aliases overwriting CODATA 2022...
+* `#26503 <https://github.com/scipy/scipy/pull/26503>`__: CI: delete defunct ``ifx`` job
+* `#26506 <https://github.com/scipy/scipy/pull/26506>`__: ENH: spatial.distance.is_valid_y: add array api support
+* `#26511 <https://github.com/scipy/scipy/pull/26511>`__: BUG: io.matlab: copy small data elements into a new bytes object
+* `#26512 <https://github.com/scipy/scipy/pull/26512>`__: ENH: make SCIPY_ARRAY_API=1 the default and only behavior
+* `#26513 <https://github.com/scipy/scipy/pull/26513>`__: ENH: interpolate.make_smoothing_spline: Add support for batched...
+* `#26514 <https://github.com/scipy/scipy/pull/26514>`__: BUG: io.matlab: list MATLAB objects in whosmat
+* `#26515 <https://github.com/scipy/scipy/pull/26515>`__: MAINT: bump vendored array-api-compat to 1.16
+* `#26519 <https://github.com/scipy/scipy/pull/26519>`__: MAINT: remove unused ``sdmn`` specfun wrapper
+* `#26523 <https://github.com/scipy/scipy/pull/26523>`__: BUG: io.matlab: keep complex values with ``loadmat(..., mat_dtype=True)``
+* `#26528 <https://github.com/scipy/scipy/pull/26528>`__: ENH: use reduced SVD in null_space for tall/long matrices
+* `#26534 <https://github.com/scipy/scipy/pull/26534>`__: MAINT: update ``ducc0`` fft to 0.42.0
+* `#26536 <https://github.com/scipy/scipy/pull/26536>`__: TST: shims for pytest ``9.2.0``
+* `#26540 <https://github.com/scipy/scipy/pull/26540>`__: BUG: spatial.distance: validate VI shape in pdist and cdist for...
+* `#26541 <https://github.com/scipy/scipy/pull/26541>`__: ENH: spatial.distance: add batching and xp support for cosine
+* `#26544 <https://github.com/scipy/scipy/pull/26544>`__: DOC: interpolate.RegularGridInterpolator: note the solver tolerance...
+* `#26545 <https://github.com/scipy/scipy/pull/26545>`__: STY: fix lint
+* `#26548 <https://github.com/scipy/scipy/pull/26548>`__: ENH: spatial.distance: add batching and xp support for jaccard
+* `#26552 <https://github.com/scipy/scipy/pull/26552>`__: ENH: spatial.distance.num_obs_y: add array api support
+* `#26557 <https://github.com/scipy/scipy/pull/26557>`__: BUG:linalg: Fix balancing of descriptor matrix
+* `#26560 <https://github.com/scipy/scipy/pull/26560>`__: MAINT: signal.minimum_phase: use xp.max/xp.min for the hilbert...
+* `#26561 <https://github.com/scipy/scipy/pull/26561>`__: BUG: optimize.nnls: fix out-of-bounds write when the passive...
+* `#26562 <https://github.com/scipy/scipy/pull/26562>`__: BUG: linalg.solve_banded: cast ``ab`` and ``b`` to LAPACK compatible...
+* `#26566 <https://github.com/scipy/scipy/pull/26566>`__: ENH: spatial.distance: add batching and xp support for cityblock
+* `#26583 <https://github.com/scipy/scipy/pull/26583>`__: BUG: io.matlab: check ``savemat`` options before opening the...
+* `#26586 <https://github.com/scipy/scipy/pull/26586>`__: DOC: interpolate: add a tutorial section on the RGI solver tolerance
+* `#26589 <https://github.com/scipy/scipy/pull/26589>`__: MAINT: improve ppf of pearson3 in scipy.stats
+* `#26590 <https://github.com/scipy/scipy/pull/26590>`__: MAINT: linalg: replace deprecated np.isfortran in norm
+* `#26592 <https://github.com/scipy/scipy/pull/26592>`__: DOC clarify DIA sparse storage indexing
+* `#26598 <https://github.com/scipy/scipy/pull/26598>`__: DOC: stats.directional_stats: fix variance citation mapping
+* `#26603 <https://github.com/scipy/scipy/pull/26603>`__: BUG: linalg: validate n for special matrices
+* `#26604 <https://github.com/scipy/scipy/pull/26604>`__: ENH: spatial.distance.mahalanobis: add batching and xp support
+* `#26605 <https://github.com/scipy/scipy/pull/26605>`__: DOC: added an Example use of the make_splrep function
+* `#26611 <https://github.com/scipy/scipy/pull/26611>`__: ENH: spatial.distance.chebychev: add batching and xp support
+* `#26612 <https://github.com/scipy/scipy/pull/26612>`__: ENH: spatial.distance.canberra: add batching and xp support
+* `#26613 <https://github.com/scipy/scipy/pull/26613>`__: ENH: interpolate: solve ``make_ndbspl`` separably along each...
+* `#26614 <https://github.com/scipy/scipy/pull/26614>`__: ENH/DEP: spatial.distance.jensenshannon: add batching and xp...
+* `#26617 <https://github.com/scipy/scipy/pull/26617>`__: ENH: add isf to powerlaw, recipinvgauss, rdist, semicircular,...
+* `#26621 <https://github.com/scipy/scipy/pull/26621>`__: BUG: io.matlab: warn only once about ``spmatrix`` in ``loadmat``
+* `#26622 <https://github.com/scipy/scipy/pull/26622>`__: BUG: io.matlab: write byte strings like str in ``savemat``
+* `#26625 <https://github.com/scipy/scipy/pull/26625>`__: MAINT: special: reorder FuncInfo entries according to api docs
+* `#26626 <https://github.com/scipy/scipy/pull/26626>`__: BUG: io.matlab: cut v5 variable names at the first NUL byte like...
+* `#26627 <https://github.com/scipy/scipy/pull/26627>`__: MAINT: special: make some alt-backend registration clean ups
+* `#26628 <https://github.com/scipy/scipy/pull/26628>`__: MAINT: sparse: Trim sparsetools native library size
+* `#26629 <https://github.com/scipy/scipy/pull/26629>`__: TST: sparse.linalg: minor tolerance bump
+* `#26632 <https://github.com/scipy/scipy/pull/26632>`__: BUG: linalg.cho_factor: support non-ndarray array_like inputs
+* `#26633 <https://github.com/scipy/scipy/pull/26633>`__: BUG: linalg.cossin: validate p and q when either is 0
+* `#26634 <https://github.com/scipy/scipy/pull/26634>`__: TYP: spatial.distance: remove type-stubs
+* `#26637 <https://github.com/scipy/scipy/pull/26637>`__: ENH: special: add delegation support for Airy functions and Elliptic...
+* `#26643 <https://github.com/scipy/scipy/pull/26643>`__: CI: fix two linux testing jobs
+* `#26646 <https://github.com/scipy/scipy/pull/26646>`__: TST: remove test skip for tukey lambda tails
+* `#26650 <https://github.com/scipy/scipy/pull/26650>`__: ENH: spatial.transform.rotation: swap hypot with sqrt in cy as_euler
+* `#26653 <https://github.com/scipy/scipy/pull/26653>`__: ENH: special: add delegation support for Bessel functions and...
+* `#26662 <https://github.com/scipy/scipy/pull/26662>`__: BUG: cluster.hierarchy.cut_tree: handle centroid and median linkage...
+* `#26666 <https://github.com/scipy/scipy/pull/26666>`__: ENH: add delegation support for more special functions (struve,...
+* `#26670 <https://github.com/scipy/scipy/pull/26670>`__: ENH: special: add delegation support for still more special functions...
+* `#26671 <https://github.com/scipy/scipy/pull/26671>`__: DEV: pixi: fix saving Jupyter notebooks
+* `#26673 <https://github.com/scipy/scipy/pull/26673>`__: MAINT: special: bump XSF with regression test for overflow/underflow...
+* `#26674 <https://github.com/scipy/scipy/pull/26674>`__: BUG: ndimage: fix out-of-bounds filter offset in NI_FILTER_GOTO
+* `#26677 <https://github.com/scipy/scipy/pull/26677>`__: BUG/MAINT:linalg: RAII rewrite of the batched drivers; fix strided...
+* `#26679 <https://github.com/scipy/scipy/pull/26679>`__: ENH: spatial.transform.rotation: Optimize from_davenport cython...
+* `#26682 <https://github.com/scipy/scipy/pull/26682>`__: DOC: clarify sparse dot result index ordering
+* `#26684 <https://github.com/scipy/scipy/pull/26684>`__: MAINT: bump ``cobyqa`` to v1.1.4, vendor with a script
+* `#26687 <https://github.com/scipy/scipy/pull/26687>`__: MAINT: interpolate: use the warm start in norm_eq_lsq's interval...
+* `#26688 <https://github.com/scipy/scipy/pull/26688>`__: BUG: stats.qmc.Sobol: make ``fast_forward`` play nice with ``bits=64``
+* `#26689 <https://github.com/scipy/scipy/pull/26689>`__: BLD: add ``python`` build variants
+* `#26691 <https://github.com/scipy/scipy/pull/26691>`__: DOC: optimize.minimize: fix sign in trust-constr barrier formula
+* `#26699 <https://github.com/scipy/scipy/pull/26699>`__: BUG: special: fix buffer overflow in ``jnjnp_zeros`` for ``nt=569``...
+* `#26700 <https://github.com/scipy/scipy/pull/26700>`__: MAINT: _lib: let xp_capabilities decorate extension types
+* `#26701 <https://github.com/scipy/scipy/pull/26701>`__: DOC: complete xp_capabilities coverage for stats.sampling and...
+* `#26706 <https://github.com/scipy/scipy/pull/26706>`__: MAINT: remove unused code
+* `#26711 <https://github.com/scipy/scipy/pull/26711>`__: ENH: special: further delegation support
+* `#26713 <https://github.com/scipy/scipy/pull/26713>`__: MAINT: optimize: remove unused scalar function wrapper
+* `#26717 <https://github.com/scipy/scipy/pull/26717>`__: DOC: linalg.eig: fix mathematical formatting in homogeneous_eigvals
+* `#26718 <https://github.com/scipy/scipy/pull/26718>`__: ENH: special: further improvements to delegation
+* `#26721 <https://github.com/scipy/scipy/pull/26721>`__: BUG: io: update vendored task-thread-pool to 1.0.10 to fix data...
+* `#26730 <https://github.com/scipy/scipy/pull/26730>`__: ENH: special: add a baseline level of xp support to multiufuncs
+* `#26735 <https://github.com/scipy/scipy/pull/26735>`__: MAINT: special: set up xp delegation for private ufuncs
+* `#26739 <https://github.com/scipy/scipy/pull/26739>`__: MAINT: interpolate: route ``make_smoothing_spline`` through the...
+* `#26742 <https://github.com/scipy/scipy/pull/26742>`__: BUG: fft: honor orthogonalize for complex transforms
+* `#26746 <https://github.com/scipy/scipy/pull/26746>`__: TST: enable a few more basic test of continuous distributions...
+* `#26750 <https://github.com/scipy/scipy/pull/26750>`__: DOC: optimize.minimize(method='SLSQP'): document multiplier sign...
+* `#26752 <https://github.com/scipy/scipy/pull/26752>`__: DOC: signal.dfreqresp, signal.dbode: fix description of default...
+* `#26753 <https://github.com/scipy/scipy/pull/26753>`__: BUG: sparse: add missing f-string prefixes to two error messages
+* `#26756 <https://github.com/scipy/scipy/pull/26756>`__: BUG: signal.dfreqresp: accept ``whole`` keyword argument
+* `#26759 <https://github.com/scipy/scipy/pull/26759>`__: ENH: special: make special functions accept mixed torch.tensor...
+* `#26761 <https://github.com/scipy/scipy/pull/26761>`__: BUG: interpolate.AAA: fix ValueError when column norms contain...
+* `#26763 <https://github.com/scipy/scipy/pull/26763>`__: ENH: spatial.transform.rotation: Add -freciprocal-math flag
+* `#26764 <https://github.com/scipy/scipy/pull/26764>`__: ENH: spatial.distance.braycurtis: add xp support
+* `#26766 <https://github.com/scipy/scipy/pull/26766>`__: TST:MAINT:linalg: RAII followup fixes after #26677
+* `#26767 <https://github.com/scipy/scipy/pull/26767>`__: ENH: spatial.distance.russellrao: add xp support
+* `#26772 <https://github.com/scipy/scipy/pull/26772>`__: BUG: optimize.lsq_linear: stop trf backtracking once the step...
+* `#26777 <https://github.com/scipy/scipy/pull/26777>`__: MAINT/BUG: update xsf
+* `#26781 <https://github.com/scipy/scipy/pull/26781>`__: DOC: integrate.solve_bvp: fix the documented shapes of ``bc_jac``...
+* `#26783 <https://github.com/scipy/scipy/pull/26783>`__: DOC: signal: note ``window_length`` tradeoff in ``savgol_filter``
+* `#26786 <https://github.com/scipy/scipy/pull/26786>`__: ENH: interpolate: declare array API support for pchip_interpolate
+* `#26788 <https://github.com/scipy/scipy/pull/26788>`__: ENH: interpolate: add array API support to NdPPoly
+* `#26791 <https://github.com/scipy/scipy/pull/26791>`__: BUG: interpolate.BPoly: fix periodic integration with decreasing...
+* `#26798 <https://github.com/scipy/scipy/pull/26798>`__: BUG: integrate: copy y0 in the LSODA wrapper
+* `#26800 <https://github.com/scipy/scipy/pull/26800>`__: BUG: sparse.linalg.inv: return a sparse result for 1x1 input
+* `#26801 <https://github.com/scipy/scipy/pull/26801>`__: MAINT: special: add np_only and out_of_scope xp_capabilities...
+* `#26805 <https://github.com/scipy/scipy/pull/26805>`__: BUG: linalg: divide by the TRSYL scale factor in the Sylvester...
+* `#26809 <https://github.com/scipy/scipy/pull/26809>`__: BUG: integrate: Honor the lower bound in zero-frequency quadrature
+* `#26812 <https://github.com/scipy/scipy/pull/26812>`__: BUG: stats.rice: add sf and isf to fix right-tail underflow
+* `#26831 <https://github.com/scipy/scipy/pull/26831>`__: DEP: fft: deprecate uarray
+* `#26835 <https://github.com/scipy/scipy/pull/26835>`__: BUG: spatial.distance: require real inputs
+* `#26844 <https://github.com/scipy/scipy/pull/26844>`__: ENH: linalg.companion: add array API support
+* `#26845 <https://github.com/scipy/scipy/pull/26845>`__: TST: linalg: use a tolerance in ``test_overwrite_f_contiguous``
+* `#26846 <https://github.com/scipy/scipy/pull/26846>`__: BUG: linalg: fix circular import in _matfuncs_sqrtm_triu
+* `#26848 <https://github.com/scipy/scipy/pull/26848>`__: ENH: interpolate.interpn: declare array API support for interpn
+* `#26864 <https://github.com/scipy/scipy/pull/26864>`__: ENH: linalg: Add Python wrapper for LAPACK ``tbcon``
+* `#26865 <https://github.com/scipy/scipy/pull/26865>`__: MAINT: uarray deprecation follow ups
+* `#26867 <https://github.com/scipy/scipy/pull/26867>`__: BUG:linalg: Various fixes in batched linalg/matfuncs
+* `#26871 <https://github.com/scipy/scipy/pull/26871>`__: BUG: optimize.nnls: return zeros for a zero-row design matrix
+* `#26878 <https://github.com/scipy/scipy/pull/26878>`__: BUG: spatial, interpolate: make ``Delaunay.transform`` thread-safe...
+* `#26887 <https://github.com/scipy/scipy/pull/26887>`__: MAINT: remove pyfftw benchmark dep
+* `#26900 <https://github.com/scipy/scipy/pull/26900>`__: BUG: integrate.solve_bvp: fix convergence for complex problems
+* `#26906 <https://github.com/scipy/scipy/pull/26906>`__: BUG: integrate.odeint: allow empty ``t`` with ``full_output=True``
+* `#26909 <https://github.com/scipy/scipy/pull/26909>`__: DOC: fix accidental block quotes
+* `#26911 <https://github.com/scipy/scipy/pull/26911>`__: DEV: fix pixi platform warning
+* `#26912 <https://github.com/scipy/scipy/pull/26912>`__: DOC: fix some LaTeX rendering errors
+* `#26914 <https://github.com/scipy/scipy/pull/26914>`__: MAINT: cleanup some NumPy 1->2 shims
+* `#26921 <https://github.com/scipy/scipy/pull/26921>`__: MAINT: LBFGSB streamlined bounds setup internally
+* `#26922 <https://github.com/scipy/scipy/pull/26922>`__: BLD: update clang on win runners
+* `#26924 <https://github.com/scipy/scipy/pull/26924>`__: ENH: signal: Add alt backend support for peak finding
+* `#26925 <https://github.com/scipy/scipy/pull/26925>`__: BUG: optimize: decouple DIRECT rectangle rejection from logging
+* `#26928 <https://github.com/scipy/scipy/pull/26928>`__: DEP: linalg: remove batch support from orth and null_space
+* `#26930 <https://github.com/scipy/scipy/pull/26930>`__: DOC/MAINT: linalg.{null_space,orth}: accept array-like, check...
+* `#26931 <https://github.com/scipy/scipy/pull/26931>`__: ENH: signal: mark ``iirdesign`` as Array API compatible
+* `#26932 <https://github.com/scipy/scipy/pull/26932>`__: ENH: spatial.distance: add xp support for yule
+* `#26933 <https://github.com/scipy/scipy/pull/26933>`__: ENH: spatial.distance: add xp support for rogerstanimoto
+* `#26935 <https://github.com/scipy/scipy/pull/26935>`__: Declare ``quadpack`` functions out of scope for Array API
+* `#26938 <https://github.com/scipy/scipy/pull/26938>`__: MAINT: io: mark io functions as out of scope
+* `#26940 <https://github.com/scipy/scipy/pull/26940>`__: ENH: linalg.fiedler_companion: add array API support
+* `#26941 <https://github.com/scipy/scipy/pull/26941>`__: ENH: linalg.orth: add overwrite_a, check_finite, and driver option
+* `#26942 <https://github.com/scipy/scipy/pull/26942>`__: MAINT: stats.mstats: mark functions as out of scope for array...
+* `#26943 <https://github.com/scipy/scipy/pull/26943>`__: MAINT: optimize: mark legacy functions as out of scope for array...
+* `#26946 <https://github.com/scipy/scipy/pull/26946>`__: MAINT: fftpack: mark things from legacy module as out of scope
+* `#26947 <https://github.com/scipy/scipy/pull/26947>`__: BUG: optimized: return the evaluated point from DIRECT
+* `#26948 <https://github.com/scipy/scipy/pull/26948>`__: DOC: sparse.linalg.norm: fix description of ``ord=0``
+* `#26950 <https://github.com/scipy/scipy/pull/26950>`__: BUG: optimize.fmin_l_bfgs_b: raise error for dim mismatch between...
+* `#26951 <https://github.com/scipy/scipy/pull/26951>`__: MAINT: special: mark error handling and roots functions as out...
+* `#26955 <https://github.com/scipy/scipy/pull/26955>`__: ENH: linalg: add numpy sandwich support to _apply_over_batch...
+* `#26956 <https://github.com/scipy/scipy/pull/26956>`__: ENH spatial.Rectangle: add array api support
+* `#26958 <https://github.com/scipy/scipy/pull/26958>`__: ENH: linalg.circulant: add array api support
+* `#26961 <https://github.com/scipy/scipy/pull/26961>`__: ENH: interpolate.make_lsq_spline: Make LSQ spline raise a warning...
+* `#26962 <https://github.com/scipy/scipy/pull/26962>`__: TST: fix Maratos test classes in ``test_minimize_constrained``\...
+* `#26965 <https://github.com/scipy/scipy/pull/26965>`__: ENH: linalg: add array API support to toeplitz and hankel
+* `#26969 <https://github.com/scipy/scipy/pull/26969>`__: BUG: signal.upfirdn: fix crash on one-sample input with reflect...
+* `#26970 <https://github.com/scipy/scipy/pull/26970>`__: BUG: optimize.least_squares: avoid cancellation in soft_l1 loss
+* `#26973 <https://github.com/scipy/scipy/pull/26973>`__: ENH: ``xp`` support for ``geometric_slerp()``
+* `#26975 <https://github.com/scipy/scipy/pull/26975>`__: ENH: linalg: add baseline xp support for ldl
+* `#26976 <https://github.com/scipy/scipy/pull/26976>`__: ENH: linalg: add baseline xp support for lu_factor and lu_solve
+* `#26978 <https://github.com/scipy/scipy/pull/26978>`__: ENH: linalg: add baseline xp support to remaining functions that...
+* `#26985 <https://github.com/scipy/scipy/pull/26985>`__: ENH: signal: add xp support for windows.dpss
+* `#26990 <https://github.com/scipy/scipy/pull/26990>`__: DOC: ``special``\ : split fractional powers in Carlson elliptic...
+* `#26993 <https://github.com/scipy/scipy/pull/26993>`__: TST: optimize: xfail unstable ``linprog`` test (``test_bug_6139``\...
+* `#27003 <https://github.com/scipy/scipy/pull/27003>`__: ENH: interpolate.FloaterHormannInterpolator: add array api support
+* `#27008 <https://github.com/scipy/scipy/pull/27008>`__: CI: Fix CircleCI devdocs deployment
+* `#27011 <https://github.com/scipy/scipy/pull/27011>`__: DOC: linalg.convolution_matrix: fix 'valid'/'same' notes for...
+* `#27021 <https://github.com/scipy/scipy/pull/27021>`__: MAINT: remove workarounds for upstream bugs
+* `#27028 <https://github.com/scipy/scipy/pull/27028>`__: MAINT: linalg: make all enums an enum class
 
