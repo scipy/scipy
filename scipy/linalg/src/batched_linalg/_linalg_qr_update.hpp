@@ -319,6 +319,34 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, con
 
 
 /**
+ * @brief Find a unit vector orthogonal to the columns of q, from the unit vector e_j of the row of
+ *        q with the smallest norm (Daniel, p785).
+ *
+ * @param m     Rows of q; at least 2.
+ * @param n     Columns of q; fewer than m.
+ * @param q     m-by-n matrix with orthonormal columns, in either layout.
+ * @param qs    Element strides of @p q.
+ * @param u     Vector of length m, zero on entry; receives the unit vector.
+ * @param work  Workspace of 2n + 1 elements.
+ * @return true on success; false if the reorthogonalization failed.
+ */
+template<typename T>
+bool orthogonal_unit_vector(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *u, T *work) noexcept
+{
+    T min_row_norm = blas::nrm2(n, q, qs[1]);
+    CBLAS_INT argmin_row_norm = 0;
+    for (CBLAS_INT j = 1; j < m; j++) {
+        const T row_norm = blas::nrm2(n, &q[j*qs[0]], qs[1]);
+        if (std::real(row_norm) < std::real(min_row_norm)) {
+            min_row_norm = row_norm;
+            argmin_row_norm = j;
+        }
+    }
+    return reorthx(m, n, q, qs, argmin_row_norm, u, work);
+}
+
+
+/**
  * @brief Given an m-by-n matrix q with orthonormal columns and a vector u, find s, a unit vector
  *        w orthogonal to the columns of q and a scalar p with u = q s + p w.
  *
@@ -516,8 +544,7 @@ void qr_block_row_delete(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_i
 template<typename T>
 CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, const CBLAS_INT k, const CBLAS_INT p_eco, const CBLAS_INT p_full)
 {
-    T c, sn, min_row_norm, row_norm;
-    CBLAS_INT argmin_row_norm;
+    T c, sn;
     const std::uint64_t usize = (std::uint64_t)m + 3 * (std::uint64_t)n + 1;
 
     auto buffer = alloc_workspace<T>(usize);
@@ -536,19 +563,9 @@ CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const npy_int
 
         if (!reorthx(m, n, q, qs, m - 1, u, s)) {
             // e_{m-1} lies in span(q): s[:n] holds its coefficients and p is 0, but w is still
-            // needed. Take it from the row of q with the smallest norm (Daniel, p785), with
-            // s[n:3n+1] as the workspace so that s[:n] is kept.
-            min_row_norm = blas::nrm2(n, q, qs[1]);
-            argmin_row_norm = 0;
-            for (CBLAS_INT j = 1; j < m; j++) {
-                row_norm = blas::nrm2(n, &q[j*qs[0]], qs[1]);
-                if (std::real(row_norm) < std::real(min_row_norm)) {
-                    min_row_norm = row_norm;
-                    argmin_row_norm = j;
-                }
-            }
+            // needed; s[n:3n+1] is the workspace, so that s[:n] is kept
             std::fill_n(u, m, T(0));
-            if (!reorthx(m, n, q, qs, argmin_row_norm, u, &s[n])) {
+            if (!orthogonal_unit_vector(m, n, q, qs, u, &s[n])) {
                 return 0;
             }
             s[n] = T(0);
@@ -933,6 +950,9 @@ BatchStatus qr_block_col_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, cons
 /**
  * @brief Insert p_eco columns into an economic decomposition, then p_full more as a full one.
  *
+ * A column that lies in the span of q and passes the @p rcond check, as with @p rcond <= 0,
+ * adds a unit vector orthogonal to q to q and a zero to the diagonal of r.
+ *
  * @param m       Rows of q.
  * @param n       Order of r before the insertion.
  * @param q       m-by-(n+p_eco) matrix, F-contiguous: the old q padded with zero columns.
@@ -947,8 +967,10 @@ BatchStatus qr_block_col_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, cons
  * @param p_eco   Columns inserted with the economic algorithm.
  * @param p_full  Columns inserted afterwards with the full algorithm.
  * @param rcond   Lower bound for the reciprocal condition number of q augmented with u/||u||;
- *                receives the condition number found when it is below the bound.
- * @return 0 on success, 2 if a column of u lies (nearly) in the span of q.
+ *                receives the condition number found when it is below the bound, or 0 if no
+ *                unit vector orthogonal to q was found.
+ * @return 0 on success; 2 if the reciprocal condition number for a column of u is below the
+ *         bound, or if no unit vector orthogonal to q was found.
  * @throws std::bad_alloc if the workspace cannot be allocated.
  */
 template<typename T>
@@ -960,7 +982,9 @@ CBLAS_INT thin_qr_col_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const n
     // On entry q has been padded with columns of zeros and r with columns and rows of zeros:
     // the new columns of r are k..k+p, the new rows at the bottom. m and n refer to the size of
     // the original system.
-    auto buffer = alloc_workspace<T>(2 * ((std::uint64_t)n + p_eco));
+    // s holds the coefficients of the column in s[0:n+j+1], and s[n+j:3(n+j)+1] is the workspace
+    // of orthogonal_unit_vector
+    auto buffer = alloc_workspace<T>(3 * ((std::uint64_t)n + p_eco));
     T *s = buffer.get();
 
     for (CBLAS_INT j = 0; j < p_eco; j++) {
@@ -969,6 +993,14 @@ CBLAS_INT thin_qr_col_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const n
         if (info == 2) {
             *rcond = std::real(rc);
             return info;
+        }
+        if (info == 1) {
+            // u is zero now, and s[n+j] = 0: any unit vector orthogonal to q completes q
+            if (!orthogonal_unit_vector(m, n + j, q, qs, &u[j*us[1]], &s[n + j])) {
+                *rcond = T(0);
+                return 2;
+            }
+            s[n + j] = T(0);
         }
         blas::copy(m, &u[j*us[1]], us[0], &q[(n + j)*qs[1]], qs[0]);
         blas::copy(n + j + 1, s, 1, &r[(k + j)*rs[1]], rs[0]);
