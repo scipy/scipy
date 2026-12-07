@@ -1366,7 +1366,7 @@ def enter_numpy_sandwich(*args):
     xp = array_namespace(*args)
     if is_numpy(xp):
         return args, xp, None
-    
+
     device = xp_result_device(*args)
 
     converted = tuple(
