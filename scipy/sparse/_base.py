@@ -764,11 +764,16 @@ class _spbase(SparseABC):
         elif issparse(other):
             # TODO sparse broadcasting
             if self.shape != other.shape:
-                # TODO: in SciPy 2.2 remove this if clause to change errmsg
-                if op in (operator.eq, operator.ne):
+                # TODO: in v2.2 remove these if clauses so eq/ne msg same as ge/gt/le/lt
+                if op is operator.eq:
                     raise ValueError(
-                        "inconsistent shape no longer returns False.\n"
-                        "Use self.shape == other.shape to get bool result."
+                        "inconsistent shape. Use self.shape == other.shape\n"
+                        "Before v2.0 this returned False."
+                    )
+                if op is operator.ne:
+                    raise ValueError(
+                        "inconsistent shape. Use self.shape != other.shape\n"
+                        "Before v2.0 this returned True."
                     )
                 raise ValueError("inconsistent shape")
 
