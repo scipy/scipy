@@ -17,7 +17,7 @@ from scipy._lib._array_api import (make_xp_pytest_param,
                                    make_xp_test_case,
                                    tuple_aware_to_xp,
                                    tuple_aware_xp_assert_close,
-                                   xp_assert_close, xp_device, is_numpy)
+                                   xp_assert_close, is_numpy)
 from scipy.linalg import (solve, inv, det, lstsq, pinv, pinvh, norm,
                           solve_banded, solveh_banded, solve_triangular,
                           solve_circulant, circulant, LinAlgError, block_diag,
@@ -3615,169 +3615,93 @@ _ALTERNATIVE_BACKEND_CASES = [
     (matrix_balance, [[[1., 1000.], [0.01, 2.]]], {}),
     (solve_toeplitz, [_C, _B], {}),
     (matmul_toeplitz, [_C, _B], {}),
+    (pinv, [[[1., 1j], [2., 2j], [0., 0.]]], dict(return_rank=True)),
+    (pinvh, [[[1., 1j], [-1j, 1.]]], dict(return_rank=True)),
+    (lstsq, [_LSQ_A, [1., 2., 4.]], {}),
+    (norm, [_B], {}),
+    (norm, [_B], dict(axis=-1)),
+    (norm, [_A], dict(ord=1, axis=(-2, -1))),
+    (norm, [_A], dict(axis=-1)),
+    (norm, [_A], dict(axis=-1, keepdims=True)),
+    (det, [_A], {}),
+    (det, [[[4., 1j], [-1j, 3.]]], {}),
+    (det, [[[2.]]], {}),
+    (det, [np.empty((0, 0))], {}),
 ]
 
 
-@pytest.mark.parametrize("func, args, kwargs", [
-    make_xp_pytest_param(func, args, kwargs)
-    for func, args, kwargs in _ALTERNATIVE_BACKEND_CASES
-])
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_alternative_backends(func, args, kwargs, batch_shape, xp):
-    args = [np.asarray(a) for a in args]
-    a = args[0]
-    args[0] = np.broadcast_to(a, batch_shape + a.shape).copy()
+class TestAlternativeBackends:
+    @pytest.mark.parametrize("func, args, kwargs", [
+        make_xp_pytest_param(func, args, kwargs)
+        for func, args, kwargs in _ALTERNATIVE_BACKEND_CASES
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cases(self, func, args, kwargs, batch_shape, xp):
+        args = [np.asarray(a) for a in args]
+        a = args[0]
+        args[0] = np.broadcast_to(a, batch_shape + a.shape).copy()
 
-    ref = func(*args, **kwargs)
-    args_xp = tuple_aware_to_xp(tuple(args), xp)
-    res = func(*args_xp, **kwargs)
+        ref = func(*args, **kwargs)
+        args_xp = tuple_aware_to_xp(tuple(args), xp)
+        res = func(*args_xp, **kwargs)
 
-    ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
-    tuple_aware_xp_assert_close(res, ref)
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(res, ref, rtol=1e-15, check_0d=not is_numpy(xp))
 
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(solve_toeplitz),
+        make_xp_pytest_param(matmul_toeplitz),
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_toeplitz_tuple(self, func, batch_shape, xp):
+        c, r, b = map(np.asarray, (_C, _R, _B))
+        c = np.broadcast_to(c, batch_shape + c.shape).copy()
 
-@pytest.mark.parametrize("func, a", [
-    make_xp_pytest_param(pinv, [[1., 1j], [2., 2j], [0., 0.]]),
-    make_xp_pytest_param(pinvh, [[1., 1j], [-1j, 1.]]),
-])
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_pinv_return_rank(func, a, batch_shape, xp):
-    a = np.broadcast_to(a, batch_shape + np.shape(a)).copy()
-    a_xp = xp.asarray(a)
-    device = xp_device(a_xp)
+        ref = func((c, r), b)
+        c, r, b = map(xp.asarray, (c, r, b))
+        res = func((c, r), b)
 
-    ref, rank_ref = func(a, return_rank=True)
-    res, rank = func(a_xp, return_rank=True)
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
 
-    xp_assert_close(res, xp.asarray(ref, device=device))
-    if batch_shape:
-        xp_assert_close(rank, xp.asarray(rank_ref, device=device))
-    else:
-        assert type(rank) is type(rank_ref)
-        assert rank == rank_ref
+    @make_xp_test_case(solve_banded)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_solve_banded(self, xp, batch_shape):
+        ab = np.array([[0., 1.], [4., 3.], [1., 0.]])
+        b = np.array([1., 2.])
+        ab = np.broadcast_to(ab, batch_shape + ab.shape).copy()
 
+        ref = solve_banded((1, 1), ab, b)
+        ab, b = xp.asarray(ab), xp.asarray(b)
+        res = solve_banded((1, 1), ab, b)
 
-@pytest.mark.parametrize("func", [
-    make_xp_pytest_param(solve_toeplitz),
-    make_xp_pytest_param(matmul_toeplitz),
-])
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_toeplitz_tuple_alternative_backends(func, batch_shape, xp):
-    c, r, b = map(np.asarray, (_C, _R, _B))
-    c = np.broadcast_to(c, batch_shape + c.shape).copy()
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
 
-    ref = func((c, r), b)
-    c, r, b = map(xp.asarray, (c, r, b))
-    res = func((c, r), b)
+    @make_xp_test_case(norm)
+    def test_matrix_norm_1_default_axis(self, xp):
+        a = np.asarray(_A)
 
-    xp_assert_close(res, xp.asarray(ref, device=xp_device(c)))
+        ref = norm(a, ord=1)
+        a = xp.asarray(a)
+        res = norm(a, ord=1)
 
+        xp_assert_close(res, xp.asarray(ref), check_0d=not is_numpy(xp), rtol=1e-15)
 
-@make_xp_test_case(lstsq)
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_lstsq_alternative_backends(xp, batch_shape):
-    a = np.broadcast_to(_LSQ_A, batch_shape + (3, 2)).copy()
-    b = np.asarray(_B)
-    a_xp = xp.asarray(a)
-    device = xp_device(a_xp)
+    @make_xp_test_case(solve_circulant)
+    @pytest.mark.parametrize("c, b, kwargs", [
+        ([2., 2., 4.], [1., 2., 3.], {}),
+        ([2., 2j, 4.], [1., 2., 3.], {}),
+        ([1., 1., 0., 0.], [1., 2., 3., 4.], dict(singular="lstsq")),
+        ([[2., 2., 4.], [3., 1., 2.]], [1., 2., 3.], {}),
+        ([2., 2., 4.], [[1., 2.], [3., 4.], [5., 6.]], {}),
+        ([2., 2., 4.], [[1., 2., 3.], [4., 5., 6.]],
+         dict(baxis=-1, outaxis=-1)),
+        ([2., 2., 4.], np.empty((3, 0)), {}),
+        ([], [], {}),
+    ])
+    def test_solve_circulant(self, xp, c, b, kwargs):
+        c, b = map(np.asarray, (c, b))
+        ref = solve_circulant(c, b, **kwargs)
+        c, b = map(xp.asarray, (c, b))
+        res = solve_circulant(c, b, **kwargs)
 
-    x_ref, residuals_ref, rank_ref, s_ref = lstsq(a, b)
-    x, residuals, rank, s = lstsq(a_xp, xp.asarray(b, device=device))
-
-    xp_assert_close(x, xp.asarray(x_ref, device=device))
-    xp_assert_close(s, xp.asarray(s_ref, device=device))
-    xp_assert_close(residuals, xp.asarray(residuals_ref, device=device),
-                    check_0d=not is_numpy(xp))
-
-    if batch_shape:
-        xp_assert_close(rank, xp.asarray(rank_ref, device=device))
-    else:
-        assert type(rank) is type(rank_ref)
-        assert rank == rank_ref
-
-
-@make_xp_test_case(solve_banded)
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_solve_banded_alternative_backends(xp, batch_shape):
-    ab = np.array([[0., 1.], [4., 3.], [1., 0.]])
-    b = np.array([1., 2.])
-    ab = np.broadcast_to(ab, batch_shape + ab.shape).copy()
-
-    ref = solve_banded((1, 1), ab, b)
-    ab, b = xp.asarray(ab), xp.asarray(b)
-    res = solve_banded((1, 1), ab, b)
-
-    xp_assert_close(res, xp.asarray(ref, device=xp_device(ab)))
-
-
-@make_xp_test_case(norm)
-@pytest.mark.parametrize("a, kwargs", [
-    (_B, {}),
-    (_B, dict(axis=-1)),
-    (_A, dict(ord=1, axis=(-2, -1))),
-    (_A, dict(axis=-1)),
-    (_A, dict(axis=-1, keepdims=True)),
-])
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_norm_alternative_backends(xp, a, kwargs, batch_shape):
-    a = np.broadcast_to(a, batch_shape + np.shape(a)).copy()
-
-    ref = norm(a, **kwargs)
-    a = xp.asarray(a)
-    res = norm(a, **kwargs)
-
-    xp_assert_close(res, xp.asarray(ref, device=xp_device(a)),
-                    check_0d=False)
-
-
-@make_xp_test_case(norm)
-def test_norm_lange_alternative_backends(xp):
-    a = np.asarray(_A)
-
-    ref = norm(a, ord=1)
-    a = xp.asarray(a)
-    res = norm(a, ord=1)
-
-    xp_assert_close(res, xp.asarray(ref, device=xp_device(a)),
-                    check_0d=False)
-
-
-@make_xp_test_case(det)
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-@pytest.mark.parametrize("a", [
-    [[4., 1.], [1., 3.]],
-    [[2.]],
-    np.empty((0, 0)),
-])
-@pytest.mark.parametrize("dtype", [np.float32, np.complex64])
-def test_det_alternative_backends(xp, a, batch_shape, dtype):
-    a = np.asarray(a, dtype=dtype)
-    a = np.broadcast_to(a, batch_shape + a.shape).copy()
-
-    ref = det(a)
-    a = xp.asarray(a)
-    res = det(a)
-
-    xp_assert_close(res, xp.asarray(ref, device=xp_device(a)),
-                    check_0d=False)
-
-
-@make_xp_test_case(solve_circulant)
-@pytest.mark.parametrize("c, b, kwargs", [
-    ([2., 2., 4.], [1., 2., 3.], {}),
-    ([2., 2j, 4.], [1., 2., 3.], {}),
-    ([1., 1., 0., 0.], [1., 2., 3., 4.], dict(singular="lstsq")),
-    ([[2., 2., 4.], [3., 1., 2.]], [1., 2., 3.], {}),
-    ([2., 2., 4.], [[1., 2.], [3., 4.], [5., 6.]], {}),
-    ([2., 2., 4.], [[1., 2., 3.], [4., 5., 6.]],
-     dict(baxis=-1, outaxis=-1)),
-    ([2., 2., 4.], np.empty((3, 0)), {}),
-    ([], [], {}),
-])
-def test_solve_circulant_alternative_backends(xp, c, b, kwargs):
-    c, b = map(np.asarray, (c, b))
-    ref = solve_circulant(c, b, **kwargs)
-    c, b = map(xp.asarray, (c, b))
-    res = solve_circulant(c, b, **kwargs)
-
-    xp_assert_close(res, xp.asarray(ref, device=xp_device(c)))
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)

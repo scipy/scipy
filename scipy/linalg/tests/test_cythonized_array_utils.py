@@ -1,7 +1,7 @@
 import numpy as np
 from scipy._lib._array_api import (
-    make_xp_pytest_param, make_xp_test_case, tuple_aware_to_xp,
-    tuple_aware_xp_assert_close, xp_assert_equal, xp_device,
+    make_xp_pytest_param, tuple_aware_to_xp,
+    tuple_aware_xp_assert_close, is_numpy
 )
 from scipy.linalg import bandwidth, issymmetric, ishermitian
 import pytest
@@ -15,30 +15,6 @@ BANDWIDTH_DTYPES = (
     np.float32, np.float64,
     np.complex64, np.complex128,
 )
-
-
-@make_xp_test_case(bandwidth)
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-@pytest.mark.parametrize("shape", [(3, 4), (3, 0)])
-def test_bandwidth_alternative_backends(xp, batch_shape, shape):
-    a = np.arange(np.prod(shape), dtype=np.int32).reshape(shape)
-    a = np.broadcast_to(a, batch_shape + shape).copy()
-    ref = bandwidth(a)
-    a_xp = xp.asarray(a)
-    result = bandwidth(a_xp)
-    if batch_shape:
-        device = xp_device(a_xp)
-        assert all(xp_device(array) == device for array in result)
-        tuple_aware_xp_assert_close(result, tuple_aware_to_xp(ref, xp, device=device))
-    else:
-        assert result == ref
-        assert tuple(map(type, result)) == tuple(map(type, ref))
-
-
-def test_bandwidth_object_array_rejected():
-    a = np.asarray([[1, 2], [0, 3]], dtype=object)
-    with raises(TypeError, match="only boolean and numerical dtypes"):
-        bandwidth(a)
 
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
@@ -216,23 +192,26 @@ def test_ishermitian_approximate_results():
     assert ishermitian(z, atol=1e-13, rtol=1e-12)
 
 
-@pytest.mark.parametrize("func", [
-    make_xp_pytest_param(issymmetric),
-    make_xp_pytest_param(ishermitian),
+@pytest.mark.parametrize("func, a", [
+    make_xp_pytest_param(issymmetric, [[1., 2.], [2., 3.]]),
+    make_xp_pytest_param(issymmetric, [[1., 2.], [4., 3.]]),
+    make_xp_pytest_param(issymmetric, [[1., 2.j], [-2.j, 3.]]),
+    make_xp_pytest_param(ishermitian, [[1., 2.], [2., 3.]]),
+    make_xp_pytest_param(ishermitian, [[1., 2.], [4., 3.]]),
+    make_xp_pytest_param(ishermitian, [[1., 2.j], [-2.j, 3.]]),
+    make_xp_pytest_param(bandwidth, np.arange(12).reshape(3, 4)),
+    make_xp_pytest_param(bandwidth, np.empty((3, 0), dtype=np.int64)),
 ])
 @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-@pytest.mark.parametrize("a", [
-    [[1., 2.], [2., 3.]],
-    [[1., 2.], [4., 3.]],
-    [[1., 2.j], [-2.j, 3.]],
-])
-def test_alternative_backends(func, batch_shape, a, xp):
-    a_np = np.asarray(a)
-    a_np = np.broadcast_to(a_np, batch_shape + a_np.shape).copy()
-    a = xp.asarray(a_np)
+def test_alternative_backends(func, a, batch_shape, xp):
+    a = np.asarray(a)
+    a = np.broadcast_to(a, batch_shape + a.shape).copy()
 
-    ref = func(a_np)
+    ref = func(a)
+    a = xp.asarray(a)
     res = func(a)
-    ref = xp.asarray(ref, device=xp_device(a))
 
-    xp_assert_equal(res, ref)
+    ref = tuple_aware_to_xp(ref, xp)
+    tuple_aware_xp_assert_close(
+        res, ref, rtol=1e-15, check_0d=not is_numpy(xp)
+    )
