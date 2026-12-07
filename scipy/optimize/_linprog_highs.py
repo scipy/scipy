@@ -330,7 +330,6 @@ def _linprog_highs(lp, solver, time_limit=None, presolve=True,
         'ipm_optimality_tolerance': ipm_optimality_tolerance,
         'log_to_console': disp,
         'mip_max_nodes': mip_max_nodes,
-        'output_flag': disp,
         'primal_feasibility_tolerance': primal_feasibility_tolerance,
         'simplex_dual_edge_weight_strategy':
             simplex_dual_edge_weight_strategy_enum,
