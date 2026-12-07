@@ -63,8 +63,8 @@ __all__ = [
     'xp_unsupported_param_msg', 'xp_vector_norm', 'xp_capabilities',
     'xp_result_type', 'xp_result_device', 'xp_promote',
     'make_xp_test_case', 'make_xp_pytest_marks', 'make_xp_pytest_param',
-    'xp_take', 'enter_numpy_sandwich', 'tuple_aware_to_xp',
-    'tuple_aware_xp_assert_close',
+    'xp_take', 'enter_numpy_sandwich', 'enter_numpy_sandwich_with_sequence_args',
+    'exit_numpy_sandwich', 'tuple_aware_to_xp', 'tuple_aware_xp_assert_close',
 ]
 
 
@@ -1332,6 +1332,14 @@ def xp_take(data, indices, axis=None, mode='raise', *, xp):
     return xp.take(data, indices, axis=axis)
 
 
+def _is_numpy_like(x):
+    if x is None or type(x) in (bool, int, float, complex):
+        return True
+    if type(x) is np.ndarray or isinstance(x, np.generic):
+        return x.dtype.kind in 'iufcb'
+    return False
+
+
 def enter_numpy_sandwich(*args):
     """Returns args converted to NumPy along with target xp backend and device.
 
@@ -1352,11 +1360,14 @@ def enter_numpy_sandwich(*args):
     device : object
 
     """
+    if all(_is_numpy_like(arg) for arg in args):
+        return args, np_compat, None
+
     xp = array_namespace(*args)
     if is_numpy(xp):
         return args, xp, None
     
-    device = xp_result_device(*array_inputs)
+    device = xp_result_device(*args)
 
     converted = tuple(
         np.asarray(arg) if is_array_api_obj(arg) else arg for arg in args
@@ -1388,30 +1399,23 @@ def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
     Examples
     --------
     >>> import jax.numpy as jnp
-    >>> from scipy._lib._array_api import enter_numpy_sandwich
+    >>> from scipy._lib._array_api import enter_numpy_sandwich_with_sequence_args
     >>> x = jnp.ones(3, dtype=jnp.float32)
 
     With `sequence_args`, `(1, 2)` is treated as a sequence of two scalars.
 
-    >>> enter_numpy_sandwich(x, (1, 2), sequence_args=(1,))[0]
+    >>> enter_numpy_sandwich_with_sequence_args(x, (1, 2), sequence_args=(1,))[0]
     (array([1., 1., 1.], dtype=float32), (1, 2))
-
-    Without `sequence_args`, `(1, 2)` is treated as NumPy array-like.
-
-    >>> enter_numpy_sandwich(x, (1, 2))[0]
-    Traceback (most recent call last):
-        ...
-    TypeError: Multiple namespaces for array inputs
 
     """
     array_inputs = []
     for i, arg in enumerate(args):
         if arg is None:
             continue
-    if i in sequence_args:
-        array_inputs.extend(arg)
-    else:
-        array_inputs.append(arg)
+        if i in sequence_args:
+            array_inputs.extend(arg)
+        else:
+            array_inputs.append(arg)
 
     xp = array_namespace(*array_inputs)
     if is_numpy(xp):

@@ -8,7 +8,8 @@ from scipy.signal._wavelets import _cwt, _ricker
 from scipy.stats import scoreatpercentile
 from scipy._lib._array_api import (
     array_namespace, xp_result_device, xp_take, enter_numpy_sandwich,
-    exit_numpy_sandwich, np_compat, is_array_api_obj, is_numpy_array, is_numpy
+    enter_numpy_sandwich_with_sequence_args, exit_numpy_sandwich, np_compat,
+    is_array_api_obj, is_numpy_array, is_numpy
 )
 
 from ._peak_finding_utils import (
