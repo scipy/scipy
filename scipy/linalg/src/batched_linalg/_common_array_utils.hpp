@@ -25,6 +25,7 @@ enum class BatchCode {
     too_large,            ///< A dimension or workspace size passed to LAPACK does not fit CBLAS_INT.
     lapack_error,         ///< A LAPACK routine rejected an argument (info < 0).
     bad_dtype,            ///< The array dtype is not float32, float64, complex64 or complex128.
+    unexpected_exception, ///< A driver threw a C++ exception other than std::bad_alloc.
 };
 
 
@@ -74,6 +75,9 @@ using Workspace = std::unique_ptr<T[], WorkspaceDeleter>;
  * LP64 builds this can overflow into a size that is too small. checked_narrow cannot see that,
  * so for these routines the drivers evaluate the Reference-LAPACK formulas in 64 bits first and
  * return too_large if the result does not fit.
+ *
+ * A LAPACK library that asks for more than Reference-LAPACK, for example with larger block
+ * sizes, can still overflow for sizes just below this limit.
  */
 
 
@@ -117,6 +121,22 @@ using OwnedArray = std::unique_ptr<PyArrayObject, OwnedArrayDeleter>;
 
 
 /**
+ * @brief Whether a driver may work on an input array in place instead of on a copy.
+ *
+ * The drivers hand such an array to LAPACK as it is, so it has to be 2-D, writeable and
+ * F-contiguous. The Python layer checks this too, but memory safety depends on it.
+ *
+ * @param ap            The input array.
+ * @param c_order_too   Also accept a C-contiguous array, for drivers that can work on the transpose.
+ */
+inline bool
+usable_in_place(PyArrayObject *ap, const bool c_order_too = false) {
+    if (PyArray_NDIM(ap) != 2 || !PyArray_ISWRITEABLE(ap)) { return false; }
+    return PyArray_IS_F_CONTIGUOUS(ap) || (c_order_too && PyArray_IS_C_CONTIGUOUS(ap));
+}
+
+
+/**
  * @brief Convert a nonnegative size to a narrower integer type, detecting loss.
  *
  * @param v    The size; negative values are rejected.
@@ -154,7 +174,8 @@ bool checked_narrow(const From v, To *out) noexcept
  * @param f        Callable invoked as `f(f32{})`, `f(f64{})`, `f(c64{})` or `f(c128{})`, returning a
  *                 BatchStatus; it may throw std::bad_alloc, e.g. from alloc_workspace.
  * @return The result of @p f; BatchCode::bad_dtype for any other @p typenum;
- *         BatchCode::no_memory if @p f throws std::bad_alloc.
+ *         BatchCode::no_memory if @p f throws std::bad_alloc; BatchCode::unexpected_exception
+ *         if it throws anything else, since an exception must not leave this function.
  */
 template <class F>
 BatchStatus dispatch_dtype(const int typenum, F &&f) noexcept
@@ -169,12 +190,14 @@ BatchStatus dispatch_dtype(const int typenum, F &&f) noexcept
         }
     } catch (const std::bad_alloc &) {
         return {BatchCode::no_memory};
+    } catch (...) {
+        return {BatchCode::unexpected_exception};
     }
 }
 
 
 // Structure tags; python side maps assume_a strings to these values
-enum St : Py_ssize_t
+enum class St : Py_ssize_t
 {
     NONE = -1,
     GENERAL = 0,
@@ -186,27 +209,6 @@ enum St : Py_ssize_t
     POS_DEF = 101,
     SYM = 201,
     HER = 211
-};
-
-// QR mode tags; python side maps mode strings to these values
-enum QR_mode : Py_ssize_t
-{
-    FULL = 1,
-    R = 11,
-    RAW_MODE = 21,
-    ECONOMIC = 31
-};
-
-// Eigh driver tags; pythn side maps driver strings to these values
-enum Eigh_driver : Py_ssize_t
-{
-    EV = 1,
-    EVD = 2,
-    EVR = 3,
-    EVX = 4,
-    GV = 10,
-    GVD = 11,
-    GVX = 12
 };
 
 
@@ -461,7 +463,7 @@ norm1_(T* A, const npy_intp n)
 
 template<typename T>
 real_of_t<T>
-norm1_sym_herm_upper(T* A, T* work, const npy_intp n)
+norm1_sym_herm_lower(T* A, T* work, const npy_intp n)
 {
     using real_type = real_of_t<T>;
 
@@ -469,12 +471,10 @@ norm1_sym_herm_upper(T* A, T* work, const npy_intp n)
     real_type temp = 0.0;
     real_type *rwork = (real_type *)work;
 
-    // Write absolute values of first row of A to work
-    for (i = 0; i < n; i++) { rwork[i] = std::abs(A[i]);
-     }
-    // Add absolute values of remaining rows of A to work
-    for (i = 1; i < n; i++) {
-        // only loop over the upper triangle
+    for (i = 0; i < n; i++) { rwork[i] = 0.0; }
+
+    for (i = 0; i < n; i++) {
+        // F order: A[i*n + j] is the (j, i) entry, so j > i is the lower triangle
         rwork[i] += std::abs(A[i*n + i]);
         for (j = i+1; j < n; j++) {
             temp = std::abs(A[i*n + j]);
@@ -490,7 +490,7 @@ norm1_sym_herm_upper(T* A, T* work, const npy_intp n)
 
 template<typename T>
 real_of_t<T>
-norm1_sym_herm_lower(T* A, T* work, const npy_intp n)
+norm1_sym_herm_upper(T* A, T* work, const npy_intp n)
 {
     using real_type = real_of_t<T>;
 
@@ -501,6 +501,7 @@ norm1_sym_herm_lower(T* A, T* work, const npy_intp n)
     for (i = 0; i < n; i++) { rwork[i] = 0.0; }
 
     for (i=0; i < n; i++) {
+        // F order: A[i*n + j] is the (j, i) entry, so j < i is the upper triangle
         rwork[i] += std::abs(A[i*n + i]);
         for (j=0; j < i; j++) {
             temp = std::abs(A[i*n + j]);
@@ -518,8 +519,8 @@ norm1_sym_herm_lower(T* A, T* work, const npy_intp n)
 template<typename T>
 real_of_t<T>
 norm1_sym_herm(const char uplo, T *A, T *work, const npy_intp n) {
-    // NB: transpose for the F order; uplo is 'U' or 'L' by construction
-    return (uplo == 'U') ? norm1_sym_herm_lower(A, work, n) : norm1_sym_herm_upper(A, work, n);
+    // A is F-ordered; uplo is 'U' or 'L' by construction
+    return (uplo == 'U') ? norm1_sym_herm_upper(A, work, n) : norm1_sym_herm_lower(A, work, n);
 }
 
 
@@ -537,7 +538,7 @@ norm1_tridiag(T* dl, T *d, T *du, T *work, const npy_intp n) {
     for (i=0; i<n-1; i++) {
         rwork[i] += std::abs(dl[i]);
     }
-    for (i=1; i<n-1; i++) {
+    for (i=1; i<n; i++) {
         rwork[i] += std::abs(du[i-1]);
     }
 

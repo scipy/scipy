@@ -13,16 +13,19 @@ from numpy.testing import (assert_equal, assert_almost_equal, assert_,
                            assert_array_equal)
 import pytest
 from pytest import raises as assert_raises
-
+from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close,
+                                   xp_assert_close, xp_device)
 from scipy.linalg import (solve, inv, det, lstsq, pinv, pinvh, norm,
                           solve_banded, solveh_banded, solve_triangular,
                           solve_circulant, circulant, LinAlgError, block_diag,
                           matrix_balance, qr, lu, LinAlgWarning, svd, eig, eigh,
-                          cholesky, expm, sqrtm, bandwidth)
+                          cholesky, expm, sqrtm, bandwidth, solve_toeplitz,
+                          matmul_toeplitz)
 from scipy.linalg import _batched_linalg, _internal_matfuncs
 
 from scipy.linalg._testutils import assert_no_overwrite
-from scipy._lib._array_api import xp_assert_close
+
 from scipy._lib._testutils import check_free_memory, IS_MUSL, IS_WASM
 from scipy.linalg.blas import HAS_ILP64
 
@@ -565,6 +568,53 @@ class TestSolveHBanded:
 
 
 class TestSolve:
+    def test_overflowing_norm(self):
+        # gecon rejects an infinite 1-norm with info = -5; the solve was then
+        # skipped and b returned as the solution, with no warning.
+        A = np.array([[1e308, 1.0, 0, 0],
+                      [1e308, 1e308, 2.0, 0],
+                      [0, 3.0, 1.0, 0],
+                      [0, 0, 5.0, 1.0]])
+        b = np.array([1.0, 2.0, 3.0, 4.0])
+        with pytest.warns(LinAlgWarning):
+            x = solve(A, b, assume_a='general')
+        assert_allclose(A @ x, b, rtol=1e-12)
+
+    @pytest.mark.parametrize('assume_a', ['pos', 'sym'])
+    def test_lower_conditioning(self, assume_a):
+        # The 1-norm for lower=True left out column 0's off-diagonal entries.
+        n = 101
+        a = (1 - 1e-6) / np.sqrt(n - 1)
+        A = np.eye(n)
+        A[0, 1:] = a
+        A[1:, 0] = a
+        A = A.astype(np.float32)    # rcond 1.7e-8 < eps
+        b = np.ones(n, dtype=np.float32)
+        for lower in (False, True):
+            with pytest.warns(LinAlgWarning):
+                solve(A, b, assume_a=assume_a, lower=lower)
+
+    @pytest.mark.parametrize('assume_a', [None, 'tridiagonal'])
+    def test_tridiagonal_conditioning(self, assume_a):
+        # The tridiagonal 1-norm left out the last superdiagonal entry.
+        A = np.array([[1, 1, 0, 0],
+                      [1, 3, 1, 0],
+                      [0, 1, 3, 1e17],
+                      [0, 0, 1, 1.]])
+        with pytest.warns(LinAlgWarning):
+            solve(A, np.ones(4), assume_a=assume_a)
+
+    @pytest.mark.parametrize('structure', [-1, 101, 211])
+    def test_compiled_transposed_hermitian(self, structure):
+        # The Cholesky and Hermitian paths solved A x = b for transposed=True;
+        # for complex Hermitian A, A^T = conj(A).
+        rng = np.random.default_rng(0)
+        M = rng.standard_normal((4, 4)) + 1j*rng.standard_normal((4, 4))
+        A = M @ M.conj().T + 4*np.eye(4)
+        b = rng.standard_normal((4, 1)) + 0j
+        x, _ = _batched_linalg._solve(A, b.copy(), structure, False, True)
+        assert_allclose(A.T @ x, b, atol=1e-12)
+
     def test_20Feb04_bug(self):
         a = [[1, 1], [1.0, 0]]  # ok
         x0 = solve(a, [1, 0j])
@@ -1400,6 +1450,26 @@ class TestSolveTriangular:
 
 
 class TestInv:
+    def test_overflowing_norm(self):
+        # see TestSolve.test_overflowing_norm; inv returned the LU factors
+        A = np.array([[1e308, 1.0, 0, 0],
+                      [1e308, 1e308, 2.0, 0],
+                      [0, 3.0, 1.0, 0],
+                      [0, 0, 5.0, 1.0]])
+        with pytest.warns(LinAlgWarning):
+            Ainv = inv(A)
+        assert_allclose(Ainv @ A, np.eye(4), atol=1e-12)
+
+    def test_lower_conditioning(self):
+        n = 101
+        a = (1 - 1e-6) / np.sqrt(n - 1)
+        A = np.eye(n)
+        A[0, 1:] = a
+        A[1:, 0] = a
+        A = A.astype(np.float32)
+        with pytest.warns(LinAlgWarning):
+            inv(A, assume_a='pos', lower=True)
+
     def test_simple(self):
         a = [[1, 2], [3, 4]]
         a_inv = inv(a)
@@ -2005,6 +2075,22 @@ def direct_lstsq(a, b, cmplx=0):
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestLstsq:
     lapack_drivers = ('gelsd', 'gelss', 'gelsy', None)
+
+    def test_svd_not_converged(self, monkeypatch):
+        # gelsd/gelss info > 0 stops the batch and leaves the remaining slices
+        # uninitialised; it raised nothing.
+        compiled = _batched_linalg._lstsq
+
+        def not_converged(*args):
+            x, rank, S, _ = compiled(*args)
+            return x, rank, S, [{"num": 1, "structure": 0, "is_singular": 0,
+                                 "is_ill_conditioned": 0, "rcond": 0.0,
+                                 "lapack_info": 3}]
+
+        monkeypatch.setattr(_batched_linalg, "_lstsq", not_converged)
+        A = np.ones((3, 6, 4)) + np.eye(6, 4)
+        with pytest.raises(LinAlgError, match="did not converge.*slice 1"):
+            lstsq(A, np.ones((3, 6, 2)))
 
     @pytest.mark.skipif(IS_WASM, reason="out of memory in WASM")
     @pytest.mark.xfail_on_32bit("out of memory in 32-bit CI workflow")
@@ -3057,6 +3143,25 @@ class TestMatrix_Balance:
             assert_allclose(y, np.diag(s)[ip, :])
             assert_allclose(solve(y, A).dot(y), x)
 
+    @pytest.mark.parametrize('permute', [False, True])
+    def test_scaling_beyond_int_range(self, permute):
+        # The scaling factors here exceed the int range; casting them to int
+        # with the permutation indices raised a RuntimeWarning.
+        A = np.array([[1, 0, 1, 0, 1],
+                      [1, 2, 1, 1, 1],
+                      [0, 0, 3, 0, 0],
+                      [0, 0, 1, 1, 1e40],
+                      [1, 0, 1, 1e-40, 1]])
+        B, T = matrix_balance(A, permute=permute)
+        _, (s, p) = matrix_balance(A, permute=permute, separate=True)
+        assert_equal(p, [1, 0, 4, 3, 2] if permute else np.arange(5))
+        # T = P D with the permutation matrix P and the diagonal scaling D,
+        # so B = T^{-1} A T = D^{-1} P^T A P D
+        P = np.eye(5)[:, p]
+        D = np.diag(s)
+        assert_allclose(T, P @ D)
+        assert_allclose(B, np.diag(1 / s) @ P.T @ A @ P @ D)
+
     @pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
     def test_empty(self, dt):
         a = np.empty((0, 0), dtype=dt)
@@ -3423,6 +3528,61 @@ class TestReadOnlyOverwrite:
         assert x.flags.writeable
         assert_equal(x, ref)
 
+    # the compiled functions, called with every overwrite flag set
+    compiled = {
+        "inv": lambda a, b, r: _batched_linalg._inv(a, 0, True, False),
+        "det": lambda a, b, r: _batched_linalg._det(a, True),
+        "lu": lambda a, b, r: _batched_linalg._lu(a, False, True),
+        "qr": lambda a, b, r: _batched_linalg._qr(a, True, 1, False),
+        "svd": lambda a, b, r: _batched_linalg._svd(a, "gesdd", True, True, True),
+        "cholesky": lambda a, b, r: _batched_linalg._cholesky(a, True, True, True),
+        "eig": lambda a, b, r: _batched_linalg._eig(a, False, True, True, True, b),
+        "eigh": lambda a, b, r: _batched_linalg._eigh(
+            a, True, False, 0, True, 0.0, 0.0, 0, 0, 10, b, True, 1),
+        "solve": lambda a, b, r: _batched_linalg._solve(
+            a, r, 0, False, False, True, True),
+        "lstsq": lambda a, b, r: _batched_linalg._lstsq(
+            a, r, 1e-12, "gelsd", True, True),
+    }
+    # cholesky and det can also work in place on a C-ordered array
+    not_in_place = [(func, kind) for func in compiled
+                    for kind in ("read_only", "c_order", "batched")
+                    if not (kind == "c_order" and func in ("cholesky", "det"))]
+
+    @pytest.mark.parametrize("func, kind", not_in_place)
+    def test_compiled_entry_points_keep_input(self, func, kind):
+        # The Python layer sets an overwrite flag only for a writeable, 2-D,
+        # F-contiguous array. The compiled code checks this itself and works on a
+        # copy otherwise, so the input comes back unchanged.
+        native = self.inputs()
+        if kind == "read_only":
+            arrs = {k: v.copy(order="F") for k, v in native.items()}
+            for v in arrs.values():
+                v.setflags(write=False)
+        elif kind == "c_order":
+            arrs = {k: np.ascontiguousarray(v) for k, v in native.items()}
+            assert not any(v.flags.f_contiguous for v in arrs.values())
+        else:
+            arrs = {k: np.stack([v, v]) for k, v in native.items()}
+        kept = {k: v.copy() for k, v in arrs.items()}
+        self.compiled[func](**arrs)
+        for k, v in arrs.items():
+            assert_equal(v, kept[k])
+
+    def test_compiled_lstsq_keeps_b_shorter_than_x(self):
+        # x has max(m, n) rows. With m < n it does not fit in b, so the compiled code
+        # returns it in a new array even when asked to overwrite b.
+        # TestLstsq::test_overwrite cannot see this: lstsq itself drops overwrite_b
+        # for m < n, so only a direct call reaches the check in the compiled code.
+        a = np.asfortranarray(np.arange(1., 11.).reshape(2, 5))
+        b = np.ones((2, 1), order="F")
+        x, rank, _, err_lst = _batched_linalg._lstsq(a, b, 1e-12, "gelsd", False, True)
+        assert x.shape == (5, 1)
+        assert not np.shares_memory(x, b)
+        assert_equal(b, np.ones((2, 1)))
+        assert rank == 2 and not err_lst
+        assert_allclose(a @ x, b, atol=1e-13)
+
 
 @pytest.mark.skipif(np.intp(0).itemsize < 8, reason="needs 64-bit array sizes")
 @pytest.mark.parametrize("func", ["inv", "det", "cholesky", "lu", "qr", "svd", "eig",
@@ -3446,3 +3606,52 @@ def test_output_allocation_error_from_numpy(func):
     }
     with pytest.raises(MemoryError, match="Unable to allocate"):
         calls[func]()
+
+
+_C = [4., 1. + 0.5j, 0.2]
+_R = [4., 0.5, 0.1j]
+_B = [1., 2., 3.]
+
+
+_ALTERNATIVE_BACKEND_CASES = [
+    (solve_triangular, dict(a=[[4., 1.], [0., 3.]], b=[1., 2.]), {}),
+    (
+        solve_banded,
+        dict(ab=[[0., 1.], [4., 3.], [1., 0.]], b=[1., 2.]),
+        dict(l_and_u=(1, 1)),
+    ),
+    (solveh_banded, dict(ab=[[0., 1.], [4., 3.]], b=[1., 2.]), {}),
+    (matrix_balance, dict(A=[[1., 1000.], [0.01, 2.]]), {}),
+    (solve_toeplitz, dict(c_or_cr=_C, b=_B), {}),
+    (solve_toeplitz, dict(c_or_cr=(_C, _R), b=_B), {}),
+    (matmul_toeplitz, dict(c_or_cr=_C, x=_B), {}),
+    (matmul_toeplitz, dict(c_or_cr=(_C, _R), x=_B), {}),
+]
+
+
+@pytest.mark.parametrize("func, args, kwargs", [
+    make_xp_pytest_param(func, args, kwargs)
+    for func, args, kwargs in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, args, kwargs, batch_shape, xp):
+    args_np = {k: tuple_aware_to_xp(v, np) for k, v in args.items()}
+
+    first = next(iter(args_np))
+    a = args_np[first]
+    if isinstance(a, tuple):
+        c, r = a
+        c = np.broadcast_to(c, batch_shape + c.shape).copy()
+        args_np[first] = (c, r)
+    else:
+        args_np[first] = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+    ref = func(**args_np, **kwargs)
+    args_xp = {k: tuple_aware_to_xp(v, xp) for k, v in args_np.items()}
+    res = func(**args_xp, **kwargs)
+
+    a = args_xp[first]
+    device = xp_device(a[0] if isinstance(a, tuple) else a)
+    ref = tuple_aware_to_xp(ref, xp, device=device)
+
+    tuple_aware_xp_assert_close(res, ref)

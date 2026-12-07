@@ -7,7 +7,7 @@ import pytest
 from scipy._lib._array_api import (
     array_namespace, _asarray, xp_copy, xp_assert_equal, is_numpy,
     np_compat, xp_device, xp_promote, xp_result_device,
-    xp_result_type, is_torch, xp_copy_to_numpy
+    xp_result_type, is_jax, is_dask, is_torch, xp_copy_to_numpy, xp_take
 )
 from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api_no_0d import xp_assert_equal as xp_assert_equal_no_0d
@@ -19,6 +19,7 @@ pytestmark = pytest.mark.array_api_backends
 
 lazy_xp_function(_asarray)
 lazy_xp_function(xp_copy)
+lazy_xp_function(xp_take)
 
 
 @pytest.mark.uses_xp_capabilities(False, reason="not applicable")
@@ -490,3 +491,32 @@ def test_cpu_pinning_namespace():
         assert xp.zeros(3, device="meta").device.type == "meta"
         # non-creation attributes delegate
         assert float(xp.sum(xp.asarray([1.0, 2.0]))) == 3.0
+
+
+@pytest.mark.uses_xp_capabilities(False, reason="not applicable")
+@pytest.mark.parametrize("axis", [None, 0, 1, -1, -2])
+@pytest.mark.parametrize("mode", ["raise", "clip", "wrap"])
+@pytest.mark.parametrize("indices", [
+    [],
+    [-2, -1, 0, 1],
+    [-7, -3, 2, 7],
+])
+@pytest.mark.parametrize("shape", [(2, 3), (2, 0)])
+def test_xp_take(xp, axis, mode, indices, shape):
+    if (is_jax(xp) or is_dask(xp)) and mode == "raise":
+        pytest.skip("mode == 'raise' not supported for lazy backends.")
+
+    x = np.arange(np.prod(shape)).reshape(shape)
+    indices = np.asarray(indices, dtype=np.intp)
+    x_xp = xp.asarray(x)
+    indices_xp = xp.asarray(indices)
+
+    try:
+        expected = np.take(x, indices, axis=axis, mode=mode)
+    except IndexError:
+        with pytest.raises(IndexError):
+            xp_take(x_xp, indices_xp, axis=axis, mode=mode, xp=xp)
+        return
+
+    result = xp_take(x_xp, indices_xp, axis=axis, mode=mode, xp=xp)
+    xp_assert_equal(result, xp.asarray(expected))
