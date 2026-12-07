@@ -237,6 +237,7 @@ __all__ = ['get_blas_funcs', 'find_best_blas_type']
 import numpy as np
 import functools
 from scipy.__config__ import CONFIG
+from scipy._lib._array_api import enter_numpy_sandwich, xp_capabilities
 
 # If `_fblas` was built, it means the Cython BLAS ABI is LP64, and we're then also
 # keeping `linalg.blas` as LP64.
@@ -290,6 +291,7 @@ _blas_alias = {'cnrm2': 'scnrm2', 'znrm2': 'dznrm2',
                'ddotc': 'ddot', 'ddotu': 'ddot'}
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def find_best_blas_type(arrays=(), dtype=None):
     """Find best-matching BLAS/LAPACK type.
 
@@ -328,6 +330,10 @@ def find_best_blas_type(arrays=(), dtype=None):
     ('d', dtype('float64'), True)
 
     """
+    # BLAS type inference relies on NumPy dtype chars and memory-layout flags,
+    # so validate the array API inputs and convert them to NumPy.
+    (arrays,), _, _ = enter_numpy_sandwich(arrays, sequence_args=(0,))
+
     dtype = np.dtype(dtype)
     max_score = _type_score.get(dtype.char, 5)
     prefer_fortran = False
@@ -408,8 +414,10 @@ def _memoize_get_funcs(func):
     def getter(names, arrays=(), dtype=None, ilp64="preferred"):
         key = (names, dtype, ilp64)
         for array in arrays:
-            # cf. find_blas_funcs
-            key += (array.dtype.char, array.flags.fortran)
+            # cf. find_blas_funcs; array API dtypes have no `.char`, and only
+            # NumPy exposes the memory layout flag.
+            key += (getattr(array.dtype, 'char', array.dtype),
+                    bool(getattr(getattr(array, 'flags', None), 'fortran', False)))
 
         try:
             value = memo.get(key)
@@ -431,6 +439,7 @@ def _memoize_get_funcs(func):
     return getter
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 @_memoize_get_funcs
 def get_blas_funcs(names, arrays=(), dtype=None, ilp64="preferred"):
     """Return available BLAS function objects from names.

@@ -15,7 +15,8 @@ from numpy import (arange, triu, tril, zeros, tril_indices, ones,
 
 import scipy
 from scipy.linalg import get_blas_funcs, toeplitz, solve
-from scipy.linalg.blas import HAS_ILP64
+from scipy.linalg.blas import HAS_ILP64, find_best_blas_type
+from scipy._lib._array_api import make_xp_test_case
 
 FBLAS_ERROR: type[Exception] = ValueError
 
@@ -116,6 +117,37 @@ def test_get_blas_funcs_alias():
     f, g, h = get_blas_funcs(('dot', 'dotc', 'dotu'), dtype=np.float64)
     assert f is g
     assert f is h
+
+
+@make_xp_test_case(get_blas_funcs)
+def test_get_blas_funcs_xp(xp):
+    a = xp.asarray([[1.0, 2.0], [3.0, 4.0]], dtype=xp.float64)
+    f = get_blas_funcs('gemm', (a,))
+    assert f.typecode == 'd'
+    assert f.dtype == np.dtype(np.float64)
+
+    a = xp.asarray([[1.0, 2.0], [3.0, 4.0]], dtype=xp.complex64)
+    f, = get_blas_funcs(('gemm',), (a,))
+    assert f.typecode == 'c'
+    assert f.dtype == np.dtype(np.complex64)
+
+
+@make_xp_test_case(find_best_blas_type)
+def test_find_best_blas_type_xp(xp):
+    cases = [
+        (xp.float32, 's', np.float32),
+        (xp.float64, 'd', np.float64),
+        (xp.complex64, 'c', np.complex64),
+        (xp.complex128, 'z', np.complex128),
+    ]
+    for xp_dtype, prefix, dtype in cases:
+        a = xp.asarray([[1, 2], [3, 4]], dtype=xp_dtype)
+        assert find_best_blas_type((a,)) == (prefix, np.dtype(dtype), False)
+
+    # mixed real/complex inputs select the safe upcast
+    a = xp.asarray([[1.0, 0.0], [0.0, 1.0]], dtype=xp.float64)
+    b = xp.asarray([[1.0j, 0.0], [0.0, 1.0j]], dtype=xp.complex64)
+    assert find_best_blas_type((a, b)) == ('z', np.dtype(np.complex128), False)
 
 
 @pytest.mark.parametrize('module', [
