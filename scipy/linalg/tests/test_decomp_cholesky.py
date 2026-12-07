@@ -22,7 +22,7 @@ class TestCholesky:
         assert_allclose(c.T @ c, a, atol=1e-14)
         c = transpose(c)
         a = c @ c.T
-        assert_allclose(cholesky(a, lower=1), c, atol=1e-14)
+        assert_allclose(cholesky(a, lower=True), c, atol=1e-14)
 
     @pytest.mark.parametrize('lower', [False, True])
     def test_field_view_strides(self, lower):
@@ -46,7 +46,7 @@ class TestCholesky:
         assert_allclose(c.T @ c, a, atol=1e-14)
         c = transpose(c)
         a = c @ c.T
-        assert_allclose(cholesky(a, lower=1, check_finite=False), c, atol=1e-14)
+        assert_allclose(cholesky(a, lower=True, check_finite=False), c, atol=1e-14)
 
     def test_simple_complex(self):
         m = array([[3+1j, 3+4j, 5], [0, 2+2j, 2+7j], [0, 0, 7+4j]])
@@ -56,7 +56,7 @@ class TestCholesky:
         assert_allclose(a, a1)
         c = transpose(c)
         a = c @ np.conj(c.T)
-        assert_allclose(cholesky(a, lower=1), c, atol=1e-14)
+        assert_allclose(cholesky(a, lower=True), c, atol=1e-14)
 
     @pytest.mark.parametrize("n", [5, 10, 20])
     @pytest.mark.parametrize("dtype", [np.float32, np.float64,
@@ -75,13 +75,13 @@ class TestCholesky:
 
             a = np.asarray(np.conj(m.T) @ m, order=order)
 
-            c = cholesky(a, lower=0)
+            c = cholesky(a, lower=False)
             a1 = np.conj(c.T) @ c
             assert_allclose(a, a1, atol=atol)
 
             c = transpose(c)
             a = c @ np.conj(c.T)
-            assert_allclose(cholesky(a, lower=1), c, atol=atol)
+            assert_allclose(cholesky(a, lower=True), c, atol=atol)
 
     @pytest.mark.xslow
     def test_int_overflow(self):
@@ -134,6 +134,21 @@ class TestCholesky:
 
         with pytest.raises(ValueError, match="Expected a square matrix"):
             cholesky(a)
+
+    @pytest.mark.parametrize("lower", [False, True, [False, True], np.array(False)])
+    def test_lower(self, lower):
+        rng = np.random.default_rng(seed=2613072120)
+        a_base = rng.normal(size=(5, 5))
+        a = a_base @ a_base.T
+
+        if not isinstance(lower, bool):
+            with pytest.raises(TypeError):
+                c = cholesky(a, lower=lower)
+        else:
+            c = cholesky(a, lower=lower)
+
+            atol=10*np.finfo(a.dtype).eps
+            xp_assert_close(c @ c.T if lower else c.T @ c, a, atol=atol)
 
     @pytest.mark.parametrize("dtype", [np.float32, np.float64,
                              np.complex64, np.complex128])
@@ -408,13 +423,8 @@ class TestChoFactor:
         c_ref, lower_ref = cho_factor(a_arr, lower=lower)
 
         assert_allclose(c, c_ref)
-        if a_arr.ndim == 2:
-            assert isinstance(lower_out, bool)
-            assert lower_out is lower_ref
-        else:
-            assert isinstance(lower_out, np.ndarray)
-            assert np.array_equal(lower_out, lower_ref)
-            assert lower_out.shape == a_arr.shape[:-2]
+        assert isinstance(lower_out, bool)
+        assert lower_out == lower_ref == lower
 
     @pytest.mark.parametrize("n", [5, 10, 20])
     @pytest.mark.parametrize("dtype", [np.float32, np.float64,
@@ -454,6 +464,24 @@ class TestChoFactor:
 
         with pytest.raises(ValueError, match="Expected a square matrix or batch"):
             cho_factor(a)
+
+    @pytest.mark.parametrize("lower", [True, False, [True, False], np.array(True)])
+    def test_lower(self, lower):
+        rng = np.random.default_rng(seed=2613072120)
+        a_base = rng.normal(size=(5, 5))
+        a = a_base @ a_base.T
+
+        if not isinstance(lower, bool):
+            with pytest.raises(TypeError):
+                c, lower_out = cho_factor(a, lower=lower)
+        else:
+            c, lower_out = cho_factor(a, lower=lower)
+
+            atol=10*np.finfo(a.dtype).eps
+            xp_assert_close(c @ c.T if lower else c.T @ c, a, atol=atol)
+            assert isinstance(lower_out, bool)
+            assert lower_out == lower
+
 
     @pytest.mark.parametrize("dtype", [np.float32, np.float64,
                              np.complex64, np.complex128])
