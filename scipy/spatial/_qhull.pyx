@@ -12,6 +12,8 @@ Wrappers for Qhull triangulation, plus some additional N-D geometry utilities
 # Distributed under the same BSD license as Scipy.
 #
 
+import warnings
+import threading
 
 import numpy as np
 cimport numpy as np
@@ -27,7 +29,8 @@ from libc.math cimport NAN
 from scipy._lib.messagestream cimport MessageStream
 from libc.stdio cimport FILE
 
-from scipy.linalg.cython_lapack cimport dgetrf, dgetrs, dgecon
+from scipy.linalg.cython_lapack cimport blas_int, dgetrf, dgetrs, dgecon
+from scipy._lib._array_api import xp_capabilities
 
 np.import_array()
 
@@ -176,7 +179,6 @@ cdef extern from "<libqhull_r/libqhull_r.h>":
     coordT* qh_sethalfspace_all(qhT *, int dim, int count, coordT* halfspaces, pointT *feasible)
 
 cdef extern from "qhull_misc.h":
-    ctypedef int CBLAS_INT   # actual type defined in the header file
     void qhull_misc_lib_check()
     int qh_new_qhull_scipy(qhT *, int dim, int numpoints, realT *points,
                            boolT ismalloc, char* qhull_cmd, void *outfile,
@@ -431,7 +433,7 @@ cdef class _Qhull:
 
     @cython.final
     def add_points(self, points, interior_point=None):
-        cdef int j
+        cdef int _j
         cdef realT *p
         cdef facetT *facet
         cdef double bestdist
@@ -476,7 +478,7 @@ cdef class _Qhull:
 
                 p = <realT*>arr.data
 
-                for j in range(arr.shape[0]):
+                for _j in range(arr.shape[0]):
                     facet = qh_findbestfacet(self._qh, p, 0, &bestdist, &isoutside)
                     if isoutside:
                         if not qh_addpoint(self._qh, p, facet, 0):
@@ -1134,16 +1136,16 @@ def _get_barycentric_transforms(np.ndarray[np.double_t, ndim=2] points,
     cdef np.ndarray[np.double_t, ndim=3] Tinvs
     cdef int isimplex
     cdef int i, j
-    cdef CBLAS_INT n, nrhs, lda, ldb
-    cdef CBLAS_INT info = 0
-    cdef CBLAS_INT ipiv[NPY_MAXDIMS+1]
+    cdef blas_int n, nrhs, lda, ldb
+    cdef blas_int info = 0
+    cdef blas_int ipiv[NPY_MAXDIMS+1]
     cdef int ndim, nsimplex
     cdef double anorm
     cdef double rcond = 0.0
     cdef double rcond_limit
 
     cdef double work[4*NPY_MAXDIMS]
-    cdef CBLAS_INT iwork[NPY_MAXDIMS]
+    cdef blas_int iwork[NPY_MAXDIMS]
 
     ndim = points.shape[1]
     nsimplex = simplices.shape[0]
@@ -1201,18 +1203,18 @@ def _get_barycentric_transforms(np.ndarray[np.double_t, ndim=2] points,
 cdef double _matrix_norm1(int n, double *a) noexcept nogil:
     """Compute the 1-norm of a square matrix given in in Fortran order"""
     cdef double maxsum = 0, colsum
-    cdef int i, j
+    cdef int _i, _j
 
-    for j in range(n):
+    for _j in range(n):
         colsum = 0
-        for i in range(n):
+        for _i in range(n):
             colsum += fabs(a[0])
             a += 1
         if maxsum < colsum:
             maxsum = colsum
     return maxsum
 
-cdef int _barycentric_inside(int ndim, double *transform,
+cdef int _barycentric_inside(int ndim, const double *transform,
                              const double *x, double *c, double eps) noexcept nogil:
     """
     Check whether point is inside a simplex, using barycentric
@@ -1234,7 +1236,7 @@ cdef int _barycentric_inside(int ndim, double *transform,
         return 0
     return 1
 
-cdef void _barycentric_coordinate_single(int ndim, double *transform,
+cdef void _barycentric_coordinate_single(int ndim, const double *transform,
                                          const double *x, double *c, int i) noexcept nogil:
     """
     Compute a single barycentric coordinate.
@@ -1254,7 +1256,7 @@ cdef void _barycentric_coordinate_single(int ndim, double *transform,
         for j in range(ndim):
             c[i] += transform[ndim*i + j] * (x[j] - transform[ndim*ndim + j])
 
-cdef void _barycentric_coordinates(int ndim, double *transform,
+cdef void _barycentric_coordinates(int ndim, const double *transform,
                                    const double *x, double *c) noexcept nogil:
     """
     Compute barycentric coordinates.
@@ -1273,7 +1275,7 @@ cdef void _barycentric_coordinates(int ndim, double *transform,
 # N-D geometry
 #------------------------------------------------------------------------------
 
-cdef void _lift_point(DelaunayInfo_t *d, const double *x, double *z) noexcept nogil:
+cdef void _lift_point(DelaunayInfo d, const double *x, double *z) noexcept nogil:
     cdef int i
     z[d.ndim] = 0
     for i in range(d.ndim):
@@ -1282,7 +1284,7 @@ cdef void _lift_point(DelaunayInfo_t *d, const double *x, double *z) noexcept no
     z[d.ndim] *= d.paraboloid_scale
     z[d.ndim] += d.paraboloid_shift
 
-cdef double _distplane(DelaunayInfo_t *d, int isimplex, double *point) noexcept nogil:
+cdef double _distplane(DelaunayInfo d, int isimplex, double *point) noexcept nogil:
     """
     qh_distplane
     """
@@ -1298,7 +1300,7 @@ cdef double _distplane(DelaunayInfo_t *d, int isimplex, double *point) noexcept 
 # Finding simplices
 #------------------------------------------------------------------------------
 
-cdef int _is_point_fully_outside(DelaunayInfo_t *d, const double *x,
+cdef int _is_point_fully_outside(DelaunayInfo d, const double *x,
                                  double eps) noexcept nogil:
     """
     Is the point outside the bounding box of the triangulation?
@@ -1311,7 +1313,7 @@ cdef int _is_point_fully_outside(DelaunayInfo_t *d, const double *x,
             return 1
     return 0
 
-cdef int _find_simplex_bruteforce(DelaunayInfo_t *d, double *c,
+cdef int _find_simplex_bruteforce(DelaunayInfo d, double *c,
                                   const double *x, double eps,
                                   double eps_broad) noexcept nogil:
     """
@@ -1320,7 +1322,7 @@ cdef int _find_simplex_bruteforce(DelaunayInfo_t *d, double *c,
     """
     cdef int inside, isimplex
     cdef int k, m, ineighbor
-    cdef double *transform
+    cdef const double *transform
 
     if _is_point_fully_outside(d, x, eps):
         return -1
@@ -1369,7 +1371,7 @@ cdef int _find_simplex_bruteforce(DelaunayInfo_t *d, double *c,
                     return ineighbor
     return -1
 
-cdef int _find_simplex_directed(DelaunayInfo_t *d, double *c,
+cdef int _find_simplex_directed(DelaunayInfo d, double *c,
                                 const double *x, int *start, double eps,
                                 double eps_broad) noexcept nogil:
     """
@@ -1410,8 +1412,8 @@ cdef int _find_simplex_directed(DelaunayInfo_t *d, double *c,
     count needs to be limited, and a fallback to brute force provided.
 
     """
-    cdef int k, m, ndim, inside, isimplex, cycle_k
-    cdef double *transform
+    cdef int k, m, ndim, inside, isimplex, _cycle_k
+    cdef const double *transform
 
     ndim = d.ndim
     isimplex = start[0]
@@ -1424,7 +1426,7 @@ cdef int _find_simplex_directed(DelaunayInfo_t *d, double *c,
     # that for the cases where the algorithm fails, the main cost
     # still comes from the brute force search.
 
-    for cycle_k in range(1 + d.nsimplex//4):
+    for _cycle_k in range(1 + d.nsimplex//4):
         if isimplex == -1:
             break
 
@@ -1470,7 +1472,7 @@ cdef int _find_simplex_directed(DelaunayInfo_t *d, double *c,
     start[0] = isimplex
     return isimplex
 
-cdef int _find_simplex(DelaunayInfo_t *d, double *c,
+cdef int _find_simplex(DelaunayInfo d, double *c,
                        const double *x, int *start, double eps,
                        double eps_broad) noexcept nogil:
     """
@@ -1680,6 +1682,8 @@ class _QhullUser:
         self._qhull.add_points(points, interior_point)
         self._update(self._qhull)
 
+
+@xp_capabilities(np_only=True)
 class Delaunay(_QhullUser):
     """
     Delaunay(points, furthest_site=False, incremental=False, qhull_options=None)
@@ -1884,12 +1888,23 @@ class Delaunay(_QhullUser):
         else:
             qhull_options = qhull_options.encode('latin1')
 
+        self._lazy_lock = threading.Lock()
+
         # Run qhull
         qhull = _Qhull(b"d", points, qhull_options, required_options=b"Qt",
                        furthest_site=furthest_site, incremental=incremental)
         _QhullUser.__init__(self, qhull, incremental=incremental)
 
         self.furthest_site = furthest_site
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state['_lazy_lock']
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._lazy_lock = threading.Lock()
 
     def _update(self, qhull):
         qhull.triangulate()
@@ -1933,9 +1948,11 @@ class Delaunay(_QhullUser):
 
         """
         if self._transform is None:
-            self._transform = _get_barycentric_transforms(self.points,
-                                                          self.simplices,
-                                                          np.finfo(float).eps)
+            with self._lazy_lock:
+                if self._transform is None:
+                    self._transform = _get_barycentric_transforms(
+                        self.points, self.simplices, np.finfo(float).eps
+                    )
         return self._transform
 
     @property
@@ -2102,7 +2119,7 @@ class Delaunay(_QhullUser):
         directed search in N dimensions.
 
         """
-        cdef DelaunayInfo_t info
+        cdef DelaunayInfo info
         cdef int isimplex
         cdef double c[NPY_MAXDIMS]
         cdef double eps, eps_broad
@@ -2131,20 +2148,20 @@ class Delaunay(_QhullUser):
         eps_broad = sqrt(eps)
         out = np.zeros((xi.shape[0],), dtype=np.intc)
         out_ = out
-        _get_delaunay_info(&info, self, 1, 0, 0)
+        info = _get_delaunay_info(self, 1, 0, 0)
 
         if bruteforce:
             with nogil:
                 for k in range(x_shape[0]):
                     isimplex = _find_simplex_bruteforce(
-                        &info, c,
+                        info, c,
                         <double*>x.data + info.ndim*k,
                         eps, eps_broad)
                     out_[k] = isimplex
         else:
             with nogil:
                 for k in range(x_shape[0]):
-                    isimplex = _find_simplex(&info, c,
+                    isimplex = _find_simplex(info, c,
                                              <double*>x.data + info.ndim*k,
                                              &start, eps, eps_broad)
                     out_[k] = isimplex
@@ -2159,9 +2176,9 @@ class Delaunay(_QhullUser):
         Compute hyperplane distances to the point `xi` from all simplices.
 
         """
+        cdef DelaunayInfo info
         cdef np.ndarray[np.double_t, ndim=2] x
         cdef np.ndarray[np.double_t, ndim=2] out_
-        cdef DelaunayInfo_t info
         cdef double z[NPY_MAXDIMS+1]
         cdef int i, j
 
@@ -2174,7 +2191,7 @@ class Delaunay(_QhullUser):
         x = np.ascontiguousarray(xi.astype(np.double))
         x_shape = x.shape
 
-        _get_delaunay_info(&info, self, 0, 0, 0)
+        info = _get_delaunay_info(self, 0, 0, 0)
 
         out = np.zeros((x.shape[0], info.nsimplex), dtype=np.double)
         out_ = out
@@ -2182,8 +2199,8 @@ class Delaunay(_QhullUser):
         with nogil:
             for i in range(x_shape[0]):
                 for j in range(info.nsimplex):
-                    _lift_point(&info, (<double*>x.data) + info.ndim*i, z)
-                    out_[i,j] = _distplane(&info, j, z)
+                    _lift_point(info, (<double*>x.data) + info.ndim*i, z)
+                    out_[i,j] = _distplane(info, j, z)
 
         return out.reshape(xi_shape[:-1] + (self.nsimplex,))
 
@@ -2202,12 +2219,17 @@ class Delaunay(_QhullUser):
         return z
 
 
+@xp_capabilities(out_of_scope=True)
 def tsearch(tri, xi):
     """
     tsearch(tri, xi)
 
     Find simplices containing the given points. This function does the
     same thing as `Delaunay.find_simplex`.
+
+    .. deprecated:: 1.18.0
+        `tsearch` is deprecated in favor of `Delaunay.find_simplex` and will be removed
+        in SciPy 2.2.0.
 
     Parameters
     ----------
@@ -2252,6 +2274,9 @@ def tsearch(tri, xi):
     >>> plt.show()
 
     """
+    msg = ("`tsearch` is deprecated in favor of `Delaunay.find_simplex` and will be "
+           "removed in SciPy 2.2.0.")
+    warnings.warn(msg, DeprecationWarning, stacklevel=2)
     return tri.find_simplex(xi)
 
 # Set docstring for foo to docstring of bar, working around change in Cython 0.28
@@ -2269,11 +2294,11 @@ _copy_docstr(Delaunay.add_points, _QhullUser._add_points)
 # Delaunay triangulation interface, for low-level C
 #------------------------------------------------------------------------------
 
-cdef int _get_delaunay_info(DelaunayInfo_t *info,
-                            obj,
+cdef DelaunayInfo _get_delaunay_info(obj,
                             int compute_transform,
                             int compute_vertex_to_simplex,
-                            int compute_vertex_neighbor_vertices) except -1:
+                            int compute_vertex_neighbor_vertices):
+    cdef DelaunayInfo info = DelaunayInfo()
     cdef np.ndarray[np.double_t, ndim=3] transform
     cdef np.ndarray[np.npy_int, ndim=1] vertex_to_simplex
     cdef np.ndarray[np.npy_int, ndim=1] vn_indices, vn_indptr
@@ -2295,7 +2320,8 @@ cdef int _get_delaunay_info(DelaunayInfo_t *info,
     info.paraboloid_shift = obj.paraboloid_shift
     if compute_transform:
         transform = obj.transform
-        info.transform = <double*>transform.data
+        info.transform_array = transform
+        info.transform = <const double*>transform.data
     else:
         info.transform = NULL
     if compute_vertex_to_simplex:
@@ -2313,13 +2339,14 @@ cdef int _get_delaunay_info(DelaunayInfo_t *info,
     info.min_bound = <double*>min_bound.data
     info.max_bound = <double*>max_bound.data
 
-    return 0
+    return info
 
 
 #------------------------------------------------------------------------------
 # Convex hulls
 #------------------------------------------------------------------------------
 
+@xp_capabilities(np_only=True)
 class ConvexHull(_QhullUser):
     """
     ConvexHull(points, incremental=False, qhull_options=None)
@@ -2479,6 +2506,9 @@ class ConvexHull(_QhullUser):
             raise ValueError('Input points cannot be a masked array')
         points = np.ascontiguousarray(points, dtype=np.double)
 
+        if points.ndim != 2:
+            raise ValueError("Input `points` array must be of shape (npoints, ndim).")
+
         if qhull_options is None:
             qhull_options = b""
             if points.shape[1] >= 5:
@@ -2543,6 +2573,7 @@ _copy_docstr(ConvexHull.add_points, _QhullUser._add_points)
 # Voronoi diagrams
 #------------------------------------------------------------------------------
 
+@xp_capabilities(np_only=True)
 class Voronoi(_QhullUser):
     """
     Voronoi(points, furthest_site=False, incremental=False, qhull_options=None)
@@ -2711,6 +2742,7 @@ _copy_docstr(Voronoi.add_points, _QhullUser._add_points)
 # Halfspace Intersection
 #------------------------------------------------------------------------------
 
+@xp_capabilities(np_only=True)
 class HalfspaceIntersection(_QhullUser):
     """
     HalfspaceIntersection(halfspaces, interior_point, incremental=False, qhull_options=None)

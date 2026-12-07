@@ -13,6 +13,10 @@ from numpy import array, identity, sqrt
 from numpy.testing import (assert_array_almost_equal, assert_allclose, assert_,
                            assert_array_less, assert_array_equal)
 
+from scipy._lib._array_api import (make_xp_test_case, xp_assert_close, xp_assert_equal,
+                                   make_xp_pytest_param, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close, xp_device)
+import scipy._external.array_api_extra as xpx
 import scipy.linalg
 from scipy.linalg import (funm, signm, logm, sqrtm, fractional_matrix_power,
                           expm, expm_frechet, expm_cond, norm, khatri_rao,
@@ -22,6 +26,8 @@ from scipy.linalg import _matfuncs_inv_ssq
 from scipy.linalg._matfuncs_inv_ssq import LogmExactlySingularWarning
 import scipy.linalg._expm_frechet
 from scipy.linalg import LinAlgWarning
+from scipy.linalg.blas import HAS_ILP64
+from scipy._lib._testutils import IS_WASM, check_free_memory
 from scipy.optimize import minimize
 
 
@@ -87,6 +93,17 @@ class TestSignM:
                    [0., 0., 0., 0., 0., 0., -3.]])
         signm(a)
         #XXX: what would be the correct result?
+
+    @pytest.mark.parametrize('dtype', [np.float32, np.float64,
+                                       np.complex64, np.complex128])
+    def test_signm_dtype_preservation(self, dtype):
+        # gh-25657: signm upcast float32/complex64 for defective matrices
+        # (the iterative fall-through branch) while the non-defective branch
+        # preserved dtype. Output dtype must depend on input dtype, not values.
+        non_defective = np.array([[2, 1], [0, 3]], dtype=dtype)  # distinct eigs
+        defective = np.array([[2, 1], [0, 2]], dtype=dtype)      # repeated eig
+        assert signm(non_defective).dtype == dtype
+        assert signm(defective).dtype == dtype
 
 
 class TestLogM:
@@ -491,6 +508,7 @@ class TestSqrtM:
         M = np.array([[2, 4], [0, -2]], dtype=np.int64)
         assert sqrtm(M).dtype == np.complex128
 
+    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_data_size_preservation_float_in_float_out(self):
         M = np.eye(10, dtype=np.float16)
         assert sqrtm(M).dtype == np.float32
@@ -502,6 +520,7 @@ class TestSqrtM:
             M = np.eye(10, dtype=np.float128)
             assert sqrtm(M).dtype == np.float64
 
+    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_data_size_preservation_float_in_comp_out(self):
         M = np.array([[2, 4], [0, -2]], dtype=np.float16)
         assert sqrtm(M).dtype == np.complex64
@@ -513,6 +532,7 @@ class TestSqrtM:
             M = np.array([[2, 4], [0, -2]], dtype=np.float128)
             assert sqrtm(M).dtype == np.complex128
 
+    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_data_size_preservation_comp_in_comp_out(self):
         M = np.array([[2j, 4], [0, -2j]], dtype=np.complex64)
         assert sqrtm(M).dtype == np.complex64
@@ -574,6 +594,52 @@ class TestSqrtM:
         with pytest.warns(LinAlgWarning, match="Matrix is singular."):
             res = sqrtm(a)
             assert np.isinf(res[0, 1:]).all()
+
+    def test_scalar_input(self):
+        assert_allclose(sqrtm(4), [[2.0]])
+
+    def test_1d_single_element_input(self):
+        assert_allclose(sqrtm([4]), [[2.0]])
+
+    @pytest.mark.parametrize('dt', [np.float32, np.float64])
+    def test_real_schur_input(self, dt):
+        # Input already in real Schur form skips ?gees; with a 2x2 block and a
+        # negative eigenvalue, the block rotations were never undone.
+        T = np.array([[2., 3, 1, 0], [-3, 2, 0, 1], [0, 0, -4, 1], [0, 0, 0, 5]],
+                     dtype=dt)
+        R = sqrtm(T)
+        assert_allclose(R @ R, T, atol=100*np.finfo(dt).eps*np.abs(T).max())
+
+    def test_real_schur_of_random(self):
+        # a complex pair (a 2x2 block) and a negative real eigenvalue
+        rng = np.random.default_rng(5)
+        while True:
+            A = rng.standard_normal((6, 6))
+            ev = np.linalg.eigvals(A)
+            real_ev = ev[np.abs(ev.imag) < 1e-12].real
+            if np.any(np.abs(ev.imag) > 1e-8) and np.any(real_ev < 0):
+                break
+        T = scipy.linalg.schur(A)[0]
+        R = sqrtm(T)
+        assert_allclose(R @ R, T, atol=1e-12)
+
+    @pytest.mark.parametrize('dt, t, c', [(np.float64, 1e-200, 1e200),
+                                          (np.complex128, 1e-200, 1e200),
+                                          (np.float32, 1e-12, 1e25),
+                                          (np.complex64, 1e-12, 1e25)])
+    def test_sylvester_scale(self, dt, t, c):
+        # ?trsyl returns X with A X + X B = scale*C; X was multiplied by scale
+        # instead of divided.
+        T = np.diag(np.full(4, t)).astype(dt)
+        T[0, 2] = c
+        R = sqrtm(T)
+        assert_allclose(R[0, 2], c / (2*np.sqrt(t)), rtol=1e-4)
+
+    @pytest.mark.parametrize('a', [np.array(1.0), np.ones(33)])
+    def test_compiled_entry_ndim(self, a):
+        from scipy.linalg import _internal_matfuncs
+        with pytest.raises(_internal_matfuncs.error, match="2D-array"):
+            _internal_matfuncs.recursive_schur_sqrtm(a)
 
 
 class TestFractionalMatrixPower:
@@ -763,6 +829,19 @@ class TestFractionalMatrixPower:
 
 
 class TestExpM:
+    @pytest.mark.skipif(IS_WASM, reason="out of memory in WASM")
+    @pytest.mark.xfail_on_32bit("out of memory in 32-bit CI workflow")
+    @pytest.mark.skipif(HAS_ILP64, reason="the limit is that of 32-bit LAPACK integers")
+    @pytest.mark.slow
+    def test_lp64_size_limit(self):
+        # n*n is passed to BLAS as an element count, so with 32-bit LAPACK integers expm
+        # must refuse n = 46341 rather than overflow. The input has zero strides and
+        # nothing is computed.
+        check_free_memory(free_mb=10000)
+        a = np.broadcast_to(np.float32(1), (46341, 46341))
+        with pytest.raises(ValueError, match="ILP64"):
+            expm(a)
+
     def test_zero(self):
         a = array([[0.,0],[0,0]])
         assert_array_almost_equal(expm(a),[[1,0],[0,1]])
@@ -836,6 +915,66 @@ class TestExpM:
         for i in range(5):
             next_res = expm(A)
             np.testing.assert_array_almost_equal(first_res, next_res)
+
+    @pytest.mark.parametrize('dt', [np.float32, np.float64,
+                                    np.complex64, np.complex128])
+    def test_gh25924(self, dt):
+        # The scaling exponent of a slice that needed scaling and squaring
+        # leaked into the following slices that did not, squaring their
+        # unscaled results and returning expm(2**s * A) instead of expm(A).
+        rng = np.random.default_rng(1234)
+        n, batch = 6, 4
+        A = rng.standard_normal((batch, n, n))
+        if np.issubdtype(dt, np.complexfloating):
+            A = A + 1j*rng.standard_normal((batch, n, n))
+        A = A.astype(dt)
+        # First slice needs scaling and squaring, the remaining ones do not.
+        A[0] *= 8
+        A[1:] /= np.abs(A[1:]).sum(axis=1).max(axis=-1)[:, None, None]
+
+        one_at_a_time = np.stack([expm(x) for x in A])
+        assert_allclose(expm(A), one_at_a_time,
+                        rtol=10*np.finfo(dt).eps, atol=0)
+
+    def test_real_pade13_accuracy(self):
+        # The real flavors added the old A**6 into U for the order-13 Pade
+        # approximant, a 2.5e-11 relative error here against 1.2e-13 for the
+        # complex path.
+        S = np.random.default_rng(0).standard_normal((4, 4))
+        A = (S - S.T) * 1e3     # expm(A) is orthogonal
+        E = expm(A)
+        Ec = expm(A.astype(np.complex128)).real
+        assert np.linalg.norm(E - Ec) / np.linalg.norm(Ec) < 1e-12
+        assert np.abs(E.T @ E - np.eye(4)).max() < 1e-12
+
+    @pytest.mark.parametrize('dt', [np.float32, np.complex64])
+    @pytest.mark.parametrize('A', [[[0, 1e5], [-1e5, 0]],
+                                   [[-1e5, 1e4], [-1e4, -1e5]]])
+    def test_overflowing_powers(self, dt, A):
+        # A**8 overflows in single precision; the scaling exponent was cast
+        # from inf and the result was all NaN.
+        A = np.array(A, dtype=dt)
+        E = expm(A)
+        assert np.isfinite(E).all()
+        assert_allclose(E, expm(A.astype(np.promote_types(dt, np.float64))), atol=1e-2)
+
+    @pytest.mark.parametrize('dt', [np.float32, np.float64,
+                                    np.complex64, np.complex128])
+    def test_triangular_close_diagonal(self, dt):
+        # The triangular squaring recomputed the off-diagonal entry as
+        # (exp(b) - exp(a)) / (b - a), which cancels for close a and b.
+        cplx = np.issubdtype(dt, np.complexfloating)
+        single = np.finfo(dt).bits == 32
+        a0 = 20.0 + 1.0j if cplx else 20.0
+        rtol = 1e-6 if single else 1e-13
+        directions = (1.0, -1.0, 0.6 + 0.8j, -0.6 + 0.8j) if cplx else (1.0, -1.0)
+        for direction in directions:
+            for delta in ((1e-4, 1e-5) if single else (1e-10, 1e-13, 1e-15)):
+                A = np.array([[a0, 1e3], [0.0, a0 + 20*delta*direction]], dtype=dt)
+                a, b = A.diagonal().astype(np.promote_types(dt, np.float64))
+                expected = 1e3 * np.exp(a) * np.expm1(b - a) / (b - a)
+                assert_allclose(expm(A)[0, 1], expected, rtol=rtol)
+                assert_allclose(expm(A.T)[1, 0], expected, rtol=rtol)
 
 
 class TestExpmFrechet:
@@ -1046,39 +1185,41 @@ class TestExpmConditionNumber:
             assert_array_less(p_best_relerr, (1 + 2*eps) * eps * kappa)
 
 
+@make_xp_test_case(khatri_rao)
 class TestKhatriRao:
+    @pytest.mark.parametrize('dtype', ["float32", "float64", "complex64", "complex128"])
+    def test_basic(self, xp, dtype):
+        dtype = getattr(xp, dtype)
+        a = khatri_rao(xp.asarray([[1, 2], [3, 4]], dtype=dtype),
+                       xp.asarray([[5, 6], [7, 8]], dtype=dtype))
 
-    def test_basic(self):
-        a = khatri_rao(array([[1, 2], [3, 4]]),
-                       array([[5, 6], [7, 8]]))
+        xp_assert_equal(a, xp.asarray([[5, 12],
+                                      [7, 16],
+                                      [15, 24],
+                                      [21, 32]], dtype=dtype))
 
-        assert_array_equal(a, array([[5, 12],
-                                     [7, 16],
-                                     [15, 24],
-                                     [21, 32]]))
+        b = khatri_rao(xp.empty([2, 2]), xp.empty([2, 2]))
+        assert b.shape == (4, 2)
 
-        b = khatri_rao(np.empty([2, 2]), np.empty([2, 2]))
-        assert_array_equal(b.shape, (4, 2))
-
-    def test_number_of_columns_equality(self):
+    def test_number_of_columns_equality(self, xp):
         with pytest.raises(ValueError):
-            a = array([[1, 2, 3],
-                       [4, 5, 6]])
-            b = array([[1, 2],
-                       [3, 4]])
+            a = xp.asarray([[1, 2, 3],
+                            [4, 5, 6]])
+            b = xp.asarray([[1, 2],
+                            [3, 4]])
             khatri_rao(a, b)
 
-    def test_to_assure_2d_array(self):
+    def test_to_assure_2d_array(self, xp):
         with pytest.raises(ValueError):
             # both arrays are 1-D
-            a = array([1, 2, 3])
-            b = array([4, 5, 6])
+            a = xp.asarray([1, 2, 3])
+            b = xp.asarray([4, 5, 6])
             khatri_rao(a, b)
 
         with pytest.raises(ValueError):
             # first array is 1-D
-            a = array([1, 2, 3])
-            b = array([
+            a = xp.asarray([1, 2, 3])
+            b = xp.asarray([
                 [1, 2, 3],
                 [4, 5, 6]
             ])
@@ -1086,30 +1227,86 @@ class TestKhatriRao:
 
         with pytest.raises(ValueError):
             # second array is 1-D
-            a = array([
+            a = xp.asarray([
                 [1, 2, 3],
                 [7, 8, 9]
             ])
-            b = array([4, 5, 6])
+            b = xp.asarray([4, 5, 6])
             khatri_rao(a, b)
 
-    def test_equality_of_two_equations(self):
-        a = array([[1, 2], [3, 4]])
-        b = array([[5, 6], [7, 8]])
+    def test_equality_of_two_equations(self, xp):
+        a = xp.asarray([[1, 2], [3, 4]])
+        b = xp.asarray([[5, 6], [7, 8]])
 
         res1 = khatri_rao(a, b)
-        res2 = np.vstack([np.kron(a[:, k], b[:, k])
+        res2 = xp.stack([xpx.kron(a[:, k], b[:, k])
                           for k in range(b.shape[1])]).T
 
-        assert_array_equal(res1, res2)
+        xp_assert_equal(res1, res2)
 
-    def test_empty(self):
-        a = np.empty((0, 2))
-        b = np.empty((3, 2))
+    def test_empty(self, xp):
+        a = xp.empty((0, 2))
+        b = xp.empty((3, 2))
         res = khatri_rao(a, b)
-        assert_allclose(res, np.empty((0, 2)))
+        xp_assert_close(res, xp.empty((0, 2)))
 
-        a = np.empty((3, 0))
-        b = np.empty((5, 0))
+        a = xp.empty((3, 0))
+        b = xp.empty((5, 0))
         res = khatri_rao(a, b)
-        assert_allclose(res, np.empty((15, 0)))
+        xp_assert_close(res, xp.empty((15, 0)))
+
+
+@pytest.mark.parametrize("func", [expm, sqrtm])
+@pytest.mark.parametrize("dtype, pad", [(np.complex128, np.float64),
+                                        (np.complex64, np.float32)])
+@pytest.mark.parametrize("shape", [(4, 4), (2, 4, 4)])
+def test_field_view_strides(func, dtype, pad, shape):
+    # A complex field of an aligned structured array has an element stride that is not a
+    # multiple of the itemsize (24 and 12 bytes); it must give the result of a copy.
+    rng = np.random.default_rng(1234)
+    a = ((rng.standard_normal(shape) + 1j*rng.standard_normal(shape)) / 4).astype(dtype)
+    rec = np.zeros(shape, dtype=np.dtype([("z", dtype), ("pad", pad)], align=True))
+    rec["z"] = a
+    view = rec["z"]
+    assert view.strides[-1] % view.itemsize != 0
+    xp_assert_equal(func(view), func(a))
+
+
+_A = [[2., 0.2], [0.1, 3.]]
+_B = [[1., 2.], [3., 4.]]
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    fractional_matrix_power: ((_A,), dict(t=0.5)),
+    logm: ((_A,), {}),
+    cosm: ((_A,), {}),
+    sinm: ((_A,), {}),
+    tanm: ((_A,), {}),
+    coshm: ((_A,), {}),
+    sinhm: ((_A,), {}),
+    tanhm: ((_A,), {}),
+    signm: (([[2., 0.2], [0.1, -3.]],), {}),
+    khatri_rao: ((_A, _B), {}),
+    expm_frechet: ((_A, _B), {}),
+    expm_cond: ((_A,), {}),
+}
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, batch_shape, xp):
+    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+    args_np = tuple(np.asarray(arg) for arg in args)
+    args_np = (
+        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
+        *args_np[1:],
+    )
+
+    ref = func(*args_np, **kwargs)
+    args_xp = tuple_aware_to_xp(args_np, xp)
+    res = func(*args_xp, **kwargs)
+    ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
+
+    tuple_aware_xp_assert_close(res, ref, check_0d=func is not expm_cond)

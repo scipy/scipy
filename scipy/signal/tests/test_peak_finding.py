@@ -2,18 +2,26 @@ import copy
 
 import numpy as np
 import pytest
-from pytest import raises, warns
-from scipy._lib._array_api import xp_assert_close, xp_assert_equal
 
-from scipy.signal._peak_finding import (
+from pytest import raises, warns
+from scipy._lib._array_api import (
+    array_namespace, make_xp_test_case, xp_assert_close, xp_assert_equal, is_numpy
+)
+
+from scipy.signal import (
     argrelmax,
     argrelmin,
+    argrelextrema,
     peak_prominences,
     peak_widths,
-    _unpack_condition_args,
     find_peaks,
     find_peaks_cwt,
-    _identify_ridge_lines
+)
+
+from scipy.signal._peak_finding import (
+    _unpack_condition_args,
+    _reduce_condition_args,
+    _identify_ridge_lines,
 )
 from scipy.signal.windows import gaussian
 from scipy.signal._peak_finding_utils import _local_maxima_1d, PeakPropertyWarning
@@ -281,23 +289,25 @@ class TestRidgeLines:
             xp_assert_equal(line[0], np.sort(line[0]))
 
 
+
 class TestArgrel:
 
-    def test_empty(self):
+    @make_xp_test_case(argrelmin)
+    def test_empty(self, xp):
         # Regression test for gh-2832.
         # When there are no relative extrema, make sure that
         # the number of empty arrays returned matches the
         # dimension of the input.
 
-        empty_array = np.array([], dtype=int)
+        empty_array = xp.asarray([], dtype=xp.int64)
 
-        z1 = np.zeros(5)
+        z1 = xp.zeros(5, dtype=xp.float64)
 
         i = argrelmin(z1)
-        xp_assert_equal(len(i), 1)
+        assert len(i) == 1
         xp_assert_equal(i[0], empty_array, check_dtype=False)
 
-        z2 = np.zeros((3, 5))
+        z2 = xp.zeros((3, 5), dtype=xp.float64)
 
         row, col = argrelmin(z2, axis=0)
         xp_assert_equal(row, empty_array, check_dtype=False)
@@ -307,80 +317,100 @@ class TestArgrel:
         xp_assert_equal(row, empty_array, check_dtype=False)
         xp_assert_equal(col, empty_array, check_dtype=False)
 
-    def test_basic(self):
+    @make_xp_test_case(argrelmax, argrelmin)
+    @pytest.mark.skip_xp_backends(
+        "dask.array", reason="Integer indexing of arrays with unknown chunks"
+    )
+    def test_basic(self, xp):
         # Note: the docstrings for the argrel{min,max,extrema} functions
         # do not give a guarantee of the order of the indices, so we'll
         # sort them before testing.
 
-        x = np.array([[1, 2, 2, 3, 2],
-                      [2, 1, 2, 2, 3],
-                      [3, 2, 1, 2, 2],
-                      [2, 3, 2, 1, 2],
-                      [1, 2, 3, 2, 1]])
+        x = xp.asarray([[1, 2, 2, 3, 2],
+                        [2, 1, 2, 2, 3],
+                        [3, 2, 1, 2, 2],
+                        [2, 3, 2, 1, 2],
+                        [1, 2, 3, 2, 1]])
 
         row, col = argrelmax(x, axis=0)
-        order = np.argsort(row)
-        xp_assert_equal(row[order], [1, 2, 3], check_dtype=False)
-        xp_assert_equal(col[order], [4, 0, 1], check_dtype=False)
+        order = xp.argsort(row)
+        xp_assert_equal(row[order], xp.asarray([1, 2, 3]),
+                        check_dtype=False)
+        xp_assert_equal(col[order], xp.asarray([4, 0, 1]),
+                        check_dtype=False)
 
         row, col = argrelmax(x, axis=1)
-        order = np.argsort(row)
-        xp_assert_equal(row[order], [0, 3, 4], check_dtype=False)
-        xp_assert_equal(col[order], [3, 1, 2], check_dtype=False)
+        order = xp.argsort(row)
+        xp_assert_equal(row[order], xp.asarray([0, 3, 4]),
+                        check_dtype=False)
+        xp_assert_equal(col[order], xp.asarray([3, 1, 2]),
+                        check_dtype=False)
 
         row, col = argrelmin(x, axis=0)
-        order = np.argsort(row)
-        xp_assert_equal(row[order], [1, 2, 3], check_dtype=False)
-        xp_assert_equal(col[order], [1, 2, 3], check_dtype=False)
+        order = xp.argsort(row)
+        xp_assert_equal(row[order], xp.asarray([1, 2, 3]),
+                        check_dtype=False)
+        xp_assert_equal(col[order], xp.asarray([1, 2, 3]),
+                        check_dtype=False)
 
         row, col = argrelmin(x, axis=1)
-        order = np.argsort(row)
-        xp_assert_equal(row[order], [1, 2, 3], check_dtype=False)
-        xp_assert_equal(col[order], [1, 2, 3], check_dtype=False)
+        order = xp.argsort(row)
+        xp_assert_equal(row[order], xp.asarray([1, 2, 3]),
+                        check_dtype=False)
+        xp_assert_equal(col[order], xp.asarray([1, 2, 3]),
+                        check_dtype=False)
 
-    def test_highorder(self):
+    @make_xp_test_case(argrelmax)
+    def test_highorder(self, xp):
         order = 2
         sigmas = [1.0, 2.0, 10.0, 5.0, 15.0]
         test_data, act_locs = _gen_gaussians_even(sigmas, 500)
         test_data[act_locs + order] = test_data[act_locs]*0.99999
         test_data[act_locs - order] = test_data[act_locs]*0.99999
-        rel_max_locs = argrelmax(test_data, order=order, mode='clip')[0]
+        rel_max_locs = argrelmax(xp.asarray(test_data), order=order, mode='clip')[0]
 
-        assert len(rel_max_locs) == len(act_locs)
-        assert (rel_max_locs == act_locs).all()
+        xp_assert_equal(rel_max_locs, xp.asarray(act_locs), check_dtype=False)
 
-    def test_2d_gaussians(self):
+    @make_xp_test_case(argrelmax)
+    @pytest.mark.skip_xp_backends(
+        "dask.array", reason="unknown chunk sizes in test."
+    )
+    def test_2d_gaussians(self, xp):
         sigmas = [1.0, 2.0, 10.0]
         test_data, act_locs = _gen_gaussians_even(sigmas, 100)
         rot_factor = 20
         rot_range = np.arange(0, len(test_data)) - rot_factor
         test_data_2 = np.vstack([test_data, test_data[rot_range]])
-        rel_max_rows, rel_max_cols = argrelmax(test_data_2, axis=1, order=1)
+        rel_max_rows, rel_max_cols = argrelmax(xp.asarray(test_data_2), axis=1, order=1)
 
         for rw in range(0, test_data_2.shape[0]):
             inds = (rel_max_rows == rw)
+            xp_assert_equal(rel_max_cols[inds] - rot_factor*rw, xp.asarray(act_locs),
+                            check_dtype=False)
 
-            assert len(rel_max_cols[inds]) == len(act_locs)
-            assert (act_locs == (rel_max_cols[inds] - rot_factor*rw)).all()
+
+@make_xp_test_case(argrelextrema)
+def test_argrelextrema(xp):
+    x = xp.asarray([0, 2, 0, 1, 0])
+    (indices,) = argrelextrema(x, xp.greater)
+    xp_assert_equal(indices, xp.asarray([1, 3]), check_dtype=False)
 
 
+@make_xp_test_case(peak_prominences)
 class TestPeakProminences:
 
-    def test_empty(self):
+    def test_empty(self, xp):
         """
         Test if an empty array is returned if no peaks are provided.
         """
-        out = peak_prominences([1, 2, 3], [])
-        for arr, dtype in zip(out, [np.float64, np.intp, np.intp]):
-            assert arr.size == 0
-            assert arr.dtype == dtype
+        empty = xp.asarray([], dtype=xp.float64)
+        empty_idx = xp.asarray(np.empty(0, dtype=np.intp))
+        for x in (xp.asarray([1, 2, 3], dtype=xp.float64), empty):
+            out = peak_prominences(x, empty)
+            for arr, expected in zip(out, (empty, empty_idx, empty_idx), strict=True):
+                xp_assert_equal(arr, expected)
 
-        out = peak_prominences([], [])
-        for arr, dtype in zip(out, [np.float64, np.intp, np.intp]):
-            assert arr.size == 0
-            assert arr.dtype == dtype
-
-    def test_basic(self):
+    def test_basic(self, xp):
         """
         Test if height of prominences is correctly calculated in signal with
         rising baseline (peak widths are 1 sample).
@@ -390,126 +420,130 @@ class TestPeakProminences:
         peaks = np.array([1, 2, 4, 6])
         lbases = np.array([0, 0, 0, 5])
         rbases = np.array([3, 3, 5, 7])
-        proms = x[peaks] - np.max([x[lbases], x[rbases]], axis=0)
+        proms = x[peaks] - np.maximum(x[lbases], x[rbases])
         # Test if calculation matches handcrafted result
-        out = peak_prominences(x, peaks)
-        xp_assert_equal(out[0], proms, check_dtype=False)
-        xp_assert_equal(out[1], lbases, check_dtype=False)
-        xp_assert_equal(out[2], rbases, check_dtype=False)
+        out = peak_prominences(xp.asarray(x), xp.asarray(peaks))
+        xp_assert_equal(out[0], xp.asarray(proms), check_dtype=False)
+        xp_assert_equal(out[1], xp.asarray(lbases), check_dtype=False)
+        xp_assert_equal(out[2], xp.asarray(rbases), check_dtype=False)
 
-    def test_edge_cases(self):
+    def test_edge_cases(self, xp):
         """
         Test edge cases.
         """
         # Peaks have same height, prominence and bases
-        x = [0, 2, 1, 2, 1, 2, 0]
-        peaks = [1, 3, 5]
+        x = xp.asarray([0, 2, 1, 2, 1, 2, 0], dtype=xp.float64)
+        peaks = xp.asarray([1, 3, 5])
         proms, lbases, rbases = peak_prominences(x, peaks)
-        xp_assert_equal(proms, np.asarray([2.0, 2, 2]), check_dtype=False)
-        xp_assert_equal(lbases, [0, 0, 0], check_dtype=False)
-        xp_assert_equal(rbases, [6, 6, 6], check_dtype=False)
+        xp_assert_equal(proms, xp.asarray([2.0, 2, 2], dtype=xp.float64),
+                        check_dtype=False)
+        xp_assert_equal(lbases, xp.asarray([0, 0, 0]), check_dtype=False)
+        xp_assert_equal(rbases, xp.asarray([6, 6, 6]), check_dtype=False)
 
         # Peaks have same height & prominence but different bases
-        x = [0, 1, 0, 1, 0, 1, 0]
-        peaks = np.array([1, 3, 5])
+        x = xp.asarray([0, 1, 0, 1, 0, 1, 0], dtype=xp.float64)
+        peaks = xp.asarray([1, 3, 5])
         proms, lbases, rbases = peak_prominences(x, peaks)
-        xp_assert_equal(proms, np.asarray([1.0, 1, 1]))
+        xp_assert_equal(proms, xp.asarray([1.0, 1, 1], dtype=xp.float64))
         xp_assert_equal(lbases, peaks - 1, check_dtype=False)
         xp_assert_equal(rbases, peaks + 1, check_dtype=False)
 
-    def test_non_contiguous(self):
+    def test_non_contiguous(self, xp):
         """
         Test with non-C-contiguous input arrays.
         """
-        x = np.repeat([-9, 9, 9, 0, 3, 1], 2)
-        peaks = np.repeat([1, 2, 4], 2)
+        x = xp.asarray(np.repeat([-9, 9, 9, 0, 3, 1], 2), dtype=xp.float64)
+        peaks = xp.asarray(np.repeat([1, 2, 4], 2))
         proms, lbases, rbases = peak_prominences(x[::2], peaks[::2])
-        xp_assert_equal(proms, np.asarray([9.0, 9, 2]))
-        xp_assert_equal(lbases, [0, 0, 3], check_dtype=False)
-        xp_assert_equal(rbases, [3, 3, 5], check_dtype=False)
+        xp_assert_equal(proms, xp.asarray([9.0, 9, 2], dtype=xp.float64))
+        xp_assert_equal(lbases, xp.asarray([0, 0, 3]), check_dtype=False)
+        xp_assert_equal(rbases, xp.asarray([3, 3, 5]), check_dtype=False)
 
-    def test_wlen(self):
+    def test_wlen(self, xp):
         """
         Test if wlen actually shrinks the evaluation range correctly.
         """
-        x = [0, 1, 2, 3, 1, 0, -1]
-        peak = [3]
+        x = xp.asarray([0, 1, 2, 3, 1, 0, -1])
+        peak = xp.asarray([3])
         # Test rounding behavior of wlen
         proms = peak_prominences(x, peak)
         for prom, val in zip(proms, [3.0, 0, 6]):
-            assert prom == val
+            xp_assert_equal(prom, xp.asarray([val], dtype=prom.dtype))
 
         for wlen, i in [(8, 0), (7, 0), (6, 0), (5, 1), (3.2, 1), (3, 2), (1.1, 2)]:
             proms = peak_prominences(x, peak, wlen)
             for prom, val in zip(proms, [3. - i, 0 + i, 6 - i]):
-                assert prom == val
+                xp_assert_equal(prom, xp.asarray([val], dtype=prom.dtype))
 
-    def test_exceptions(self):
+    def test_exceptions(self, xp):
         """
         Verify that exceptions and warnings are raised.
         """
         # x with dimension > 1
         with raises(ValueError, match='1-D array'):
-            peak_prominences([[0, 1, 1, 0]], [1, 2])
+            peak_prominences(xp.asarray([[0, 1, 1, 0]]), xp.asarray([1, 2]))
         # peaks with dimension > 1
         with raises(ValueError, match='1-D array'):
-            peak_prominences([0, 1, 1, 0], [[1, 2]])
+            peak_prominences(xp.asarray([0, 1, 1, 0]), xp.asarray([[1, 2]]))
         # x with dimension < 1
         with raises(ValueError, match='1-D array'):
-            peak_prominences(3, [0,])
+            peak_prominences(xp.asarray(3), xp.asarray([0]))
 
         # empty x with supplied
         with raises(ValueError, match='not a valid index'):
-            peak_prominences([], [0])
+            peak_prominences(xp.asarray([], dtype=xp.float64), xp.asarray([0]))
         # invalid indices with non-empty x
         for p in [-100, -1, 3, 1000]:
             with raises(ValueError, match='not a valid index'):
-                peak_prominences([1, 0, 2], [p])
-
-        # peaks is not cast-able to np.intp
-        with raises(TypeError, match='cannot safely cast'):
-            peak_prominences([0, 1, 1, 0], [1.1, 2.3])
-
+                peak_prominences(xp.asarray([1, 0, 2]), xp.asarray([p]))
         # wlen < 3
         with raises(ValueError, match='wlen'):
-            peak_prominences(np.arange(10), [3, 5], wlen=1)
+            peak_prominences(xp.arange(10), xp.asarray([3, 5]), wlen=1)
 
-    def test_warnings(self):
+    @pytest.mark.xfail_xp_backends("cupy", reason="cupy does not raise.")
+    def test_exceptions_safe_cast(self, xp):
+        # this has been moved out of test_exceptions to allow for an individual
+        # cupy xfail.
+        # peaks is not cast-able to np.intp
+        with raises(TypeError, match='cannot safely cast'):
+            peak_prominences(xp.asarray([0, 1, 1, 0]),
+                             xp.asarray([1.1, 2.3], dtype=xp.float64))
+
+    @pytest.mark.xfail_xp_backends(
+        "cupy", reason="CuPy does not emit PeakPropertyWarning"
+    )
+    def test_warnings(self, xp):
         """
         Verify that appropriate warnings are raised.
         """
         msg = "some peaks have a prominence of 0"
         for p in [0, 1, 2]:
             with warns(PeakPropertyWarning, match=msg):
-                peak_prominences([1, 0, 2], [p,])
+                peak_prominences(xp.asarray([1, 0, 2]), xp.asarray([p]))
         with warns(PeakPropertyWarning, match=msg):
-            peak_prominences([0, 1, 1, 1, 0], [2], wlen=2)
+            peak_prominences(xp.asarray([0, 1, 1, 1, 0]), xp.asarray([2]), wlen=2)
 
 
+@make_xp_test_case(peak_widths)
 class TestPeakWidths:
 
-    def test_empty(self):
+    def test_empty(self, xp):
         """
         Test if an empty array is returned if no peaks are provided.
         """
-        widths = peak_widths([], [])[0]
-        assert isinstance(widths, np.ndarray)
-        assert widths.size == 0
-        widths = peak_widths([1, 2, 3], [])[0]
-        assert isinstance(widths, np.ndarray)
-        assert widths.size == 0
-        out = peak_widths([], [])
-        for arr in out:
-            assert isinstance(arr, np.ndarray)
-            assert arr.size == 0
+        empty = xp.asarray([], dtype=xp.float64)
+        for x in (empty, xp.asarray([1, 2, 3])):
+            for arr in peak_widths(x, empty):
+                xp_assert_equal(arr, empty)
 
     @pytest.mark.filterwarnings("ignore:some peaks have a width of 0")
-    def test_basic(self):
+    def test_basic(self, xp):
         """
         Test a simple use case with easy to verify results at different relative
         heights.
         """
-        x = np.array([1, 0, 1, 2, 1, 0, -1])
+        x = xp.asarray([1, 0, 1, 2, 1, 0, -1])
+        peaks = xp.asarray([3])
         prominence = 2
         for rel_height, width_true, lip_true, rip_true in [
             (0., 0., 3., 3.),  # raises warning
@@ -521,76 +555,88 @@ class TestPeakWidths:
             (3., 5., 1., 6.)
         ]:
             width_calc, height, lip_calc, rip_calc = peak_widths(
-                x, [3], rel_height)
-            xp_assert_close(width_calc, np.asarray([width_true]))
-            xp_assert_close(height, np.asarray([2 - rel_height * prominence]))
-            xp_assert_close(lip_calc, np.asarray([lip_true]))
-            xp_assert_close(rip_calc, np.asarray([rip_true]))
+                x, peaks, rel_height)
+            xp_assert_close(width_calc, xp.asarray([width_true], dtype=xp.float64))
+            xp_assert_close(height,
+                            xp.asarray([2 - rel_height * prominence], dtype=xp.float64))
+            xp_assert_close(lip_calc, xp.asarray([lip_true], dtype=xp.float64))
+            xp_assert_close(rip_calc, xp.asarray([rip_true], dtype=xp.float64))
 
-    def test_non_contiguous(self):
+    def test_non_contiguous(self, xp):
         """
         Test with non-C-contiguous input arrays.
         """
-        x = np.repeat([0, 100, 50], 4)
-        peaks = np.repeat([1], 3)
+        x = xp.asarray(np.repeat([0, 100, 50], 4))
+        peaks = xp.asarray(np.repeat([1], 3))
         result = peak_widths(x[::4], peaks[::3])
-        xp_assert_equal(result,
-                        np.asarray([[0.75], [75], [0.75], [1.5]])
-        )
+        expected = xp.asarray([[0.75], [75], [0.75], [1.5]], dtype=xp.float64)
+        for i, actual in enumerate(result):
+            xp_assert_equal(actual, expected[i, ...])
 
-    def test_exceptions(self):
+    def test_exceptions(self, xp):
         """
         Verify that argument validation works as intended.
         """
         with raises(ValueError, match='1-D array'):
             # x with dimension > 1
-            peak_widths(np.zeros((3, 4)), np.ones(3))
+            peak_widths(xp.zeros((3, 4)), xp.ones(3))
         with raises(ValueError, match='1-D array'):
             # x with dimension < 1
-            peak_widths(3, [0])
+            peak_widths(xp.asarray(3), xp.asarray([0]))
         with raises(ValueError, match='1-D array'):
             # peaks with dimension > 1
-            peak_widths(np.arange(10), np.ones((3, 2), dtype=np.intp))
+            peak_widths(xp.arange(10),
+                        xp.asarray(np.ones((3, 2), dtype=np.intp)))
         with raises(ValueError, match='1-D array'):
             # peaks with dimension < 1
-            peak_widths(np.arange(10), 3)
+            peak_widths(xp.arange(10), xp.asarray(3))
         with raises(ValueError, match='not a valid index'):
             # peak pos exceeds x.size
-            peak_widths(np.arange(10), [8, 11])
+            peak_widths(xp.arange(10), xp.asarray([8, 11]))
         with raises(ValueError, match='not a valid index'):
             # empty x with peaks supplied
-            peak_widths([], [1, 2])
-        with raises(TypeError, match='cannot safely cast'):
-            # peak cannot be safely cast to intp
-            peak_widths(np.arange(10), [1.1, 2.3])
+            peak_widths(xp.asarray([], dtype=xp.float64), xp.asarray([1, 2]))
         with raises(ValueError, match='rel_height'):
             # rel_height is < 0
-            peak_widths([0, 1, 0, 1, 0], [1, 3], rel_height=-1)
+            peak_widths(xp.asarray([0, 1, 0, 1, 0]), xp.asarray([1, 3]), rel_height=-1)
         with raises(TypeError, match='None'):
             # prominence data contains None
-            peak_widths([1, 2, 1], [1], prominence_data=(None, None, None))
+            peak_widths(xp.asarray([1, 2, 1]), xp.asarray([1]),
+                        prominence_data=(None, None, None))
 
-    def test_warnings(self):
+    @pytest.mark.xfail_xp_backends("cupy", reason="cupy does not raise.")
+    def test_exceptions_safe_cast(self, xp):
+        # this has been separated out from test_exceptions to allow for
+        # an individual cupy xfail.
+        with raises(TypeError, match='cannot safely cast'):
+            # peak cannot be safely cast to intp
+            peak_widths(xp.arange(10),
+                        xp.asarray([1.1, 2.3], dtype=xp.float64))
+
+    @pytest.mark.xfail_xp_backends(
+        "cupy", reason="CuPy does not emit PeakPropertyWarning"
+    )
+    def test_warnings(self, xp):
         """
         Verify that appropriate warnings are raised.
         """
         msg = "some peaks have a width of 0"
         with warns(PeakPropertyWarning, match=msg):
             # Case: rel_height is 0
-            peak_widths([0, 1, 0], [1], rel_height=0)
+            peak_widths(xp.asarray([0, 1, 0]), xp.asarray([1]), rel_height=0)
         with warns(PeakPropertyWarning, match=msg):
             # Case: prominence is 0 and bases are identical
             peak_widths(
-                [0, 1, 1, 1, 0], [2],
-                prominence_data=(np.array([0.], np.float64),
-                                 np.array([2], np.intp),
-                                 np.array([2], np.intp))
+                xp.asarray([0, 1, 1, 1, 0]), xp.asarray([2]),
+                prominence_data=(xp.asarray(np.array([0.], np.float64)),
+                                 xp.asarray(np.array([2], np.intp)),
+                                 xp.asarray(np.array([2], np.intp)))
             )
 
-    def test_mismatching_prominence_data(self):
+    def test_mismatching_prominence_data(self, xp):
         """Test with mismatching peak and / or prominence data."""
-        x = [0, 1, 0]
-        peak = [1]
+        x = xp.asarray([0, 1, 0])
+        peak = xp.asarray([1])
         for i, (prominences, left_bases, right_bases) in enumerate([
             ((1.,), (-1,), (2,)),  # left base not in x
             ((1.,), (0,), (3,)),  # right base not in x
@@ -601,58 +647,117 @@ class TestPeakWidths:
             ((1.,), (0,), (2, 2))  # arrays with different shapes
         ]):
             # Make sure input is matches output of signal.peak_prominences
-            prominence_data = (np.array(prominences, dtype=np.float64),
-                               np.array(left_bases, dtype=np.intp),
-                               np.array(right_bases, dtype=np.intp))
+            prominence_data = (xp.asarray(prominences, dtype=xp.float64),
+                               xp.asarray(np.array(left_bases, dtype=np.intp)),
+                               xp.asarray(np.array(right_bases, dtype=np.intp)))
             # Test for correct exception
             if i < 3:
-                match = "prominence data is invalid for peak"
+                match = "prominence data is invalid"
             else:
                 match = "arrays in `prominence_data` must have the same shape"
             with raises(ValueError, match=match):
                 peak_widths(x, peak, prominence_data=prominence_data)
 
+    @pytest.mark.xfail_xp_backends(
+        "cupy", reason="CuPy lacks the fix for scipy/scipy#20720"
+    )
+    def test_no_zero_division_with_prominence_data(self, xp):
+        # Test with special prominence data that cause zero division error
+        # regression test for gh-20720
+        # note this is probably isn't a realistic input but reproduces
+        # the original issue
+        x = xp.asarray([0, 1, 1], dtype=xp.float64)
+        peak = xp.asarray([1])
+        prominence_data = (xp.asarray([-1.0], dtype=xp.float64),
+                           xp.asarray(np.array([0], dtype=np.intp)),
+                           xp.asarray(np.array([2], dtype=np.intp)))
+        result = peak_widths(x, peak, prominence_data=prominence_data)
+        result_expected = np.asarray([[0.5], [1.5], [1.], [1.5]])
+        for actual, desired in zip(result, result_expected, strict=True):
+            xp_assert_equal(actual, xp.asarray(desired))
+
     @pytest.mark.filterwarnings("ignore:some peaks have a width of 0")
-    def test_intersection_rules(self):
+    def test_intersection_rules(self, xp):
         """Test if x == eval_height counts as an intersection."""
         # Flatt peak with two possible intersection points if evaluated at 1
-        x = [0, 1, 2, 1, 3, 3, 3, 1, 2, 1, 0]
+        x = xp.asarray([0, 1, 2, 1, 3, 3, 3, 1, 2, 1, 0])
+        peaks = xp.asarray([5])
         # relative height is 0 -> width is 0 as well, raises warning
-        xp_assert_close(peak_widths(x, peaks=[5], rel_height=0),
-                        [(0.,), (3.,), (5.,), (5.,)])
+        result = peak_widths(x, peaks, rel_height=0)
+        for actual, desired in zip(result, [0., 3., 5., 5.], strict=True):
+            xp_assert_close(actual, xp.asarray([desired], dtype=xp.float64))
         # width_height == x counts as intersection -> nearest 1 is chosen
-        xp_assert_close(peak_widths(x, peaks=[5], rel_height=2/3),
-                        [(4.,), (1.,), (3.,), (7.,)])
+        result = peak_widths(x, peaks, rel_height=2/3)
+        for actual, desired in zip(result, [4., 1., 3., 7.], strict=True):
+            xp_assert_close(actual, xp.asarray([desired], dtype=xp.float64))
 
 
-def test_unpack_condition_args():
-    """
-    Verify parsing of condition arguments for `scipy.signal.find_peaks` function.
-    """
+@make_xp_test_case(peak_prominences, peak_widths)
+@pytest.mark.parametrize("wlen", [None, 3])
+def test_prominence_data(xp, wlen):
+    x = xp.asarray([0, 1, 4, 2, 0, 1, 3, 1, 0], dtype=xp.float64)
+    peaks = xp.asarray([2, 6])
+
+    prominence_data = peak_prominences(x, peaks, wlen=wlen)
+    result = peak_widths(x, peaks, prominence_data=prominence_data)
+    expected = peak_widths(x, peaks, wlen=wlen)
+
+    for actual, desired in zip(result, expected, strict=True):
+        xp_assert_equal(actual, desired)
+
+
+@pytest.mark.uses_xp_capabilities(False, reason="Testing a private helper")
+def test_unpack_condition_args(xp):
+    """Verify parsing of condition arguments for `find_peaks`."""
+    assert _unpack_condition_args(None) is None
+    assert (None, None) == _unpack_condition_args((None, None))
+    assert (1, None) == _unpack_condition_args(1)
+    assert (1, None) == _unpack_condition_args((1, None))
+    assert (None, 2) == _unpack_condition_args((None, 2))
+    assert (3., 4.5) == _unpack_condition_args((3., 4.5))
+
+    amin = xp.arange(10, dtype=xp.int64)
+    amax = amin + 10
+    lower, upper = _unpack_condition_args((amin, amax))
+    assert lower is amin and upper is amax
+    lower, upper = _unpack_condition_args(amin)
+    assert lower is amin and upper is None
+
+    lower, upper = _unpack_condition_args(xp.asarray([0., 2.], dtype=xp.float64))
+    if is_numpy(xp):
+        lower_ref, upper_ref = np.float64(0.), np.float64(2.)
+    else:
+        lower_ref, upper_ref = (
+            xp.asarray(0., dtype=xp.float64), xp.asarray(2., dtype=xp.float64)
+        )
+
+    xp_assert_equal(lower, lower_ref)
+    xp_assert_equal(upper, upper_ref)
+
+    interval = xp.stack((amin, amax))
+    lower, upper = _unpack_condition_args(interval)
+    xp_assert_equal(lower, amin)
+    xp_assert_equal(upper, amax)
+
+
+def test_reduce_condition_args():
+    """Verify reduction of array-valued borders to the current peaks."""
     x = np.arange(10)
     amin_true = x
     amax_true = amin_true + 10
     peaks = amin_true[1::2]
 
-    # Test unpacking with None or interval
-    assert (None, None) == _unpack_condition_args((None, None), x, peaks)
-    assert (1, None) == _unpack_condition_args(1, x, peaks)
-    assert (1, None) == _unpack_condition_args((1, None), x, peaks)
-    assert (None, 2) == _unpack_condition_args((None, 2), x, peaks)
-    assert (3., 4.5) == _unpack_condition_args((3., 4.5), x, peaks)
-
-    # Test if borders are correctly reduced with `peaks`
-    amin_calc, amax_calc = _unpack_condition_args((amin_true, amax_true), x, peaks)
+    amin_calc, amax_calc = _reduce_condition_args((amin_true, amax_true), x, peaks)
     xp_assert_equal(amin_calc, amin_true[peaks])
     xp_assert_equal(amax_calc, amax_true[peaks])
 
-    # Test raises if array borders don't match x
     with raises(ValueError, match="array size of lower"):
-        _unpack_condition_args(amin_true, np.arange(11), peaks)
+        _reduce_condition_args((amin_true, None), np.arange(11), peaks)
     with raises(ValueError, match="array size of upper"):
-        _unpack_condition_args((None, amin_true), np.arange(11), peaks)
+        _reduce_condition_args((None, amin_true), np.arange(11), peaks)
 
 
+@make_xp_test_case(find_peaks)
 class TestFindPeaks:
 
     # Keys of optionally returned properties
@@ -660,19 +765,20 @@ class TestFindPeaks:
                      'prominences', 'left_bases', 'right_bases', 'widths',
                      'width_heights', 'left_ips', 'right_ips'}
 
-    def test_constant(self):
+    def test_constant(self, xp):
         """
         Test behavior for signal without local maxima.
         """
         open_interval = (None, None)
-        peaks, props = find_peaks(np.ones(10),
+        peaks, props = find_peaks(xp.ones(10, dtype=xp.float64),
                                   height=open_interval, threshold=open_interval,
                                   prominence=open_interval, width=open_interval)
-        assert peaks.size == 0
+        xp_assert_equal(peaks, xp.asarray([], dtype=xp.int64), check_dtype=False)
         for key in self.property_keys:
-            assert props[key].size == 0
+            xp_assert_equal(props[key], xp.asarray([], dtype=xp.float64),
+                            check_dtype=False)
 
-    def test_plateau_size(self):
+    def test_plateau_size(self, xp):
         """
         Test plateau size condition for peaks.
         """
@@ -685,59 +791,103 @@ class TestFindPeaks:
         x = np.repeat(x, repeats)
 
         # Test full output
-        peaks, props = find_peaks(x, plateau_size=(None, None))
-        xp_assert_equal(peaks, [1, 3, 7, 11, 18, 33, 100], check_dtype=False)
-        xp_assert_equal(props["plateau_sizes"], plateau_sizes, check_dtype=False)
-        xp_assert_equal(props["left_edges"], peaks - (plateau_sizes - 1) // 2,
+        peaks, props = find_peaks(xp.asarray(x), plateau_size=(None, None))
+        xp_assert_equal(peaks, xp.asarray([1, 3, 7, 11, 18, 33, 100]),
                         check_dtype=False)
-        xp_assert_equal(props["right_edges"], peaks + plateau_sizes // 2,
+        xp_assert_equal(props["plateau_sizes"], xp.asarray(plateau_sizes),
+                        check_dtype=False)
+        expected_peaks = np.array([1, 3, 7, 11, 18, 33, 100])
+        xp_assert_equal(props["left_edges"],
+                        xp.asarray(expected_peaks - (plateau_sizes - 1) // 2),
+                        check_dtype=False)
+        xp_assert_equal(props["right_edges"],
+                        xp.asarray(expected_peaks + plateau_sizes // 2),
                         check_dtype=False)
 
         # Test conditions
-        xp_assert_equal(find_peaks(x, plateau_size=4)[0], [11, 18, 33, 100],
+        xp_assert_equal(find_peaks(xp.asarray(x), plateau_size=4)[0],
+                        xp.asarray([11, 18, 33, 100]),
                         check_dtype=False)
-        xp_assert_equal(find_peaks(x, plateau_size=(None, 3.5))[0], [1, 3, 7],
+        xp_assert_equal(find_peaks(xp.asarray(x), plateau_size=(None, 3.5))[0],
+                        xp.asarray([1, 3, 7]),
                         check_dtype=False)
-        xp_assert_equal(find_peaks(x, plateau_size=(5, 50))[0], [18, 33],
+        xp_assert_equal(find_peaks(xp.asarray(x), plateau_size=(5, 50))[0],
+                        xp.asarray([18, 33]),
                         check_dtype=False)
 
-    def test_height_condition(self):
+    def test_height_condition(self, xp):
         """
         Test height condition for peaks.
         """
-        x = (0., 1/3, 0., 2.5, 0, 4., 0)
+        x = xp.asarray([0., 1/3, 0., 2.5, 0, 4., 0], dtype=xp.float64)
         peaks, props = find_peaks(x, height=(None, None))
-        xp_assert_equal(peaks, np.array([1, 3, 5]), check_dtype=False)
-        xp_assert_equal(props['peak_heights'], np.array([1/3, 2.5, 4.]),
+        xp_assert_equal(peaks, xp.asarray([1, 3, 5]), check_dtype=False)
+        xp_assert_equal(props['peak_heights'],
+                        xp.asarray([1/3, 2.5, 4.], dtype=xp.float64),
                         check_dtype=False)
-        xp_assert_equal(find_peaks(x, height=0.5)[0], np.array([3, 5]),
+        xp_assert_equal(find_peaks(x, height=0.5)[0], xp.asarray([3, 5]),
                         check_dtype=False)
-        xp_assert_equal(find_peaks(x, height=(None, 3))[0], np.array([1, 3]),
+        xp_assert_equal(find_peaks(x, height=(None, 3))[0], xp.asarray([1, 3]),
                         check_dtype=False)
-        xp_assert_equal(find_peaks(x, height=(2, 3))[0], np.array([3]),
+        xp_assert_equal(find_peaks(x, height=(2, 3))[0], xp.asarray([3]),
                         check_dtype=False)
 
-    def test_threshold_condition(self):
+    @pytest.mark.parametrize("condition", ["height", "threshold", "prominence",
+                                           "width", "plateau_size"])
+    @pytest.mark.parametrize("interval", [False, True])
+    def test_array_condition(self, xp, condition, interval):
+        x = xp.asarray([0., 2., 0., 2., 0., 2., 0.], dtype=xp.float64)
+        lower = xp.asarray([0., 0., 0., 3., 0., 0., 0.], dtype=xp.float64)
+        upper = xp.asarray([4., 4., 4., 4., 4., 0., 4.], dtype=xp.float64)
+        bounds = (lower, upper) if interval else lower
+        peaks, _ = find_peaks(x, **{condition: bounds})
+        expected = xp.asarray([1] if interval else [1, 5])
+        xp_assert_equal(peaks, expected, check_dtype=False)
+
+    @pytest.mark.parametrize("condition", ["height", "threshold", "prominence",
+                                           "width", "plateau_size"])
+    @pytest.mark.parametrize("bounds", [1., (None, 2.), (1., 2.), [1., 2.]])
+    @pytest.mark.xfail_xp_backends(
+        "cupy", reason="CuPy treats 0-D condition bounds as non-scalar arrays"
+    )
+    def test_0d_condition(self, xp, condition, bounds):
+        x = xp.asarray([0., 2., 0.], dtype=xp.float64)
+        if isinstance(bounds, tuple):
+            bounds = tuple(xp.asarray(b, dtype=xp.float64) if b is not None
+                           else None for b in bounds)
+        else:
+            bounds = xp.asarray(bounds, dtype=xp.float64)
+
+        peaks, _ = find_peaks(x, **{condition: bounds})
+        xp_assert_equal(peaks, xp.asarray([1]), check_dtype=False)
+
+    def test_threshold_condition(self, xp):
         """
         Test threshold condition for peaks.
         """
-        x = (0, 2, 1, 4, -1)
+        x = xp.asarray([0, 2, 1, 4, -1], dtype=xp.float64)
         peaks, props = find_peaks(x, threshold=(None, None))
-        xp_assert_equal(peaks, np.array([1, 3]), check_dtype=False)
-        xp_assert_equal(props['left_thresholds'], np.array([2.0, 3.0]))
-        xp_assert_equal(props['right_thresholds'], np.array([1.0, 5.0]))
-        xp_assert_equal(find_peaks(x, threshold=2)[0], np.array([3]),
+        xp_assert_equal(peaks, xp.asarray([1, 3]), check_dtype=False)
+        xp_assert_equal(props['left_thresholds'],
+                        xp.asarray([2.0, 3.0], dtype=xp.float64))
+        xp_assert_equal(props['right_thresholds'],
+                        xp.asarray([1.0, 5.0], dtype=xp.float64))
+        xp_assert_equal(find_peaks(x, threshold=2)[0], xp.asarray([3]),
                         check_dtype=False)
-        xp_assert_equal(find_peaks(x, threshold=3.5)[0], np.array([], dtype=int),
+        xp_assert_equal(find_peaks(x, threshold=3.5)[0],
+                        xp.asarray([], dtype=xp.int64),
                         check_dtype=False)
-        xp_assert_equal(find_peaks(x, threshold=(None, 5))[0], np.array([1, 3]),
+        xp_assert_equal(find_peaks(x, threshold=(None, 5))[0],
+                        xp.asarray([1, 3]),
                         check_dtype=False)
-        xp_assert_equal(find_peaks(x, threshold=(None, 4))[0], np.array([1]),
+        xp_assert_equal(find_peaks(x, threshold=(None, 4))[0],
+                        xp.asarray([1]),
                         check_dtype=False)
-        xp_assert_equal(find_peaks(x, threshold=(2, 4))[0], np.array([], dtype=int),
+        xp_assert_equal(find_peaks(x, threshold=(2, 4))[0],
+                        xp.asarray([], dtype=xp.int64),
                         check_dtype=False)
 
-    def test_distance_condition(self):
+    def test_distance_condition(self, xp):
         """
         Test distance condition for peaks.
         """
@@ -747,23 +897,27 @@ class TestFindPeaks:
         x[peaks_all] += np.linspace(1, 2, peaks_all.size)
 
         # Test if peaks with "minimal" distance are still selected (distance = 3)
-        xp_assert_equal(find_peaks(x, distance=3)[0], peaks_all, check_dtype=False)
+        xp_assert_equal(find_peaks(xp.asarray(x), distance=3)[0], xp.asarray(peaks_all),
+                        check_dtype=False)
 
         # Select every second peak (distance > 3)
-        peaks_subset = find_peaks(x, distance=3.0001)[0]
+        peaks_subset = find_peaks(xp.asarray(x), distance=3.0001)[0]
         # Test if peaks_subset is subset of peaks_all
-        assert np.setdiff1d(peaks_subset, peaks_all, assume_unique=True).size == 0
+        assert array_namespace(peaks_subset) == array_namespace(xp.asarray(x))
+        peaks_all = xp.asarray(peaks_all, dtype=peaks_subset.dtype)
+        assert xp.all(xp.any(peaks_subset[:, None] == peaks_all[None, :], axis=1))
 
         # Test if every second peak was removed
-        dfs = np.diff(peaks_subset)
-        xp_assert_equal(dfs, 6*np.ones_like(dfs))
+        dfs = peaks_subset[1:] - peaks_subset[:-1]
+        xp_assert_equal(dfs, 6*xp.ones_like(dfs))
 
         # Test priority of peak removal
         x = [-2, 1, -1, 0, -3]
-        peaks_subset = find_peaks(x, distance=10)[0]  # use distance > x size
-        assert peaks_subset.size == 1 and peaks_subset[0] == 1
+        peaks_subset = find_peaks(xp.asarray(x),
+                                  distance=10)[0]  # use distance > x size
+        xp_assert_equal(peaks_subset, xp.asarray([1]), check_dtype=False)
 
-    def test_prominence_condition(self):
+    def test_prominence_condition(self, xp):
         """
         Test prominence condition for peaks.
         """
@@ -776,66 +930,69 @@ class TestFindPeaks:
         keep = np.nonzero(
             (interval[0] <= prominences) & (prominences <= interval[1]))
 
-        peaks_calc, properties = find_peaks(x, prominence=interval)
-        xp_assert_equal(peaks_calc, peaks_true[keep], check_dtype=False)
-        xp_assert_equal(properties['prominences'], prominences[keep], check_dtype=False)
+        peaks_calc, properties = find_peaks(xp.asarray(x), prominence=interval)
+        xp_assert_equal(peaks_calc, xp.asarray(peaks_true[keep]), check_dtype=False)
+        xp_assert_equal(properties['prominences'], xp.asarray(prominences[keep]),
+                        check_dtype=False)
         xp_assert_equal(properties['left_bases'],
-                        np.zeros_like(properties['left_bases']))
-        xp_assert_equal(properties['right_bases'], peaks_true[keep] + 1,
+                        xp.zeros_like(properties['left_bases']))
+        xp_assert_equal(properties['right_bases'], xp.asarray(peaks_true[keep] + 1),
                         check_dtype=False)
 
-    def test_width_condition(self):
+    def test_width_condition(self, xp):
         """
         Test width condition for peaks.
         """
-        x = np.array([1, 0, 1, 2, 1, 0, -1, 4, 0])
+        x = xp.asarray([1, 0, 1, 2, 1, 0, -1, 4, 0])
         peaks, props = find_peaks(x, width=(None, 2), rel_height=0.75)
-        assert peaks.size == 1
-        xp_assert_equal(peaks, 7*np.ones_like(peaks))
-        xp_assert_close(props['widths'], np.asarray([1.35]))
-        xp_assert_close(props['width_heights'], np.asarray([1.]))
-        xp_assert_close(props['left_ips'], np.asarray([6.4]))
-        xp_assert_close(props['right_ips'], np.asarray([7.75]))
+        assert peaks.shape == (1,)
+        xp_assert_equal(peaks, 7*xp.ones_like(peaks))
+        xp_assert_close(props['widths'], xp.asarray([1.35], dtype=xp.float64))
+        xp_assert_close(props['width_heights'], xp.asarray([1.], dtype=xp.float64))
+        xp_assert_close(props['left_ips'], xp.asarray([6.4], dtype=xp.float64))
+        xp_assert_close(props['right_ips'], xp.asarray([7.75], dtype=xp.float64))
 
-    def test_properties(self):
+    def test_properties(self, xp):
         """
         Test returned properties.
         """
         open_interval = (None, None)
-        x = [0, 1, 0, 2, 1.5, 0, 3, 0, 5, 9]
+        x = xp.asarray([0, 1, 0, 2, 1.5, 0, 3, 0, 5, 9], dtype=xp.float64)
         peaks, props = find_peaks(x,
                                   height=open_interval, threshold=open_interval,
                                   prominence=open_interval, width=open_interval)
+        assert array_namespace(peaks) == array_namespace(x)
         assert len(props) == len(self.property_keys)
         for key in self.property_keys:
-            assert peaks.size == props[key].size
+            assert array_namespace(props[key]) == array_namespace(x)
+            assert peaks.shape == props[key].shape
 
-    def test_raises(self):
+    def test_raises(self, xp):
         """
         Test exceptions raised by function.
         """
         with raises(ValueError, match="1-D array"):
-            find_peaks(np.array(1))
+            find_peaks(xp.asarray(1))
         with raises(ValueError, match="1-D array"):
-            find_peaks(np.ones((2, 2)))
+            find_peaks(xp.ones((2, 2)))
         with raises(ValueError, match="distance"):
-            find_peaks(np.arange(10), distance=-1)
+            find_peaks(xp.arange(10), distance=-1)
 
     @pytest.mark.filterwarnings("ignore:some peaks have a prominence of 0",
                                 "ignore:some peaks have a width of 0")
-    def test_wlen_smaller_plateau(self):
+    def test_wlen_smaller_plateau(self, xp):
         """
         Test behavior of prominence and width calculation if the given window
         length is smaller than a peak's plateau size.
 
         Regression test for gh-9110.
         """
-        peaks, props = find_peaks([0, 1, 1, 1, 0], prominence=(None, None),
+        peaks, props = find_peaks(xp.asarray([0, 1, 1, 1, 0]), prominence=(None, None),
                                   width=(None, None), wlen=2)
-        xp_assert_equal(peaks, 2 * np.ones_like(peaks))
-        xp_assert_equal(props["prominences"], np.zeros_like(props["prominences"]))
-        xp_assert_equal(props["widths"], np.zeros_like(props["widths"]))
-        xp_assert_equal(props["width_heights"], np.ones_like(props["width_heights"]))
+        xp_assert_equal(peaks, 2 * xp.ones_like(peaks))
+        xp_assert_equal(props["prominences"], xp.zeros_like(props["prominences"]))
+        xp_assert_equal(props["widths"], xp.zeros_like(props["widths"]))
+        xp_assert_equal(props["width_heights"], xp.ones_like(props["width_heights"]))
         for key in ("left_bases", "right_bases", "left_ips", "right_ips"):
             xp_assert_equal(props[key], peaks, check_dtype=False)
 
@@ -860,9 +1017,10 @@ class TestFindPeaks:
         xp_assert_close(peaks, peaks_readonly)
 
 
+@make_xp_test_case(find_peaks_cwt)
 class TestFindPeaksCwt:
 
-    def test_find_peaks_exact(self):
+    def test_find_peaks_exact(self, xp):
         """
         Generate a series of gaussians and attempt to find the peak locations.
         """
@@ -870,14 +1028,14 @@ class TestFindPeaksCwt:
         num_points = 500
         test_data, act_locs = _gen_gaussians_even(sigmas, num_points)
         widths = np.arange(0.1, max(sigmas))
-        found_locs = find_peaks_cwt(test_data, widths, gap_thresh=2, min_snr=0,
-                                         min_length=None)
-        xp_assert_equal(found_locs, act_locs,
+        found_locs = find_peaks_cwt(xp.asarray(test_data), xp.asarray(widths),
+                                    gap_thresh=2, min_snr=0, min_length=None)
+        xp_assert_equal(found_locs, xp.asarray(act_locs),
                         check_dtype=False,
                         err_msg="Found maximum locations did not equal those expected"
         )
 
-    def test_find_peaks_withnoise(self):
+    def test_find_peaks_withnoise(self, xp):
         """
         Verify that peak locations are (approximately) found
         for a series of gaussians with added noise.
@@ -889,17 +1047,19 @@ class TestFindPeaksCwt:
         noise_amp = 0.07
         rng = np.random.default_rng(18181911)
         test_data += (rng.random(num_points) - 0.5)*(2*noise_amp)
-        found_locs = find_peaks_cwt(test_data, widths, min_length=15,
-                                         gap_thresh=1, min_snr=noise_amp / 5)
+        found_locs = find_peaks_cwt(xp.asarray(test_data), xp.asarray(widths),
+                                    min_length=15, gap_thresh=1,
+                                    min_snr=noise_amp / 5)
 
         err_msg ='Different number of peaks found than expected'
-        assert len(found_locs) == len(act_locs), err_msg
-        diffs = np.abs(found_locs - act_locs)
-        max_diffs = np.array(sigmas) / 5
-        np.testing.assert_array_less(diffs, max_diffs, 'Maximum location differed' +
-                                     f'by more than {max_diffs}')
+        assert found_locs.shape == act_locs.shape, err_msg
+        diffs = xp.abs(found_locs - xp.asarray(act_locs, dtype=found_locs.dtype))
+        max_diffs = xp.asarray(sigmas, dtype=xp.float64) / 5
+        assert bool(xp.all(xp.astype(diffs, xp.float64) < max_diffs)), (
+            f"Maximum location differed by more than {max_diffs}"
+        )
 
-    def test_find_peaks_nopeak(self):
+    def test_find_peaks_nopeak(self, xp):
         """
         Verify that no peak is found in
         data that's just noise.
@@ -909,17 +1069,18 @@ class TestFindPeaksCwt:
         rng = np.random.RandomState(181819141)
         test_data = (rng.rand(num_points) - 0.5)*(2*noise_amp)
         widths = np.arange(10, 50)
-        found_locs = find_peaks_cwt(test_data, widths, min_snr=5, noise_perc=30)
-        assert len(found_locs) == 0
+        found_locs = find_peaks_cwt(xp.asarray(test_data), xp.asarray(widths),
+                                    min_snr=5, noise_perc=30)
+        xp_assert_equal(found_locs, xp.asarray([], dtype=xp.int64), check_dtype=False)
 
-    def test_find_peaks_with_non_default_wavelets(self):
+    def test_find_peaks_with_non_default_wavelets(self, xp):
         x = gaussian(200, 2)
         widths = np.array([1, 2, 3, 4])
-        a = find_peaks_cwt(x, widths, wavelet=gaussian)
+        a = find_peaks_cwt(xp.asarray(x), xp.asarray(widths), wavelet=gaussian)
 
-        xp_assert_equal(a, np.asarray([100]), check_dtype=False)
+        xp_assert_equal(a, xp.asarray([100]), check_dtype=False)
 
-    def test_find_peaks_window_size(self):
+    def test_find_peaks_window_size(self, xp):
         """
         Verify that window_size is passed correctly to private function and
         affects the result.
@@ -936,16 +1097,19 @@ class TestFindPeaksCwt:
         # when window_size is too large
         test_data[250:320] -= 1
 
-        found_locs = find_peaks_cwt(test_data, widths, gap_thresh=2, min_snr=3,
+        found_locs = find_peaks_cwt(xp.asarray(test_data), xp.asarray(widths),
+                                    gap_thresh=2, min_snr=3,
                                     min_length=None, window_size=None)
-        with pytest.raises(AssertionError):
-            assert found_locs.size == act_locs.size
+        assert array_namespace(found_locs) == array_namespace(xp.asarray(test_data))
+        assert found_locs.shape != act_locs.shape
 
-        found_locs = find_peaks_cwt(test_data, widths, gap_thresh=2, min_snr=3,
+        found_locs = find_peaks_cwt(xp.asarray(test_data), xp.asarray(widths),
+                                    gap_thresh=2, min_snr=3,
                                     min_length=None, window_size=20)
-        assert found_locs.size == act_locs.size
+        assert array_namespace(found_locs) == array_namespace(xp.asarray(test_data))
+        assert found_locs.shape == act_locs.shape
 
-    def test_find_peaks_with_one_width(self):
+    def test_find_peaks_with_one_width(self, xp):
         """
         Verify that the `width` argument
         in `find_peaks_cwt` can be a float
@@ -953,6 +1117,14 @@ class TestFindPeaksCwt:
         xs = np.arange(0, np.pi, 0.05)
         test_data = np.sin(xs)
         widths = 1
-        found_locs = find_peaks_cwt(test_data, widths)
+        found_locs = find_peaks_cwt(xp.asarray(test_data), widths)
 
-        np.testing.assert_equal(found_locs, 32)
+        xp_assert_equal(found_locs, xp.asarray([32]), check_dtype=False)
+
+
+def test_array_like_inputs():
+    """Python sequences remain accepted by the NumPy implementation."""
+    xp_assert_equal(find_peaks([0, 1, 0])[0], np.array([1]), check_dtype=False)
+    xp_assert_equal(peak_prominences([0, 1, 0], [1])[0], np.array([1.]))
+    xp_assert_equal(peak_widths([0, 1, 0], [1])[0], np.array([1.]))
+    xp_assert_equal(argrelmax([0, 1, 0])[0], np.array([1]), check_dtype=False)

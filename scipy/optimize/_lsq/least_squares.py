@@ -5,7 +5,8 @@ import numpy as np
 from numpy.linalg import norm
 
 from scipy.sparse.linalg import LinearOperator
-from scipy.optimize import _minpack, OptimizeResult
+from scipy.optimize import _minpack
+from scipy.optimize._optimize import OptimizeResult
 from scipy.optimize._differentiable_functions import VectorFunction
 from scipy.optimize._numdiff import group_columns
 from scipy.optimize._minimize import Bounds
@@ -194,7 +195,9 @@ def huber(z, rho, cost_only):
 
 def soft_l1(z, rho, cost_only):
     t = 1 + z
-    rho[0] = 2 * (t**0.5 - 1)
+    # Equal to 2 * (t**0.5 - 1), but without the cancellation that makes
+    # it zero when z is small compared to the machine epsilon.
+    rho[0] = 2 * z / (t**0.5 + 1)
     if cost_only:
         return
     rho[1] = t**-0.5
@@ -500,7 +503,7 @@ def least_squares(
 
         The signature is ``callback(intermediate_result: OptimizeResult)``
 
-        `intermediate_result is a `scipy.optimize.OptimizeResult`
+        ``intermediate_result`` is a `scipy.optimize.OptimizeResult`
         which contains the intermediate results of the optimization at the
         current iteration.
 

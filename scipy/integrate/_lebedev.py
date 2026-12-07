@@ -24,7 +24,27 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 #
-# Brainlessly translated to Python
+# @author Rob Parrish, The Sherrill Group, CCMST Georgia Tech
+# @email robparrish@gmail.com
+# @date 03/24/2010
+#
+# @citation - Translated from a Fortran code kindly provided by Christoph van
+# Wuellen (Ruhr-Universitaet, Bochum, Germany), which in turn came from the
+# original C routines coded by Dmitri Laikov (Moscow State University,
+# Moscow, Russia). The MATLAB implementation of this code is designed for
+# benchmarking of new DFT integration techniques to be implemented in the
+# open source Psi4 ab initio quantum chemistry program.
+#
+# As per Professor Wuellen's request, any papers published using this code
+# or its derivatives are requested to include the following citation:
+#
+# [1] V.I. Lebedev, and D.N. Laikov
+#    "A quadrature formula for the sphere of the 131st
+#     algebraic order of accuracy"
+#    Doklady Mathematics, Vol. 59, No. 3, 1999, pp. 477-481.
+#
+# Brainlessly translated to Python from the Matlab code:
+# https://fr.mathworks.com/matlabcentral/fileexchange/27097-getlebedevsphere
 
 import numpy as np
 from numpy import pi, zeros, sqrt
@@ -4860,7 +4880,7 @@ def get_lebedev_recurrence_points(type_, start, a, b, v, leb):
             start = start + 8
 
         case 4:
-            # /* In this case A is inputed */
+            # /* In this case A is inputted */
             b = sqrt(1.0 - 2.0 * a * a)
             leb.x[start] = a
             leb.y[start] = a
@@ -4984,7 +5004,7 @@ def get_lebedev_recurrence_points(type_, start, a, b, v, leb):
             start = start + 24
 
         case 5:
-            # /* A is inputed in this case as well*/
+            # /* A is inputted in this case as well*/
             b = sqrt(1 - a * a)
             leb.x[start] = a
             leb.y[start] = b
@@ -5108,7 +5128,7 @@ def get_lebedev_recurrence_points(type_, start, a, b, v, leb):
             start = start + 24
 
         case 6:
-            # /* both A and B are inputed in this case */
+            # /* both A and B are input in this case */
             c = sqrt(1.0 - a * a - b * b)
             leb.x[start] = a
             leb.y[start] = b

@@ -103,6 +103,14 @@ class NonlinearConstraint:
     complex plane. The scheme '3-point' is more accurate than '2-point' but
     requires twice as many operations.
 
+    Whilst `NonlinearConstraint` can be used to specify constraints for many
+    different optimizers, the class is not responsible for enforcing those constraints,
+    that is done by the individual minimizer. Importantly, the `keep_feasible` keyword
+    is only ever used within the :ref:`trust-constr <optimize.minimize-trustconstr>`
+    optimizer, the `keep_feasible` keyword is not used by other `minimize` methods.
+    The other methods may, or may not, keep solutions strictly feasible during
+    operation.
+
     Examples
     --------
     Constrain ``x[0] < sin(x[1]) + 1.9``
@@ -113,6 +121,10 @@ class NonlinearConstraint:
     >>> nlc = NonlinearConstraint(con, -np.inf, 1.9)
 
     """
+
+    # generic type compatibility with scipy-stubs
+    __class_getitem__: classmethod = classmethod(GenericAlias)
+
     def __init__(self, fun, lb, ub, jac='2-point', hess=None,
                  keep_feasible=False, finite_diff_rel_step=None,
                  finite_diff_jac_sparsity=None):
@@ -162,6 +174,17 @@ class LinearConstraint:
         finite difference approximation of the Jacobian may still violate
         the constraint; it is recommended to provide an analytical Jacobian
         function to handle this case.
+
+    Notes
+    -----
+    Whilst `LinearConstraint` can be used to specify constraints for many
+    different optimizers, the class is not responsible for enforcing those constraints,
+    that is done by the individual minimizer. Importantly, the `keep_feasible` keyword
+    is only ever used within the :ref:`trust-constr <optimize.minimize-trustconstr>`
+    optimizer, the `keep_feasible` keyword is not used by other `minimize` methods.
+    The other methods may, or may not, keep solutions strictly feasible during
+    operation.
+
     """
     def _input_validation(self):
         if self.A.ndim != 2:
@@ -256,12 +279,25 @@ class Bounds:
         Whether to keep the constraint components feasible throughout
         iterations. Must be broadcastable with `lb` and `ub`.
         Default is False. Has no effect for equality constraints.
+
+    Notes
+    -----
+    Whilst `Bounds` can be used to specify box-bounds for many
+    different optimizers, the class is not responsible for enforcing those constraints,
+    that is done by the individual minimizer. Importantly, the `keep_feasible` keyword
+    is only ever used within the :ref:`trust-constr <optimize.minimize-trustconstr>`
+    optimizer, the `keep_feasible` keyword is not used by other `minimize` methods.
+    The other methods may, or may not, keep solutions strictly feasible during
+    operation.
+
     """
 
     # generic type compatibility with scipy-stubs
-    __class_getitem__ = classmethod(GenericAlias)
+    __class_getitem__: classmethod = classmethod(GenericAlias)
 
     def _input_validation(self):
+        if self.lb.size == 0 or self.ub.size == 0:
+            raise ValueError("`lb` and `ub` must be non-empty.")
         try:
             res = np.broadcast_arrays(self.lb, self.ub, self.keep_feasible)
             self.lb, self.ub, self.keep_feasible = res
@@ -353,7 +389,7 @@ class PreparedConstraint:
     """
 
     # generic type compatibility with scipy-stubs
-    __class_getitem__ = classmethod(GenericAlias)
+    __class_getitem__: classmethod = classmethod(GenericAlias)
 
     def __init__(self, constraint, x0, sparse_jacobian=None,
                  finite_diff_bounds=(-np.inf, np.inf)):
@@ -469,6 +505,19 @@ def strict_bounds(lb, ub, keep_feasible, n_vars):
     strict_lb[~keep_feasible] = -np.inf
     strict_ub[~keep_feasible] = np.inf
     return strict_lb, strict_ub
+
+
+def standardize_bounds(bounds, x0, meth):
+    """Converts bounds to the form required by the solver."""
+    if meth in {'trust-constr', 'powell', 'nelder-mead', 'cobyla', 'cobyqa',
+                'new', 'l-bfgs-b'}:
+        if not isinstance(bounds, Bounds):
+            lb, ub = old_bound_to_new(bounds)
+            bounds = Bounds(lb, ub)
+    elif meth in ('tnc', 'slsqp', 'old'):
+        if isinstance(bounds, Bounds):
+            bounds = new_bounds_to_old(bounds.lb, bounds.ub, x0.shape[0])
+    return bounds
 
 
 def new_constraint_to_old(con, x0):

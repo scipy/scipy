@@ -1,19 +1,27 @@
 # Copyright Anne M. Archibald 2008
 # Released under the scipy license
 
+import itertools
 import os
+import pickle
+
 from numpy.testing import (assert_equal, assert_array_equal, assert_,
                            assert_almost_equal, assert_array_almost_equal,
                            assert_allclose)
 from pytest import raises as assert_raises
 import pytest
 import numpy as np
+from scipy._lib._array_api import (
+    is_numpy, make_xp_test_case, xp_assert_close, xp_assert_equal,
+)
+import scipy._external.array_api_extra as xpx
+from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
 from scipy.spatial import KDTree, Rectangle, distance_matrix, cKDTree
 from scipy.spatial._ckdtree import cKDTreeNode
-from scipy.spatial import minkowski_distance
+from scipy.spatial import minkowski_distance, minkowski_distance_p
+from scipy.spatial.distance import cdist, minkowski
 from scipy.sparse import dok_array, coo_array, dok_matrix, coo_matrix
 
-import itertools
 
 @pytest.fixture(params=[KDTree, cKDTree])
 def kdtree_type(request):
@@ -44,12 +52,13 @@ def distance_box(a, b, p, boxsize):
     diff = a - b
     diff[diff > 0.5 * boxsize] -= boxsize
     diff[diff < -0.5 * boxsize] += boxsize
-    d = minkowski_distance(diff, 0, p)
+    d = minkowski(diff, 0, p)
     return d
+
 
 class ConsistencyTests:
     def distance(self, a, b, p):
-        return minkowski_distance(a, b, p)
+        return minkowski(a, b, p)
 
     def test_nearest(self):
         x = self.x
@@ -275,7 +284,7 @@ class ball_consistency:
     tol = 0.0
 
     def distance(self, a, b, p):
-        return minkowski_distance(a * 1.0, b * 1.0, p)
+        return minkowski(a * 1.0, b * 1.0, p)
 
     def test_in_ball(self):
         x = np.atleast_2d(self.x)
@@ -426,8 +435,10 @@ def test_random_ball_vectorized(kdtree_type):
     assert_(isinstance(r[0, 0], list))
 
 
+@pytest.mark.thread_unsafe(reason="Test spawns worker threads")
 @pytest.mark.fail_slow(5)
-def test_query_ball_point_multithreading(kdtree_type):
+@pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
+def test_query_ball_point_multithreaded_workers(kdtree_type):
     np.random.seed(0)
     n = 5000
     k = 2
@@ -446,10 +457,38 @@ def test_query_ball_point_multithreading(kdtree_type):
             assert_array_equal(l1[i], l3[i])
 
 
+@pytest.mark.thread_unsafe(reason="Test spawns worker threads")
+@pytest.mark.fail_slow(5)
+@pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
+def test_query_ball_point_multithreaded_explicit(kdtree_type):
+    rng = np.random.RandomState(3819232613)
+    n = 10000
+    k = 2
+
+    points = rng.randn(n, k)
+    tree = kdtree_type(points)
+    max_workers = 10
+    assert(n//max_workers * max_workers == n)
+    search_points = rng.randn(max_workers, n//max_workers, k)
+    all_search_points = np.reshape(search_points, (n, k))
+    radius = 0.3
+
+    def worker_func(i, tree, search_points):
+        return tree.query_ball_point(search_points[i], radius)
+
+    results = _run_concurrent_barrier(
+        max_workers, worker_func, tree, search_points)
+
+    serial_results = tree.query_ball_point(all_search_points, radius)
+    # the results from concurrent searching the tree should match the results
+    # from searching the same set of points in one thread
+    assert_array_equal(np.sort(np.concatenate(results)), np.sort(serial_results))
+
+
 class two_trees_consistency:
 
     def distance(self, a, b, p):
-        return minkowski_distance(a, b, p)
+        return minkowski(a, b, p)
 
     def test_all_in_ball(self):
         r = self.T1.query_ball_tree(self.T2, self.d, p=self.p, eps=self.eps)
@@ -533,55 +572,116 @@ class _Test_two_random_trees_linf_periodic(_Test_two_random_trees_periodic):
         self.p = np.inf
 
 
+@make_xp_test_case(Rectangle)
 class Test_rectangle:
 
-    def setup_method(self):
-        self.rect = Rectangle([0, 0], [1, 1])
+    @pytest.fixture
+    def rect(self, xp):
+        return Rectangle(xp.asarray([0, 0]), xp.asarray([1, 1]))
 
-    def test_min_inside(self):
-        assert_almost_equal(self.rect.min_distance_point([0.5, 0.5]), 0)
+    @pytest.mark.parametrize("dtype", ["int32", "float32", "float64"])
+    def test_bounds_and_dtype(self, xp, dtype):
+        dtype = getattr(xp, dtype)
+        rect = Rectangle(xp.asarray([3, -1], dtype=dtype),
+                         xp.asarray([1, 2], dtype=dtype))
+        if xp.isdtype(dtype, "integral"):
+            dtype = xpx.default_dtype(xp)
+        xp_assert_equal(rect.maxes, xp.asarray([3, 2], dtype=dtype))
+        xp_assert_equal(rect.mins, xp.asarray([1, -1], dtype=dtype))
+        assert rect.m == 2
+        xp_assert_equal(rect.volume(), xp.asarray(6, dtype=dtype)[()])
+        point = xp.asarray([4, 2], dtype=dtype)
+        other = Rectangle(point, xp.asarray([5, -1], dtype=dtype))
+        distance_dtype = xp.float64 if is_numpy(xp) else dtype
+        minimum = xp.asarray(1, dtype=distance_dtype)[()]
+        maximum = xp.asarray(3*np.sqrt(2), dtype=distance_dtype)[()]
+        xp_assert_close(rect.min_distance_point(point), minimum)
+        xp_assert_close(rect.max_distance_point(point), maximum)
+        xp_assert_close(rect.min_distance_rectangle(other), minimum)
+        xp_assert_close(rect.max_distance_rectangle(other),
+                        xp.asarray(5, dtype=distance_dtype)[()])
+        less, greater = rect.split(0, 2)
+        xp_assert_equal(less.maxes, xp.asarray([2, 2], dtype=dtype))
+        xp_assert_equal(greater.mins, xp.asarray([2, -1], dtype=dtype))
 
-    def test_min_one_side(self):
-        assert_almost_equal(self.rect.min_distance_point([0.5, 1.5]), 0.5)
+    @pytest.mark.parametrize("x, min_delta, max_delta", [
+        ([0.5, 0.5], [0, 0], [0.5, 0.5]),
+        ([0.5, 1.5], [0, 0.5], [0.5, 1.5]),
+        ([2, 2], [1, 1], [2, 2]),
+    ])
+    def test_distance_point(self, rect, xp, x, min_delta, max_delta):
+        x = xp.asarray(x)
+        minimum = xp.asarray(np.linalg.norm(min_delta),
+                             dtype=rect.mins.dtype)[()]
+        maximum = xp.asarray(np.linalg.norm(max_delta),
+                             dtype=rect.mins.dtype)[()]
+        xp_assert_close(rect.min_distance_point(x), minimum)
+        xp_assert_close(rect.max_distance_point(x), maximum)
 
-    def test_min_two_sides(self):
-        assert_almost_equal(self.rect.min_distance_point([2, 2]), np.sqrt(2))
+    @pytest.mark.parametrize("mins, maxes, min_delta, max_delta", [
+        ([1.5, 1.5], [2, 2], [0.5, 0.5], [2, 2]),
+        ([0.25, 0.25], [0.75, 0.75], [0, 0], [0.75, 0.75]),
+        ([0.5, 0.5], [1.5, 2], [0, 0], [1.5, 2]),
+        ([0, 1], [1, 2], [0, 0], [1, 2]),
+    ])
+    def test_distance_rectangle(self, rect, xp, mins, maxes,
+                                min_delta, max_delta):
+        other = Rectangle(xp.asarray(maxes), xp.asarray(mins))
+        minimum = xp.asarray(np.linalg.norm(min_delta),
+                             dtype=rect.mins.dtype)[()]
+        maximum = xp.asarray(np.linalg.norm(max_delta),
+                             dtype=rect.mins.dtype)[()]
+        xp_assert_close(rect.min_distance_rectangle(other), minimum)
+        xp_assert_close(rect.max_distance_rectangle(other), maximum)
+        xp_assert_close(other.min_distance_rectangle(rect), minimum)
+        xp_assert_close(other.max_distance_rectangle(rect), maximum)
 
-    def test_max_inside(self):
-        assert_almost_equal(self.rect.max_distance_point([0.5, 0.5]), 1/np.sqrt(2))
+    @pytest.mark.parametrize("d", [0, 1, -1])
+    def test_split(self, rect, xp, d):
+        less, greater = rect.split(d, 0.1)
+        maxes = [0.1, 1] if d == 0 else [1, 0.1]
+        mins = [0.1, 0] if d == 0 else [0, 0.1]
+        dtype = rect.mins.dtype
+        xp_assert_equal(less.maxes, xp.asarray(maxes, dtype=dtype))
+        xp_assert_equal(less.mins, xp.asarray([0, 0], dtype=dtype))
+        xp_assert_equal(greater.maxes, xp.asarray([1, 1], dtype=dtype))
+        xp_assert_equal(greater.mins, xp.asarray(mins, dtype=dtype))
 
-    def test_max_one_side(self):
-        assert_almost_equal(self.rect.max_distance_point([0.5, 1.5]),
-                            np.hypot(0.5, 1.5))
+    def test_pickle(self, rect, xp):
+        restored = pickle.loads(pickle.dumps(rect))
+        xp_assert_equal(restored.maxes, rect.maxes)
+        xp_assert_equal(restored.mins, rect.mins)
+        assert restored.m == rect.m
 
-    def test_max_two_sides(self):
-        assert_almost_equal(self.rect.max_distance_point([2, 2]), 2*np.sqrt(2))
-
-    def test_split(self):
-        less, greater = self.rect.split(0, 0.1)
-        assert_array_equal(less.maxes, [0.1, 1])
-        assert_array_equal(less.mins, [0, 0])
-        assert_array_equal(greater.maxes, [1, 1])
-        assert_array_equal(greater.mins, [0.1, 0])
+    def test_array_like(self):
+        rect = Rectangle([0, 0], [1, 1])
+        assert_almost_equal(rect.min_distance_point([2, 2]), np.sqrt(2))
+        assert_almost_equal(rect.max_distance_point([2, 2]), 2*np.sqrt(2))
 
 
 def test_distance_l2():
-    assert_almost_equal(minkowski_distance([0, 0], [1, 1], 2), np.sqrt(2))
+    with pytest.deprecated_call(match="2.1.0"):
+        assert_almost_equal(minkowski_distance([0, 0], [1, 1], 2), np.sqrt(2))
+    with pytest.deprecated_call(match="2.1.0"):
+        assert_almost_equal(minkowski_distance_p([0, 0], [1, 1], 2), 2)
 
 
 def test_distance_l1():
-    assert_almost_equal(minkowski_distance([0, 0], [1, 1], 1), 2)
+    with pytest.deprecated_call(match="2.1.0"):
+        assert_almost_equal(minkowski_distance([0, 0], [1, 1], 1), 2)
 
 
 def test_distance_linf():
-    assert_almost_equal(minkowski_distance([0, 0], [1, 1], np.inf), 1)
+    with pytest.deprecated_call(match="2.1.0"):
+        assert_almost_equal(minkowski_distance([0, 0], [1, 1], np.inf), 1)
 
 
 def test_distance_vectorization():
     np.random.seed(1234)
     x = np.random.randn(10, 1, 3)
     y = np.random.randn(1, 7, 3)
-    assert_equal(minkowski_distance(x, y).shape, (10, 7))
+    with pytest.deprecated_call(match="2.1.0"):
+        assert_equal(minkowski_distance(x, y).shape, (10, 7))
 
 
 class count_neighbors_consistency:
@@ -615,7 +715,7 @@ class _Test_count_neighbors(count_neighbors_consistency):
 class sparse_distance_matrix_consistency:
 
     def distance(self, a, b, p):
-        return minkowski_distance(a, b, p)
+        return minkowski(a, b, p)
 
     def test_consistency_with_neighbors(self):
         M = self.T1.sparse_distance_matrix(self.T2, self.r, output_type='dok_array')
@@ -637,7 +737,7 @@ class sparse_distance_matrix_consistency:
     def test_consistency(self):
         # Test consistency with a distance_matrix
         M1 = self.T1.sparse_distance_matrix(self.T2, self.r, output_type='dok_array')
-        expected = distance_matrix(self.T1.data, self.T2.data)
+        expected = cdist(self.T1.data, self.T2.data)
         expected[expected > self.r] = 0
         assert_array_almost_equal(M1.toarray(), expected, decimal=14)
 
@@ -650,6 +750,19 @@ class sparse_distance_matrix_consistency:
         d = tree.sparse_distance_matrix(tree, 3, output_type='dok_array').toarray()
         assert_array_almost_equal(d, d.T, decimal=14)
 
+    def test_ckdtree_warnings(self):
+        tree = self.kdtree_type(np.array([[0.0, 0.0], [1.0, 1.0]]))
+        tree.sparse_distance_matrix(tree, 3, output_type="coo_array")
+        tree.sparse_distance_matrix(tree, 3, output_type="dok_array")
+        with pytest.deprecated_call(match='The keyword output_type="dok'):
+            tree.sparse_distance_matrix(tree, 3, output_type="dok_matrix")
+        with pytest.deprecated_call(match='The keyword output_type="coo'):
+            tree.sparse_distance_matrix(tree, 3, output_type="coo_matrix")
+        with pytest.deprecated_call(match='The keyword output_type="dok'):
+            with pytest.deprecated_call(match="The default value for `out"):
+                tree.sparse_distance_matrix(tree, 3)
+
+    @pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
     def test_ckdtree_return_types(self):
         # brute-force reference
         ref = np.zeros((self.n, self.n))
@@ -681,23 +794,27 @@ class sparse_distance_matrix_consistency:
         assert_array_almost_equal(ref, r.toarray(), decimal=14)
         assert isinstance(r, dok_array)
         # test return type 'dok_matrix'
-        r = self.T1.sparse_distance_matrix(self.T2, self.r,
-            output_type='dok_matrix')
-        assert_array_almost_equal(ref, r.toarray(), decimal=14)
-        assert isinstance(r, dok_matrix)
+        with pytest.deprecated_call(match='The keyword output_type="dok'):
+            r = self.T1.sparse_distance_matrix(self.T2, self.r,
+                output_type='dok_matrix')
+            assert_array_almost_equal(ref, r.toarray(), decimal=14)
+            assert isinstance(r, dok_matrix)
         # test return type 'coo_array'
         r = self.T1.sparse_distance_matrix(self.T2, self.r,
             output_type='coo_array')
         assert_array_almost_equal(ref, r.toarray(), decimal=14)
         assert isinstance(r, coo_array)
         # test return type 'coo_matrix'
-        r = self.T1.sparse_distance_matrix(self.T2, self.r,
-            output_type='coo_matrix')
-        assert_array_almost_equal(ref, r.toarray(), decimal=14)
-        assert isinstance(r, coo_matrix)
+        with pytest.deprecated_call(match='The keyword output_type="coo'):
+            r = self.T1.sparse_distance_matrix(self.T2, self.r,
+                output_type='coo_matrix')
+            assert_array_almost_equal(ref, r.toarray(), decimal=14)
+            assert isinstance(r, coo_matrix)
         # test default return type 'dok_matrix'
-        r = self.T1.sparse_distance_matrix(self.T2, self.r)
-        assert isinstance(r, dok_matrix)
+        with pytest.deprecated_call(match="The default value for `out"):
+            with pytest.deprecated_call(match='The keyword output_type="dok'):
+                r = self.T1.sparse_distance_matrix(self.T2, self.r)
+                assert isinstance(r, dok_matrix)
 
 
 @KDTreeTest
@@ -725,11 +842,13 @@ def test_distance_matrix():
     np.random.seed(1234)
     xs = np.random.randn(m, k)
     ys = np.random.randn(n, k)
-    ds = distance_matrix(xs, ys)
+    with pytest.deprecated_call(match="2.1.0"):
+        ds = distance_matrix(xs, ys)
     assert_equal(ds.shape, (m, n))
     for i in range(m):
         for j in range(n):
-            assert_almost_equal(minkowski_distance(xs[i], ys[j]), ds[i, j])
+            with pytest.deprecated_call(match="2.1.0"):
+                assert_almost_equal(minkowski_distance(xs[i], ys[j]), ds[i, j])
 
 
 def test_distance_matrix_looping():
@@ -739,8 +858,10 @@ def test_distance_matrix_looping():
     np.random.seed(1234)
     xs = np.random.randn(m, k)
     ys = np.random.randn(n, k)
-    ds = distance_matrix(xs, ys)
-    dsl = distance_matrix(xs, ys, threshold=1)
+    with pytest.deprecated_call(match="2.1.0"):
+        ds = distance_matrix(xs, ys)
+    with pytest.deprecated_call(match="2.1.0"):
+        dsl = distance_matrix(xs, ys, threshold=1)
     assert_equal(ds, dsl)
 
 
@@ -889,7 +1010,7 @@ def test_kdtree_pickle_boxsize(kdtree_type):
 def test_kdtree_copy_data(kdtree_type):
     # check if copy_data=True makes the kd-tree
     # impervious to data corruption by modification of
-    # the data arrray
+    # the data array
     np.random.seed(0)
     n = 5000
     k = 4
@@ -901,6 +1022,7 @@ def test_kdtree_copy_data(kdtree_type):
     T2 = T.query(q, k=5)[-1]
     assert_array_equal(T1, T2)
 
+@pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
 def test_ckdtree_parallel(kdtree_type, monkeypatch):
     # check if parallel=True also generates correct query results
     np.random.seed(0)
@@ -1073,11 +1195,13 @@ def simulate_periodic_box(kdtree, data, k, boxsize, p):
     return result['dd'][:, :k], result['ii'][:, :k]
 
 
+@pytest.mark.fail_asan
 def test_ckdtree_memuse():
     # unit test adaptation of gh-5630
 
     # NOTE: this will fail when run via valgrind,
     # because rss is no longer a reliable memory usage indicator.
+    # It was also observed to be flaky under ASan.
 
     try:
         import resource
@@ -1161,7 +1285,7 @@ def test_kdtree_weights(kdtree_type):
             tree2, np.linspace(0, 10, 100), weights=w1)
 
 @pytest.mark.fail_slow(10)
-def test_kdtree_count_neighbous_multiple_r(kdtree_type):
+def test_kdtree_count_neighbours_multiple_r(kdtree_type):
     n = 2000
     m = 2
     np.random.seed(1234)
@@ -1414,11 +1538,7 @@ def test_kdtree_complex_data():
         t.query_ball_point(points, r=1)
 
 
-def test_kdtree_tree_access():
-    # Test KDTree.tree can be used to traverse the KDTree
-    np.random.seed(1234)
-    points = np.random.rand(100, 4)
-    t = KDTree(points)
+def visit_tree(i, t, points):
     root = t.tree
 
     assert isinstance(root, KDTree.innernode)
@@ -1426,6 +1546,7 @@ def test_kdtree_tree_access():
 
     # Visit the tree and assert some basic properties for each node
     nodes = [root]
+
     while nodes:
         n = nodes.pop(-1)
 
@@ -1442,6 +1563,26 @@ def test_kdtree_tree_access():
             assert n.children == n.less.children + n.greater.children
             nodes.append(n.greater)
             nodes.append(n.less)
+
+
+
+def test_kdtree_tree_access():
+    # Test KDTree.tree can be used to traverse the KDTree
+    np.random.seed(1234)
+    points = np.random.rand(100, 4)
+    t = KDTree(points)
+    visit_tree(0, t, points)
+
+
+@pytest.mark.thread_unsafe(reason="Spawns worker threads")
+@pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
+def test_multithreaded_tree_access():
+    # Test that lazily generating KDTree.tree works when tree generation
+    # is requested from multiple threads
+    rng = np.random.RandomState(3116978525)
+    points = rng.rand(100, 4)
+    t = KDTree(points)
+    _run_concurrent_barrier(10, visit_tree, t, points)
 
 
 def test_kdtree_attributes():
@@ -1461,7 +1602,7 @@ def test_kdtree_attributes():
 
     assert_array_equal(t.maxes, np.amax(points, axis=0))
     assert_array_equal(t.mins, np.amin(points, axis=0))
-    assert t.data is points
+    assert t.data.base is points
 
 
 @pytest.mark.parametrize("kdtree_class", [KDTree, cKDTree])
@@ -1547,3 +1688,31 @@ def test_gh_18800(incantation):
     tree = incantation(points, 10)
     tree.query(arr_like, 1)
     tree.query_ball_point(arr_like, 200)
+
+
+def test_immutable(kdtree_type):
+    rng = np.random.RandomState(3965682946)
+    n = 1000
+    k = 2
+    points = rng.rand(n, k)
+    T = kdtree_type(points, boxsize=1)
+    object_attrs = {
+        'm': 3,
+        'n': 3,
+        'size': 100,
+        'leafsize': 12,
+        'tree': None,
+    }
+    for attr, attr_val in object_attrs.items():
+        with pytest.raises(AttributeError, match="(is not writable|has no setter)"):
+            setattr(T, attr, attr_val)
+    array_attrs = {
+        'data': np.array([0, 0], dtype=np.float64),
+        'indices': 7,
+        'boxsize': 4,
+        'maxes': 1.5,
+        'mins': 1.5,
+    }
+    for attr, attr_val in array_attrs.items():
+        with pytest.raises(ValueError, match="destination is read-only"):
+            getattr(T, attr)[:] = attr_val

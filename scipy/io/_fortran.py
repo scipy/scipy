@@ -7,6 +7,8 @@ This is in the spirit of code written by Neil Martinsen-Burrell and Joe Zuntz.
 import warnings
 import numpy as np
 
+from scipy._lib._array_api import xp_capabilities
+
 __all__ = ['FortranFile', 'FortranEOFError', 'FortranFormattingError']
 
 
@@ -30,6 +32,7 @@ class FortranFormattingError(TypeError, OSError):
     pass
 
 
+@xp_capabilities(out_of_scope=True)
 class FortranFile:
     """
     A file object for unformatted sequential files from Fortran code.
@@ -180,8 +183,10 @@ class FortranFile:
 
         Returns
         -------
-        data : ndarray
-            A 1-D array object.
+        data : ndarray or tuple of ndrray
+            An array when one dtype is supplied, or a tuple containing one array
+            per dtype when multiple dtypes are supplied. The shape of each array
+            follows the supplied dtype.
 
         Raises
         ------

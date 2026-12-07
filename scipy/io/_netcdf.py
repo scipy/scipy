@@ -45,6 +45,8 @@ from numpy import frombuffer, dtype, empty, array, asarray
 from numpy import little_endian as LITTLE_ENDIAN
 from functools import reduce
 
+from scipy._lib._array_api import xp_capabilities
+
 
 ABSENT = b'\x00\x00\x00\x00\x00\x00\x00\x00'
 ZERO = b'\x00\x00\x00\x00'
@@ -92,6 +94,7 @@ REVERSE = {('b', 1): NC_BYTE,
            ('S', 1): NC_CHAR}
 
 
+@xp_capabilities(out_of_scope=True)
 class netcdf_file:
     """
     A file object for NetCDF data.
@@ -802,6 +805,7 @@ class netcdf_file:
         return s
 
 
+@xp_capabilities(out_of_scope=True)
 class netcdf_variable:
     """
     A data object for netcdf files.
@@ -884,6 +888,7 @@ class netcdf_variable:
             pass
         self.__dict__[attr] = value
 
+    @property
     def isrec(self):
         """Returns whether the variable has a record dimension or not.
 
@@ -894,8 +899,8 @@ class netcdf_variable:
 
         """
         return bool(self.data.shape) and not self._shape[0]
-    isrec = property(isrec)
 
+    @property
     def shape(self):
         """Returns the shape tuple of the data variable.
 
@@ -903,7 +908,6 @@ class netcdf_variable:
         same manner of other numpy arrays.
         """
         return self.data.shape
-    shape = property(shape)
 
     def getValue(self):
         """

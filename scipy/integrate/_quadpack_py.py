@@ -19,7 +19,7 @@ class IntegrationWarning(UserWarning):
     pass
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(out_of_scope=True)
 def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8,
          limit=50, points=None, weight=None, wvar=None, wopts=None, maxp1=50,
          limlst=50, complex_func=False):
@@ -52,9 +52,9 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8,
         In addition, certain ctypes call signatures are supported for
         backward compatibility, but those should not be used in new code.
     a : float
-        Lower limit of integration (use -numpy.inf for -infinity).
+        Lower limit of integration (use ``-math.inf`` for -infinity).
     b : float
-        Upper limit of integration (use numpy.inf for +infinity).
+        Upper limit of integration (use ``math.inf`` for +infinity).
     args : tuple, optional
         Extra arguments to pass to `func`.
     full_output : int, optional
@@ -287,7 +287,7 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8,
         is an integrator based on globally adaptive interval
         subdivision in connection with extrapolation, which will
         eliminate the effects of integrand singularities of
-        several types. The integration is performed using a 21-point Gauss-Kronrod 
+        several types. The integration is performed using a 21-point Gauss-Kronrod
         quadrature within each subinterval.
     qagie
         handles integration over infinite intervals. The infinite range is
@@ -371,7 +371,6 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8,
     Calculate :math:`\\int^4_0 x^2 dx` and compare with an analytic result
 
     >>> from scipy import integrate
-    >>> import numpy as np
     >>> x2 = lambda x: x**2
     >>> integrate.quad(x2, 0, 4)
     (21.333333333333332, 2.3684757858670003e-13)
@@ -380,8 +379,9 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8,
 
     Calculate :math:`\\int^\\infty_0 e^{-x} dx`
 
-    >>> invexp = lambda x: np.exp(-x)
-    >>> integrate.quad(invexp, 0, np.inf)
+    >>> import math
+    >>> invexp = lambda x: math.exp(-x)
+    >>> integrate.quad(invexp, 0, math.inf)
     (1.0, 5.842605999138044e-11)
 
     Calculate :math:`\\int^1_0 a x \\,dx` for :math:`a = 1, 3`
@@ -596,7 +596,7 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8,
                 if min(wvar) < -1:
                     msg = "wvar parameters (alpha, beta) must both be >= -1."
                 if b < a:
-                    msg = "Integration limits a, b must satistfy a<b."
+                    msg = "Integration limits a, b must satisfy a<b."
 
             elif weight == 'cauchy' and wvar in (a, b):
                 msg = ("Parameter 'wvar' must not equal"
@@ -625,7 +625,7 @@ def _quad(func,a,b,args,full_output,epsabs,epsrel,limit,points):
         if infbounds == 0:
             return _quadpack._qagse(func,a,b,args,full_output,epsabs,epsrel,limit)
         else:
-            return _quadpack._qagie(func, bound, infbounds, args, full_output, 
+            return _quadpack._qagie(func, bound, infbounds, args, full_output,
                                     epsabs, epsrel, limit)
     else:
         if infbounds != 0:
@@ -695,7 +695,7 @@ def _quad_weight(func, a, b, args, full_output, epsabs, epsrel,
                                     epsabs, epsrel, limit)
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(out_of_scope=True)
 def dblquad(func, a, b, gfun, hfun, args=(), epsabs=1.49e-8, epsrel=1.49e-8):
     """
     Compute a double integral.
@@ -732,7 +732,7 @@ def dblquad(func, a, b, gfun, hfun, args=(), epsabs=1.49e-8, epsrel=1.49e-8):
 
     Returns
     -------
-    y : float
+    result : float
         The resultant integral.
     abserr : float
         An estimate of the error.
@@ -766,7 +766,7 @@ def dblquad(func, a, b, gfun, hfun, args=(), epsabs=1.49e-8, epsrel=1.49e-8):
         is an integrator based on globally adaptive interval
         subdivision in connection with extrapolation, which will
         eliminate the effects of integrand singularities of
-        several types. The integration is is performed using a 21-point Gauss-Kronrod 
+        several types. The integration is performed using a 21-point Gauss-Kronrod
         quadrature within each subinterval.
     qagie
         handles integration over infinite intervals. The infinite range is
@@ -788,7 +788,7 @@ def dblquad(func, a, b, gfun, hfun, args=(), epsabs=1.49e-8, epsrel=1.49e-8):
     ``x`` ranging from 0 to 2 and ``y`` ranging from 0 to 1.
     That is, :math:`\\int^{x=2}_{x=0} \\int^{y=1}_{y=0} x y^2 \\,dy \\,dx`.
 
-    >>> import numpy as np
+    >>> import math
     >>> from scipy import integrate
     >>> f = lambda y, x: x*y**2
     >>> integrate.dblquad(f, 0, 2, 0, 1)
@@ -798,7 +798,7 @@ def dblquad(func, a, b, gfun, hfun, args=(), epsabs=1.49e-8, epsrel=1.49e-8):
     \\,dy \\,dx`.
 
     >>> f = lambda y, x: 1
-    >>> integrate.dblquad(f, 0, np.pi/4, np.sin, np.cos)
+    >>> integrate.dblquad(f, 0, math.pi/4, math.sin, math.cos)
         (0.41421356237309503, 1.1083280054755938e-14)
 
     Calculate :math:`\\int^{x=1}_{x=0} \\int^{y=2-x}_{y=x} a x y \\,dy \\,dx`
@@ -815,8 +815,8 @@ def dblquad(func, a, b, gfun, hfun, args=(), epsabs=1.49e-8, epsrel=1.49e-8):
     :math:`(-\\infty,+\\infty)`. That is, compute the integral
     :math:`\\iint^{+\\infty}_{-\\infty} e^{-(x^{2} + y^{2})} \\,dy\\,dx`.
 
-    >>> f = lambda x, y: np.exp(-(x ** 2 + y ** 2))
-    >>> integrate.dblquad(f, -np.inf, np.inf, -np.inf, np.inf)
+    >>> f = lambda x, y: math.exp(-(x ** 2 + y ** 2))
+    >>> integrate.dblquad(f, -math.inf, math.inf, -math.inf, math.inf)
         (3.141592653589777, 2.5173086737433208e-08)
 
     """
@@ -829,7 +829,7 @@ def dblquad(func, a, b, gfun, hfun, args=(), epsabs=1.49e-8, epsrel=1.49e-8):
             opts={"epsabs": epsabs, "epsrel": epsrel})
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(out_of_scope=True)
 def tplquad(func, a, b, gfun, hfun, qfun, rfun, args=(), epsabs=1.49e-8,
             epsrel=1.49e-8):
     """
@@ -900,7 +900,7 @@ def tplquad(func, a, b, gfun, hfun, qfun, rfun, args=(), epsabs=1.49e-8,
         is an integrator based on globally adaptive interval
         subdivision in connection with extrapolation, which will
         eliminate the effects of integrand singularities of
-        several types. The integration is is performed using a 21-point Gauss-Kronrod 
+        several types. The integration is performed using a 21-point Gauss-Kronrod
         quadrature within each subinterval.
     qagie
         handles integration over infinite intervals. The infinite range is
@@ -923,7 +923,7 @@ def tplquad(func, a, b, gfun, hfun, qfun, rfun, args=(), epsabs=1.49e-8,
     That is, :math:`\\int^{x=2}_{x=1} \\int^{y=3}_{y=2} \\int^{z=1}_{z=0} x y z
     \\,dz \\,dy \\,dx`.
 
-    >>> import numpy as np
+    >>> import math
     >>> from scipy import integrate
     >>> f = lambda z, y, x: x*y*z
     >>> integrate.tplquad(f, 1, 2, 2, 3, 0, 1)
@@ -953,8 +953,9 @@ def tplquad(func, a, b, gfun, hfun, qfun, rfun, args=(), epsabs=1.49e-8,
     :math:`\\iiint^{+\\infty}_{-\\infty} e^{-(x^{2} + y^{2} + z^{2})} \\,dz
     \\,dy\\,dx`.
 
-    >>> f = lambda x, y, z: np.exp(-(x ** 2 + y ** 2 + z ** 2))
-    >>> integrate.tplquad(f, -np.inf, np.inf, -np.inf, np.inf, -np.inf, np.inf)
+    >>> from math import inf, exp
+    >>> f = lambda x, y, z: exp(-(x ** 2 + y ** 2 + z ** 2))
+    >>> integrate.tplquad(f, -inf, inf, -inf, inf, -inf, inf)
         (5.568327996830833, 4.4619078828029765e-08)
 
     """
@@ -978,7 +979,7 @@ def tplquad(func, a, b, gfun, hfun, qfun, rfun, args=(), epsabs=1.49e-8,
             opts={"epsabs": epsabs, "epsrel": epsrel})
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(out_of_scope=True)
 def nquad(func, ranges, args=None, opts=None, full_output=False):
     r"""
     Integration over multiple variables.
@@ -1091,7 +1092,7 @@ def nquad(func, ranges, args=None, opts=None, full_output=False):
         is an integrator based on globally adaptive interval
         subdivision in connection with extrapolation, which will
         eliminate the effects of integrand singularities of
-        several types. The integration is is performed using a 21-point Gauss-Kronrod
+        several types. The integration is performed using a 21-point Gauss-Kronrod
         quadrature within each subinterval.
     qagie
         handles integration over infinite intervals. The infinite range is

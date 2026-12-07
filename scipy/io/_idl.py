@@ -35,6 +35,8 @@ import tempfile
 import zlib
 import warnings
 
+from scipy._lib._array_api import xp_capabilities
+
 # Define the different data types that can be found in an IDL save file
 DTYPE_DICT = {1: '>u1',
               2: '>i2',
@@ -69,7 +71,7 @@ RECTYPE_DICT = {0: "START_MARKER",
                 20: "DESCRIPTION"}
 
 # Define a dictionary to contain structure definitions
-STRUCT_DICT = {}
+STRUCT_DICT: dict[str, dict] = {}
 
 
 def _align_32(f):
@@ -674,6 +676,7 @@ class AttrDict(dict):
     __call__ = __getitem__
 
 
+@xp_capabilities(out_of_scope=True)
 def readsav(file_name, idict=None, python_dict=False,
             uncompressed_file_name=None, verbose=False):
     """

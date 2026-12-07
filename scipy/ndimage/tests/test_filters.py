@@ -10,10 +10,11 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from hypothesis import strategies as st
-from hypothesis import given
+from hypothesis import given, settings
 import hypothesis.extra.numpy as npst
 from pytest import raises as assert_raises
 from scipy import ndimage
+from scipy._lib._testutils import IS_WASM
 from scipy._lib._array_api import (
     assert_almost_equal,
     assert_array_almost_equal,
@@ -503,9 +504,11 @@ class TestNdimageFilters:
         assert output.dtype.type == xp.float32
 
     @make_xp_test_case(ndimage.correlate, ndimage.convolve)
+    @xfail_xp_backends(
+        "cupy", CUPY_VERSION and CUPY_VERSION >= "14",
+        reason="multiple modes work in CuPy 14"
+    )
     def test_correlate_mode_sequence(self, xp):
-        if is_cupy(xp) and CUPY_VERSION and CUPY_VERSION >= "14":
-            pytest.xfail("multiple modes work in CuPy 14")
 
         kernel = xp.ones((2, 2))
         array = xp.ones((3, 3), dtype=xp.float64)
@@ -1127,7 +1130,7 @@ class TestNdimageFilters:
             make_xp_pytest_param(ndimage.percentile_filter, 1, 3, kwargs_rank),
         ]
     )
-    @pytest.mark.parametrize('axes', itertools.combinations(range(-3, 3), 2))
+    @pytest.mark.parametrize('axes', list(itertools.combinations(range(-3, 3), 2)))
     def test_filter_axes_kwargs(self, filter_func, size0, size, kwargs, axes, xp):
         array = xp.arange(6 * 8 * 12, dtype=xp.float64)
         array = xp.reshape(array, (6, 8, 12))
@@ -1297,7 +1300,7 @@ class TestNdimageFilters:
     @xfail_xp_backends("cupy", reason="https://github.com/cupy/cupy/pull/8339")
     @pytest.mark.parametrize('n_mismatch', [1, 3])
     @pytest.mark.parametrize('filter_func, kwargs, key, val',
-                             _cases_axes_tuple_length_mismatch())
+                             list(_cases_axes_tuple_length_mismatch()))
     def test_filter_tuple_length_mismatch(self, n_mismatch, filter_func,
                                           kwargs, key, val, xp):
         # Test for the intended RuntimeError when a kwargs has an invalid size
@@ -1715,9 +1718,11 @@ class TestNdimageFilters:
         assert_array_almost_equal(output2, output)
 
     @make_xp_test_case(ndimage.minimum_filter)
+    @xfail_xp_backends(
+        "cupy", CUPY_VERSION and CUPY_VERSION >= "14",
+        reason="multiple modes work in CuPy 14"
+    )
     def test_minimum_filter07(self, xp):
-        if is_cupy(xp) and CUPY_VERSION and CUPY_VERSION >= "14":
-            pytest.xfail("multiple modes work in CuPy 14")
 
         array = xp.asarray([[3, 2, 5, 1, 4],
                             [7, 6, 9, 3, 5],
@@ -1810,9 +1815,11 @@ class TestNdimageFilters:
         assert_array_almost_equal(output2, output)
 
     @make_xp_test_case(ndimage.maximum_filter)
+    @xfail_xp_backends(
+        "cupy", CUPY_VERSION and CUPY_VERSION >= "14",
+        reason="multiple modes work in CuPy 14"
+    )
     def test_maximum_filter07(self, xp):
-        if is_cupy(xp) and CUPY_VERSION and CUPY_VERSION >= "14":
-            pytest.xfail("multiple modes work in CuPy 14")
 
         array = xp.asarray([[3, 2, 5, 1, 4],
                             [7, 6, 9, 3, 5],
@@ -2003,10 +2010,11 @@ class TestNdimageFilters:
     @make_xp_test_case(
         ndimage.rank_filter, ndimage.percentile_filter, ndimage.median_filter
     )
+    @xfail_xp_backends(
+        "cupy", CUPY_VERSION and CUPY_VERSION >= "14",
+        reason="multiple modes work in CuPy 14"
+    )
     def test_rank08_1(self, xp):
-        if is_cupy(xp) and CUPY_VERSION and CUPY_VERSION >= "14":
-            pytest.xfail("multiple modes work in CuPy 14")
-
         array = xp.asarray([[3, 2, 5, 1, 4],
                             [5, 8, 3, 7, 1],
                             [5, 6, 9, 3, 5]])
@@ -2175,6 +2183,18 @@ class TestNdimageFilters:
             x = xp.asarray([[3, 2, 5, 1, 4], [3, 2, 5, 1, 4]], dtype=dtype)
             y = ndimage.rank_filter(x, -2, size=3)
             assert y.dtype == x.dtype
+
+    def test_rank_1d_long_long(self):
+        # regression test for https://github.com/scipy/scipy/issues/22368
+        # The OP reported the error via signal.medfilt, which calls ndimage.rank_filter
+        # Here we extract the values of inputs the OP example feeds to rank_filter.
+        volume = np.ones(10, dtype='q')   # np.longlong
+        rank, size = 1, 3
+        result_q = ndimage.rank_filter(volume, rank, size=size, mode="constant")
+        result_l = ndimage.rank_filter(
+            volume.astype("int64"), rank, size=size, mode="constant"
+        )
+        xp_assert_equal(result_q, result_l)
 
     @skip_xp_backends(np_only=True, exceptions=["cupy"],
                       reason="off-by-ones on alt backends")
@@ -2447,6 +2467,7 @@ def test_gh_5430():
 
 
 @skip_xp_backends("cupy", reason="tests a private scipy utility")
+@skip_xp_backends("mparray", reason="tests a private scipy utility")
 @pytest.mark.uses_xp_capabilities(False, reason="private")
 def test_gaussian_kernel1d(xp):
     radius = 10
@@ -2488,7 +2509,7 @@ def test_orders_gauss(xp):
 )
 def test_valid_origins1(xp):
     """Regression test for #1311."""
-    
+
     def func(x):
         return xp.mean(x)
 
@@ -2512,7 +2533,7 @@ def test_valid_origins1(xp):
         make_xp_pytest_param(ndimage.median_filter),
         make_xp_pytest_param(ndimage.minimum_filter1d),
     ],
-)    
+)
 def test_valid_origins2(xp, filter_func):
     """Regression test for #1311."""
     data = xp.asarray([1, 2, 3, 4, 5], dtype=xp.float64)
@@ -2621,10 +2642,12 @@ def test_multiple_modes_sequentially(xp):
 
 
 @make_xp_test_case(ndimage.prewitt)
+@xfail_xp_backends(
+    "cupy", CUPY_VERSION and CUPY_VERSION >= "14",
+    reason="https://github.com/cupy/cupy/issues/9760"
+)
 def test_multiple_modes_prewitt(xp):
     # Test prewitt filter for multiple extrapolation modes
-    if is_cupy(xp):
-        pytest.xfail("https://github.com/cupy/cupy/issues/9760")
 
     arr = xp.asarray([[1., 0., 0.],
                       [1., 1., 0.],
@@ -2641,10 +2664,12 @@ def test_multiple_modes_prewitt(xp):
 
 
 @make_xp_test_case(ndimage.sobel)
+@xfail_xp_backends(
+    "cupy", CUPY_VERSION and CUPY_VERSION >= "14",
+    reason="https://github.com/cupy/cupy/issues/9760"
+)
 def test_multiple_modes_sobel(xp):
     # Test sobel filter for multiple extrapolation modes
-    if is_cupy(xp):
-        pytest.xfail("https://github.com/cupy/cupy/issues/9760")
 
     arr = xp.asarray([[1., 0., 0.],
                       [1., 1., 0.],
@@ -2829,6 +2854,7 @@ def test_gaussian_radius_invalid(xp):
         ndimage.gaussian_filter1d(xp.zeros(8), sigma=1, radius=1.1)
 
 
+@pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
 @uses_output_array
 class TestThreading:
     def check_func_thread(self, n, fun, args, out):
@@ -3307,8 +3333,11 @@ class TestVectorizedFilter:
         xp_assert_close(res, ref)
 
 
+# cost is Hypothesis engine overhead per example, not `median_filter`; lengths past ~50
+# can't reach the `lim = (size - 1) // 2` boundary fuzzed here, so they only add cost
+@settings(max_examples=50)
 @given(x=npst.arrays(dtype=np.float64,
-                     shape=st.integers(min_value=1, max_value=1000)),
+                     shape=st.integers(min_value=1, max_value=200)),
        size=st.integers(min_value=1, max_value=50),
        mode=st.sampled_from(["constant", "mirror", "wrap", "reflect",
                              "nearest"]),
@@ -3368,3 +3397,13 @@ def test_median_filter_lim2():
     expected = np.ones(8)
     filtered_samples = ndimage.median_filter(sample_array, size=19, mode="reflect")
     xp_assert_close(filtered_samples, expected, check_shape=True, check_dtype=True)
+
+
+@pytest.mark.parametrize('input_dtype, output_dtype',
+                         [(np.float32, np.float64), (np.float64, np.float32)])
+def test_median_filter_output_dtype(input_dtype, output_dtype):
+    x = np.array([1, 9, 2, 8, 3], dtype=input_dtype)
+    output = np.zeros(x.shape, dtype=output_dtype)
+    actual = ndimage.median_filter(x, size=3, mode='nearest', output=output)
+    assert actual is output
+    xp_assert_equal(actual, np.array([1, 2, 8, 3, 3], dtype=output_dtype))

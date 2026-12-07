@@ -7,6 +7,7 @@ from numpy import (atleast_1d, triu, shape, transpose, zeros, prod, greater,
                    finfo, inexact, issubdtype, dtype)
 from scipy import linalg
 from scipy.linalg import svd, cholesky, solve_triangular, LinAlgError
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _asarray_validated, _contains_nan
 from scipy._lib._util import getfullargspec_no_self as _getfullargspec
 import scipy._external.array_api_extra as xpx
@@ -43,6 +44,7 @@ def _check_func(checker, argname, thefunc, x0, args, numinputs,
     return shape(res), dt
 
 
+@xp_capabilities(out_of_scope=True)
 def fsolve(func, x0, args=(), fprime=None, full_output=False,
            col_deriv=False, xtol=1.49012e-8, maxfev=0, band=None,
            epsfcn=None, factor=100, diag=None):
@@ -289,6 +291,7 @@ LEASTSQ_SUCCESS = [1, 2, 3, 4]
 LEASTSQ_FAILURE = [5, 6, 7, 8]
 
 
+@xp_capabilities(out_of_scope=True)
 def leastsq(func, x0, args=(), Dfun=None, full_output=False,
             col_deriv=False, ftol=1.49012e-8, xtol=1.49012e-8,
             gtol=0.0, maxfev=0, epsfcn=None, factor=100, diag=None):
@@ -773,6 +776,9 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False,
 
     RuntimeError
         if the least-squares minimization fails.
+
+    TypeError
+        if the number of data points is fewer than the number of parameters
 
     OptimizeWarning
         if covariance of the parameters can not be estimated.

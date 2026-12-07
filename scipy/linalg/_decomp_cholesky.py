@@ -4,7 +4,8 @@ import numpy as np
 from numpy import asarray_chkfinite, asarray, empty_like
 
 # Local imports
-from scipy._lib._util import _asarray_validated, _apply_over_batch
+from scipy._lib._array_api import xp_capabilities
+from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
 from ._misc import LinAlgError, _datacopied
 from .lapack import (
     get_lapack_funcs, _normalize_lapack_dtype, _ensure_aligned_and_native
@@ -33,11 +34,14 @@ def _cholesky(a, lower=False, overwrite_a=False, clean=True,
     if a1.shape[-1] != a1.shape[-2]:
         raise ValueError(f"Expected a square matrix or batch thereof, got {a1.shape=}")
 
+    _deprecate_dtypes("linalg.cholesky", a1)
+
     a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
-    overwrite_a = overwrite_a and (a1.ndim == 2) and a1.flags["F_CONTIGUOUS"]
+    overwrite_a = (overwrite_a and (a1.ndim == 2)
+                   and (a1.flags["F_CONTIGUOUS"] or a1.flags["C_CONTIGUOUS"]))
 
-    # accomodate empty arrays
+    # accommodate empty arrays
     if a1.shape[-1] == 0:
         batch_shape = a1.shape[:-2]
         c = np.zeros(batch_shape + (0, 0), dtype=a1.dtype)
@@ -68,7 +72,8 @@ def cholesky(a, lower=False, overwrite_a=False, check_finite=True):
         factorization. During decomposition, only the selected half of the
         matrix is referenced. Default is upper-triangular.
     overwrite_a : bool, optional
-        Whether to overwrite data in `a` (may improve performance).
+        Whether to overwrite data in `a` (may improve performance). Default is False.
+        See :ref:`tutorial_linalg_overwrite` for details.
     check_finite : bool, optional
         Whether to check that the entire input matrix contains only finite numbers.
         Disabling may give a performance gain, but may result in problems
@@ -142,7 +147,8 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
         During decomposition, only the selected half of the matrix is referenced.
         (Default: upper-triangular)
     overwrite_a : bool, optional
-        Whether to overwrite data in a (may improve performance)
+        Whether to overwrite data in ``a`` (may improve performance). Default is False.
+        See :ref:`tutorial_linalg_overwrite` for details.
     check_finite : bool, optional
         Whether to check that the entire input matrix contains only finite numbers.
         Disabling may give a performance gain, but may result in problems
@@ -208,12 +214,13 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
                     check_finite=check_finite)
 
     # broadcast `lower` argument for backwards compat
-    batch_shape = a.shape[:-2]
-    ret_lower = np.tile(lower, reps=batch_shape)
+    batch_shape = c.shape[:-2]
+    ret_lower = lower if not batch_shape else np.tile(lower, reps=batch_shape)
 
     return c, ret_lower
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def cho_solve(c_and_lower, b, overwrite_b=False, check_finite=True):
     """Solve the linear equations A x = b, given the Cholesky factorization of A.
 
@@ -233,6 +240,7 @@ def cho_solve(c_and_lower, b, overwrite_b=False, check_finite=True):
         Right-hand side
     overwrite_b : bool, optional
         Whether to overwrite data in b (may improve performance)
+        See :ref:`tutorial_linalg_overwrite` for details.
     check_finite : bool, optional
         Whether to check that the input matrices contain only finite numbers.
         Disabling may give a performance gain, but may result in problems
@@ -262,7 +270,13 @@ def cho_solve(c_and_lower, b, overwrite_b=False, check_finite=True):
     return _cho_solve(c, b, lower, overwrite_b=overwrite_b, check_finite=check_finite)
 
 
-@_apply_over_batch(('c', 2), ('b', '1|2'))
+def _cho_solve_signature(c, b, lower, overwrite_b, check_finite):
+    return ("(i, i),(i)->(i)" if np.ndim(b) <= 1 else "(i, i),(i,j)->(i,j)")
+
+
+@_apply_over_batch(
+    ('c', 2), ('b', '1|2'), signature=_cho_solve_signature, as_numpy=True
+)
 def _cho_solve(c, b, lower, overwrite_b, check_finite):
     if check_finite:
         b1 = asarray_chkfinite(b)
@@ -291,7 +305,8 @@ def _cho_solve(c, b, lower, overwrite_b, check_finite):
     return x
 
 
-@_apply_over_batch(("ab", 2))
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(("ab", 2), signature="(i,j)->(i,j)", as_numpy=True)
 def cholesky_banded(ab, overwrite_ab=False, lower=False, check_finite=True):
     """
     Cholesky decompose a banded Hermitian positive-definite matrix.
@@ -320,6 +335,7 @@ def cholesky_banded(ab, overwrite_ab=False, lower=False, check_finite=True):
         Banded matrix
     overwrite_ab : bool, optional
         Discard data in ab (may enhance performance)
+        See :ref:`tutorial_linalg_overwrite` for details.
     lower : bool, optional
         Is the matrix in the lower form. (Default is upper form)
     check_finite : bool, optional
@@ -371,6 +387,7 @@ def cholesky_banded(ab, overwrite_ab=False, lower=False, check_finite=True):
     return c
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def cho_solve_banded(cb_and_lower, b, overwrite_b=False, check_finite=True):
     """
     Solve the linear equations ``A x = b``, given the Cholesky factorization of
@@ -392,6 +409,7 @@ def cho_solve_banded(cb_and_lower, b, overwrite_b=False, check_finite=True):
         Right-hand side
     overwrite_b : bool, optional
         If True, the function will overwrite the values in `b`.
+        See :ref:`tutorial_linalg_overwrite` for details.
     check_finite : bool, optional
         Whether to check that the input matrices contain only finite numbers.
         Disabling may give a performance gain, but may result in problems
@@ -429,7 +447,13 @@ def cho_solve_banded(cb_and_lower, b, overwrite_b=False, check_finite=True):
                              check_finite=check_finite)
 
 
-@_apply_over_batch(('cb', 2), ('b', '1|2'))
+def _cho_solve_banded_signature(c, b, lower, overwrite_b, check_finite):
+    return ("(i, j),(j)->(j)" if np.ndim(b) <= 1 else "(i, j),(j,k)->(j,k)")
+
+
+@_apply_over_batch(
+    ('cb', 2), ('b', '1|2'), signature=_cho_solve_banded_signature, as_numpy=True
+)
 def _cho_solve_banded(cb, b, lower, overwrite_b, check_finite):
     if check_finite:
         cb = asarray_chkfinite(cb)
