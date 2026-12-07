@@ -123,7 +123,7 @@ class RelativeRiskResult:
         return ConfidenceInterval(low=katz_lo, high=katz_hi)
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(out_of_scope=True)
 def relative_risk(exposed_cases, exposed_total, control_cases, control_total):
     """
     Compute the relative risk (also known as the risk ratio).

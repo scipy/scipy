@@ -12,8 +12,10 @@ name: Wheel builder
 
 
 env:
-  UV_VERSION: "0.12.5"
-
+  UV_VERSION: "0.13.5"
+  # https://community.chocolatey.org/packages/llvm
+  LLVM_VERSION: "22.1.8"
+  LLVM_HASH: "16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c"
 
 on:
   push:
@@ -99,6 +101,13 @@ jobs:
         if: matrix.buildplat[1] == 'win'
         shell: pwsh
         run: |
+          # normally the clang-cl that's already on the runners is sufficient
+          # However, an updated clang is needed because of https://github.com/scipy/scipy-release/issues/54
+          # V22 is already present on the windows-11-arm64 images.
+          if ("${{ matrix.buildplat[2] }}" -ne "ARM64") {
+            choco install llvm --version=${{ env.LLVM_VERSION }} --checksum64=${{ env.LLVM_HASH }} --checksumtype64=sha256 --force
+            echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+          }
           echo "CC=clang-cl" >> $env:GITHUB_ENV
           echo "CXX=clang-cl" >> $env:GITHUB_ENV
           echo "TARGET_ARCH=${{ matrix.buildplat[2] }}" >> $env:GITHUB_ENV
@@ -132,7 +141,7 @@ jobs:
           echo "$CIBW_ENV" >> "$GITHUB_ENV"
 
       - name: Build wheels
-        uses: pypa/cibuildwheel@e090b81e30c4d855ea63bf4b6e59204c09a101ae # v4.2.1
+        uses: pypa/cibuildwheel@b9e566a2b284570af229f6c2a33673410d0389a3 # v4.3.4
         env:
           CIBW_BUILD: ${{ matrix.python }}-${{ matrix.buildplat[1] }}*
           CIBW_ARCHS: ${{ matrix.buildplat[2] }}

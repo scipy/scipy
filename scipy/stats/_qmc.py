@@ -6,6 +6,7 @@ import os
 import warnings
 from abc import ABC, abstractmethod
 from functools import partial
+from types import ModuleType
 from typing import (
     ClassVar,
     Literal,
@@ -16,8 +17,10 @@ from collections.abc import Callable
 
 import numpy as np
 
-from scipy._lib._array_api import xp_capabilities
-from scipy._lib._util import _RNG, DecimalNumber, IntNumber, SeedType
+from scipy._lib._array_api import (
+    Array, ArrayLike, array_namespace, xp_capabilities, xp_promote
+)
+from scipy._lib._util import _RNG, DecimalNumber, IntNumber, SeedType, _validate_int
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -82,14 +85,14 @@ def check_random_state(seed=None):
                          ' numpy.random.Generator instance')
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def scale(
-    sample: "npt.ArrayLike",
-    l_bounds: "npt.ArrayLike",
-    u_bounds: "npt.ArrayLike",
+    sample: ArrayLike,
+    l_bounds: ArrayLike,
+    u_bounds: ArrayLike,
     *,
     reverse: bool = False
-) -> np.ndarray:
+) -> Array:
     r"""Sample scaling from unit hypercube to different bounds.
 
     To convert a sample from :math:`[0, 1)` to :math:`[a, b), b>a`,
@@ -142,25 +145,28 @@ def scale(
            [0.75, 0.25]])
 
     """
-    sample = np.asarray(sample)
+    xp = array_namespace(sample, l_bounds, u_bounds)
+    sample, l_bounds, u_bounds = xp_promote(
+        sample, l_bounds, u_bounds, force_floating=True, xp=xp
+    )
 
     # Checking bounds and sample
     if not sample.ndim == 2:
         raise ValueError('Sample is not a 2D array')
 
     lower, upper = _validate_bounds(
-        l_bounds=l_bounds, u_bounds=u_bounds, d=sample.shape[1]
+        l_bounds=l_bounds, u_bounds=u_bounds, d=sample.shape[1], xp=xp
     )
 
     if not reverse:
         # Checking that sample is within the hypercube
-        if (sample.max() > 1.) or (sample.min() < 0.):
+        if (xp.max(sample) > 1.) or (xp.min(sample) < 0.):
             raise ValueError('Sample is not in unit hypercube')
 
         return sample * (upper - lower) + lower
     else:
         # Checking that sample is within the bounds
-        if not (np.all(sample >= lower) and np.all(sample <= upper)):
+        if not (xp.all(sample >= lower) and xp.all(sample <= upper)):
             raise ValueError('Sample is out of bounds')
 
         return (sample - lower) / (upper - lower)
@@ -1945,6 +1951,7 @@ class Sobol(QMCEngine):
             The fast-forwarded engine.
 
         """
+        n = _validate_int(n, 'n')
         if self.num_generated == 0:
             _fast_forward(
                 n=n - 1, num_gen=self.num_generated, dim=self.d,
@@ -2925,8 +2932,8 @@ def _validate_workers(workers: IntNumber = 1) -> IntNumber:
 
 
 def _validate_bounds(
-    l_bounds: "npt.ArrayLike", u_bounds: "npt.ArrayLike", d: int
-) -> tuple[np.ndarray, np.ndarray]:
+    l_bounds: ArrayLike, u_bounds: ArrayLike, d: int, *, xp: ModuleType = np
+) -> tuple[Array, Array]:
     """Bounds input validation.
 
     Parameters
@@ -2935,6 +2942,8 @@ def _validate_bounds(
         Lower and upper bounds.
     d : int
         Dimension to use for broadcasting.
+    xp : array namespace, optional
+        The array namespace to use. Default is NumPy.
 
     Returns
     -------
@@ -2942,15 +2951,18 @@ def _validate_bounds(
         Lower and upper bounds.
 
     """
-    try:
-        lower = np.broadcast_to(l_bounds, d)
-        upper = np.broadcast_to(u_bounds, d)
-    except ValueError as exc:
+    lower = xp.asarray(l_bounds)
+    upper = xp.asarray(u_bounds)
+    shapes = ((), (1,), (d,))
+    if lower.shape not in shapes or upper.shape not in shapes:
         msg = ("'l_bounds' and 'u_bounds' must be broadcastable and respect"
                " the sample dimension")
-        raise ValueError(msg) from exc
+        raise ValueError(msg)
 
-    if not np.all(lower < upper):
+    lower = xp.broadcast_to(lower, (d,))
+    upper = xp.broadcast_to(upper, (d,))
+
+    if not xp.all(lower < upper):
         raise ValueError("Bounds are not consistent 'l_bounds' < 'u_bounds'")
 
     return lower, upper

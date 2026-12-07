@@ -1,9 +1,11 @@
 import pytest
 import numpy as np
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_equal
 from pytest import raises as assert_raises
 
 from numpy import array, transpose, zeros_like, empty
+from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
+                                   xp_assert_close, xp_device)
 from scipy.linalg import (cholesky, cholesky_banded, cho_solve_banded,
      cho_factor, cho_solve, LinAlgError)
 
@@ -20,6 +22,22 @@ class TestCholesky:
         c = transpose(c)
         a = c @ c.T
         assert_allclose(cholesky(a, lower=1), c, atol=1e-14)
+
+    @pytest.mark.parametrize('lower', [False, True])
+    def test_field_view_strides(self, lower):
+        # A complex128 field of an aligned structured array has a 24-byte element
+        # stride, not a multiple of the itemsize; it must factor like a copy.
+        rng = np.random.default_rng(1234)
+        a = rng.standard_normal((3, 5, 5)) + 1j*rng.standard_normal((3, 5, 5))
+        a = a @ a.conj().swapaxes(-1, -2) + 5*np.eye(5)
+        dt = np.dtype([('z', np.complex128), ('pad', np.float64)], align=True)
+        rec = np.zeros(a.shape, dtype=dt)
+        rec['z'] = a
+        view = rec['z']
+        assert view.strides[-1] == 24
+        for x in (view, view[1]):
+            assert_equal(cholesky(x, lower=lower),
+                         cholesky(np.ascontiguousarray(x), lower=lower))
 
     def test_check_finite(self):
         a = [[8, 2, 3], [2, 9, 3], [3, 3, 6]]
@@ -373,6 +391,30 @@ class TestChoFactor:
         xx, lower = cho_factor(np.eye(2, dtype=dt))
         assert x.dtype == xx.dtype
 
+    @pytest.mark.parametrize('a', [
+        [[4.0, 2.0], [2.0, 3.0]],
+        ((4.0, 2.0), (2.0, 3.0)),
+        [[[4.0, 2.0], [2.0, 3.0]], [[9.0, 3.0], [3.0, 5.0]]],
+        (((4.0, 2.0), (2.0, 3.0)), ((9.0, 3.0), (3.0, 5.0))),
+    ])
+    @pytest.mark.parametrize('lower', [False, True])
+    def test_array_like(self, a, lower):
+        # gh-26631: ensure non-ndarray array_like inputs (both 2D and batched)
+        # produce the same result as passing an ndarray directly.
+        a_arr = np.asarray(a)
+
+        c, lower_out = cho_factor(a, lower=lower)
+        c_ref, lower_ref = cho_factor(a_arr, lower=lower)
+
+        assert_allclose(c, c_ref)
+        if a_arr.ndim == 2:
+            assert isinstance(lower_out, bool)
+            assert lower_out is lower_ref
+        else:
+            assert isinstance(lower_out, np.ndarray)
+            assert np.array_equal(lower_out, lower_ref)
+            assert lower_out.shape == a_arr.shape[:-2]
+
     @pytest.mark.parametrize("n", [5, 10, 20])
     @pytest.mark.parametrize("dtype", [np.float32, np.float64,
                                 np.complex64, np.complex128])
@@ -450,3 +492,35 @@ class TestChoFactor:
 
         assert np.shares_memory(a, c) == a_inplace
         assert np.all(a == a_ref) != a_inplace
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    cholesky_banded: (([[0., 2.], [4., 5.]],), {}),
+    cho_solve: (([[2., 1.], [0., 2.]], [1., 2.]), {}),
+    cho_solve_banded: (([[0., 1.], [2., 2.]], [1., 2.]), {}),
+}
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, batch_shape, xp):
+    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+    args_np = tuple(np.asarray(arg) for arg in args)
+    args_np = (
+        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
+        *args_np[1:],
+    )
+
+    args_xp = tuple_aware_to_xp(args_np, xp)
+    device = xp_device(args_xp[0])
+
+    if func.__name__ in ("cho_solve", "cho_solve_banded"):
+        args_np = ((args_np[0], False), *args_np[1:])
+        args_xp = ((args_xp[0], False), *args_xp[1:])
+
+    ref = func(*args_np, **kwargs)
+    res = func(*args_xp, **kwargs)
+
+    xp_assert_close(res, xp.asarray(ref, device=device))

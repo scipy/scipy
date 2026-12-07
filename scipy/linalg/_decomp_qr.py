@@ -1,6 +1,7 @@
 """QR decomposition functions."""
 import numpy as np
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from scipy._lib.deprecation import _NoValue
 
@@ -8,7 +9,9 @@ import os
 import warnings
 
 # Local imports
-from .lapack import _normalize_lapack_dtype, get_lapack_funcs
+from .lapack import (
+    _normalize_lapack_dtype, _ensure_aligned_and_native, get_lapack_funcs
+)
 from ._misc import _datacopied
 from ._basic import _format_emit_errors_warnings
 from . import _batched_linalg
@@ -183,6 +186,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
 
     # First normalize dtypes to ensure consistent return types
     a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
+    a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
 
     # accommodate empty arrays
     if a1.size == 0:
@@ -221,10 +225,6 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
 
         return (Q,) + Rj
 
-    if not (a1.flags['ALIGNED'] and a1.dtype.byteorder == '='):
-        overwrite_a = True
-        a1 = a1.copy()
-
     overwrite_a = overwrite_a or (_datacopied(a1, a))
     overwrite_a = overwrite_a and (a1.ndim == 2) and a1.flags["F_CONTIGUOUS"]
 
@@ -251,7 +251,8 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
         return (Q,) + Rj
 
 
-@_apply_over_batch(('a', 2), ('c', '1|2'))
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), ('c', '1|2'), as_numpy=True)
 def qr_multiply(a, c, mode='right', pivoting=False, conjugate=False,
                 overwrite_a=False, overwrite_c=False):
     """
@@ -418,7 +419,10 @@ def _rq_signature(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=Fa
         return "(i,j)->(i,j)"
 
 
-@_apply_over_batch(('a', 2), signature=_rq_signature, zero_size_fill=None)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), signature=_rq_signature, zero_size_fill=None, as_numpy=True
+)
 def rq(a, overwrite_a=False, lwork=_NoValue, mode='full', check_finite=True):
     """
     Compute RQ decomposition of a matrix.

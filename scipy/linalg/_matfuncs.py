@@ -17,6 +17,7 @@ from ._decomp_svd import svd
 from ._decomp_schur import schur, rsf2csf
 from ._expm_frechet import expm_frechet, expm_cond
 from ._internal_matfuncs import recursive_schur_sqrtm, matrix_exponential
+from .lapack import _ensure_aligned_and_native, _ensure_dtype_cdsz
 from ._linalg_pythran import _funm_loops
 
 __all__ = ['expm', 'cosm', 'sinm', 'tanm', 'coshm', 'sinhm', 'tanhm', 'logm',
@@ -95,7 +96,8 @@ def _maybe_real(A, B, tol=None):
 # Matrix functions.
 
 
-@_apply_over_batch(('A', 2), signature='(i,i)->complex(i,i)')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature='(i,i)->complex(i,i)', as_numpy=True)
 def fractional_matrix_power(A, t):
     """
     Compute the fractional power of a matrix.
@@ -143,7 +145,8 @@ def fractional_matrix_power(A, t):
     return scipy.linalg._matfuncs_inv_ssq._fractional_matrix_power(A, t)
 
 
-@_apply_over_batch(('A', 2), signature='(i,i)->(i,i)')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature='(i,i)->(i,i)', as_numpy=True)
 def logm(A):
     """
     Compute matrix logarithm.
@@ -298,10 +301,8 @@ def expm(A):
     if a.shape[-2:] == (1, 1):
         return np.exp(a)
 
-    if not np.issubdtype(a.dtype, np.inexact):
-        a = a.astype(np.float64)
-    elif a.dtype == np.float16:
-        a = a.astype(np.float32)
+    a, = _ensure_dtype_cdsz(a)
+    a, _ = _ensure_aligned_and_native(a, False)
 
     # An explicit formula for 2x2 case exists (formula (2.2) in [1]_). However, without
     # Kahan's method, numerical instabilities can occur (See gh-19584). Hence removed
@@ -309,6 +310,10 @@ def expm(A):
 
     eA, info = matrix_exponential(a)
     if info != 0:
+        if info == -10:
+            raise ValueError("scipy.linalg.expm: the matrix size exceeds the range "
+                             "of the 32-bit integers of the LAPACK library, hence "
+                             "an ILP64-enabled LAPACK is required.")
         if info <= -11:
             # We raise it from failed mallocs; negative LAPACK codes > -7
             raise MemoryError("scipy.linalg.expm could not allocate "
@@ -405,18 +410,12 @@ def sqrtm(A):
     if a.shape[-2:] == (1, 1):
         return np.emath.sqrt(a)
 
-    if not np.issubdtype(a.dtype, np.inexact):
-        a = a.astype(np.float64)
-    elif a.dtype == np.float16:
-        a = a.astype(np.float32)
-    elif a.dtype.char in 'G':
-        a = a.astype(np.complex128)
-    elif a.dtype.char in 'g':
-        a = a.astype(np.float64)
+    a, = _ensure_dtype_cdsz(a)
 
     if a.dtype.char not in 'fdFD':
         raise TypeError("scipy.linalg.sqrtm is not supported for the data type"
                         f" {a.dtype}")
+    a, _ = _ensure_aligned_and_native(a, False)
 
     res, isIllconditioned, isSingular, info = recursive_schur_sqrtm(a)
     if info < 0:
@@ -434,7 +433,8 @@ def sqrtm(A):
     return res
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def cosm(A):
     """
     Compute the matrix cosine.
@@ -475,7 +475,8 @@ def cosm(A):
         return expm(1j*A).real
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def sinm(A):
     """
     Compute the matrix sine.
@@ -516,7 +517,8 @@ def sinm(A):
         return expm(1j*A).imag
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def tanm(A):
     """
     Compute the matrix tangent.
@@ -556,7 +558,8 @@ def tanm(A):
     return _maybe_real(A, solve(cosm(A), sinm(A)))
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def coshm(A):
     """
     Compute the hyperbolic matrix cosine.
@@ -596,7 +599,8 @@ def coshm(A):
     return _maybe_real(A, 0.5 * (expm(A) + expm(-A)))
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def sinhm(A):
     """
     Compute the hyperbolic matrix sine.
@@ -636,7 +640,8 @@ def sinhm(A):
     return _maybe_real(A, 0.5 * (expm(A) - expm(-A)))
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def tanhm(A):
     """
     Compute the hyperbolic matrix tangent.
@@ -775,7 +780,8 @@ def funm(A, func, disp=True):
         return F, err
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def signm(A):
     """
     Matrix sign function.

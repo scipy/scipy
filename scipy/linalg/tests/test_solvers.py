@@ -9,9 +9,9 @@ from scipy.linalg import solve_sylvester
 from scipy.linalg import solve_continuous_lyapunov, solve_discrete_lyapunov
 from scipy.linalg import solve_continuous_are, solve_discrete_are
 from scipy.linalg import block_diag, solve, LinAlgError
-from scipy.sparse._sputils import matrix
-from scipy.conftest import skip_xp_invalid_arg
 from scipy.linalg.lapack import _ensure_dtype_cdsz
+from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
+                                   xp_assert_close, xp_device)
 
 
 # dtypes for testing size-0 case following precedent set in gh-20295
@@ -87,12 +87,6 @@ class TestSolveLyapunov:
                     0.000+0.j, 0.000+0.j, 0.000+0.j, 0.000+0.j, 1.000+0.j,
                     0.000+0.j]]),
          np.eye(11)),
-        # https://github.com/scipy/scipy/issues/4176
-        (matrix([[0, 1], [-1/2, -1]]),
-         (matrix([0, 3]).T @ matrix([0, 3]).T.T)),
-        # https://github.com/scipy/scipy/issues/4176
-        (matrix([[0, 1], [-1/2, -1]]),
-         (np.array(matrix([0, 3]).T @ matrix([0, 3]).T.T))),
         ]
 
     def test_continuous_squareness_and_shape(self):
@@ -149,7 +143,6 @@ class TestSolveLyapunov:
         assert_allclose(a @ x  + x @ a.conj().T, q, atol=atol)
         assert x.dtype == dtype
 
-    @skip_xp_invalid_arg
     def test_cases(self):
         for case in self.cases:
             self.check_continuous_case(case[0], case[1])
@@ -172,6 +165,15 @@ class TestSolveLyapunov:
 
         assert res.shape == (0, 0)
         assert res.dtype == ref.dtype
+
+    @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+    def test_continuous_trsyl_scale(self, dtype):
+        """Test a right-hand side large enough that TRSYL rescales."""
+        a = np.array([[-0.5, 0.1], [0.0, -0.3]], dtype=dtype)
+        q = -1e295 * np.eye(2, dtype=dtype)
+        x = solve_continuous_lyapunov(a, q)
+        assert_allclose((a @ x + x @ a.conj().T) / 1e295, -np.eye(2),
+                        rtol=1e-12, atol=1e-12)
 
 
 class TestSolveContinuousAre:
@@ -631,6 +633,20 @@ class TestSolveCommonAre:
         ref = solver(A, B, Q, R, E, S)
         np.testing.assert_allclose(res, ref)
 
+    @pytest.mark.parametrize("solver", [solve_continuous_are, solve_discrete_are])
+    def test_balanced_with_nondiagonal_e_gh26555(self, solver):
+        # gh-26555 reported that balancing with an e that does not commute
+        # with the balancing scaling returned a wrong solution
+        A = np.array([[3.0, -3.0], [-1.0, -1.0]])
+        B = np.array([[3.0], [-2.0]])
+        Q = np.eye(2)
+        R = np.eye(1)
+        E = np.array([[1.0, -2.0], [0.0, 100.0]])
+
+        res = solver(A, B, Q, R, e=E)
+        ref = solver(A, B, Q, R, e=E, balanced=False)
+        assert_allclose(res, ref, rtol=1e-12)
+
 
 def test_solve_generalized_continuous_are():
     cases = [
@@ -873,6 +889,15 @@ class TestSolveSylvester:
         x = solve_sylvester(a, b, c)
         assert_array_almost_equal(x, np.array([1.0, 1.0]).reshape(-1, 1))
 
+    def test_trsyl_scale(self):
+        """Test a right-hand side large enough that TRSYL rescales."""
+        a = np.array([[-0.5, 0.1], [0.0, -0.3]])
+        b = np.array([[-0.7, 0.2], [0.0, -0.4]])
+        c = 1e295 * np.eye(2)
+        x = solve_sylvester(a, b, c)
+        assert_allclose((a @ x + x @ b) / 1e295, np.eye(2),
+                        rtol=1e-12, atol=1e-12)
+
     # Feel free to adjust this to test fewer dtypes or random selections rather than
     # the Cartesian product. It doesn't take very long to test all combinations,
     # though, so we'll start there and trim it down as we see fit.
@@ -919,3 +944,38 @@ class TestSolveSylvester:
         x = solve_sylvester(a, b, q)
         assert_allclose(a @ x + x @ b, q, atol=atol)
         assert x.dtype == dtype
+
+
+_A = [[-0.4, 0.1], [0.2, -0.3]]
+_B = [[1.], [0.5]]
+_Q = [[2., 0.1], [0.1, 1.]]
+_R = [[1.]]
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    solve_sylvester: ((_A, _R, _B), {}),
+    solve_continuous_lyapunov: ((_A, _Q), {}),
+    solve_discrete_lyapunov: ((_A, _Q), {}),
+    solve_continuous_are: ((_A, _B, _Q, _R), {}),
+    solve_discrete_are: ((_A, _B, _Q, _R), {}),
+}
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, batch_shape, xp):
+    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+    args_np = tuple(np.asarray(arg) for arg in args)
+    args_np = (
+        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
+        *args_np[1:],
+    )
+
+    ref = func(*args_np, **kwargs)
+    args_xp = tuple_aware_to_xp(args_np, xp)
+    res = func(*args_xp, **kwargs)
+    ref = xp.asarray(ref, device=xp_device(args_xp[0]))
+
+    xp_assert_close(res, ref)

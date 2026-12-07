@@ -4552,6 +4552,15 @@ class halfcauchy_gen(rv_continuous):
 
     %(after_notes)s
 
+    References
+    ----------
+    .. [1] "Folded-t and half-t distributions", Wikipedia,
+           https://en.wikipedia.org/wiki/Folded-t_and_half-t_distributions
+    .. [2] Johnson, N. L., Kotz, S., and Balakrishnan, N. *Continuous Univariate
+           Distributions*, Vol. 1, 2nd ed. John Wiley & Sons, 1994, pp. 317-318.
+    .. [3] Gelman, A. (2006). "Prior distributions for variance parameters in
+           hierarchical models". Bayesian Analysis, 1(3), pp. 515-534.
+
     %(example)s
 
     """
@@ -4776,6 +4785,13 @@ class halfnorm_gen(rv_continuous):
 
     %(after_notes)s
 
+    References
+    ----------
+    .. [1] "Half-normal distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/Half-normal_distribution
+    .. [2] Johnson, N. L., Kotz, S., and Balakrishnan, N. *Continuous Univariate
+           Distributions*, Vol. 1, 2nd ed. John Wiley & Sons, 1994, pp. 156-160.
+
     %(example)s
 
     """
@@ -4976,7 +4992,16 @@ class invgamma_gen(rv_continuous):
     :math:`\tau^2`, then it can be modeled using `invgamma` with
     ``a=`` :math:`\nu/2` and ``scale=`` :math:`\nu \tau^2/2`.
 
+    Wikipedia [1]_ uses shape :math:`\alpha` and scale :math:`\beta`; SciPy's
+    standard form corresponds to :math:`\alpha = a` and :math:`\beta = 1`
+    (general :math:`\beta` is absorbed into ``scale``).
+
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] "Inverse-gamma distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/Inverse-gamma_distribution
 
     %(example)s
 
@@ -7723,6 +7748,9 @@ class moyal_gen(rv_continuous):
     def _ppf(self, x):
         return -np.log(2 * sc.erfcinv(x)**2)
 
+    def _isf(self, q):
+        return -2*np.log(sc.erfinv(q)) - np.log(2)
+
     def _stats(self):
         mu = np.log(2) + np.euler_gamma
         mu2 = np.pi**2 / 2
@@ -8665,8 +8693,15 @@ class pearson3_gen(rv_continuous):
             self._preprocess(q, skew))
         ans[mask] = _norm_ppf(q[mask])
         q = q[invmask]
-        q[beta < 0] = 1 - q[beta < 0]  # for negative skew; see gh-17050
-        ans[invmask] = sc.gammaincinv(alpha, q)/beta + zeta
+        # For negative skew (beta < 0), the lower tail of X corresponds to the
+        # upper tail of the underlying gamma variate (see gh-17055). Invert the
+        # complementary incomplete gamma function directly instead of forming
+        # `1 - q`, which loses the accuracy of small q
+        neg = beta < 0
+        g = np.empty_like(q)
+        g[~neg] = sc.gammaincinv(alpha[~neg], q[~neg])
+        g[neg] = sc.gammainccinv(alpha[neg], q[neg])
+        ans[invmask] = g/beta + zeta
         return ans
 
     @_call_super_mom
@@ -8742,6 +8777,9 @@ class powerlaw_gen(rv_continuous):
 
     def _ppf(self, q, a):
         return pow(q, 1.0/a)
+
+    def _isf(self, q, a):
+        return np.exp(sc.log1p(-q)/a)
 
     def _sf(self, p, a):
         return -sc.powm1(p, a)
@@ -9144,6 +9182,10 @@ class rdist_gen(rv_continuous):
     def _ppf(self, q, c):
         return 2*beta._ppf(q, c/2, c/2) - 1
 
+    def _isf(self, q, c):
+        # The distribution is symmetric about 0.
+        return -self._ppf(q, c)
+
     def _rvs(self, c, size=None, random_state=None):
         return 2 * random_state.beta(c/2, c/2, size) - 1
 
@@ -9437,6 +9479,12 @@ class rice_gen(rv_continuous):
     def _ppf(self, q, b):
         return np.sqrt(sc.chndtrix(q, 2, np.square(b)))
 
+    def _sf(self, x, b):
+        return ncx2._sf(np.square(x), 2, np.square(b))
+
+    def _isf(self, q, b):
+        return np.sqrt(ncx2._isf(q, 2, np.square(b)))
+
     def _pdf(self, x, b):
         # rice.pdf(x, b) = x * exp(-(x**2+b**2)/2) * I[0](x*b)
         #
@@ -9638,6 +9686,10 @@ class recipinvgauss_gen(rv_continuous):
         isqx = 1.0/np.sqrt(x)
         return _norm_cdf(isqx*trm1) + np.exp(2.0/mu)*_norm_cdf(-isqx*trm2)
 
+    def _isf(self, q, mu):
+        # X = 1/Y with Y ~ invgauss(mu), so isf_X(q) = 1/ppf_Y(q).
+        return 1.0/invgauss._ppf(q, mu)
+
     def _rvs(self, mu, size=None, random_state=None):
         return 1.0/random_state.wald(mu, 1.0, size=size)
 
@@ -9690,6 +9742,10 @@ class semicircular_gen(rv_continuous):
 
     def _ppf(self, q):
         return rdist._ppf(q, 3)
+
+    def _isf(self, q):
+        # The distribution is symmetric about 0.
+        return -self._ppf(q)
 
     def _rvs(self, size=None, random_state=None):
         # generate values uniformly distributed on the area under the pdf
@@ -10138,6 +10194,13 @@ class triang_gen(rv_continuous):
     The standard form is in the range [0, 1] with c the mode.
     The location parameter shifts the start to `loc`.
     The scale parameter changes the width from 1 to `scale`.
+
+    References
+    ----------
+    .. [1] "Triangular distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/Triangular_distribution
+    .. [2] Johnson, N. L., Kotz, S., and Balakrishnan, N. *Continuous Univariate
+           Distributions*, Vol. 2, 2nd ed. John Wiley & Sons, 1995, ch. 26.
 
     %(example)s
 
@@ -11434,6 +11497,13 @@ class wald_gen(invgauss_gen):
     `wald` is a special case of `invgauss` with ``mu=1``.
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] "Inverse Gaussian distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/Inverse_Gaussian_distribution
+    .. [2] Johnson, N. L., Kotz, S., and Balakrishnan, N. *Continuous Univariate
+           Distributions*, Vol. 1, 2nd ed. John Wiley & Sons, 1994, ch. 15.
 
     %(example)s
     """

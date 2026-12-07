@@ -1,8 +1,6 @@
 import functools
 import types
-from scipy._lib._array_api import (
-    is_cupy, is_jax, scipy_namespace_for, SCIPY_ARRAY_API, xp_capabilities
-)
+from scipy._lib._array_api import is_cupy, is_jax, scipy_namespace_for, xp_capabilities
 
 from ._signal_api import *   # noqa: F403
 from . import _signal_api
@@ -78,9 +76,6 @@ def delegate_xp(delegator, module_name):
 # there are no alternative backend tests for any of them in the current
 # test suite. Each will be documented as np_only until tests are added.
 untested = {
-    "argrelextrema",
-    "argrelmax",
-    "argrelmin",
     "band_stop_obj",
     "bode",
     "check_NOLA",
@@ -92,16 +87,11 @@ untested = {
     "dfreqresp",
     "dlsim",
     "dstep",
-    "find_peaks",
-    "find_peaks_cwt",
     "freqresp",
-    "iirdesign", # There's no reason this shouldn't work. It just needs tests.
     "istft",
     "lombscargle",
     "lsim",
     "max_len_seq",
-    "peak_prominences",
-    "peak_widths",
     "periodogram",
     "place_poles",
     "sepfir2d",
@@ -182,8 +172,22 @@ welch_extra_note = \
     ``float64``.
     """
 
+argrelextrema_extra_note = (
+    """`comparator` must be able to operate on arrays from the input backend.
+    When ``data`` is a CuPy array with fewer than 3 dimensions, ``comparator``
+    must be one of ``cupy.less``, ``cupy.greater``, ``cupy.less_equal``,
+    ``cupy.greater_equal``, ``cupy.equal``, or ``cupy.not_equal``.
+
+    """
+)
+
 capabilities_overrides = {
     "abcd_normalize": xp_capabilities(extra_note=abcd_normalize_extra_note),
+    "argrelmin": xp_capabilities(jax_jit=False, allow_dask_compute=True),
+    "argrelmax": xp_capabilities(jax_jit=False, allow_dask_compute=True),
+    "argrelextrema": xp_capabilities(
+        jax_jit=False, allow_dask_compute=True, extra_note=argrelextrema_extra_note
+    ),
     "bessel": xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True),
     "bilinear": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                 jax_jit=False, allow_dask_compute=True,
@@ -246,6 +250,12 @@ capabilities_overrides = {
                                 allow_dask_compute=True, jax_jit=False),
     "findfreqs": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                                  jax_jit=False, allow_dask_compute=True),
+    "find_peaks": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "find_peaks_cwt": xp_capabilities(
+        cpu_only=True, jax_jit=False, allow_dask_compute=True
+    ),
     "firls": xp_capabilities(cpu_only=True, allow_dask_compute=True, jax_jit=False,
                              reason="lstsq"),
     "firwin": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
@@ -266,6 +276,8 @@ capabilities_overrides = {
     "invres": xp_capabilities(np_only=True, exceptions=["cupy"]),
     "invresz": xp_capabilities(np_only=True, exceptions=["cupy"]),
     "iirfilter": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
+                                 jax_jit=False, allow_dask_compute=True),
+    "iirdesign": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
     "kaiser_atten": xp_capabilities(
         out_of_scope=True, reason="scalars in, scalars out"
@@ -313,6 +325,12 @@ capabilities_overrides = {
     "order_filter": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                     allow_dask_compute=True, jax_jit=False,
                                     reason="uses scipy.ndimage.rank_filter"),
+    "peak_prominences": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "peak_widths": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
     "qspline1d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
     "qspline1d_eval": xp_capabilities(cpu_only=True, exceptions=["cupy"],
@@ -385,7 +403,7 @@ for obj_name in _signal_api.__all__:
     bare_obj = getattr(_signal_api, obj_name)
     delegator = getattr(_delegators, obj_name + "_signature", None)
 
-    if SCIPY_ARRAY_API and delegator is not None:
+    if delegator is not None:
         f = delegate_xp(delegator, MODULE_NAME)(bare_obj)
     else:
         f = bare_obj

@@ -20,11 +20,13 @@ import numpy as np
 from numpy import (array, isfinite, inexact, nonzero, asarray, argsort, empty,
                     iscomplex, zeros, einsum, eye, inf)
 # Local imports
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
 from ._misc import LinAlgError, _datacopied
 from scipy.linalg._misc import norm   # noqa: F401  (backwards compat)
 from .lapack import (
-    _normalize_lapack_dtype, _ensure_aligned_and_native, _ensure_dtype_cdsz
+    _normalize_lapack_dtype, _ensure_aligned_and_native, _ensure_dtype_cdsz,
+    _broadcast_batch
 )
 from .lapack import get_lapack_funcs, _compute_lwork
 from . import _batched_linalg
@@ -106,7 +108,7 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
 
         This option is sometimes useful for generalized eigenvalue problems,
         ``b is not None``, where an eigenvalue, :math:`\lambda = \alpha / \beta`  ,
-        can over- or underflow; typically, :\math:`\alpha` and :math:`\beta` are of the
+        can over- or underflow; typically, :math:`\alpha` and :math:`\beta` are of the
         order of ``norm(a)`` and ``norm(b)``, respectively.
 
         Default is False.
@@ -239,9 +241,7 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
             raise ValueError('a and b must have the same shape')
 
         # broadcast batch dimensions of b1 and a1
-        batch_shape = np.broadcast_shapes(a1.shape[:-2], b1.shape[:-2])
-        a1 = np.broadcast_to(a1, batch_shape + a1.shape[-2:])
-        b1 = np.broadcast_to(b1, batch_shape + b1.shape[-2:])
+        a1, b1 = _broadcast_batch(a1, b1)
 
         # check if we can work in-place (a1 might have been broadcast by b1)
         overwrite_a = overwrite_a and (a1.ndim == 2)
@@ -508,9 +508,7 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
         if type not in [1, 2, 3]:
                     raise ValueError('"type" keyword only accepts 1, 2, and 3.')
 
-        batch_shape = np.broadcast_shapes(a1.shape[:-2], b1.shape[:-2])
-        a1 = np.broadcast_to(a1, batch_shape + a1.shape[-2:])
-        b1 = np.broadcast_to(b1, batch_shape + b1.shape[-2:])
+        a1, b1 = _broadcast_batch(a1, b1)
 
         a1, b1 = _ensure_dtype_cdsz(a1, b1) # Let `b1` and `a1` upcast each other
         a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
@@ -640,7 +638,8 @@ def _eig_banded_signature(a_band, lower=False, eigvals_only=False,
     return "(i,j)->float(j,)" if eigvals_only else "(i,j)->float(j,),(j,j)"
 
 
-@_apply_over_batch(('a_band', 2), signature=_eig_banded_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a_band', 2), signature=_eig_banded_signature, as_numpy=True)
 def eig_banded(a_band, lower=False, eigvals_only=False, overwrite_a_band=False,
                select='a', select_range=None, max_ev=0, check_finite=True):
     """
@@ -1043,7 +1042,8 @@ def eigvalsh(a, b=None, *, lower=True, overwrite_a=False,
                 driver=driver)
 
 
-@_apply_over_batch(('a_band', 2), signature='(i,j)->float(j,)')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a_band', 2), signature='(i,j)->float(j,)', as_numpy=True)
 def eigvals_banded(a_band, lower=False, overwrite_a_band=False,
                    select='a', select_range=None, check_finite=True):
     """
@@ -1138,7 +1138,9 @@ def eigvals_banded(a_band, lower=False, overwrite_a_band=False,
                       select_range=select_range, check_finite=check_finite)
 
 
-@_apply_over_batch(('d', 1), ('e', 1), signature='(i),(j)->(i)', zero_size_fill=None)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('d', 1), ('e', 1), signature='(i),(j)->(i)',
+                   zero_size_fill=None, as_numpy=True)
 def eigvalsh_tridiagonal(d, e, select='a', select_range=None,
                          check_finite=True, tol=0., lapack_driver='auto'):
     """
@@ -1226,8 +1228,9 @@ def eigh_tridiagonal_signature(d, e, eigvals_only=False, select='a',
     return "(i,),(j,)->(i,)" if eigvals_only else "(i,),(j,)->(i,),(i,i)"
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 @_apply_over_batch(('d', 1), ('e', 1), signature=eigh_tridiagonal_signature,
-                   zero_size_fill=None)
+                   zero_size_fill=None, as_numpy=True)
 def eigh_tridiagonal(d, e, eigvals_only=False, select='a', select_range=None,
                      check_finite=True, tol=0., lapack_driver='auto'):
     """
@@ -1424,7 +1427,8 @@ def _hessenberg_signature(a, calc_q=False, overwrite_a=False, check_finite=True)
     return "(i,i)->(i,i),(i,i)" if calc_q else "(i,i)->(i,i)"
 
 
-@_apply_over_batch(('a', 2), signature=_hessenberg_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), signature=_hessenberg_signature, as_numpy=True)
 def hessenberg(a, calc_q=False, overwrite_a=False, check_finite=True):
     """
     Compute Hessenberg form of a matrix.
