@@ -203,6 +203,13 @@ class TestVq:
         codes, _ = _vq.vq(obs, code_book)
         assert np.all((codes >= 0) & (codes < code_book.shape[0]))
 
+    @pytest.mark.parametrize("label", [-1, 2])
+    def test__update_cluster_means_label_out_of_range(self, label):
+        obs = np.ones((3, 2))
+        labels = np.asarray([0, label, 0], dtype=np.int32)
+        with pytest.raises(ValueError, match="out of range"):
+            _vq.update_cluster_means(obs, labels, 2)
+
     def test_vq_large_features(self, xp):
         X = np.random.rand(10, 5) * 1000000
         code_book = np.random.rand(2, 5) * 1000000

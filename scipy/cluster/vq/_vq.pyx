@@ -276,6 +276,8 @@ cdef np.ndarray _update_cluster_means(vq_type *obs, int32_t *labels,
     obs_p = obs
     for i in range(nobs):
         label = labels[i]
+        if label < 0 or label >= nc:
+            raise ValueError(f"label {label} is out of range for {nc} clusters")
         cb_p = cb + nfeat * label
 
         for j in range(nfeat):
