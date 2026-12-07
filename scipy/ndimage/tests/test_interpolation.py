@@ -1571,6 +1571,7 @@ class TestRotate:
         b = ndimage.rotate(ndimage.rotate(a, 180), -180)
         xp_assert_equal(a, b)
 
+    @xfail_xp_backends("cupy", reason="does not handle non-finite angles correctly")
     @pytest.mark.parametrize('angle', [np.nan, np.inf, -np.inf])
     @pytest.mark.parametrize('reshape', [True, False])
     def test_rotate_nonfinite_angle(self, angle, reshape, xp):
