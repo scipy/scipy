@@ -210,6 +210,12 @@ class TestVq:
         with pytest.raises(ValueError, match="out of range"):
             _vq.update_cluster_means(obs, labels, 2)
 
+    def test__update_cluster_means_too_few_labels(self):
+        obs = np.ones((3, 2))
+        labels = np.zeros(2, dtype=np.int32)
+        with pytest.raises(ValueError, match="one entry per observation"):
+            _vq.update_cluster_means(obs, labels, 2)
+
     def test_vq_large_features(self, xp):
         X = np.random.rand(10, 5) * 1000000
         code_book = np.random.rand(2, 5) * 1000000

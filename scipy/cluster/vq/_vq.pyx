@@ -352,6 +352,8 @@ def update_cluster_means(np.ndarray obs, np.ndarray labels, int nc):
         cb = np.zeros((nc, nfeat), dtype=obs.dtype)
     else:
         raise ValueError('ndim different than 1 or 2 are not supported')
+    if labels.shape[0] != obs.shape[0]:
+        raise ValueError('labels must have one entry per observation')
 
     if obs.dtype.type is np.float32:
         has_members = _update_cluster_means(<float32_t *>obs.data,
