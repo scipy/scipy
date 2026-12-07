@@ -67,6 +67,24 @@ class _Interpolator1D:
         if yi is not None:
             self._set_yi(yi, xi=xi, axis=axis)
 
+    def __getstate__(self):
+        attrs, slots = super().__getstate__()
+        attrs = attrs.copy()
+        attrs.pop("_xp", None)
+        attrs.pop("_device", None)
+        return attrs, slots
+
+    def __setstate__(self, state):
+        attrs, slots = state
+        self.__dict__.update(attrs)
+        for name, value in slots.items():
+            setattr(self, name, value)
+
+        xi = attrs.get("xi", attrs.get("x"))
+        yi = attrs.get("yi", attrs.get("y"))
+        self._xp = array_namespace(xi, yi)
+        self._device = xp_result_device(xi, yi)
+
     def __call__(self, x):
         """
         Evaluate the interpolant
