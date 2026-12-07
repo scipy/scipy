@@ -9,7 +9,7 @@ README. Original source notices are retained as well.
 
 The aggregate SPDX expression describes a wheel built from the sources. The
 inventory includes all bundled dependencies even when a build uses a system
-library instead. NumPy, pybind11 and Pythran notices are included in both sdists
+library instead. NumPy and pybind11 notices are included in both sdists
 and wheels because their code can be incorporated into compiled extensions.
 Release wheels can bundle additional libraries (such as OpenBLAS and compiler
 runtimes); scipy/scipy-release maintains the notices for those libraries.
@@ -78,9 +78,6 @@ LICENSES/LICENSE_NumPy.txt
 
 LICENSES/LICENSE_pybind11.txt
   Code from pybind11 headers incorporated into compiled extensions.
-
-LICENSES/LICENSE_Pythran.txt
-  Code from Pythran headers incorporated into compiled extensions.
 
 LICENSES/LICENSE_mdspan.txt
   subprojects/xsf/include/xsf/third_party/kokkos/mdspan.hpp.
