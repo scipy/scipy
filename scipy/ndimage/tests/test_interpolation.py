@@ -1570,3 +1570,11 @@ class TestRotate:
         a = xp.asarray(np.tile(np.arange(5), (5, 1)))
         b = ndimage.rotate(ndimage.rotate(a, 180), -180)
         xp_assert_equal(a, b)
+
+    @pytest.mark.parametrize('angle', [np.nan, np.inf, -np.inf])
+    @pytest.mark.parametrize('reshape', [True, False])
+    def test_rotate_nonfinite_angle(self, angle, reshape, xp):
+        data = xp.ones((5, 5))
+
+        with pytest.raises(ValueError, match="finite"):
+            ndimage.rotate(data, angle, reshape=reshape)
