@@ -1523,6 +1523,16 @@ class TestDice:
         xp_assert_close(m, 0.5, rtol=0, atol=1e-10)
         xp_assert_close(m2, 0.5, rtol=0, atol=1e-10)
 
+    def test_pdist_cdist_nan_propagates(self):
+        # NaN in the input
+        X = np.asarray([[np.nan, 1.0, 0.0], [1.0, 1.0, 0.0]])
+        xp_assert_equal(pdist(X, "dice"), np.asarray([np.nan]))
+        xp_assert_equal(cdist(X[:1], X[1:], "dice"), np.asarray([[np.nan]]))
+        X = np.ones((2, 3))
+        w = np.array([np.nan, 1.0, 1.0])
+        xp_assert_equal(pdist(X, "dice", w=w), np.asarray([np.nan]))
+        xp_assert_equal(cdist(X[:1], X[1:], "dice", w=w), np.asarray([[np.nan]]))
+
 
 @make_xp_test_case(rogerstanimoto)
 class TestRogersTanimoto:
