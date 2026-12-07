@@ -378,41 +378,46 @@ class TestBSpline:
 
     @xfail_xp_backends("cupy", reason="cupyx BSpline.basis_element pads k knots")
     @pytest.mark.parametrize('k', [1, 2, 3, 5])
-    def test_basis_element_clamped(self, k, xp):
+    def test_basis_element_clamped_last_knot(self, k, xp):
         # gh-20888: the last element of a clamped basis is 1 at its last knot
         b = BSpline.basis_element(xp.asarray([4.] + [5.]*(k+1)))
         xp_assert_close(b(xp.asarray(5.)), xp.asarray(1., dtype=xp.float64))
 
-        # Each element of a clamped basis equals the basis element on its
-        # knots, with the same derivative and integral
-        t = np.r_[[0.]*k, np.arange(6.), [5.]*k]
-        n = t.size - k - 1
-        for j in range(n):
-            c = np.zeros(n)
-            c[j] = 1.
-            bj = BSpline(t, c, k)
-            tj = t[j:j+k+2]
-            b = BSpline.basis_element(xp.asarray(tj))
-            xx = np.linspace(tj[0], tj[-1], 21)
-            xp_assert_close(b(xp.asarray(xx)), xp.asarray(bj(xx)), atol=1e-14)
-            # the derivative may jump at t[j+k+1]
-            xp_assert_close(b.derivative()(xp.asarray(xx[:-1])),
-                            xp.asarray(bj.derivative()(xx[:-1])), atol=1e-13)
-            assert math.isclose(b.integrate(tj[0], tj[-1]), (tj[-1] - tj[0])/(k+1),
-                                rel_tol=1e-13)
-
+    # The clamped basis on t = [0]*k + [0, 1, ..., 5] + [5]*k has
+    # len(t) - k - 1 = k + 5 elements
     @xfail_xp_backends("cupy", reason="cupyx BSpline.basis_element pads k knots")
-    def test_basis_element_clamped_extrapolate(self, xp):
-        # The first and last elements of a clamped basis extrapolate like the
-        # basis elements on their knots
+    @pytest.mark.parametrize('k, j',
+                             [(k, j) for k in [1, 2, 3, 5] for j in range(k + 5)])
+    def test_basis_element_clamped(self, k, j, xp):
+        # Element j of a clamped basis equals the basis element on its knots,
+        # with the same derivative and integral
+        t = np.r_[[0.]*k, np.arange(6.), [5.]*k]
+        c = np.zeros(t.size - k - 1)
+        c[j] = 1.
+        bj = BSpline(t, c, k)
+        tj = t[j:j+k+2]
+        b = BSpline.basis_element(xp.asarray(tj))
+        xx = np.linspace(tj[0], tj[-1], 21)
+        xp_assert_close(b(xp.asarray(xx)), xp.asarray(bj(xx)), atol=1e-14)
+        # the derivative may jump at t[j+k+1]
+        xp_assert_close(b.derivative()(xp.asarray(xx[:-1])),
+                        xp.asarray(bj.derivative()(xx[:-1])), atol=1e-13)
+        assert math.isclose(b.integrate(tj[0], tj[-1]), (tj[-1] - tj[0])/(k+1),
+                            rel_tol=1e-13)
+
+    # The first (j = 0) and last (j = 7) elements of the clamped cubic basis on
+    # t = [0, 0, 0, 0, 1, ..., 5, 5, 5, 5]
+    @xfail_xp_backends("cupy", reason="cupyx BSpline.basis_element pads k knots")
+    @pytest.mark.parametrize('j, xx', [(0, [-1., -0.5]), (7, [5.5, 6.])])
+    def test_basis_element_clamped_extrapolate(self, j, xx, xp):
+        # The element extrapolates like the basis element on its knots
         k = 3
         t = np.r_[[0.]*k, np.arange(6.), [5.]*k]
-        n = t.size - k - 1
-        for j, xx in [(0, np.asarray([-1., -0.5])), (n-1, np.asarray([5.5, 6.]))]:
-            c = np.zeros(n)
-            c[j] = 1.
-            b = BSpline.basis_element(xp.asarray(t[j:j+k+2]))
-            xp_assert_close(b(xp.asarray(xx)), xp.asarray(BSpline(t, c, k)(xx)))
+        c = np.zeros(t.size - k - 1)
+        c[j] = 1.
+        xx = np.asarray(xx)
+        b = BSpline.basis_element(xp.asarray(t[j:j+k+2]))
+        xp_assert_close(b(xp.asarray(xx)), xp.asarray(BSpline(t, c, k)(xx)))
 
     def test_cmplx(self):
         b = _make_random_spline()
