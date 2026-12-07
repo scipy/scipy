@@ -137,22 +137,21 @@ class TestCirculant:
         assert_array_equal(y, [[1, 3, 2], [2, 1, 3], [3, 2, 1]])
 
 
+@make_xp_test_case(hadamard)
 class TestHadamard:
+    @pytest.mark.parametrize("n, expected", [
+        (1, [[1]]),
+        (2, [[1, 1], [1, -1]]),
+        (4, [[1, 1, 1, 1],
+             [1, -1, 1, -1],
+             [1, 1, -1, -1],
+             [1, -1, -1, 1]])
+    ])
+    def test_basic(self, n, expected, xp):
+        y = hadamard(n, xp=xp)
+        xp_assert_equal(y, expected)
 
-    def test_basic(self):
-
-        y = hadamard(1)
-        assert_array_equal(y, [[1]])
-
-        y = hadamard(2, dtype=float)
-        assert_array_equal(y, [[1.0, 1.0], [1.0, -1.0]])
-
-        y = hadamard(4)
-        assert_array_equal(y, [[1, 1, 1, 1],
-                               [1, -1, 1, -1],
-                               [1, 1, -1, -1],
-                               [1, -1, -1, 1]])
-
+    def test_input_validation(self):
         assert_raises(ValueError, hadamard, 0)
         assert_raises(ValueError, hadamard, 5)
 
