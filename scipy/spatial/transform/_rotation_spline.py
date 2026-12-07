@@ -1,4 +1,6 @@
 import numpy as np
+
+from scipy._lib._array_api import xp_capabilities
 from scipy.linalg import solve_banded
 from ._rotation import Rotation
 
@@ -248,6 +250,7 @@ def _create_block_3_diagonal_matrix(A, B, d):
     return result
 
 
+@xp_capabilities(np_only=True)
 class RotationSpline:
     """Interpolate rotations with continuous angular rate and acceleration.
 
@@ -422,9 +425,9 @@ class RotationSpline:
         order : {0, 1, 2}, optional
             Order of differentiation:
 
-                * 0 (default) : return Rotation
-                * 1 : return the angular rate in rad/sec
-                * 2 : return the angular acceleration in rad/sec/sec
+            * 0 (default) : return Rotation
+            * 1 : return the angular rate in rad/sec
+            * 2 : return the angular acceleration in rad/sec/sec
 
         Returns
         -------

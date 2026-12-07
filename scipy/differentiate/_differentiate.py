@@ -100,7 +100,7 @@ def derivative(f, x, *, args=(), kwargs=None, tolerances=None, maxiter=10,
     args : tuple of array_like, optional
         Additional positional array arguments to be passed to `f`. Arrays
         must be broadcastable with one another and the arrays of `init`.
-        If the callable for which the root is desired requires arguments that are
+        If the callable to be differentiated requires arguments that are
         not broadcastable with `x`, wrap that callable with `f` such that `f`
         accepts only `x` and broadcastable ``*args``.
     kwargs : dict of str:array_like, optional
@@ -146,8 +146,8 @@ def derivative(f, x, *, args=(), kwargs=None, tolerances=None, maxiter=10,
           of *any* broadcastable shapes.
 
         - When ``preserve_shape=True``, `f` must accept arguments of shape
-          ``shape`` *or* ``shape + (n,)``, where ``(n,)`` is the number of
-          abscissae at which the function is being evaluated.
+          ``shape + (n,)``, where ``n`` is the number of abscissae at which the
+          function is being evaluated.
 
         In either case, for each scalar element ``xi[j]`` within ``xi``, the array
         returned by `f` must include the scalar ``f(xi[j])`` at the same index.
@@ -158,7 +158,7 @@ def derivative(f, x, *, args=(), kwargs=None, tolerances=None, maxiter=10,
     callback : callable, optional
         An optional user-supplied function to be called before the first
         iteration and after each iteration.
-        Called as ``callback(res)``, where ``res`` is a ``_RichResult``
+        Called as ``callback(res)``, where ``res`` is an object
         similar to that returned by `derivative` (but containing the current
         iterate's values of all variables). If `callback` raises a
         ``StopIteration``, the algorithm will terminate immediately and
@@ -167,7 +167,7 @@ def derivative(f, x, *, args=(), kwargs=None, tolerances=None, maxiter=10,
 
     Returns
     -------
-    res : _RichResult
+    res : object
         An object similar to an instance of `scipy.optimize.OptimizeResult` with the
         following attributes. The descriptions are written as though the values will
         be scalars; however, if `f` returns an array, the outputs will be
@@ -376,11 +376,11 @@ def derivative(f, x, *, args=(), kwargs=None, tolerances=None, maxiter=10,
     >>> x = np.zeros(4)
     >>> res = derivative(f, x, preserve_shape=True)
     >>> shapes
-    [(4,), (4, 8), (4, 2), (4, 2), (4, 2), (4, 2)]
+    [(4, 1), (4, 8), (4, 2), (4, 2), (4, 2), (4, 2)]
 
-    Here, the shape of ``x`` is ``(4,)``. With ``preserve_shape=True``, the
-    function may be called with argument ``x`` of shape ``(4,)`` or ``(4, n)``,
-    and this is what we observe.
+    Here, the shape of input ``x`` is ``(4,)``. With ``preserve_shape=True``, the
+    callable ``f`` is always called with argument ``x`` of shape ``(4, n)``,
+    where ``n`` is any number of abscissae.
 
     """
     # TODO (followup):
@@ -400,7 +400,8 @@ def derivative(f, x, *, args=(), kwargs=None, tolerances=None, maxiter=10,
     # input validation and standardization, and everything else is designed to
     # reduce function calls, so let's keep it simple.
     temp = eim._initialize(func, (x,), args, kwargs=kwargs,
-                           preserve_shape=preserve_shape)
+        multi_output_ok=preserve_shape,  # intentional - this is how Jacobian works
+        preserve_shape=preserve_shape)
     func, xs, fs, args, shape, dtype, xp = temp
 
     finfo = xp.finfo(dtype)
@@ -783,7 +784,7 @@ def jacobian(f, x, *, tolerances=None, maxiter=10, order=8, initial_step=0.5,
 
     Returns
     -------
-    res : _RichResult
+    res : object
         An object similar to an instance of `scipy.optimize.OptimizeResult` with the
         following attributes. The descriptions are written as though the values will
         be scalars; however, if `f` returns an array, the outputs will be
@@ -1005,7 +1006,7 @@ def hessian(f, x, *, tolerances=None, maxiter=10,
 
     Returns
     -------
-    res : _RichResult
+    res : object
         An object similar to an instance of `scipy.optimize.OptimizeResult` with the
         following attributes. The descriptions are written as though the values will
         be scalars; however, if `f` returns an array, the outputs will be
@@ -1134,7 +1135,7 @@ def hessian(f, x, *, tolerances=None, maxiter=10,
     def df(x):
         tolerances = dict(rtol=rtol/100, atol=atol)
         temp = jacobian(f, x, tolerances=tolerances, **kwargs)
-        nfev.append(temp.nfev if len(nfev) == 0 else temp.nfev.sum(axis=-1))
+        nfev.append(temp.nfev.sum(axis=-1))
         return temp.df
 
     nfev = []  # track inner function evaluations

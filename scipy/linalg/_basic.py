@@ -6,10 +6,14 @@
 
 import warnings
 import numpy as np
-from scipy._lib._util import _apply_over_batch, _deprecate_dtypes
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities, array_namespace,
+    xp_result_device,
+)
+from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from .lapack import (
     get_lapack_funcs, _normalize_lapack_dtype, _normalize_lapack_dtype1,
-    _ensure_aligned_and_native, _ensure_dtype_cdsz,
+    _ensure_aligned_and_native, _ensure_dtype_cdsz, _broadcast_batch
 )
 from ._misc import LinAlgError, _datacopied, LinAlgWarning
 from ._decomp import _asarray_validated
@@ -54,6 +58,7 @@ def _format_emit_errors_warnings(err_lst):
         )
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve(a, b, lower=False, overwrite_a=False,
           overwrite_b=False, check_finite=True, assume_a=None,
           transposed=False):
@@ -199,6 +204,7 @@ def solve(a, b, lower=False, overwrite_a=False,
     if structure == 'unknown':
         raise ValueError(f'{assume_a} is not a recognized matrix structure')
 
+    (a, b), xp, device = enter_numpy_sandwich(a, b)
     a1 = np.atleast_2d(_asarray_validated(a, check_finite=check_finite))
     b1 = np.atleast_1d(_asarray_validated(b, check_finite=check_finite))
     _deprecate_dtypes("linalg.solve", a1, b1)
@@ -230,23 +236,21 @@ def solve(a, b, lower=False, overwrite_a=False,
         raise ValueError(f"incompatible shapes: {a1.shape=} and {b1.shape=}")
 
     # 2. broadcast the batch dimensions of b1 and a1
-    batch_shape = np.broadcast_shapes(a1.shape[:-2], b1.shape[:-2])
-    a1 = np.broadcast_to(a1, batch_shape + a1.shape[-2:])
-    b1 = np.broadcast_to(b1, batch_shape + b1.shape[-2:])
+    a1, b1 = _broadcast_batch(a1, b1)
 
     # catch empty inputs
     if a1.size == 0 or b1.size == 0:
         x = np.empty_like(b1)
         if b_is_1D:
             x = x[..., 0]
-        return x
+        return xp.asarray(x, device=device)
 
     if a_is_scalar:
         if a1.item() == 0:
             raise LinAlgError("A singular matrix detected.")
 
         out = b1 / a1
-        return out[..., 0] if b_is_1D else out
+        return xp.asarray(out[..., 0] if b_is_1D else out, device=device)
 
     # XXX a1.ndim > 2 ; b1.ndim > 2
     # XXX can do something if a1 C ordered & transposed==True ?
@@ -263,7 +267,7 @@ def solve(a, b, lower=False, overwrite_a=False,
 
     if b_is_1D:
         x = x[..., 0]
-    return x
+    return xp.asarray(x, device=device)
 
 
 def _to_banded(n_below, n_above, a):
@@ -278,7 +282,15 @@ def _to_banded(n_below, n_above, a):
     return ab
 
 
-@_apply_over_batch(('a', 2), ('b', '1|2'))
+def _solve_triangular_signature(ab, b, overwrite_ab=False, overwrite_b=False,
+                                lower=False, check_finite=True):
+    return ("(i, i),(i)->(i)" if np.ndim(b) <= 1 else "(i, i),(i,j)->(i,j)")
+
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), ('b', '1|2'), signature=_solve_triangular_signature, as_numpy=True
+)
 def solve_triangular(a, b, trans=0, lower=False, unit_diagonal=False,
                      overwrite_b=False, check_finite=True):
     """
@@ -392,6 +404,7 @@ def _solve_triangular(a1, b1, trans=0, lower=False, unit_diagonal=False,
     raise ValueError(f'illegal value in {-info}-th argument of internal trtrs')
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_banded(l_and_u, ab, b, overwrite_ab=False, overwrite_b=False,
                  check_finite=True):
     """
@@ -474,10 +487,20 @@ def solve_banded(l_and_u, ab, b, overwrite_ab=False, overwrite_b=False,
                          overwrite_b=overwrite_b, check_finite=check_finite)
 
 
-@_apply_over_batch(('nlower', 0), ('nupper', 0), ('ab', 2), ('b', '1|2'))
+def _solve_banded_signature(nlower, nupper, ab, b, overwrite_ab,
+                            overwrite_b, check_finite):
+    return (f"(i),(j),({nlower + nupper + 1}, m),(m)->(m)" if np.ndim(b) <= 1 else
+            f"(i),(j),({nlower + nupper + 1}, m),(m,n)->(m,n)")
+
+
+@_apply_over_batch(('nlower', 0), ('nupper', 0), ('ab', 2), ('b', '1|2'),
+                   signature=_solve_banded_signature, ignore_dtypes=2, as_numpy=True)
 def _solve_banded(nlower, nupper, ab, b, overwrite_ab, overwrite_b, check_finite):
     a1 = _asarray_validated(ab, check_finite=check_finite, as_inexact=True)
     b1 = _asarray_validated(b, check_finite=check_finite, as_inexact=True)
+    a1, b1 = _ensure_dtype_cdsz(a1, b1)
+    overwrite_ab = overwrite_ab or _datacopied(a1, ab)
+    overwrite_b = overwrite_b or _datacopied(b1, b)
 
     # Validate shapes.
     if a1.shape[-1] != b1.shape[0]:
@@ -494,7 +517,6 @@ def _solve_banded(nlower, nupper, ab, b, overwrite_ab, overwrite_b, check_finite
         dt = solve(np.eye(1, dtype=a1.dtype), np.ones(1, dtype=b1.dtype)).dtype
         return np.empty_like(b1, dtype=dt)
 
-    overwrite_b = overwrite_b or _datacopied(b1, b)
     if a1.shape[-1] == 1:
         b2 = np.array(b1, copy=(not overwrite_b))
         # a1.shape[-1] == 1 -> original matrix is 1x1. Typically, the user
@@ -525,7 +547,15 @@ def _solve_banded(nlower, nupper, ab, b, overwrite_ab, overwrite_b, check_finite
     raise ValueError(f'illegal value in {-info}-th argument of internal gbsv/gtsv')
 
 
-@_apply_over_batch(('a', 2), ('b', '1|2'))
+def _solveh_banded_signature(ab, b, overwrite_ab=False, overwrite_b=False,
+                             lower=False, check_finite=True):
+    return ("(i, j),(j)->(j)" if np.ndim(b) <= 1 else "(i, j),(j,k)->(j,k)")
+
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('ab', 2), ('b', '1|2'), signature=_solveh_banded_signature, as_numpy=True
+)
 def solveh_banded(ab, b, overwrite_ab=False, overwrite_b=False, lower=False,
                   check_finite=True):
     """
@@ -668,6 +698,7 @@ def solveh_banded(ab, b, overwrite_ab=False, overwrite_b=False, lower=False,
     return x
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_toeplitz(c_or_cr, b, check_finite=True):
     r"""Solve the equation ``T @ x = b`` for ``x``, where ``T`` is a Toeplitz
     matrix defined by `c_or_cr`.
@@ -743,18 +774,22 @@ def solve_toeplitz(c_or_cr, b, check_finite=True):
     # If numerical stability of this algorithm is a problem, a future
     # developer might consider implementing other O(N^2) Toeplitz solvers,
     # such as GKO (https://www.jstor.org/stable/2153371) or Bareiss.
-    c, r = c_or_cr if isinstance(c_or_cr, tuple) else (c_or_cr, np.conjugate(c_or_cr))
-    return _solve_toeplitz(c, r, b, check_finite)
+    conjugate_r = not isinstance(c_or_cr, tuple)
+    c, r = (c_or_cr, c_or_cr) if conjugate_r else c_or_cr
+    return _solve_toeplitz(c, r, b, check_finite, conjugate_r=conjugate_r)
 
 
-@_apply_over_batch(('c', 1), ('r', 1), ('b', '1|2'))
-def _solve_toeplitz(c, r, b, check_finite):
-    r, c, b, dtype, b_shape = _validate_args_for_toeplitz_ops(
+def _solve_toeplitz_signature(c, r, b, check_finite, conjugate_r=False):
+    return "(i),(i),(i)->(i)" if np.ndim(b) <= 1 else "(i),(i),(i,j)->(i,j)"
+
+
+@_apply_over_batch(('c', 1), ('r', 1), ('b', '1|2'),
+                   signature=_solve_toeplitz_signature, as_numpy=True)
+def _solve_toeplitz(c, r, b, check_finite, conjugate_r):
+    if conjugate_r:
+        r = np.conjugate(r)
+    r, c, b, _, _ = _validate_args_for_toeplitz_ops(
         (c, r), b, check_finite, keep_b_shape=True)
-
-    # accommodate empty arrays
-    if b.size == 0:
-        return np.empty_like(b)
 
     # Form a 1-D array of values to be used in the matrix, containing a
     # reversed copy of r[1:], followed by c.
@@ -767,7 +802,7 @@ def _solve_toeplitz(c, r, b, check_finite):
     else:
         x = np.column_stack([levinson(vals, np.ascontiguousarray(b[:, i]))[0]
                              for i in range(b.shape[1])])
-        x = x.reshape(*b_shape)
+        x = x.reshape(*b.shape)
 
     return x
 
@@ -781,6 +816,7 @@ def _get_axis_len(aname, a, axis):
     raise ValueError(f"'{aname}axis' entry is out of bounds")
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_circulant(c, b, singular='raise', tol=None,
                     caxis=-1, baxis=0, outaxis=0):
     """Solve the equation ``C @ x = b`` for ``x``, where ``C`` is a
@@ -924,6 +960,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
     array([ 0.856,  0.758,  1.149, -0.412,  0.831])
 
     """
+    (c, b), xp, device = enter_numpy_sandwich(c, b)
     c = np.atleast_1d(c)
     nc = _get_axis_len("c", c, caxis)
     b = np.atleast_1d(b)
@@ -937,7 +974,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
     if b.size == 0:
         dt = solve_circulant(np.arange(3, dtype=c.dtype),
                              np.ones(3, dtype=b.dtype)).dtype
-        return np.empty_like(b, dtype=dt)
+        return xp.asarray(np.empty_like(b, dtype=dt), device=device)
 
     fc = np.fft.fft(np.moveaxis(c, caxis, -1), axis=-1)
     abs_fc = np.abs(fc)
@@ -977,10 +1014,11 @@ def solve_circulant(c, b, singular='raise', tol=None,
         x = x.real
     if outaxis != -1:
         x = np.moveaxis(x, -1, outaxis)
-    return x
+    return xp.asarray(x, device=device)
 
 
 # matrix inversion
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     r"""
     Compute the inverse of a matrix.
@@ -1084,6 +1122,8 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
            [[1.  , 2.  ],   # off-diagonal elements are incorrect
             [3.  , 0.25]]])
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("linalg.inv", a1)
 
@@ -1095,7 +1135,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     # accommodate empty matrices
     if a1.size == 0:
         dt = inv(np.eye(2, dtype=a1.dtype)).dtype
-        return np.empty_like(a1, dtype=dt)
+        return xp.asarray(np.empty_like(a1, dtype=dt), device=device)
 
     # Also check if dtype is LAPACK compatible
     a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
@@ -1104,7 +1144,8 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     # XXX can relax a1.ndim == 2?
     overwrite_a = overwrite_a and (a1.ndim == 2) and (a1.flags["F_CONTIGUOUS"])
 
-    # keep the numbers in sync with C at `linalg/src/_common_array_utils.hh`
+    # keep the numbers in sync with C at
+    # `linalg/src/batched_linalg/_common_array_utils.hpp`
     structure = {
         None: -1,
         'general': 0, 'gen': 0,
@@ -1122,11 +1163,11 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     if err_lst:
         _format_emit_errors_warnings(err_lst)
 
-    return inv_a
+    return xp.asarray(inv_a, device=device)
 
 
 # Determinant
-
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def det(a, overwrite_a=False, check_finite=True):
     """
     Compute the determinant of a matrix.
@@ -1192,6 +1233,8 @@ def det(a, overwrite_a=False, check_finite=True):
     >>> linalg.det(c[0, 0])  # Confirm the (0, 0) slice, [[1, 2], [3, 4]]
     -2.0
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     # The goal is to end up with a writable contiguous array to pass to Cython
 
     # First we check and make arrays.
@@ -1206,14 +1249,16 @@ def det(a, overwrite_a=False, check_finite=True):
 
     # Also check if dtype is LAPACK compatible
     a1, overwrite_a = _normalize_lapack_dtype1(a1, overwrite_a)
+    a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
 
     # Empty array has determinant 1 because math.
     if min(*a1.shape) == 0:
         dtyp = np.float64 if a1.dtype.char not in 'FD' else np.complex128
         if a1.ndim == 2:
-            return dtyp(1.0)
+            res = dtyp(1.0)
         else:
-            return np.ones(shape=a1.shape[:-2], dtype=dtyp)
+            res = np.ones(shape=a1.shape[:-2], dtype=dtyp)
+        return exit_numpy_sandwich(res, xp, device)
 
     # Scalar case
     if a1.shape[-2:] == (1, 1):
@@ -1221,28 +1266,21 @@ def det(a, overwrite_a=False, check_finite=True):
         if a1.ndim == 0:
             a1 = a1[()]
         # Convert float32 to float64, and complex64 to complex128.
-        if a1.dtype.char in 'dD':
-            return a1
-        return a1.astype('d') if a1.dtype.char == 'f' else a1.astype('D')
+        if a1.dtype.char not in 'dD':
+            a1 = a1.astype('d') if a1.dtype.char == 'f' else a1.astype('D')
+        return exit_numpy_sandwich(a1, xp, device)
 
-    det = _linalg_det(a1, overwrite_a)
-
-    # Promote single precision to double to prevent overflows
-    # Cf. np.linalg.det(np.diag([1e+38, 1e+38]).astype(np.float32))
-    if det.dtype.char == 'f':
-        det = det.astype(np.float64)
-    elif det.dtype.char == 'F':
-        det = det.astype(np.complex128)
-
-    # Return scalar for 2D input
-    if det.ndim == 0:
-        return det[()]
-    return det
+    # Single precision input gives a double precision determinant, computed in double
+    # precision so that e.g. np.diag([1e+38, 1e+38]).astype(np.float32) does not
+    # overflow.
+    # A scalar for 2D input, else an array of the batch shape.
+    return exit_numpy_sandwich(_linalg_det(a1, overwrite_a), xp, device)
 
 
 # Linear Least Squares
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
           check_finite=True, lapack_driver=None):
     """
@@ -1389,8 +1427,9 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     if driver not in ('gelsd', 'gelsy', 'gelss'):
         raise ValueError(f'LAPACK driver "{driver}" is not found')
 
+    (a, b), xp, device = enter_numpy_sandwich(a, b)
     if len(a.shape) < 2:
-        raise ValueError('Input array a should be at least 2D, got {a.shape = }')
+        raise ValueError(f'Input array a should be at least 2D, got {a.shape = }')
 
     a1 = np.atleast_2d(_asarray_validated(a, check_finite=check_finite))
     b1 = np.atleast_1d(_asarray_validated(b, check_finite=check_finite))
@@ -1411,7 +1450,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
             residues = np.linalg.norm(b1, axis=0)**2
         else:
             residues = np.empty((0,))
-        return x, residues, 0, np.empty((0,))
+        return exit_numpy_sandwich((x, residues, 0, np.empty((0,))), xp, device)
 
     # align the shape of b with a
     # 1. make b1 at least 2D
@@ -1424,9 +1463,8 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
                          f' of rows ({m} != {b1.shape[-2]}).')
 
     # 2. broadcast the batch dimensions of b1 and a1
-    batch_shape = np.broadcast_shapes(a1.shape[:-2], b1.shape[:-2])
-    a1 = np.broadcast_to(a1, batch_shape + a1.shape[-2:])
-    b1 = np.broadcast_to(b1, batch_shape + b1.shape[-2:])
+    a1, b1 = _broadcast_batch(a1, b1)
+    batch_shape = a1.shape[:-2]
 
     overwrite_a = overwrite_a and (a1.ndim == 2) and a1.flags["F_CONTIGUOUS"]
     overwrite_b = (
@@ -1443,6 +1481,11 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     )
 
     if err_lst:
+        # gelsd/gelss: info > 0 means the SVD did not converge; the batch stopped there
+        for dct in err_lst:
+            if dct["lapack_info"] > 0:
+                raise LinAlgError("SVD did not converge in Linear Least Squares "
+                                  f"for slice {dct['num']}.")
         _format_emit_errors_warnings(err_lst)
 
     x1 = x[..., :n, :]
@@ -1462,12 +1505,15 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     if m <= n: # residuals are empty for under- and exactly determined problems
         residuals = np.zeros(batch_shape + (0,), dtype=residuals.dtype)
 
-    return x1, residuals, rank, S
+    if S is None:
+        return (*exit_numpy_sandwich((x1, residuals, rank), xp, device), None)
+    return exit_numpy_sandwich((x1, residuals, rank, S), xp, device)
 
 
 lstsq.default_lapack_driver = 'gelsd'  # pyrefly:ignore[missing-attribute]
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     """
     Compute the (Moore-Penrose) pseudo-inverse of a matrix.
@@ -1580,6 +1626,8 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     >>> ranks
     array([0, 3])
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a = _asarray_validated(a, check_finite=check_finite)
     u, s, vh = _decomp_svd.svd(a.conj(), full_matrices=False, check_finite=False)
 
@@ -1601,12 +1649,12 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     B = vh.mT @ (s[..., None] * u.mT)
 
     if return_rank:
-        return B, rank
+        return exit_numpy_sandwich((B, rank), xp, device)
     else:
-        return B
+        return xp.asarray(B, device=device)
 
 
-@_apply_over_batch(('a', 2))
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
           check_finite=True):
     """
@@ -1618,7 +1666,7 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
 
     Parameters
     ----------
-    a : (N, N) array_like
+    a : (..., N, N) array_like
         Real symmetric or complex hermetian matrix to be pseudo-inverted
 
     atol : float, optional
@@ -1644,7 +1692,7 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
 
     Returns
     -------
-    B : (N, N) ndarray
+    B : (..., N, N) ndarray
         The pseudo-inverse of matrix `a`.
     rank : int
         The effective rank of the matrix.  Returned if `return_rank` is True.
@@ -1675,13 +1723,15 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
     True
 
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a = _asarray_validated(a, check_finite=check_finite)
     s, u = _decomp.eigh(a, lower=lower, check_finite=False, driver='ev')
     t = u.dtype.char.lower()
-    maxS = np.max(np.abs(s), initial=0.)
+    maxS = np.max(np.abs(s), initial=0., axis=-1, keepdims=True)
 
     atol = 0. if atol is None else atol
-    rtol = max(a.shape) * np.finfo(t).eps if (rtol is None) else rtol
+    rtol = max(a.shape[-2:]) * np.finfo(t).eps if (rtol is None) else rtol
 
     if (atol < 0.) or (rtol < 0.):
         raise ValueError("atol and rtol values must be positive.")
@@ -1689,18 +1739,23 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
     val = atol + maxS * rtol
     above_cutoff = (abs(s) > val)
 
-    psigma_diag = 1.0 / s[above_cutoff]
-    u = u[:, above_cutoff]
-
-    B = (u * psigma_diag) @ u.conj().T
+    psigma_diag = np.zeros_like(s)
+    np.divide(1.0, s, where=above_cutoff, out=psigma_diag)
+    B = (u * psigma_diag[..., None, :]) @ u.conj().mT
 
     if return_rank:
-        return B, len(psigma_diag)
+        rank = np.count_nonzero(above_cutoff, axis=-1)
+        return exit_numpy_sandwich((B, rank), xp, device)
     else:
-        return B
+        return xp.asarray(B, device=device)
 
 
-@_apply_over_batch(('A', 2))
+def _matrix_balance_signature(*args, **kwargs):
+    return ("(i,i)->(i,i),(i),int(i)" if kwargs.get('separate')
+            else "(i,i)->(i,i),(i,i)")
+
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def matrix_balance(A, permute=True, scale=True, separate=False,
                    overwrite_a=False):
     """
@@ -1713,6 +1768,11 @@ def matrix_balance(A, permute=True, scale=True, separate=False,
     Moreover, if enabled, the matrix is first permuted to isolate the upper
     triangular parts of the matrix and, again if scaling is also enabled,
     only the remaining subblocks are subjected to scaling.
+
+    The documentation is written assuming array arguments are of specified
+    "core" shapes. However, array argument(s) of this function may have additional
+    "batch" dimensions prepended to the core shape. In this case, the array is treated
+    as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
 
     Parameters
     ----------
@@ -1760,10 +1820,8 @@ def matrix_balance(A, permute=True, scale=True, separate=False,
     LAPACK routines.
 
     The algorithm is based on the well-known technique of [1]_ and has
-    been modified to account for special cases. See [2]_ for details
-    which have been implemented since LAPACK v3.5.0. Before this version
-    there are corner cases where balancing can actually worsen the
-    conditioning. See [3]_ for such examples.
+    been modified to account for special cases. See [2]_ and [3]_
+    for details.
 
     The code is a wrapper around LAPACK's xGEBAL routine family for matrix
     balancing.
@@ -1799,8 +1857,18 @@ def matrix_balance(A, permute=True, scale=True, separate=False,
            [  0. ,   0. ,  1. ]])
 
     """
+    res = _matrix_balance(A, permute=permute, scale=scale, separate=separate,
+                          overwrite_a=overwrite_a)
+    if not separate:
+        return res
+    else:
+        return res[0], (res[1], res[2])
 
+
+@_apply_over_batch(('A', 2), signature=_matrix_balance_signature, as_numpy=True)
+def _matrix_balance(A, permute, scale, separate, overwrite_a):
     A = np.atleast_2d(_asarray_validated(A, check_finite=True))
+    dtype_int = np.int64 if HAS_ILP64 else np.int32
 
     if not np.equal(*A.shape):
         raise ValueError('The data matrix for balancing should be square.')
@@ -1811,7 +1879,7 @@ def matrix_balance(A, permute=True, scale=True, separate=False,
         B = np.empty_like(A, dtype=b_n.dtype)
         if separate:
             scaling = np.ones_like(A, shape=len(A))
-            perm = np.arange(len(A))
+            perm = np.arange(len(A), dtype=dtype_int)
             return B, (scaling, perm)
         return B, np.empty_like(A, dtype=t_n.dtype)
 
@@ -1825,29 +1893,31 @@ def matrix_balance(A, permute=True, scale=True, separate=False,
                          'LAPACK documentation for the xGEBAL error codes.')
 
     # Separate the permutations from the scalings and then convert to int
-    scaling = np.ones_like(ps, dtype=float)
+    scaling = np.ones_like(ps, dtype=B.dtype)
     scaling[lo:hi+1] = ps[lo:hi+1]
 
-    # gebal uses 1-indexing
-    ps = ps.astype(int, copy=False) - 1
+    # gebal uses 1-indexing; the scalings are not cast, as they can exceed
+    # the int range
+    ps_lo = ps[:lo].astype(dtype_int) - 1
+    ps_hi = ps[hi+1:].astype(dtype_int) - 1
     n = A.shape[0]
-    perm = np.arange(n)
+    perm = np.arange(n, dtype=dtype_int)
 
     # LAPACK permutes with the ordering n --> hi, then 0--> lo
     if hi < n:
-        for ind, x in enumerate(ps[hi+1:][::-1], 1):
+        for ind, x in enumerate(ps_hi[::-1], 1):
             if n-ind == x:
                 continue
             perm[[x, n-ind]] = perm[[n-ind, x]]
 
     if lo > 0:
-        for ind, x in enumerate(ps[:lo]):
+        for ind, x in enumerate(ps_lo):
             if ind == x:
                 continue
             perm[[x, ind]] = perm[[ind, x]]
 
     if separate:
-        return B, (scaling, perm)
+        return B, scaling, perm
 
     # get the inverse permutation
     iperm = np.empty_like(perm)
@@ -1917,18 +1987,17 @@ def _validate_args_for_toeplitz_ops(c_or_cr, b, check_finite, keep_b_shape,
     if (enforce_square and is_not_square) or b.shape[0] != r.shape[0]:
         raise ValueError('Incompatible dimensions.')
 
-    is_cmplx = np.iscomplexobj(r) or np.iscomplexobj(c) or np.iscomplexobj(b)
-    dtype = np.complex128 if is_cmplx else np.float64
-    r, c, b = (np.asarray(i, dtype=dtype) for i in (r, c, b))
+    c, r, b = _ensure_dtype_cdsz(c, r, b)
 
     if b.ndim == 1 and not keep_b_shape:
         b = b.reshape(-1, 1)
     elif b.ndim != 1:
         b = b.reshape(b.shape[0], -1 if b.size > 0 else 0)
 
-    return r, c, b, dtype, b_shape
+    return r, c, b, b.dtype, b_shape
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def matmul_toeplitz(c_or_cr, x, check_finite=False, workers=None):
     r"""Efficient Toeplitz Matrix-Matrix Multiplication using FFT.
 
@@ -2057,13 +2126,29 @@ def matmul_toeplitz(c_or_cr, x, check_finite=False, workers=None):
     """
 
     from ..fft import fft, ifft, rfft, irfft
-    c, r = c_or_cr if isinstance(c_or_cr, tuple) else (c_or_cr, np.conjugate(c_or_cr))
+    conjugate_r = not isinstance(c_or_cr, tuple)
+    c, r = (c_or_cr, c_or_cr) if conjugate_r else c_or_cr
 
-    return _matmul_toepltiz(r, c, x, workers, check_finite, fft, ifft, rfft, irfft)
+    return _matmul_toeplitz(
+        c, r, x, workers, check_finite, fft, ifft, rfft, irfft, conjugate_r
+    )
 
 
-@_apply_over_batch(('r', 1), ('c', 1), ('x', '1|2'))
-def _matmul_toepltiz(r, c, x, workers, check_finite, fft, ifft, rfft, irfft):
+def _matmul_toeplitz_signature(
+        c, r, x, workers, check_finite, fft, ifft, rfft, irfft, conjugate_r=False
+):
+    return "(i),(j),(j)->(i)" if np.ndim(x) <= 1 else "(i),(j),(j,k)->(i,k)"
+
+
+@_apply_over_batch(
+    ('c', 1), ('r', 1), ('x', '1|2'), signature=_matmul_toeplitz_signature,
+    as_numpy=True,
+)
+def _matmul_toeplitz(
+        c, r, x, workers, check_finite, fft, ifft, rfft, irfft, conjugate_r=False
+):
+    if conjugate_r:
+        r = np.conjugate(r)
     r, c, x, dtype, x_shape = _validate_args_for_toeplitz_ops((c, r), x, check_finite,
                                                               keep_b_shape=False,
                                                               enforce_square=False)

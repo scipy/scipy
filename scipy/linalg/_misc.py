@@ -1,8 +1,11 @@
 import numpy as np
 from numpy.linalg import LinAlgError
 from .blas import get_blas_funcs
-from .lapack import get_lapack_funcs
+from .lapack import get_lapack_funcs, _ensure_aligned_and_native
 from ._batched_linalg import _bandwidth
+from scipy._lib._array_api import (
+    xp_capabilities, array_namespace, xp_result_device, exit_numpy_sandwich
+)
 from scipy._lib._util import _deprecate_dtypes
 
 __all__ = ['LinAlgError', 'LinAlgWarning', 'norm', 'bandwidth']
@@ -16,6 +19,7 @@ class LinAlgWarning(RuntimeWarning):
     pass
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     """
     Matrix or vector norm.
@@ -143,6 +147,9 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     0.0
 
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
+
     # Differs from numpy only in non-finite handling and the use of blas.
     if check_finite:
         a = np.asarray_chkfinite(a)
@@ -155,8 +162,7 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
         if ord in (None, 2) and (a.ndim == 1):
             # use blas for fast and stable euclidean norm
             nrm2 = get_blas_funcs('nrm2', dtype=a.dtype, ilp64='preferred')
-            return nrm2(a)
-
+            return exit_numpy_sandwich(nrm2(a), xp, device)
         if a.ndim == 2:
             # Use lapack for a couple fast matrix norms.
             # For some reason the *lange frobenius norm is slow.
@@ -164,21 +170,22 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
             # Make sure this works if the user uses the axis keywords
             # to apply the norm to the transpose.
             if ord == 1:
-                if np.isfortran(a):
+                if a.flags.fnc:
                     lange_args = '1', a
-                elif np.isfortran(a.T):
+                elif a.T.flags.fnc:
                     lange_args = 'i', a.T
             elif ord == np.inf:
-                if np.isfortran(a):
+                if a.flags.fnc:
                     lange_args = 'i', a
-                elif np.isfortran(a.T):
+                elif a.T.flags.fnc:
                     lange_args = '1', a.T
             if lange_args:
                 lange = get_lapack_funcs('lange', dtype=a.dtype, ilp64='preferred')
-                return lange(*lange_args)
-
+                return exit_numpy_sandwich(lange(*lange_args), xp, device)
     # fall back to numpy in every other case
-    return np.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)
+    return exit_numpy_sandwich(
+        np.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims), xp, device
+    )
 
 
 def _datacopied(arr, original):
@@ -194,6 +201,21 @@ def _datacopied(arr, original):
     return arr.base is None
 
 
+# "np.isdtype" lookup is 20x-25x slower than the set lookup and for smaller
+# arrays creates a large overhead;
+# np.isdtype: 0.69-1.25 us, set lookup 0.04-0.05 us for a _bandwidth call
+# that takes around 0.2-0.3 us for small n. Hence types are collected here
+# for a set lookup.
+_BANDWIDTH_SUPPORTED_DTYPES = {
+    np.bool_,
+    np.int8, np.int16, np.int32, np.int64,
+    np.uint8, np.uint16, np.uint32, np.uint64,
+    np.float32, np.float64,
+    np.complex64, np.complex128,
+}
+
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def bandwidth(a):
     """Return the lower and upper bandwidth of a numeric array.
 
@@ -204,15 +226,15 @@ def bandwidth(a):
 
     Returns
     -------
-    lower : np.int64 | nDArray[np.int64]
-        Lower bandwidth. a scalar ``np.int64`` is assigned per
+    lower : int | ndarray
+        Lower bandwidth. A scalar ``np.int64`` is assigned per
         2D slice of the input array of last two dimensions. A value of 0
         means the slice is upper triangular; ``N - 1`` means the lower part
-        is full. If the input array is 2D then a scalar int64 is returned.
-    upper : np.int64 | nDArray[np.int64]
+        is full. If the input array is 2D then an :class:`int` is returned.
+    upper : int | ndarray
         Upper bandwidth. Same shape rules as `lower`. A value of 0
         means the slice is lower triangular; ``M - 1`` means the upper
-        part is full. If the input array is 2D then a scalar int64 is returned.
+        part is full. If the input array is 2D then a scalar :class:`int` is returned.
 
     Raises
     ------
@@ -249,27 +271,27 @@ def bandwidth(a):
     (3, 1)
 
     """
+    xp = array_namespace(a)
+    device = xp_result_device(a)
     a = np.asarray(a)
     if a.ndim < 2:
         raise ValueError('Input array must be at least 2D.')
 
-    if np.isdtype(a.dtype, (np.float16, np.longdouble, np.clongdouble)):
+    if a.dtype.type not in _BANDWIDTH_SUPPORTED_DTYPES:
         raise TypeError(f'Input array with {a.dtype} dtype is not supported.')
-
-    # Now that the problematic numeric types are tested, test for numeric or bool.
-    elif not np.isdtype(a.dtype, ("numeric", "bool")):
-        raise TypeError(f'Input array must have a numeric dtype, got {a.dtype}.')
 
     # Empty array bandwidth is defined to be zero.
     if a.size == 0:
         if a.ndim == 2:
-            return (np.int64(0), np.int64(0))
+            result = (np.int64(0), np.int64(0))
+        else:
+            batch_shape = a.shape[:-2]
+            result = (
+                np.zeros(batch_shape, dtype=np.int64),
+                np.zeros(batch_shape, dtype=np.int64)
+            )
+    else:
+        a, _ = _ensure_aligned_and_native(a, False)
+        result = _bandwidth(a)
 
-        batch_shape = a.shape[:-2]
-        return (
-            np.zeros(batch_shape, dtype=np.int64),
-            np.zeros(batch_shape, dtype=np.int64)
-        )
-
-    return _bandwidth(a)
-
+    return exit_numpy_sandwich(result, xp, device=device)

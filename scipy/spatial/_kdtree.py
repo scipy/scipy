@@ -6,7 +6,10 @@ import os
 import numpy as np
 from ._ckdtree import cKDTree, cKDTreeNode
 from .distance import minkowski
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import array_namespace, xp_capabilities, xp_promote
+from scipy._external import array_api_extra as xpx
+
+from scipy._lib.deprecation import _NoValue
 
 __all__ = ['minkowski_distance_p', 'minkowski_distance',
            'distance_matrix',
@@ -120,6 +123,7 @@ def minkowski_distance(x, y, p=2.0):
         return minkowski_distance_p(x, y, p)**(1./p)
 
 
+@xp_capabilities()
 class Rectangle:
     """Hyperrectangle class.
 
@@ -148,9 +152,21 @@ class Rectangle:
     """
     def __init__(self, maxes, mins):
         """Construct a hyperrectangle."""
-        self.maxes = np.maximum(maxes,mins).astype(float)
-        self.mins = np.minimum(maxes,mins).astype(float)
+        xp = array_namespace(maxes, mins)
+        self._xp = xp
+        maxes, mins = xp_promote(maxes, mins, force_floating=True, xp=xp)
+        self.maxes = xp.maximum(maxes, mins)
+        self.mins = xp.minimum(maxes, mins)
         self.m, = self.maxes.shape
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state.pop("_xp")
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._xp = array_namespace(self.maxes, self.mins)
 
     def __repr__(self):
         return f"<Rectangle {list(zip(self.mins, self.maxes))}>"
@@ -163,7 +179,8 @@ class Rectangle:
         vol : float
             Volume of the hyperrectangle.
         """
-        return np.prod(self.maxes-self.mins)
+        xp = self._xp
+        return xp.prod(self.maxes - self.mins)
 
     def split(self, d, split):
         """Produce two hyperrectangles by splitting.
@@ -186,11 +203,10 @@ class Rectangle:
         greater : Rectangle
             Rectangle with `d`-th axis greater than `split`.
         """
-        mid = np.copy(self.maxes)
-        mid[d] = split
+        xp = self._xp
+        mid = xpx.at(self.maxes)[d].set(split, copy=True, xp=xp)
         less = Rectangle(self.mins, mid)
-        mid = np.copy(self.mins)
-        mid[d] = split
+        mid = xpx.at(self.mins)[d].set(split, copy=True, xp=xp)
         greater = Rectangle(mid, self.maxes)
         return less, greater
 
@@ -201,7 +217,7 @@ class Rectangle:
 
         Parameters
         ----------
-        x : array_like
+        x : (..., m) array_like
             Input.
         p : float, optional
             Input.
@@ -211,8 +227,13 @@ class Rectangle:
         dist : ndarray
             Minimum distance.
         """
-        delta = np.maximum(0, np.maximum(self.mins - x, x - self.maxes))
-        return minkowski(np.zeros_like(delta), delta, p)
+        xp = self._xp
+        mins, maxes, x = xp_promote(
+            self.mins, self.maxes, x, force_floating=True, xp=xp
+        )
+        delta = xp.maximum(mins - x, x - maxes)
+        delta = xp.clip(delta, 0, None)
+        return minkowski(0, delta, p)
 
     def max_distance_point(self, x, p=2.0):
         """
@@ -220,7 +241,7 @@ class Rectangle:
 
         Parameters
         ----------
-        x : array_like
+        x : (..., m) array_like
             Input array.
         p : float, optional
             Input.
@@ -230,8 +251,12 @@ class Rectangle:
         dist : ndarray
             Maximum distance.
         """
-        delta = np.maximum(self.maxes - x, x - self.mins)
-        return minkowski(np.zeros_like(delta), delta, p)
+        xp = self._xp
+        mins, maxes, x = xp_promote(
+            self.mins, self.maxes, x, force_floating=True, broadcast=True, xp=xp
+        )
+        delta = xp.maximum(maxes - x, x - mins)
+        return minkowski(0, delta, p)
 
     def min_distance_rectangle(self, other, p=2.0):
         """
@@ -249,9 +274,13 @@ class Rectangle:
         dist : float
             Minimum distance between the two hyperrectangles.
         """
-        delta = np.maximum(0, np.maximum(self.mins - other.maxes,
-                                         other.mins - self.maxes))
-        return minkowski(np.zeros_like(delta), delta, p)
+        xp = self._xp
+        mins, maxes, other_mins, other_maxes = xp_promote(
+            self.mins, self.maxes, other.mins, other.maxes, force_floating=True, xp=xp
+        )
+        delta = xp.maximum(mins - other_maxes, other_mins - maxes)
+        delta = xp.clip(delta, 0, None)
+        return minkowski(0, delta, p)
 
     def max_distance_rectangle(self, other, p=2.0):
         """
@@ -269,10 +298,20 @@ class Rectangle:
         dist : float
             Maximum distance between the two hyperrectangles.
         """
-        delta = np.maximum(self.maxes - other.mins, other.maxes - self.mins)
-        return minkowski(np.zeros_like(delta), delta, p)
+        xp = self._xp
+        mins, maxes, other_mins, other_maxes = xp_promote(
+            self.mins, self.maxes, other.mins, other.maxes, force_floating=True, xp=xp
+        )
+        delta = xp.maximum(maxes - other_mins, other_maxes - mins)
+        return minkowski(0, delta, p)
 
 
+# `cKDTree` is a Cython extension type, which cannot carry a Python decorator
+# in Cython; register its capabilities here instead.
+xp_capabilities(out_of_scope=True)(cKDTree)
+
+
+@xp_capabilities(np_only=True)
 class KDTree(cKDTree):
     """
     kd-tree for quick nearest-neighbor lookup.
@@ -884,7 +923,7 @@ class KDTree(cKDTree):
         return super().count_neighbors(other, r, p, weights, cumulative)
 
     def sparse_distance_matrix(
-            self, other, max_distance, p=2.0, output_type='dok_matrix'):
+            self, other, max_distance, p=2.0, output_type=_NoValue):
         """Compute a sparse distance matrix.
 
         Computes a distance matrix between two KDTrees, leaving as zero
@@ -913,7 +952,7 @@ class KDTree(cKDTree):
                `output_type` will be deprecated at v2.0 and switch from
                'dok_matrix' to 'dok_array' in v2.2.
                The values 'dok_matrix' and 'coo_matrix' continue
-               to work, but will go away eventually.
+               to work now, but will go away too.
 
             .. versionadded:: 1.6.0
 
@@ -955,6 +994,43 @@ class KDTree(cKDTree):
            [0.24617575, 0.29571802, 0.26836782, 0.57714465, 0.6473269 ]])
 
         """
+        def_msg = """The default value for `output_type` will become `dok_array` in v2.2
+             That means the default return type will become a sparse array.
+             Unless you use * instead of @, ** for matrix power, or you depend
+             on 2D shapes from e.g. `A.sum(axis=0)` it may not matter to you.
+             See the spmatrix to sparray migration guide for details.
+             https://docs.scipy.org/doc/scipy/reference/sparse.migration_to_sparray.html
+             To silence this message, set `output_type="dok_array"`.
+             """
+        dok_msg = """The keyword output_type="dok_matrix" will not be supported in v2.2
+             The intended replacement is output_type="dok_array".
+             Unless you use * instead of @, ** for matrix power, or you depend
+             on 2D shapes from e.g. `A.sum(axis=0)` it may not matter to you.
+             See the spmatrix to sparray migration guide for details.
+             https://docs.scipy.org/doc/scipy/reference/sparse.migration_to_sparray.html
+             To silence this message, set to "dok_array" and, if needed, wrap the
+             return in dok_matrix().
+             """
+        coo_msg = """The keyword output_type="coo_matrix" will not be supported in v2.2
+             The intended replacement is output_type="coo_array".
+             Unless you use * instead of @, ** for matrix power, or you depend
+             on 2D shapes from e.g. `A.sum(axis=0)` it may not matter to you.
+             See the spmatrix to sparray migration guide for details.
+             https://docs.scipy.org/doc/scipy/reference/sparse.migration_to_sparray.html
+             To silence this message, set to "coo_array" and, if needed, wrap the
+             return in coo_matrix().
+             """
+        prefixes = (os.path.dirname(__file__),)
+        if output_type == _NoValue:
+            warnings.warn(def_msg, DeprecationWarning, skip_file_prefixes=prefixes)
+            warnings.warn(dok_msg, DeprecationWarning, skip_file_prefixes=prefixes)
+            output_type = "caught_dok_matrix"
+        elif output_type == "dok_matrix":
+            warnings.warn(dok_msg, DeprecationWarning, skip_file_prefixes=prefixes)
+            output_type = "caught_dok_matrix"
+        elif output_type == "coo_matrix":
+            warnings.warn(coo_msg, DeprecationWarning, skip_file_prefixes=prefixes)
+            output_type = "caught_coo_matrix"
         return super().sparse_distance_matrix(other, max_distance, p, output_type)
 
 

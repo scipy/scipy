@@ -10,6 +10,7 @@ from typing import Final
 
 import numpy as np
 from scipy._lib import doccer
+from scipy._lib._array_api import xp_capabilities
 
 from . import _byteordercodes as boc
 
@@ -180,15 +181,16 @@ def read_dtype(mat_stream, a_dtype):
     return arr
 
 
+@xp_capabilities(out_of_scope=True)
 def matfile_version(file_name, *, appendmat=True):
     """
     Return major, minor tuple depending on apparent mat file type.
 
     Where:
 
-     #. 0,x -> version 4 format mat files
-     #. 1,x -> version 5 format mat files
-     #. 2,x -> version 7.3 format mat files (HDF format)
+    #. 0,x -> version 4 format mat files
+    #. 1,x -> version 5 format mat files
+    #. 2,x -> version 7.3 format mat files (HDF format)
 
     Parameters
     ----------

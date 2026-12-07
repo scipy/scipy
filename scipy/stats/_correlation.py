@@ -628,7 +628,7 @@ def _robust_slopes(y, *, x, alpha=None, method, pfun):
         raise ValueError(f"method must be either '{other_method}' or 'separate'. "
                          f"'{method}' is invalid.")
 
-    xp = array_namespace(y, x)
+    xp = array_namespace(y, x, masked_ok=True)
     y, x = xp_promote(y, x, force_floating=True, xp=xp)
     x = (xp.arange(y.shape[-1], dtype=y.dtype, device=xp_device(y))
          if x is None else x)
@@ -725,6 +725,7 @@ def _robust_slopes(y, *, x, alpha=None, method, pfun):
     slopes = xp.sort(slopes, axis=-1)
     delta = xp.take_along_axis(slopes, R, axis=-1)
     i_nan = xp.broadcast_to(sigsq < 0, delta.shape)
+    i_nan = i_nan.data if is_marray(xp) else i_nan
     delta = xpx.at(delta)[i_nan].set(xp.nan)
 
     slope = medslope[()] if medslope.ndim == 0 else medslope

@@ -645,17 +645,17 @@ def firwin2(numtaps, freq, gain, *, nfreqs=None, window='hamming',
     the value of 'numtaps` and `antisymmetric` flag.
     There are four possible combinations:
 
-       - odd  `numtaps`, `antisymmetric` is False, type I filter is produced
-       - even `numtaps`, `antisymmetric` is False, type II filter is produced
-       - odd  `numtaps`, `antisymmetric` is True, type III filter is produced
-       - even `numtaps`, `antisymmetric` is True, type IV filter is produced
+    - odd  `numtaps`, `antisymmetric` is False, type I filter is produced
+    - even `numtaps`, `antisymmetric` is False, type II filter is produced
+    - odd  `numtaps`, `antisymmetric` is True, type III filter is produced
+    - even `numtaps`, `antisymmetric` is True, type IV filter is produced
 
     Magnitude response of all but type I filters are subjects to following
     constraints:
 
-       - type II  -- zero at the Nyquist frequency
-       - type III -- zero at zero and Nyquist frequencies
-       - type IV  -- zero at zero frequency
+    - type II  -- zero at the Nyquist frequency
+    - type III -- zero at zero and Nyquist frequencies
+    - type IV  -- zero at zero frequency
 
     .. versionadded:: 0.9.0
 
@@ -1379,8 +1379,8 @@ def minimum_phase(h,
         w = (xp.arange(n_fft, dtype=xp.float64, device=xp_device(h))
              * (2 * xp.pi / n_fft * n_half))
         H = xp.real(fft(h, n_fft) * xp.exp(1j * w))
-        dp = max(H) - 1
-        ds = 0 - min(H)
+        dp = xp.max(H) - 1
+        ds = 0 - xp.min(H)
         S = 4. / (xp.sqrt(1+dp+ds) + xp.sqrt(1-dp+ds)) ** 2
         H += ds
         H *= S
@@ -1543,7 +1543,8 @@ def firwin_2d(hsize, window, *, fc=None, fs=2, circular=False,
 
         n_r = max(hsize[0], hsize[1]) * 8  # oversample 1d window by factor 8
 
-        win_r = firwin(n_r, cutoff=fc, window=window, fs=fs)
+        win_r = firwin(n_r, cutoff=fc, window=window, fs=fs,
+                       pass_zero=pass_zero, scale=scale)
 
         f1, f2 = np.meshgrid(np.linspace(-1, 1, hsize[0]), np.linspace(-1, 1, hsize[1]))
         r = np.sqrt(f1**2 + f2**2)
@@ -1554,7 +1555,9 @@ def firwin_2d(hsize, window, *, fc=None, fs=2, circular=False,
     if len(window) != 2:
         raise ValueError("window must be a 2-element tuple or list")
 
-    row_filter = firwin(hsize[0], cutoff=fc, window=window[0], fs=fs)
-    col_filter = firwin(hsize[1], cutoff=fc, window=window[1], fs=fs)
+    row_filter = firwin(hsize[0], cutoff=fc, window=window[0], fs=fs,
+                        pass_zero=pass_zero, scale=scale)
+    col_filter = firwin(hsize[1], cutoff=fc, window=window[1], fs=fs,
+                        pass_zero=pass_zero, scale=scale)
 
     return np.outer(row_filter, col_filter)

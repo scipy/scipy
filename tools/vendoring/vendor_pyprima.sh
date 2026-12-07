@@ -6,7 +6,7 @@ set -o nounset
 set -o errexit
 
 REPO_URL="https://github.com/libprima/prima"
-COMMIT_HASH="6fbf15d9b4aac20d2e3ee5b3fcb41f0ca17c4330"
+COMMIT_HASH="43863c69ccd6408dedcd782d0dfdcbaad404dcde"
 
 # XXX: run this from the repo top level like `./tools/vendoring/vendor_pyprima.sh`
 ROOT_DIR="subprojects/pyprima/pyprima"

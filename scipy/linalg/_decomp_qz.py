@@ -3,6 +3,7 @@ import warnings
 
 import numpy as np
 from numpy import asarray_chkfinite
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch
 from scipy._lib.deprecation import _NoValue
 
@@ -156,7 +157,11 @@ def _qz(A, B, output='real', lwork=_NoValue, sort=None, overwrite_a=False,
     return result, gges.typecode
 
 
-@_apply_over_batch(('A', 2), ('B', 2))
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('A', 2), ('B', 2), signature="(i,i),(i,i)->(i,i),(i,i),(i,i),(i,i)",
+    as_numpy=True,
+)
 def qz(A, B, output='real', lwork=_NoValue, sort=None, overwrite_a=False,
        overwrite_b=False, check_finite=True):
     """
@@ -339,7 +344,8 @@ def qz(A, B, output='real', lwork=_NoValue, sort=None, overwrite_a=False,
     return result[0], result[1], result[-4], result[-3]
 
 
-@_apply_over_batch(('A', 2), ('B', 2))
+@_apply_over_batch(('A', 2), ('B', 2),
+                   signature="(i,i),(i,i)->(i,i),(i,i),complex(i),(i),(i,i),(i,i)")
 def ordqz(A, B, sort='lhp', output='real', overwrite_a=False,
           overwrite_b=False, check_finite=True):
     """QZ decomposition for a pair of matrices with reordering.
