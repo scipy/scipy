@@ -380,6 +380,15 @@ class TestKMeans:
         _, dists = vq(wh, codebook, check_finite=False)
         xp_assert_close(distortion, xp.mean(dists, axis=-1), rtol=1e-12, atol=1e-12)
 
+    # NumPy warns when computing the change in distortion, inf - inf.
+    @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
+    def test_kmeans_inf_distortion(self, xp):
+        # gh-24216: squared distances overflow, so every distortion is inf.
+        obs = xp.asarray([[1.28e2, 3.2767e4, 8.388224e6,
+                           3.13740168e57, 1.12357916e164]])
+        book, _ = kmeans(obs, 1)
+        xp_assert_close(book, obs)
+
 
     def test_kmeans2_kpp_low_dim(self, xp):
         # Regression test for gh-11462
