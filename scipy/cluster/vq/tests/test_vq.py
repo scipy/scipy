@@ -189,6 +189,20 @@ class TestVq:
         # codes1.dtype varies between int32 and int64 over platforms
         xp_assert_equal(codes1, xp.asarray(codes0, dtype=xp.int64), check_dtype=False)
 
+    # _vq uses different code for nfeat < 5 and nfeat >= 5; test both.
+    @pytest.mark.parametrize("nfeat", [2, 5])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test__vq_overflow_codes_in_range(self, nfeat, dtype):
+        # Regression test for gh-24216. Every distance overflows to INF.
+        big = np.sqrt(np.finfo(dtype).max) * dtype(10)
+        obs = np.full((100, nfeat), big, dtype=dtype)
+        code_book = np.stack([-obs[0], -2 * obs[0]])
+        # Free memory holding invalid codes, so uninitialized output reuses it.
+        garbage = [np.full(100, -1, dtype=np.int32) for _ in range(4)]
+        del garbage
+        codes, _ = _vq.vq(obs, code_book)
+        assert np.all((codes >= 0) & (codes < code_book.shape[0]))
+
     def test_vq_large_features(self, xp):
         X = np.random.rand(10, 5) * 1000000
         code_book = np.random.rand(2, 5) * 1000000

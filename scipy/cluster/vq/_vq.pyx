@@ -223,7 +223,9 @@ def vq(np.ndarray obs, np.ndarray codes):
     # Initialize outdists and outcodes array.
     # Outdists should be initialized as INF.
     outdists = np.empty((nobs,), dtype=obs.dtype)
-    outcodes = np.empty((nobs,), dtype=np.int32)
+    # Start with a valid code: _vq leaves the code unset if every distance
+    # is NaN/INF (gh-24216).
+    outcodes = np.zeros((nobs,), dtype=np.int32)
     outdists.fill(np.inf)
 
     if obs.dtype.type is np.float32:
