@@ -973,22 +973,17 @@ def _pow_scaled(quat: Array, n: float | Array) -> Array:
 def _normalize_quaternion(quat: Array) -> Array:
     xp = array_namespace(quat)
 
+    # Scale the quaternion before computing its norm to avoid overflow
+    # and underflow for extreme values.
     scale = xp.max(xp.abs(quat), axis=-1, keepdims=True)
-    zero_norm = scale == 0
 
-    safe_scale = xp.where(zero_norm, 1, scale)
-    quat_scaled = quat / safe_scale
-
-    quat_norm = xp_vector_norm(
-        quat_scaled, axis=-1, keepdims=True, xp=xp
-    )
-
-    if is_lazy_array(quat_norm):
-        quat_scaled = xp.where(zero_norm, xp.nan, quat_scaled)
-    elif xp.any(zero_norm):
+    if is_lazy_array(scale):
+        quat = xp.where(scale == 0, xp.nan, quat)
+    elif xp.any(scale == 0):
         raise ValueError("Found zero norm quaternions in `quat`.")
 
-    return quat_scaled / quat_norm
+    quat = quat / scale
+    return quat / xp_vector_norm(quat, axis=-1, keepdims=True, xp=xp)
 
 
 def _quat_canonical(quat: Array) -> Array:

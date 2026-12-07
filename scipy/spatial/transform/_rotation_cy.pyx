@@ -8,7 +8,8 @@ from scipy._lib._util import check_random_state, _transition_to_rng
 cimport numpy as np
 cimport cython
 from cython.view cimport array
-from libc.math cimport sqrt, sin, cos, atan2, isnan, NAN, pi, fabs
+from libc.math cimport sqrt, sin, cos, atan2, isnan, NAN, pi, fabs, fmax
+from libc.float cimport DBL_MIN
 
 np.import_array()
 
@@ -59,7 +60,8 @@ cdef inline double _normalize4(double[:] elems) noexcept nogil:
 
     if scale == 0:
         return NAN
-
+    # Keep the scale normal so its reciprocal stays finite.
+    scale = fmax(scale, DBL_MIN)
     for i in range(4):
         elems[i] /= scale
 
