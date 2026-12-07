@@ -1332,7 +1332,7 @@ def xp_take(data, indices, axis=None, mode='raise', *, xp):
     return xp.take(data, indices, axis=axis)
 
 
-def enter_numpy_sandwich(*args, sequence_args=()):
+def enter_numpy_sandwich(*args):
     """Returns args converted to NumPy along with target xp backend and device.
 
     Helper for the NumPy sandwich pattern for baseline ``xp``
@@ -1340,6 +1340,33 @@ def enter_numpy_sandwich(*args, sequence_args=()):
     of the desired output backend and device, and converts back after
     calculation is finished. Python scalars and non-array objects are
     left unconverted in order to ensure proper NEP-50 support.
+
+    Parameters
+    ----------
+    *args : tuple, optional
+
+    Returns
+    -------
+    converted_args : tuple
+    xp : ModuleType
+    device : object
+
+    """
+    xp = array_namespace(*args)
+    if is_numpy(xp):
+        return args, xp, None
+    
+    device = xp_result_device(*array_inputs)
+
+    converted = tuple(
+        np.asarray(arg) if is_array_api_obj(arg) else arg for arg in args
+    )
+
+    return converted, xp, device
+
+
+def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
+    """Like enter_numpy_sandwich but args that take sequences of arrays.
 
     Parameters
     ----------
@@ -1381,15 +1408,15 @@ def enter_numpy_sandwich(*args, sequence_args=()):
     for i, arg in enumerate(args):
         if arg is None:
             continue
-        if i in sequence_args:
-            array_inputs.extend(arg)
-        else:
-            array_inputs.append(arg)
+    if i in sequence_args:
+        array_inputs.extend(arg)
+    else:
+        array_inputs.append(arg)
 
     xp = array_namespace(*array_inputs)
-    device = xp_result_device(*array_inputs)
     if is_numpy(xp):
-        return args, xp, device
+        return args, xp, None
+    device = xp_result_device(*array_inputs)
 
     converted = list(args)
     for i, arg in enumerate(args):

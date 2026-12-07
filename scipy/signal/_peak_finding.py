@@ -483,7 +483,7 @@ def peak_prominences(x, peaks, wlen=None):
     and a smaller prominence is calculated.
     """
     xp = array_namespace(x, peaks)
-    device = xp_result_device(x, peaks)
+    device = None if is_numpy(xp) else xp_result_device(x, peaks)
 
     # np.asarray conversion happens within as_expected functions
     x = _arg_x_as_expected(x)
@@ -612,7 +612,7 @@ def peak_widths(x, peaks, rel_height=0.5, prominence_data=None, wlen=None):
     >>> plt.hlines(*results_full[1:], color="C3")
     >>> plt.show()
     """
-    (x, peaks, prominence_data), xp, device = enter_numpy_sandwich(
+    (x, peaks, prominence_data), xp, device = enter_numpy_sandwich_with_sequence_args(
         x, peaks, prominence_data, sequence_args=(2,)
     )
 
@@ -1009,7 +1009,7 @@ def find_peaks(x, height=None, threshold=None, distance=None,
 
     (
         x, height, threshold, prominence, width, plateau_size
-    ), xp, device = enter_numpy_sandwich(
+    ), xp, device = enter_numpy_sandwich_with_sequence_args(
         x, height, threshold, prominence, width, plateau_size,
         sequence_args=(1, 2, 3, 4, 5),
     )
