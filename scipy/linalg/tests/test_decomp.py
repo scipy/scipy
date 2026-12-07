@@ -4214,9 +4214,6 @@ class TestAlternativeBackends:
         ref = tuple_aware_to_xp(ref, xp)
         tuple_aware_xp_assert_close(res, ref, rtol=1e-15)
 
-    # These other test methods need to be separate because they have
-    # different behavior with respect to broadcasting.
-
     @make_xp_test_case(cdf2rdf)
     @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
     def test_cdf2rdf(self, xp, batch_shape):
