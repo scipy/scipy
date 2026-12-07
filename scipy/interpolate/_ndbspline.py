@@ -270,7 +270,10 @@ class NdBSpline:
         data, indices, indptr = _dierckx._coloc_nd(xvals,
                 _t, len_t, k, _indices_k1d, cstrides)
 
-        return csr_array((data, indices, indptr))
+        return csr_array(
+            (data, indices, indptr),
+            shape=(xvals.shape[0], prod(c_shape)),
+        )
 
     def _bspline_derivative_along_axis(self, c, t, k, axis, nu=1):
         # Move the selected axis to front

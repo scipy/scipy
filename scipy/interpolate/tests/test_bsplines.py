@@ -3897,6 +3897,7 @@ class TestNdBSpline:
 
         assert bspl3((1, 2, 3)) == bspl3_((1, 2, 3))
 
+
     def test_design_matrix(self):
         t3, c3, k = self.make_3d_case()
 
@@ -3911,6 +3912,15 @@ class TestNdBSpline:
 
         with assert_raises(ValueError, match="Data and knots*"):
             NdBSpline.design_matrix([[1, 2]], t3, [k]*3)
+
+    def test_design_matrix_shape_trailing_columns(self):
+        t = (np.array([0, 0, 0, 1, 1, 1]),)
+        k = 2
+        xvals = np.array([[0.0]])
+
+        dm = NdBSpline.design_matrix(xvals, t, k)
+
+        assert dm.shape == (1, 3)
 
     @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
     def test_concurrency(self):
@@ -3928,6 +3938,9 @@ class TestNdBSpline:
                        [1.1, 1.6, 2.1],
                        [0.9, 1.4, 1.9]]
             spl(xi)
+
+        _run_concurrent_barrier(10, worker_fn, spl)
+
 
         _run_concurrent_barrier(10, worker_fn, spl)
 
