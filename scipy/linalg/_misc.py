@@ -253,7 +253,7 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
 
     # Low level routine expects the data along the trailing (single) axis
     if axis is None:
-        a1 = a1.flatten()
+        a1 = a1.reshape(-1)
     else:
         for ind, ax in enumerate(axis):
             a1 = a1.swapaxes(ax, -ind-1)

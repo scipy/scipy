@@ -3025,14 +3025,15 @@ class TestMatrixNorms:
     @pytest.mark.parametrize("dtype", _test_dtypes)
     @pytest.mark.parametrize("ord", ["fro", "nuc", 1, -1, 2, -2, np.inf, -np.inf])
     @pytest.mark.parametrize("keepdims", [True, False])
+    @pytest.mark.parametrize("m", [0, 5, 20])
     @pytest.mark.parametrize("n", [0, 5, 20])
-    def test_shape_dtype(self, dtype, ord, keepdims, n):
+    def test_shape_dtype(self, dtype, ord, keepdims, m, n):
         rng = np.random.default_rng(seed=123456)
         res_dtype = np.finfo(dtype).dtype if dtype != np.int64 else np.dtype("float64")
 
-        a = rng.normal(size=(n, n))
+        a = rng.normal(size=(m, n))
         if np.isdtype(dtype, "complex floating"):
-            a = a + 1j * rng.normal(size=(n, n))
+            a = a + 1j * rng.normal(size=(m, n))
         a = np.astype(a, dtype)
 
         res = matrix_norm(a, ord=ord, keepdims=keepdims)
@@ -3048,20 +3049,20 @@ class TestMatrixNorms:
             ref = np.min(
                 np.sum(np.abs(a), axis=0),
                 initial=np.inf if dtype != np.int64 else np.iinfo(np.int64).max,
-            ) if n != 0 else res_dtype.type(0.0)
+            ) if min(m, n) != 0 else res_dtype.type(0.0)
         elif ord == 2:
             s = svdvals(a)
             ref = np.max(s, initial=0)
         elif ord == -2:
             s = svdvals(a)
-            ref = np.min(s, initial=np.inf) if n != 0 else res_dtype.type(0.0)
+            ref = np.min(s, initial=np.inf) if min(m, n) != 0 else res_dtype.type(0.0)
         elif ord == np.inf:
             ref = np.max(np.sum(np.abs(a), axis=1), initial=0)
         elif ord == -np.inf:
             ref = np.min(
                 np.sum(np.abs(a), axis=1),
                 initial=np.inf if dtype != np.int64 else np.iinfo(np.int64).max,
-            ) if n != 0 else res_dtype.type(0.0)
+            ) if min(m, n) != 0 else res_dtype.type(0.0)
 
         if keepdims:
             ref = ref.reshape((1, 1))

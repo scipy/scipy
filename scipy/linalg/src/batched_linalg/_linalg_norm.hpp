@@ -3,7 +3,6 @@
  */
 #pragma once
 
-#include <limits>
 namespace sp_linalg {
 
 
@@ -30,19 +29,30 @@ enum class Matrix_norm_ord : Py_ssize_t {
  */
 template <typename T, bool neg> inline real_of_t<T> _vector_norm_1(const T *data, const npy_intp n, const npy_intp incx) {
     const char *base = reinterpret_cast<const char *>(data);
-
-    real_of_t<T> res = 0.0;
-    for (npy_intp i = 0; i < n; i++) {
+    auto at = [&](const npy_intp i, real_of_t<T> *res) {
         const T data_ij = *reinterpret_cast<const T *>(base + i * incx);
 
         if constexpr (neg) {
-            res += 1 / std::abs(data_ij);
+            *res += 1 / std::abs(data_ij);
         } else {
-            res += std::abs(data_ij);
+            *res += std::abs(data_ij);
         }
+    };
 
+    // Main loop, separate accumulators for efficiency
+    real_of_t<T> r0 = 0.0, r1 = 0.0, r2 = 0.0, r3 = 0.0;
+    npy_intp i = 0;
+    for (; i + 4 < n; i += 4) {
+        at(i, &r0);
+        at(i + 1, &r1);
+        at(i + 2, &r2);
+        at(i + 3, &r3);
     }
 
+    for (; i < n; i++) { at(i, &r0); }
+
+    // Collect results and return
+    real_of_t<T> res = (r0 + r1) + (r2 + r3);
     if constexpr (neg) {
         return 1 / res;
     } else {
@@ -61,9 +71,7 @@ template <typename T, bool neg> inline real_of_t<T> _vector_norm_1(const T *data
  */
 template <typename T, bool neg> inline real_of_t<T> _vector_norm_2(const T *data, const npy_intp n, const npy_intp incx) {
     const char *base = reinterpret_cast<const char *>(data);
-
-    real_of_t<T> res = 0.0;
-    for (npy_intp i = 0; i < n; i++) {
+    auto at = [&] (const npy_intp i, real_of_t<T> *res) {
         const T data_ij = *reinterpret_cast<const T *>(base + i * incx);
         real_of_t<T> data_ij_squared;
 
@@ -74,12 +82,28 @@ template <typename T, bool neg> inline real_of_t<T> _vector_norm_2(const T *data
         }
 
         if constexpr (neg) {
-            res += 1 / data_ij_squared;
+            *res += 1 / data_ij_squared;
         } else {
-            res += data_ij_squared;
+            *res += data_ij_squared;
         }
+    };
+
+    // Main loop, separate accumulators for efficiency
+    real_of_t<T> r0 = 0.0, r1 = 0.0, r2 = 0.0, r3 = 0.0;
+    npy_intp i = 0;
+    for (; i + 4 < n; i += 4) {
+        at(i, &r0);
+        at(i + 1, &r1);
+        at(i + 2, &r2);
+        at(i + 3, &r3);
     }
 
+    for (; i < n; i++) {
+        at(i, &r0);
+    }
+
+    // Collect results and return
+    real_of_t<T> res = (r0 + r1) + (r2 + r3);
     if constexpr (neg) {
         return 1 / std::sqrt(res);
     } else {
@@ -97,29 +121,46 @@ template <typename T, bool neg> inline real_of_t<T> _vector_norm_2(const T *data
  */
 template <typename T, bool neg> inline real_of_t<T> _vector_norm_inf(const T *data, const npy_intp n, const npy_intp incx) {
     const char *base = reinterpret_cast<const char *>(data);
-
-    real_of_t<T> res;
-    if constexpr (neg) {
-        res = std::numeric_limits<real_of_t<T>>::infinity();
-    } else {
-        res = 0.0;
-    }
-
-    for (npy_intp i = 0; i < n; i++) {
+    auto at = [&](const npy_intp i, real_of_t<T> *res) {
         const real_of_t<T> abs_data_ij = std::abs(*reinterpret_cast<const T *>(base + i * incx));
 
         if constexpr (neg) {
-            if (abs_data_ij < res) {
-                res = abs_data_ij;
+            if (abs_data_ij < *res) {
+                *res = abs_data_ij;
             }
         } else {
-            if (abs_data_ij > res) {
-                res = abs_data_ij;
+            if (abs_data_ij > *res) {
+                *res = abs_data_ij;
             }
         }
+    };
+
+    real_of_t<T> r0;
+    if constexpr (neg) {
+        r0 = std::numeric_limits<real_of_t<T>>::infinity();
+    } else {
+        r0 = 0.0;
+    }
+    real_of_t<T> r1 = r0, r2 = r0, r3 = r0;
+
+    // Main loop, separate accumulators for efficiency
+    npy_intp i = 0;
+    for (; i + 4 < n; i += 4) {
+        at(i, &r0);
+        at(i + 1, &r1);
+        at(i + 2, &r2);
+        at(i + 3, &r3);
     }
 
-    return res;
+    for (; i < n; i++) {
+        at(i, &r0);
+    }
+
+    if constexpr (neg) {
+        return std::min(std::min(r0, r1), std::min(r2, r3));
+    } else {
+        return std::max(std::max(r0, r1), std::max(r2, r3));
+    }
 }
 
 
@@ -133,14 +174,27 @@ template <typename T, bool neg> inline real_of_t<T> _vector_norm_inf(const T *da
  */
 template <typename T> inline real_of_t<T> _vector_norm_general(const T *data, const f64 p, const npy_intp n, const npy_intp incx) {
     const char *base = reinterpret_cast<const char *>(data);
-
-    real_of_t<T> res = 0.0;
-
-    for (npy_intp i = 0; i < n; i++) {
+    auto at = [&](const npy_intp i, real_of_t<T> *res) {
         const T data_ij = *reinterpret_cast<const T *>(base + i * incx);
-        res += std::pow(std::abs(data_ij), p);
+        *res += std::pow(std::abs(data_ij), p);
+    };
+
+    // Main loop, separate accumulators for efficiency
+    real_of_t<T> r0 = 0.0, r1 = 0.0, r2 = 0.0, r3 = 0.0;
+    npy_intp i = 0;
+    for (; i + 4 < n; i += 4) {
+        at(i, &r0);
+        at(i + 1, &r1);
+        at(i + 2, &r2);
+        at(i + 3, &r3);
     }
 
+    for (; i < n; i++) {
+        at(i, &r0);
+    }
+
+    // Collect results and return
+    real_of_t<T> res = (r0 + r1) + (r2 + r3);
     return std::pow(res, 1 / p);
 }
 
@@ -155,11 +209,16 @@ template <typename T> inline real_of_t<T> _vector_norm_general(const T *data, co
  * @param s1    The strides along the column dimension, in bytes.
  * @param neg   Whether to compute the positive or negative norm.
  */
-template <typename T, bool neg> inline real_of_t<T> _matrix_norm_F(const T *data, const npy_intp m, const npy_intp n, const npy_intp s0, const npy_intp s1) {
-    const char *base = reinterpret_cast<const char *>(data);
+template <typename T, bool neg> inline real_of_t<T> _matrix_norm_F(const T *data, npy_intp m, npy_intp n, npy_intp s0, npy_intp s1) {
+    // Swap axes if necessary to iterate over smallest stride
+    if (std::abs(s1) < std::abs(s0)) {
+        std::swap(s0, s1);
+        std::swap(m, n);
+    }
 
-    auto at = [&](const char *origin, const npy_intp i, const npy_intp j, real_of_t<T> *res) {
-        const T data_ij = *reinterpret_cast<const T *>(origin + i * s0 + j * s1);
+    const char *base = reinterpret_cast<const char *>(data);
+    auto at = [&](const char *origin, const npy_intp j, real_of_t<T> *res) {
+        const T data_ij = *reinterpret_cast<const T *>(origin + j * s0);
 
         real_of_t<T> data_ij_squared;
         if constexpr (is_complex_v<T>) {
@@ -175,53 +234,26 @@ template <typename T, bool neg> inline real_of_t<T> _matrix_norm_F(const T *data
         }
     };
 
-    // Setup
-    real_of_t<T> res = 0.0;
+    // Multiple accumulators for efficiency
+    real_of_t<T> r0 = 0, r1 = 0, r2 = 0, r3 = 0;
+    for (npy_intp i = 0; i < n; i++) {
+        npy_intp j = 0;
+        const char *column = base + i * s1;
 
-    const npy_intp block_size = 8;
-    const npy_intp m_blocks = m & ~(block_size - 1);
-    const npy_intp n_blocks = n & ~(block_size - 1);
+        for (; j + 4 < m; j += 4) {
+            at(column, j, &r0);
+            at(column, j + 1, &r1);
+            at(column, j + 2, &r2);
+            at(column, j + 3, &r3);
+        }
 
-    // Main blocks
-    for (npy_intp rb = 0; rb < m_blocks; rb += block_size) {
-        for (npy_intp cb = 0; cb < n_blocks; cb += block_size) {
-            const char *src_origin = base + rb * s0 + cb * s1;
-
-            for (npy_intp i = 0; i < block_size; i++) {
-                for (npy_intp j = 0; j < block_size; j++) {
-                    at(src_origin, i, j, &res);
-                }
-            }
+        for (; j < m; j++) {
+            at(column, j, &r0);
         }
     }
 
-    // Handle remaining rows
-    if (m_blocks < m) {
-        const npy_intp m_remain = m - m_blocks;
-
-        for (npy_intp cb = 0; cb < n_blocks; cb += block_size) {
-            const char *src_origin = base + m_blocks * s0 + cb * s1;
-
-            for (npy_intp i = 0; i < m_remain; i++) {
-                for (npy_intp j = 0; j < block_size; j++) {
-                    at(src_origin, i, j, &res);
-                }
-            }
-        }
-    }
-
-    // Handle remaining column
-    if (n_blocks < n) {
-        const npy_intp n_remain = n - n_blocks;
-        const char *src_origin = base + n_blocks * s1;
-
-        for (npy_intp i = 0; i < m; i++) {
-            for (npy_intp j = 0; j < n_remain; j++) {
-                at(src_origin, i, j, &res);
-            }
-        }
-    }
-
+    // Collect results and return
+    real_of_t<T> res = (r0 + r1) + (r2 + r3);
     if constexpr (neg) {
         return std::sqrt(1 / res);
     } else {
