@@ -26,9 +26,13 @@
 from math import factorial
 
 import numpy as np
-from numpy.testing import assert_allclose, assert_equal, assert_array_less
+from numpy.testing import assert_allclose, assert_equal
 import pytest
 import scipy
+from scipy._lib._array_api import (
+    make_xp_test_case, xp_assert_close, xp_assert_equal, xp_assert_less,
+    make_xp_pytest_param, is_numpy, xp_result_type
+)
 from scipy.interpolate import AAA, FloaterHormannInterpolator, BarycentricInterpolator
 
 TOL = 1e4 * np.finfo(np.float64).eps
@@ -37,46 +41,55 @@ PTS = np.logspace(-15, 0, base=10, num=500)
 PTS = np.concatenate([-PTS[::-1], [0], PTS])
 
 
-@pytest.mark.parametrize("method", [AAA, FloaterHormannInterpolator])
-@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex64, np.complex128])
-def test_dtype_preservation(method, dtype):
-    rtol = np.finfo(dtype).eps ** 0.75 * 100
+@pytest.mark.parametrize("method", [make_xp_pytest_param(AAA),
+                                    make_xp_pytest_param(FloaterHormannInterpolator)])
+@pytest.mark.parametrize("dtype", ["float32", "float64", "complex64", "complex128"])
+def test_dtype_preservation(method, dtype, xp):
+    dtype = getattr(xp, dtype)
+    rtol = xp.finfo(dtype).eps ** 0.75 * 100
     if method is FloaterHormannInterpolator:
         rtol *= 100
     rng = np.random.default_rng(59846294526092468)
 
-    z = np.linspace(-1, 1, dtype=dtype)
-    r = method(z, np.sin(z))
+    z = xp.linspace(-1, 1, num=50, dtype=dtype)
+    r = method(z, xp.sin(z))
 
-    z2 = rng.uniform(-1, 1, size=100).astype(dtype)
-    assert_allclose(r(z2), np.sin(z2), rtol=rtol)
+    z2 = xp.asarray(rng.uniform(-1, 1, size=100), dtype=dtype)
+    xp_assert_close(r(z2), xp.sin(z2), rtol=rtol)
     assert r(z2).dtype == dtype
 
     if method is AAA:
         assert r.support_points.dtype == dtype
         assert r.support_values.dtype == dtype
         assert r.errors.dtype == z.real.dtype
-    assert r.weights.dtype == dtype
-    assert r.poles().dtype == np.result_type(dtype, 1j)
-    assert r.residues().dtype == np.result_type(dtype, 1j)
-    assert r.roots().dtype == np.result_type(dtype, 1j)
+    if is_numpy(xp):
+        assert r.weights.dtype == dtype
+        assert r.poles().dtype == np.result_type(dtype, 1j)
+        assert r.residues().dtype == np.result_type(dtype, 1j)
+        assert r.roots().dtype == np.result_type(dtype, 1j)
 
 
-@pytest.mark.parametrize("method", [AAA, FloaterHormannInterpolator])
-@pytest.mark.parametrize("dtype", [np.int16, np.int32, np.int64])
-def test_integer_promotion(method, dtype):
-    z = np.arange(10, dtype=dtype)
+@pytest.mark.parametrize("method", [make_xp_pytest_param(AAA),
+                                    make_xp_pytest_param(FloaterHormannInterpolator)])
+@pytest.mark.parametrize("dtype", ["int16", "int32", "int64"])
+def test_integer_promotion(method, dtype, xp):
+    dtype = getattr(xp, dtype)
+    z = xp.arange(10, dtype=dtype)
     r = method(z, z)
-    assert r.weights.dtype == np.result_type(dtype, 1.0)
+    assert r.weights.dtype == xp_result_type(dtype, force_floating=True, xp=xp)
     if method is AAA:
-        assert r.support_points.dtype == np.result_type(dtype, 1.0)
-        assert r.support_values.dtype == np.result_type(dtype, 1.0)
-        assert r.errors.dtype == np.result_type(dtype, 1.0)
-    assert r.poles().dtype == np.result_type(dtype, 1j)
-    assert r.residues().dtype == np.result_type(dtype, 1j)
-    assert r.roots().dtype == np.result_type(dtype, 1j)
+        assert r.support_points.dtype == xp_result_type(dtype, force_floating=True,
+                                                        xp=xp)
+        assert r.support_values.dtype == xp_result_type(dtype, force_floating=True,
+                                                        xp=xp)
+        assert r.errors.dtype == xp_result_type(dtype, force_floating=True, xp=xp)
 
-    assert r(z).dtype == np.result_type(dtype, 1.0)
+    if is_numpy(xp):
+        assert r.poles().dtype == np.result_type(dtype, 1j)
+        assert r.residues().dtype == np.result_type(dtype, 1j)
+        assert r.roots().dtype == np.result_type(dtype, 1j)
+
+    assert r(z).dtype == xp_result_type(dtype, force_floating=True, xp=xp)
 
 
 class TestAAA:
@@ -287,7 +300,7 @@ class BatchFloaterHormann:
     def __init__(self, x, y, axis):
         y = np.moveaxis(y, axis, -1)
         self._batch_shape = y.shape[:-1]
-        self._interps = [FloaterHormannInterpolator(x, yi,)
+        self._interps = [FloaterHormannInterpolator(x, yi)
                          for yi in y.reshape(-1, y.shape[-1])]
         self._axis = axis
 
@@ -297,28 +310,28 @@ class BatchFloaterHormann:
         return np.moveaxis(y, -1, self._axis) if x.shape else y
 
 
+@make_xp_test_case(FloaterHormannInterpolator)
 class TestFloaterHormann:
     def runge(self, z):
         return 1/(1 + z**2)
 
-    def scale(self, n, d):
-        return (-1)**(np.arange(n) + d) * factorial(d)
-
-    def test_iv(self):
+    def test_iv(self, xp):
+        x = xp.asarray([0])
+        y = xp.asarray([0])
         with pytest.raises(ValueError, match="`x`"):
-            FloaterHormannInterpolator([[0]], [0], d=0)
+            FloaterHormannInterpolator(xp.reshape(x, (1, 1)), y, d=0)
         with pytest.raises(ValueError, match="`y`"):
-            FloaterHormannInterpolator([0], 0, d=0)
+            FloaterHormannInterpolator(x, xp.reshape(y, ()), d=0)
         with pytest.raises(ValueError, match="`x` be of size 2 but got size 1."):
-            FloaterHormannInterpolator([0], [[1, 1], [1, 1]], d=0)
+            FloaterHormannInterpolator(x, xp.asarray([[1, 1], [1, 1]]), d=0)
         with pytest.raises(ValueError, match="finite"):
-            FloaterHormannInterpolator([np.inf], [1], d=0)
+            FloaterHormannInterpolator(xp.asarray([xp.inf], dtype=xp.float64), y, d=0)
         with pytest.raises(ValueError, match="`d`"):
-            FloaterHormannInterpolator([0], [0], d=-1)
+            FloaterHormannInterpolator(x, y, d=-1)
         with pytest.raises(ValueError, match="`d`"):
-            FloaterHormannInterpolator([0], [0], d=10)
+            FloaterHormannInterpolator(x, y, d=10)
         with pytest.raises(TypeError):
-            FloaterHormannInterpolator([0], [0], d=0.0)
+            FloaterHormannInterpolator(x, y, d=0.0)
 
     # reference values from Floater and Hormann 2007 page 8.
     @pytest.mark.parametrize("d,expected", [
@@ -328,84 +341,95 @@ class TestFloaterHormann:
         (3, [1, 4, 7, 8, 8, 8, 8, 8, 7, 4, 1]),
         (4, [1, 5, 11, 15, 16, 16, 16, 15, 11, 5, 1])
     ])
-    def test_uniform_grid(self, d, expected):
+    def test_uniform_grid(self, d, expected, xp):
         # Check against explicit results on a uniform grid
-        x = np.arange(11)
-        r = FloaterHormannInterpolator(x, 0.0*x, d=d)
-        assert_allclose(r.weights.ravel()*self.scale(x.size, d), expected,
+        x = xp.arange(11, dtype=xp.float64)
+        r = FloaterHormannInterpolator(x, xp.zeros_like(x), d=d)
+        scale = xp.asarray([(-1)**(k + d) * factorial(d) for k in range(x.shape[0])],
+                           dtype=xp.float64)
+        xp_assert_close(r.weights * scale, xp.asarray(expected, dtype=xp.float64),
                         rtol=1e-15, atol=1e-15)
 
     @pytest.mark.parametrize("d", range(10))
-    def test_runge(self, d):
-        x = np.linspace(0, 1, 51)
+    def test_runge(self, d, xp):
+        x = xp.linspace(0, 1, 51, dtype=xp.float64)
         rng = np.random.default_rng(802754237598370893)
-        xx = rng.uniform(0, 1, size=1000)
+        xx = xp.asarray(rng.uniform(0, 1, size=1000))
         y = self.runge(x)
-        h = x[1] - x[0]
+        h = 1 / (x.shape[0] - 1)
 
         r = FloaterHormannInterpolator(x, y, d=d)
 
         tol = 10*h**(d+1)
-        assert_allclose(r(xx), self.runge(xx), atol=1e-10, rtol=tol)
+        xp_assert_close(r(xx), self.runge(xx), atol=1e-10, rtol=tol)
         # check interpolation property
-        assert_equal(r(x), self.runge(x))
+        xp_assert_equal(r(x), y)
 
-    def test_complex(self):
-        x = np.linspace(-1, 1)
+    def test_infinite_eval(self, xp):
+        x = xp.asarray([0., 1., 2.], dtype=xp.float64)
+        y = xp.asarray([2., 3., 6.], dtype=xp.float64)
+        r = FloaterHormannInterpolator(x, y, d=0)
+
+        xx = xp.asarray([-xp.inf, xp.inf], dtype=xp.float64)
+        xp_assert_equal(r(xx), xp.asarray([5., 5.], dtype=xp.float64))
+
+    def test_complex(self, xp):
+        x = xp.astype(xp.linspace(-1, 1, 50, dtype=xp.float64), xp.complex128)
         z = x + x*1j
-        r = FloaterHormannInterpolator(z, np.sin(z), d=12)
-        xx = np.linspace(-1, 1, num=1000)
+        r = FloaterHormannInterpolator(z, xp.sin(z), d=12)
+        xx = xp.astype(xp.linspace(-1, 1, 1000, dtype=xp.float64), xp.complex128)
         zz = xx + xx*1j
-        assert_allclose(r(zz), np.sin(zz), rtol=1e-12)
+        xp_assert_close(r(zz), xp.sin(zz), rtol=1e-12)
 
-    def test_polyinterp(self):
+    def test_polyinterp(self, xp):
         # check that when d=n-1 FH gives a polynomial interpolant
         x = np.linspace(0, 1, 11)
         xx = np.linspace(0, 1, 1001)
         y = np.sin(x)
-        r = FloaterHormannInterpolator(x, y, d=x.size-1)
-        p = BarycentricInterpolator(x, y)
-        assert_allclose(r(xx), p(xx), rtol=1e-12, atol=1e-12)
+        expected = BarycentricInterpolator(x, y)(xx)
+        r = FloaterHormannInterpolator(xp.asarray(x), xp.asarray(y), d=x.size-1)
+        xp_assert_close(r(xp.asarray(xx)), xp.asarray(expected), rtol=1e-12, atol=1e-12)
 
     @pytest.mark.parametrize("y_shape", [(2,), (2, 3, 1), (1, 5, 6, 4)])
-    @pytest.mark.parametrize("xx_shape", [(100), (10, 10)])
-    def test_trailing_dim(self, y_shape, xx_shape):
-        x = np.linspace(0, 1)
-        y = np.broadcast_to(
-            np.expand_dims(np.sin(x), tuple(range(1, len(y_shape) + 1))),
-            x.shape + y_shape
+    @pytest.mark.parametrize("xx_shape", [(100,), (10, 10)])
+    def test_trailing_dim(self, y_shape, xx_shape, xp):
+        x = xp.linspace(0, 1, 50, dtype=xp.float64)
+        trailing = (1,) * len(y_shape)
+        y = xp.broadcast_to(
+            xp.reshape(xp.sin(x), x.shape + trailing), x.shape + y_shape
         )
 
         r = FloaterHormannInterpolator(x, y)
 
         rng = np.random.default_rng(897138947238097528091759187597)
-        xx = rng.random(xx_shape)
-        yy = np.broadcast_to(
-            np.expand_dims(np.sin(xx), tuple(range(xx.ndim, len(y_shape) + xx.ndim))),
-            xx.shape + y_shape
+        xx = xp.asarray(rng.random(xx_shape))
+        yy = xp.broadcast_to(
+            xp.reshape(xp.sin(xx), xx.shape + trailing), xx.shape + y_shape
         )
-        rr = r(xx)
-        assert rr.shape == xx.shape + y_shape
-        assert_allclose(rr, yy, rtol=1e-6)
+        xp_assert_close(r(xx), yy, rtol=1e-6)
 
+    @make_xp_test_case((FloaterHormannInterpolator, "roots"))
+    def test_zeros(self, xp):
+        x = xp.linspace(0, 10, 100, dtype=xp.float64)
+        r = FloaterHormannInterpolator(x, xp.sin(xp.pi*x))
 
-    def test_zeros(self):
-        x = np.linspace(0, 10, num=100)
-        r = FloaterHormannInterpolator(x, np.sin(np.pi*x))
+        roots = r.roots()
+        expected = xp.astype(xp.arange(11, dtype=xp.float64), xp.complex128)
+        err = xp.min(xp.abs(roots[:, None] - expected[None, :]), axis=0)
+        xp_assert_less(err, xp.full_like(err, 1e-5))
 
-        err = np.abs(np.subtract.outer(r.roots(), np.arange(11))).min(axis=0)
-        assert_array_less(err, 1e-5)
-
-    def test_no_poles(self):
-        x = np.linspace(-1, 1)
+    @make_xp_test_case((FloaterHormannInterpolator, "poles"))
+    def test_no_poles(self, xp):
+        x = xp.linspace(-1, 1, 50, dtype=xp.float64)
         r = FloaterHormannInterpolator(x, 1/x**2)
         p = r.poles()
-        mask = (p.real >= -1) & (p.real <= 1) & (np.abs(p.imag) < 1.e-12)
-        assert np.sum(mask) == 0
+        real = xp.real(p)
+        mask = (real >= -1) & (real <= 1) & (xp.abs(xp.imag(p)) < 1.e-12)
+        assert not xp.any(mask)
 
     @pytest.mark.parametrize('eval_shape', [(), (1,), (3,)])
     @pytest.mark.parametrize('axis', [-1, 0, 1])
-    def test_batch(self, eval_shape, axis):
+    def test_batch(self, eval_shape, axis, xp):
         rng = np.random.default_rng(4329872134985134)
         n = 10
         shape = (2, 3, 4, n)
@@ -414,11 +438,18 @@ class TestFloaterHormann:
         x = np.linspace(*domain, n)
         y = np.moveaxis(rng.random(shape), -1, axis)
 
-        res = FloaterHormannInterpolator(x, y, axis=axis)
+        res = FloaterHormannInterpolator(xp.asarray(x), xp.asarray(y), axis=axis)
         ref = BatchFloaterHormann(x, y, axis=axis)
 
-        x = rng.uniform(*domain, size=eval_shape)
-        assert_allclose(res(x), ref(x))
+        xx = rng.uniform(*domain, size=eval_shape)
+        xp_assert_close(res(xp.asarray(xx)), xp.asarray(ref(xx)), rtol=1e-7)
 
-        pytest.raises(NotImplementedError, res.roots)
-        pytest.raises(NotImplementedError, res.residues)
+    @make_xp_test_case(
+        (FloaterHormannInterpolator, "roots"), (FloaterHormannInterpolator, "residues")
+    )
+    def test_batch_roots_residues(self, xp):
+        x = xp.linspace(0, 1, 10, dtype=xp.float64)
+        y = xp.stack((x, x**2), axis=-1)
+        r = FloaterHormannInterpolator(x, y)
+        pytest.raises(NotImplementedError, r.roots)
+        pytest.raises(NotImplementedError, r.residues)

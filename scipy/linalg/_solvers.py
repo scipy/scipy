@@ -12,6 +12,7 @@ import warnings
 import numpy as np
 from numpy.linalg import inv, LinAlgError, norm, cond, svd
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch
 from ._basic import solve, solve_triangular, matrix_balance
 from .lapack import get_lapack_funcs, _ensure_dtype_cdsz
@@ -28,7 +29,10 @@ __all__ = ['solve_sylvester',
            'solve_continuous_are', 'solve_discrete_are']
 
 
-@_apply_over_batch(('a', 2), ('b', 2), ('q', 2), signature='(i,i),(j,j),(i,j)->(i,j)')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), ('b', 2), ('q', 2), signature='(i,i),(j,j),(i,j)->(i,j)', as_numpy=True
+)
 def solve_sylvester(a, b, q):
     """
     Computes a solution (X) to the Sylvester equation :math:`AX + XB = Q`.
@@ -116,7 +120,8 @@ def solve_sylvester(a, b, q):
     return np.dot(np.dot(u, y), v.conj().transpose())
 
 
-@_apply_over_batch(('a', 2), ('q', 2), signature="(i,i),(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), ('q', 2), signature="(i,i),(i,i)->(i,i)", as_numpy=True)
 def solve_continuous_lyapunov(a, q):
     """
     Solves the continuous Lyapunov equation :math:`AX + XA^H = Q`.
@@ -252,7 +257,8 @@ def _solve_discrete_lyapunov_bilinear(a, q):
     return solve_lyapunov(b.conj().transpose(), -c)
 
 
-@_apply_over_batch(('a', 2), ('q', 2), signature="(i,i),(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), ('q', 2), signature="(i,i),(i,i)->(i,i)", as_numpy=True)
 def solve_discrete_lyapunov(a, q, method=None):
     """
     Solves the discrete Lyapunov equation :math:`AXA^H - X + Q = 0`.
@@ -345,6 +351,7 @@ def solve_discrete_lyapunov(a, q, method=None):
     return x
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
     r"""
     Solves the continuous-time algebraic Riccati equation (CARE).
@@ -472,8 +479,10 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
     return _solve_continuous_are(a, b, q, r, e, s, balanced)
 
 
-@_apply_over_batch(('a', 2), ('b', 2), ('q', 2), ('r', 2), ('e', 2), ('s', 2),
-                   signature="(i,i),(i,i),(i,i),(i,i),(i,i),(i,i)->(i,i)")
+@_apply_over_batch(
+    ('a', 2), ('b', 2), ('q', 2), ('r', 2), ('e', 2), ('s', 2),
+    signature="(i,i),(i,j),(i,i),(j,j),(i,i),(i,j)->(i,i)", as_numpy=True
+)
 def _solve_continuous_are(a, b, q, r, e, s, balanced):
     # Validate input arguments
     a, b, q, r, e, s, m, n, r_or_c, gen_are = _are_validate_args(
@@ -564,6 +573,7 @@ def _solve_continuous_are(a, b, q, r, e, s, balanced):
     return (x + x.conj().T)/2
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
     r"""
     Solves the discrete-time algebraic Riccati equation (DARE).
@@ -693,8 +703,10 @@ def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
     return _solve_discrete_are(a, b, q, r, e, s, balanced)
 
 
-@_apply_over_batch(('a', 2), ('b', 2), ('q', 2), ('r', 2), ('e', 2), ('s', 2),
-                   signature="(i,i),(i,i),(i,i),(i,i),(i,i),(i,i)->(i,i)")
+@_apply_over_batch(
+    ('a', 2), ('b', 2), ('q', 2), ('r', 2), ('e', 2), ('s', 2),
+    signature="(i,i),(i,j),(i,i),(j,j),(i,i),(i,j)->(i,i)", as_numpy=True,
+)
 def _solve_discrete_are(a, b, q, r, e, s, balanced):
     # Validate input arguments
     a, b, q, r, e, s, m, n, r_or_c, gen_are = _are_validate_args(

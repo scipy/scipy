@@ -2588,8 +2588,9 @@ clamp_values=None, bc_type=None):
             ab, rhs = _norm_eq_clamp_preprocess(ab, rhs, n, k, extradim, ci, cf)
 
         # have observation matrix & rhs, can solve the LSQ problem
-        cho_decomp = cholesky_banded(ab, overwrite_ab=True, lower=lower,
+        cho_decomp = cholesky_banded(ab, lower=lower,
                                      check_finite=check_finite)
+        _warn_if_ill_conditioned(_spd_banded_rcond(k, ab, cho_decomp, 'L'))
         m = rhs.shape[0]
         c = cho_solve_banded((cho_decomp, lower), rhs.reshape(m, -1), overwrite_b=True,
                              check_finite=check_finite).reshape(rhs.shape)
@@ -2602,9 +2603,18 @@ clamp_values=None, bc_type=None):
 
         periodic = (bc_type == 'periodic')
 
-        _, _, c, _, _ = _lsq_solve_qr(
+        R, _, c, _, _ = _lsq_solve_qr(
             x, yy, t, k, w, periodic=periodic, ci=ci, cf=cf,
         )
+        if not periodic and ci is None and cf is None:
+            # convert R to LAPACK upper banded storage
+            ab_r = np.zeros((k + 1, n))
+            for off in range(k + 1):
+                ab_r[k - off, off:n] = R[:n - off, off]
+            tbcon, = get_lapack_funcs(('tbcon',), (ab_r,))
+            rcond, info = tbcon(k, ab_r, norm='1', uplo='U')
+            if info == 0:
+                _warn_if_ill_conditioned(rcond)
 
         if was_complex:
             c = c.view(complex)
@@ -2625,6 +2635,29 @@ clamp_values=None, bc_type=None):
 ######################
 # LSQ spline helpers #
 ######################
+
+def _spd_banded_rcond(kd, ab, factor, uplo):
+    """rcond of an SPD banded matrix from its Cholesky factor."""
+    lansb, pbcon = get_lapack_funcs(('lansb', 'pbcon'), (ab,))
+    anorm = lansb(kd, ab, norm='1', uplo=uplo)
+    rcond, info = pbcon(kd, factor, anorm, uplo=uplo)
+    if info < 0:
+        raise ValueError(
+            f"illegal value in argument {-info} of internal pbcon")
+    return rcond
+
+
+def _warn_if_ill_conditioned(rcond):
+    if rcond < np.finfo(np.float64).eps:
+        # show warning at the user's call site
+        _warn_skips = (os.path.dirname(os.path.dirname(__file__)),)
+        warnings.warn(
+            f"The LSQ system is ill-conditioned (rcond={rcond:.2e}), the "
+            "result may not be accurate. Some basis function may have "
+            "barely any data in its support.",
+            LinAlgWarning, skip_file_prefixes=_warn_skips,
+        )
+
 
 def _lsq_clamp_preprocess(A, offset, nc, k, y_w, ci, cf, x, y, w):
     """
@@ -3007,14 +3040,8 @@ def _solve_smoothing_spline_coefficients(XtWX_banded, lam, omega, XtWy,
     _lhs = XtWX_banded + lam * omega
     factor = cholesky_banded(_lhs, lower=False)
     if check_conditioning:
-        lansb, pbcon = get_lapack_funcs(('lansb', 'pbcon'), (_lhs,))
         kd = _lhs.shape[0] - 1
-        # pbcon needs the 1-norm of the unfactored matrix
-        anorm = lansb(kd, _lhs, norm='1', uplo='U')
-        rcond, info = pbcon(kd, factor, anorm, uplo='U')
-        if info < 0:
-            raise ValueError(
-                f"illegal value in argument {-info} of internal pbcon")
+        rcond = _spd_banded_rcond(kd, _lhs, factor, 'U')
         if rcond < np.finfo(_lhs.dtype).eps:
             # show the warning at the user's call site
             _warn_skips = (os.path.dirname(os.path.dirname(__file__)),)

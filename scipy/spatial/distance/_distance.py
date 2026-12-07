@@ -1302,6 +1302,7 @@ def jensenshannon(p, q, base=None, *, axis=_NoValue, keepdims=False):
     return xp.sqrt(js / 2.0)
 
 
+@xp_capabilities()
 def yule(u, v, w=None):
     """
     Compute the Yule dissimilarity between two boolean vectors.
@@ -1328,7 +1329,7 @@ def yule(u, v, w=None):
 
     Returns
     -------
-    yule : double
+    yule : float or array
         The Yule dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1340,14 +1341,17 @@ def yule(u, v, w=None):
     0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    (nff, nft, ntf, ntt) = _nbool_correspond_all(u, v, w=w)
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    ntf = _bool_count(u & ~v, w, dtype, xp)
+    nft = _bool_count(~u & v, w, dtype, xp)
+    nff = _bool_count(~u & ~v, w, dtype, xp)
     half_R = ntf * nft
-    with np.errstate(divide='ignore', invalid='ignore'):
-        res = np.where(half_R == 0, 0.0, 2.0 * half_R / (ntt * nff + half_R))
-    return res if res.ndim > 0 else res[()]
+    # Inputs with half_R = 0 have a dissimilarity of 0. Adding 1 to their denominator
+    # keeps the result at 0 and avoids dividing by zero.
+    res = 2 * half_R / (ntt * nff + half_R + xp.astype(half_R == 0, dtype))
+    return _bool_result(res, nan, xp)
 
 
 def dice(u, v, w=None):
@@ -1414,6 +1418,7 @@ def dice(u, v, w=None):
     return (ntf + nft) / (2.0 * ntt + ntf + nft)
 
 
+@xp_capabilities()
 def rogerstanimoto(u, v, w=None):
     """
     Compute the Rogers-Tanimoto dissimilarity between two boolean 1-D arrays.
@@ -1441,7 +1446,7 @@ def rogerstanimoto(u, v, w=None):
 
     Returns
     -------
-    rogerstanimoto : double
+    rogerstanimoto : float or array
         The Rogers-Tanimoto dissimilarity between vectors
         `u` and `v`.
 
@@ -1453,14 +1458,15 @@ def rogerstanimoto(u, v, w=None):
     >>> distance.rogerstanimoto([1, 0, 0], [1, 1, 0])
     0.5
     >>> distance.rogerstanimoto([1, 0, 0], [2, 0, 0])
-    -1.0
+    0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    (nff, nft, ntf, ntt) = _nbool_correspond_all(u, v, w=w)
-    return (2.0 * (ntf + nft))/(ntt + nff + (2.0 * (ntf + nft)))
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    # nominator: R = 2 (c_TF + c_FT)
+    # denominator: c_TT + c_FF + R = c_TT + c_FF + 2 (c_TF + c_FT) = n + (c_TF + c_FT)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    return _bool_result(2 * n_unequal / (n + n_unequal), nan, xp)
 
 
 @xp_capabilities()
@@ -1512,9 +1518,10 @@ def russellrao(u, v, w=None):
     return _bool_result((n - ntt) / n, nan, xp)
 
 
+@xp_capabilities()
 def sokalsneath(u, v, w=None):
     """
-    Compute the Sokal-Sneath dissimilarity between two boolean 1-D arrays.
+    Compute the Sokal-Sneath dissimilarity between two boolean arrays.
 
     The Sokal-Sneath dissimilarity between `u` and `v`,
 
@@ -1539,7 +1546,7 @@ def sokalsneath(u, v, w=None):
 
     Returns
     -------
-    sokalsneath : double
+    sokalsneath : float or array
         The Sokal-Sneath dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1549,26 +1556,19 @@ def sokalsneath(u, v, w=None):
     1.0
     >>> distance.sokalsneath([1, 0, 0], [1, 1, 0])
     0.66666666666666663
-    >>> distance.sokalsneath([1, 0, 0], [2, 1, 0])
+    >>> distance.sokalsneath([1, 0, 0], [2, 0, 0])
     0.0
-    >>> distance.sokalsneath([1, 0, 0], [3, 1, 0])
-    -2.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-    elif w is None:
-        ntt = (u * v).sum(axis=-1)
-    else:
-        w = _validate_weights(w)
-        ntt = (u * v * w).sum(axis=-1)
-    (nft, ntf) = _nbool_correspond_ft_tf(u, v, w=w)
-    denom = np.array(ntt + 2.0 * (ntf + nft))
-    if not denom.any():
+    xp = array_namespace(u, v, w)
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    r = 2 * _bool_count(u ^ v, w, dtype, xp)
+    denom = ntt + r
+    if not is_lazy_array(denom) and not xp.any(denom != 0):
         raise ValueError('Sokal-Sneath dissimilarity is not defined for '
                          'vectors that are entirely false.')
-    return (2.0 * (ntf + nft)) / denom
+    return _bool_result(r / denom, nan, xp)
 
 
 _convert_to_double = partial(_convert_to_type, out_type=np.float64)

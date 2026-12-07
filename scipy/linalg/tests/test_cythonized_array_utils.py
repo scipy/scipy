@@ -1,4 +1,6 @@
 import numpy as np
+from scipy._lib._array_api import (make_xp_pytest_param, xp_assert_equal,
+                                   xp_device)
 from scipy.linalg import bandwidth, issymmetric, ishermitian
 import pytest
 from pytest import raises
@@ -186,3 +188,25 @@ def test_ishermitian_approximate_results():
     assert ishermitian(z, atol=1e-10, rtol=0.)
     assert ishermitian(z, atol=0., rtol=1e-12)
     assert ishermitian(z, atol=1e-13, rtol=1e-12)
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(issymmetric),
+    make_xp_pytest_param(ishermitian),
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+@pytest.mark.parametrize("a", [
+    [[1., 2.], [2., 3.]],
+    [[1., 2.], [4., 3.]],
+    [[1., 2.j], [-2.j, 3.]],
+])
+def test_alternative_backends(func, batch_shape, a, xp):
+    a_np = np.asarray(a)
+    a_np = np.broadcast_to(a_np, batch_shape + a_np.shape).copy()
+    a = xp.asarray(a_np)
+
+    ref = func(a_np)
+    res = func(a)
+    ref = xp.asarray(ref, device=xp_device(a))
+
+    xp_assert_equal(res, ref)
