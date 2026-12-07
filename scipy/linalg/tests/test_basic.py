@@ -13,9 +13,11 @@ from numpy.testing import (assert_equal, assert_almost_equal, assert_,
                            assert_array_equal)
 import pytest
 from pytest import raises as assert_raises
-from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
+from scipy._lib._array_api import (make_xp_pytest_param,
+                                   make_xp_test_case,
+                                   tuple_aware_to_xp,
                                    tuple_aware_xp_assert_close,
-                                   xp_assert_close, xp_device)
+                                   xp_assert_close, is_numpy)
 from scipy.linalg import (solve, inv, det, lstsq, pinv, pinvh, norm,
                           solve_banded, solveh_banded, solve_triangular,
                           solve_circulant, circulant, LinAlgError, block_diag,
@@ -2002,8 +2004,7 @@ class TestDet:
 
     @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_incompatible_dtype_input(self):
-        # Double backslashes needed for escaping pytest regex.
-        msg = 'cannot be cast to float\\(32, 64\\)'
+        msg = "only boolean and numerical dtypes"
 
         for c, t in zip('SUO', ['bytes8', 'str32', 'object']):
             with assert_raises(TypeError, match=msg):
@@ -3187,7 +3188,7 @@ class TestMatrix_Balance:
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestDTypes:
-    """Check backwards compatibility for dtypes vs scipy 1.16."""
+    """Check dtype compatibility and shared input validation."""
 
     def get_arr2D(self, tcode):
         # return a valid 2D array for the typecode
@@ -3215,9 +3216,8 @@ class TestDTypes:
     def test_inv(self, tcode):
         # check backwards compat vs scipy 1.16
         a = self.get_arr2D(tcode)
-        if tcode in 'SUVO':
-            # raises
-            with pytest.raises(ValueError):
+        if a.dtype.kind not in 'iufcb':
+            with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
                 inv(a)
         else:
             # passes
@@ -3249,18 +3249,8 @@ class TestDTypes:
         a = self.get_arr2D(tcode_a)
         b = self.get_arr1D(tcode_b)
 
-        can_combine = True
-        try:
-            np.result_type(tcode_a, tcode_b)
-        except TypeError:
-            can_combine = False
-
-        if not can_combine:
-            # np.exceptions.DTypePromotionError subclasses TypeError
-            with pytest.raises(TypeError):
-                solve(a, b)
-        elif tcode_a in 'SUVO' or tcode_b in 'VO':
-            with pytest.raises(ValueError):
+        if a.dtype.kind not in 'iufcb' or b.dtype.kind not in 'iufcb':
+            with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
                 solve(a, b)
         else:
             solve(a, b)
@@ -3611,47 +3601,107 @@ def test_output_allocation_error_from_numpy(func):
 _C = [4., 1. + 0.5j, 0.2]
 _R = [4., 0.5, 0.1j]
 _B = [1., 2., 3.]
+_A = [[4., 1.], [1., 3.]]
+_LSQ_A = [[1., 0.], [0., 1.], [1., 1.]]
 
 
 _ALTERNATIVE_BACKEND_CASES = [
-    (solve_triangular, dict(a=[[4., 1.], [0., 3.]], b=[1., 2.]), {}),
-    (
-        solve_banded,
-        dict(ab=[[0., 1.], [4., 3.], [1., 0.]], b=[1., 2.]),
-        dict(l_and_u=(1, 1)),
-    ),
-    (solveh_banded, dict(ab=[[0., 1.], [4., 3.]], b=[1., 2.]), {}),
-    (matrix_balance, dict(A=[[1., 1000.], [0.01, 2.]]), {}),
-    (solve_toeplitz, dict(c_or_cr=_C, b=_B), {}),
-    (solve_toeplitz, dict(c_or_cr=(_C, _R), b=_B), {}),
-    (matmul_toeplitz, dict(c_or_cr=_C, x=_B), {}),
-    (matmul_toeplitz, dict(c_or_cr=(_C, _R), x=_B), {}),
+    (solve, [_A, [1., 2.]], dict(assume_a="pos")),
+    (inv, [_A], dict(assume_a="pos")),
+    (pinv, [_LSQ_A], {}),
+    (pinvh, [_A], {}),
+    (solve_triangular, [[[4., 1.], [0., 3.]], [1., 2.]], {}),
+    (solveh_banded, [[[0., 1.], [4., 3.]], [1., 2.]], {}),
+    (matrix_balance, [[[1., 1000.], [0.01, 2.]]], {}),
+    (solve_toeplitz, [_C, _B], {}),
+    (matmul_toeplitz, [_C, _B], {}),
+    (pinv, [[[1., 1j], [2., 2j], [0., 0.]]], dict(return_rank=True)),
+    (pinvh, [[[1., 1j], [-1j, 1.]]], dict(return_rank=True)),
+    (lstsq, [_LSQ_A, [1., 2., 4.]], {}),
+    (norm, [_B], {}),
+    (norm, [_B], dict(axis=-1)),
+    (norm, [_A], dict(ord=1, axis=(-2, -1))),
+    (norm, [_A], dict(axis=-1)),
+    (norm, [_A], dict(axis=-1, keepdims=True)),
+    (det, [_A], {}),
+    (det, [[[4., 1j], [-1j, 3.]]], {}),
+    (det, [[[2.]]], {}),
+    (det, [np.empty((0, 0))], {}),
 ]
 
 
-@pytest.mark.parametrize("func, args, kwargs", [
-    make_xp_pytest_param(func, args, kwargs)
-    for func, args, kwargs in _ALTERNATIVE_BACKEND_CASES
-])
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_alternative_backends(func, args, kwargs, batch_shape, xp):
-    args_np = {k: tuple_aware_to_xp(v, np) for k, v in args.items()}
+class TestAlternativeBackends:
+    @pytest.mark.parametrize("func, args, kwargs", [
+        make_xp_pytest_param(func, args, kwargs)
+        for func, args, kwargs in _ALTERNATIVE_BACKEND_CASES
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cases(self, func, args, kwargs, batch_shape, xp):
+        args = [np.asarray(a) for a in args]
+        a = args[0]
+        args[0] = np.broadcast_to(a, batch_shape + a.shape).copy()
 
-    first = next(iter(args_np))
-    a = args_np[first]
-    if isinstance(a, tuple):
-        c, r = a
+        ref = func(*args, **kwargs)
+        args_xp = tuple_aware_to_xp(tuple(args), xp)
+        res = func(*args_xp, **kwargs)
+
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(res, ref, rtol=1e-15, check_0d=not is_numpy(xp))
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(solve_toeplitz),
+        make_xp_pytest_param(matmul_toeplitz),
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_toeplitz_tuple(self, func, batch_shape, xp):
+        c, r, b = map(np.asarray, (_C, _R, _B))
         c = np.broadcast_to(c, batch_shape + c.shape).copy()
-        args_np[first] = (c, r)
-    else:
-        args_np[first] = np.broadcast_to(a, batch_shape + a.shape).copy()
 
-    ref = func(**args_np, **kwargs)
-    args_xp = {k: tuple_aware_to_xp(v, xp) for k, v in args_np.items()}
-    res = func(**args_xp, **kwargs)
+        ref = func((c, r), b)
+        c, r, b = map(xp.asarray, (c, r, b))
+        res = func((c, r), b)
 
-    a = args_xp[first]
-    device = xp_device(a[0] if isinstance(a, tuple) else a)
-    ref = tuple_aware_to_xp(ref, xp, device=device)
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
 
-    tuple_aware_xp_assert_close(res, ref)
+    @make_xp_test_case(solve_banded)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_solve_banded(self, xp, batch_shape):
+        ab = np.array([[0., 1.], [4., 3.], [1., 0.]])
+        b = np.array([1., 2.])
+        ab = np.broadcast_to(ab, batch_shape + ab.shape).copy()
+
+        ref = solve_banded((1, 1), ab, b)
+        ab, b = xp.asarray(ab), xp.asarray(b)
+        res = solve_banded((1, 1), ab, b)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
+
+    @make_xp_test_case(norm)
+    def test_matrix_norm_1_default_axis(self, xp):
+        a = np.asarray(_A)
+
+        ref = norm(a, ord=1)
+        a = xp.asarray(a)
+        res = norm(a, ord=1)
+
+        xp_assert_close(res, xp.asarray(ref), check_0d=not is_numpy(xp), rtol=1e-15)
+
+    @make_xp_test_case(solve_circulant)
+    @pytest.mark.parametrize("c, b, kwargs", [
+        ([2., 2., 4.], [1., 2., 3.], {}),
+        ([2., 2j, 4.], [1., 2., 3.], {}),
+        ([1., 1., 0., 0.], [1., 2., 3., 4.], dict(singular="lstsq")),
+        ([[2., 2., 4.], [3., 1., 2.]], [1., 2., 3.], {}),
+        ([2., 2., 4.], [[1., 2.], [3., 4.], [5., 6.]], {}),
+        ([2., 2., 4.], [[1., 2., 3.], [4., 5., 6.]],
+         dict(baxis=-1, outaxis=-1)),
+        ([2., 2., 4.], np.empty((3, 0)), {}),
+        ([], [], {}),
+    ])
+    def test_solve_circulant(self, xp, c, b, kwargs):
+        c, b = map(np.asarray, (c, b))
+        ref = solve_circulant(c, b, **kwargs)
+        c, b = map(xp.asarray, (c, b))
+        res = solve_circulant(c, b, **kwargs)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)

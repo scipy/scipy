@@ -4,8 +4,9 @@ from numpy.testing import assert_allclose, assert_equal
 from pytest import raises as assert_raises
 
 from numpy import array, transpose, zeros_like, empty
-from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
-                                   xp_assert_close, xp_device)
+from scipy._lib._array_api import (make_xp_pytest_param, make_xp_test_case,
+                                   xp_assert_close, xp_assert_equal,
+                                   is_numpy)
 from scipy.linalg import (cholesky, cholesky_banded, cho_solve_banded,
      cho_factor, cho_solve, LinAlgError)
 
@@ -494,33 +495,48 @@ class TestChoFactor:
         assert np.all(a == a_ref) != a_inplace
 
 
-_ALTERNATIVE_BACKEND_CASES = {
-    cholesky_banded: (([[0., 2.], [4., 5.]],), {}),
-    cho_solve: (([[2., 1.], [0., 2.]], [1., 2.]), {}),
-    cho_solve_banded: (([[0., 1.], [2., 2.]], [1., 2.]), {}),
-}
+class TestAlternativeBackends:
+    @make_xp_test_case(cholesky_banded)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cholesky_banded(self, xp, batch_shape):
+        a = np.array([[0., 2.], [4., 5.]])
+        a = np.broadcast_to(a, batch_shape + a.shape).copy()
 
+        ref = cholesky_banded(a)
+        a = xp.asarray(a)
+        res = cholesky_banded(a)
 
-@pytest.mark.parametrize("func", [
-    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
-])
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_alternative_backends(func, batch_shape, xp):
-    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
-    args_np = tuple(np.asarray(arg) for arg in args)
-    args_np = (
-        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
-        *args_np[1:],
-    )
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
 
-    args_xp = tuple_aware_to_xp(args_np, xp)
-    device = xp_device(args_xp[0])
+    @pytest.mark.parametrize("func, a", [
+        make_xp_pytest_param(cho_solve, [[2., 1.], [0., 2.]]),
+        make_xp_pytest_param(cho_solve_banded, [[0., 1.], [2., 2.]]),
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cho_solve(self, func, a, batch_shape, xp):
+        a = np.broadcast_to(a, batch_shape + np.shape(a)).copy()
+        b = np.array([1., 2.])
 
-    if func.__name__ in ("cho_solve", "cho_solve_banded"):
-        args_np = ((args_np[0], False), *args_np[1:])
-        args_xp = ((args_xp[0], False), *args_xp[1:])
+        ref = func((a, False), b)
+        a, b = xp.asarray(a), xp.asarray(b)
+        res = func((a, False), b)
 
-    ref = func(*args_np, **kwargs)
-    res = func(*args_xp, **kwargs)
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
 
-    xp_assert_close(res, xp.asarray(ref, device=device))
+    @make_xp_test_case(cho_factor)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    @pytest.mark.parametrize("lower", [False, True])
+    def test_cho_factor(self, xp, batch_shape, lower):
+        a = np.array([[4., 1.], [2., 5.]])
+        a = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+        factor_ref, lower_ref = cho_factor(a, lower=lower)
+        a = xp.asarray(a)
+        factor, lower_result = cho_factor(a, lower=lower)
+
+        # The unused triangle has no guarantees in the public API.
+        triangle = xp.tril if lower else xp.triu
+        xp_assert_close(triangle(factor),
+                        triangle(xp.asarray(factor_ref)), rtol=1e-15)
+        xp_assert_equal(lower_result, xp.asarray(lower_ref),
+                        check_0d=not is_numpy(xp))

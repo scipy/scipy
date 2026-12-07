@@ -5,8 +5,9 @@ from numpy import (array, eye, zeros, empty_like, empty, tril_indices_from,
                    complex64, complex128)
 from numpy.exceptions import ComplexWarning
 from scipy.linalg import ldl
-from scipy._lib._array_api import (make_xp_test_case, tuple_aware_to_xp,
-                                   tuple_aware_xp_assert_close, xp_device)
+from scipy._lib._array_api import (
+    make_xp_test_case, tuple_aware_to_xp, tuple_aware_xp_assert_close
+)
 import pytest
 
 
@@ -149,6 +150,6 @@ def test_alternative_backends(batch_shape, xp):
     ref = ldl(a_np)
     a = xp.asarray(a_np)
     res = ldl(a)
-    ref = tuple_aware_to_xp(ref, xp, device=xp_device(a))
+    ref = tuple_aware_to_xp(ref, xp)
 
     tuple_aware_xp_assert_close(res, ref)

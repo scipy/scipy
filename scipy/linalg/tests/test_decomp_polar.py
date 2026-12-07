@@ -3,7 +3,7 @@ import numpy as np
 from numpy.linalg import norm
 from numpy.testing import (assert_, assert_allclose, assert_equal)
 from scipy._lib._array_api import (make_xp_test_case, tuple_aware_to_xp,
-                                   tuple_aware_xp_assert_close, xp_device)
+                                   tuple_aware_xp_assert_close)
 from scipy.linalg import polar, eigh
 
 
@@ -122,6 +122,6 @@ def test_alternative_backends(side, batch_shape, xp):
 
     ref = polar(a_np, side=side)
     res = polar(a, side=side)
-    ref = tuple_aware_to_xp(ref, xp, device=xp_device(a))
+    ref = tuple_aware_to_xp(ref, xp)
 
     tuple_aware_xp_assert_close(res, ref)

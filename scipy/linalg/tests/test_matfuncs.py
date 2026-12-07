@@ -15,7 +15,7 @@ from numpy.testing import (assert_array_almost_equal, assert_allclose, assert_,
 
 from scipy._lib._array_api import (make_xp_test_case, xp_assert_close, xp_assert_equal,
                                    make_xp_pytest_param, tuple_aware_to_xp,
-                                   tuple_aware_xp_assert_close, xp_device)
+                                   tuple_aware_xp_assert_close, is_numpy)
 import scipy._external.array_api_extra as xpx
 import scipy.linalg
 from scipy.linalg import (funm, signm, logm, sqrtm, fractional_matrix_power,
@@ -1277,6 +1277,8 @@ _B = [[1., 2.], [3., 4.]]
 
 
 _ALTERNATIVE_BACKEND_CASES = {
+    expm: ((_A,), {}),
+    sqrtm: ((_A,), {}),
     fractional_matrix_power: ((_A,), dict(t=0.5)),
     logm: ((_A,), {}),
     cosm: ((_A,), {}),
@@ -1292,21 +1294,36 @@ _ALTERNATIVE_BACKEND_CASES = {
 }
 
 
-@pytest.mark.parametrize("func", [
-    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
-])
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_alternative_backends(func, batch_shape, xp):
-    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
-    args_np = tuple(np.asarray(arg) for arg in args)
-    args_np = (
-        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
-        *args_np[1:],
-    )
+class TestAlternativeBackends:
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cases(self, func, batch_shape, xp):
+        args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+        args = [np.asarray(a) for a in args]
+        a = args[0]
+        args[0] = np.broadcast_to(a, batch_shape + a.shape).copy()
 
-    ref = func(*args_np, **kwargs)
-    args_xp = tuple_aware_to_xp(args_np, xp)
-    res = func(*args_xp, **kwargs)
-    ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
+        ref = func(*args, **kwargs)
+        args_xp = tuple_aware_to_xp(tuple(args), xp)
+        res = func(*args_xp, **kwargs)
 
-    tuple_aware_xp_assert_close(res, ref, check_0d=func is not expm_cond)
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(
+            res, ref, rtol=1e-15, check_0d=not is_numpy(xp)
+        )
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(expm),
+        make_xp_pytest_param(sqrtm),
+    ])
+    @pytest.mark.parametrize("shape", [(), (1,), (2, 1, 1), (0, 0)])
+    def test_expm_sqrtm_shapes(self, xp, func, shape):
+        a = np.full(shape, 2.)
+
+        ref = func(a)
+        a = xp.asarray(a)
+        res = func(a)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)

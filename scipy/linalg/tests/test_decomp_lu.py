@@ -5,8 +5,7 @@ import numpy as np
 from scipy.linalg import lu, lu_factor, lu_solve, get_lapack_funcs, solve
 from numpy.testing import assert_allclose, assert_array_equal, assert_equal
 from scipy._lib._array_api import (make_xp_test_case, tuple_aware_to_xp,
-                                   tuple_aware_xp_assert_close, xp_device,
-                                   xp_assert_close)
+                                   tuple_aware_xp_assert_close, xp_assert_close)
 from scipy._lib._util import HAS_ILP64
 
 
@@ -337,7 +336,7 @@ def test_lu_factor_alternative_backends(batch_shape, xp):
     ref = lu_factor(a_np)
     a = xp.asarray(a_np)
     res = lu_factor(a)
-    ref = tuple_aware_to_xp(ref, xp, device=xp_device(a))
+    ref = tuple_aware_to_xp(ref, xp)
 
     tuple_aware_xp_assert_close(res, ref)
 
@@ -359,6 +358,6 @@ def test_lu_solve_alternative_backends(batch_shape, matrix_rhs, xp):
     lu_and_piv = tuple_aware_to_xp(lu_and_piv_np, xp)
     b = xp.asarray(b_np)
     res = lu_solve(lu_and_piv, b)
-    ref = xp.asarray(ref, device=xp_device(b))
+    ref = xp.asarray(ref)
 
     xp_assert_close(res, ref)

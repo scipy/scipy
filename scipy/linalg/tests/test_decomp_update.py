@@ -5,7 +5,7 @@ import numpy as np
 from numpy.testing import assert_, assert_allclose, assert_equal
 from pytest import raises as assert_raises
 from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
-                                   tuple_aware_xp_assert_close, xp_device)
+                                   tuple_aware_xp_assert_close)
 from scipy import linalg
 import scipy.linalg._decomp_update as _decomp_update
 from scipy.linalg._decomp_update import qr_delete, qr_update, qr_insert
@@ -1727,6 +1727,6 @@ def test_alternative_backends(func, batch_shape, xp):
 
     ref = func(*args_np)
     res = func(*args_xp)
-    ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
+    ref = tuple_aware_to_xp(ref, xp)
 
     tuple_aware_xp_assert_close(res, ref)
