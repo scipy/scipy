@@ -281,7 +281,7 @@ def hadamard(n, dtype=int, *, xp=None, device=None):
     # function contributed by Ivo in ticket #675.
     xp = xp_compat_namespace(xp)
     if dtype is int:
-        dtype = xp.int64
+        dtype = xpx.default_dtype("integral")
 
     n = _validate_int(n, 'n', minimum=1)
     lg2 = int(math.log(n, 2))
