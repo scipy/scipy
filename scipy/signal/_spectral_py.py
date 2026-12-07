@@ -1421,6 +1421,8 @@ def check_NOLA(window, nperseg, noverlap, tol=1e-10):
             raise ValueError('window must have length of nperseg')
 
     xp = array_namespace(win)
+    if xp.isdtype(win.dtype, 'bool'):
+        win = xp.astype(win, xpx.default_dtype(xp, kind='integral'))
     step = nperseg - noverlap
     binsums = win[:step]**2
     for ii in range(1, nperseg//step):

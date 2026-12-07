@@ -1547,7 +1547,7 @@ class TestSTFT:
             xp_assert_equal(False, check_NOLA(*setting), check_0d=False, err_msg=msg)
 
     @make_xp_test_case(check_NOLA)
-    @pytest.mark.parametrize('dtype', ['int32', 'float32', 'float64'])
+    @pytest.mark.parametrize('dtype', ['bool', 'int32', 'float32', 'float64'])
     def test_check_NOLA_dtypes(self, dtype, xp):
         window = xp.ones(4, dtype=getattr(xp, dtype))
         result = check_NOLA(window, 4, 2)
