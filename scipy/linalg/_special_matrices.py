@@ -549,7 +549,8 @@ def companion(a):
     return xpx.at(c)[..., 0, :].set(first_row)
 
 
-def helmert(n, full=False):
+@xp_capabilities()
+def helmert(n, full=False, *, xp=None, device=None):
     """
     Create a Helmert matrix of order `n`.
 
@@ -565,6 +566,13 @@ def helmert(n, full=False):
         Otherwise the submatrix that does not include the first
         row will be returned.
         Default: False.
+    xp : array_namespace, optional
+        Optional array namespace.
+        Should be compatible with the array API standard, or supported by
+        array-api-compat. Default: ``numpy``
+    device : any
+        optional device specification for output. Should match one of the
+        supported device specification in ``xp``.
 
     Returns
     -------
@@ -583,17 +591,19 @@ def helmert(n, full=False):
            [ 0.2236068 ,  0.2236068 ,  0.2236068 ,  0.2236068 , -0.89442719]])
 
     """
+    xp = xp_compat_namespace(xp)
     n = _validate_int(n, 'n', minimum=1)
 
-    H = np.tril(np.ones((n, n)), -1) - np.diag(np.arange(n))
-    d = np.arange(n) * np.arange(1, n+1)
-    H[0] = 1
-    d[0] = n
-    H_full = H / np.sqrt(d)[:, np.newaxis]
+    H = xp.tril(xp.ones((n, n), device=device), k=-1)
+    i = xp.arange(n, dtype=H.dtype, device=device)
+    H = H - xpx.create_diagonal(i, xp=xp)
+    d = i * (i + 1)
+    H = xpx.at(H)[0, :].set(1)
+    d = xpx.at(d)[0].set(n)
+    H_full = H / xp.sqrt(d)[:, xp.newaxis]
     if full:
         return H_full
-    else:
-        return H_full[1:]
+    return H_full[1:, :] if n > 1 else H_full[:0, :]
 
 
 def hilbert(n):
