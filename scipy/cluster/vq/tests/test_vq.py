@@ -385,7 +385,7 @@ class TestKMeans:
     def test_kmeans_inf_distortion(self, xp):
         # gh-24216: squared distances overflow, so every distortion is inf.
         obs = xp.asarray([[1.28e2, 3.2767e4, 8.388224e6,
-                           3.13740168e57, 1.12357916e164]])
+                           3.13740168e57, 1.12357916e164]], dtype=xp.float64)
         book, _ = kmeans(obs, 1)
         xp_assert_close(book, obs)
 
