@@ -736,6 +736,26 @@ class AAA(_BarycentricRational):
     def lawson_optimization(
         self, lawson_iters, lawson_damping=1.0, sign_improvement=False
     ):
+        """Lawson iterative weighted least squares optimization. Allows numerator and denominator
+        weights of the barycentric interpolant to be different. Applies interative weighted least
+        squares to find closer to mini-max approximation. 
+        
+        Parameters
+        ----------
+        lawson_iters : int
+                Number of Lawson iterations to perform after the initial AAA approximation,
+                defaults to ``None`` (no Lawson optimization).
+        lawson_damping : float, optional
+                Damping factor for Lawson iterations, defaults to ``1.0``.
+        sign_improvement : bool, optional
+                Whether to apply sign improvement to the weights during Lawson
+                optimization, defaults to ``False``.
+        
+        Returns
+        -------
+            float
+                Improvement in the error after Lawson Iterations
+        """
         # Apply Lawson IRLS optimization iterations
         original_weights = self.weights.copy()
         m_opt = len(self.support_points)
@@ -848,14 +868,16 @@ class AAA(_BarycentricRational):
             self._poles=None
             self._residues=None
             self._zeros=None
+            return original_error-best_error
         else:
             warnings.warn(
                 "Lawson optimization did not improve the error from "
                 f"{original_error}", RuntimeWarning, stacklevel=2
             )
             self.weights = original_weights
+            return 0
 
-        return
+        
 
 
 @xp_capabilities(
