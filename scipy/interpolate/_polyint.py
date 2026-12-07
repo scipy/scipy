@@ -119,7 +119,9 @@ class _Interpolator1D:
     def _prepare_x(self, x):
         """Reshape input x array to 1-D"""
         xp = self._xp
-        x = xp_promote(x, force_floating=True, xp=xp)
+        x = xp_promote(x,
+                       xp.asarray(1.0, dtype=xp.float64, device=self._device),
+                       force_floating=True, xp=xp)[0]
         x_shape = x.shape
         return xp_ravel(x, xp=xp), x_shape
 
