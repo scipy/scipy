@@ -10,8 +10,9 @@ from scipy.linalg import solve_continuous_lyapunov, solve_discrete_lyapunov
 from scipy.linalg import solve_continuous_are, solve_discrete_are
 from scipy.linalg import block_diag, solve, LinAlgError
 from scipy.linalg.lapack import _ensure_dtype_cdsz
-from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
-                                   xp_assert_close, xp_device)
+from scipy._lib._array_api import (
+    make_xp_pytest_param, tuple_aware_to_xp, xp_assert_close
+)
 
 
 # dtypes for testing size-0 case following precedent set in gh-20295
@@ -976,6 +977,6 @@ def test_alternative_backends(func, batch_shape, xp):
     ref = func(*args_np, **kwargs)
     args_xp = tuple_aware_to_xp(args_np, xp)
     res = func(*args_xp, **kwargs)
-    ref = xp.asarray(ref, device=xp_device(args_xp[0]))
+    ref = xp.asarray(ref)
 
     xp_assert_close(res, ref)
