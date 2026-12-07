@@ -35,8 +35,6 @@ from scipy.sparse.linalg._interface import IdentityOperator
 _SOLVERS = [bicg, bicgstab, cg, cgs, gcrotmk, gmres, lgmres,
             minres, qmr, tfqmr]
 
-CB_TYPE_FILTER = ".*called without specifying `callback_type`.*"
-
 
 def _assert_success(*, A, x, b, xp, rtol=1.0, atol=0.0, less_equal=False):
     Ax = xp.squeeze(A @ x[..., xp.newaxis], axis=-1)
@@ -305,11 +303,9 @@ def test_maxiter(case, xp, batch_A, batch_b):
             Ax = xp.squeeze(case.A @ x[..., xp.newaxis], axis=-1)
             residuals.append(xp_vector_norm(b - Ax, axis=-1))
 
-    if case.solver == gmres:
-        with pytest.warns(DeprecationWarning, match=CB_TYPE_FILTER):
-            x, info = case.solver(A, b, x0=x0, rtol=rtol, maxiter=1, callback=callback)
-    else:
-        x, info = case.solver(A, b, x0=x0, rtol=rtol, maxiter=1, callback=callback)
+    kwargs = {'callback_type': 'x', 'restart': 1} if case.solver == gmres else {}
+    x, info = case.solver(A, b, x0=x0, rtol=rtol, maxiter=1,
+                          callback=callback, **kwargs)
 
     assert len(residuals) == 1
     assert info == 1
@@ -763,7 +759,6 @@ class TestGMRES:
 
         assert_allclose(x_gm[0], 0.359, rtol=1e-2)
 
-    @pytest.mark.filterwarnings(f"ignore:{CB_TYPE_FILTER}:DeprecationWarning")
     def test_callback(self):
 
         def store_residual(r, rvec):
@@ -785,7 +780,7 @@ class TestGMRES:
             return store_residual(r, rvec)
 
         x, flag = gmres(A, b, x0=zeros(A.shape[0]), rtol=1e-16,
-                        maxiter=maxiter, callback=callback)
+                        maxiter=maxiter, callback=callback, callback_type='legacy')
 
         # Expected output from SciPy 1.0.0
         assert_allclose(rvec, array([1.0, 0.81649658092772603]), rtol=1e-10)
@@ -795,7 +790,7 @@ class TestGMRES:
         rvec = zeros(maxiter + 1)
         rvec[0] = 1.0
         x, flag = gmres(A, b, M=M, rtol=1e-16, maxiter=maxiter,
-                        callback=callback)
+                        callback=callback, callback_type='legacy')
 
         # Expected output from SciPy 1.0.0
         # (callback has preconditioned residual!)
@@ -868,7 +863,6 @@ class TestGMRES:
         # The solution should be OK outside null space of A
         assert_allclose(A @ (A @ x), A @ b)
 
-    @pytest.mark.filterwarnings(f"ignore:{CB_TYPE_FILTER}:DeprecationWarning")
     def test_callback_type(self):
         # The legacy callback type changes meaning of 'maxiter'
         np.random.seed(1)
@@ -885,14 +879,7 @@ class TestGMRES:
             cb_count[0] += 1
             assert isinstance(x, np.ndarray)
 
-        # 2 iterations is not enough to solve the problem
-        cb_count = [0]
-        x, info = gmres(A, b, rtol=1e-6, atol=0.0, callback=pr_norm_cb,
-                        maxiter=2, restart=50)
-        assert info == 2
-        assert cb_count[0] == 2
-
-        # With `callback_type` specified, no warning should be raised
+        # Explicit legacy mode still counts inner iterations.
         cb_count = [0]
         x, info = gmres(A, b, rtol=1e-6, atol=0.0, callback=pr_norm_cb,
                         maxiter=2, restart=50, callback_type='legacy')
@@ -900,11 +887,13 @@ class TestGMRES:
         assert cb_count[0] == 2
 
         # 2 restart cycles is enough to solve the problem
-        cb_count = [0]
-        x, info = gmres(A, b, rtol=1e-6, atol=0.0, callback=pr_norm_cb,
-                        maxiter=2, restart=50, callback_type='pr_norm')
-        assert info == 0
-        assert cb_count[0] > 2
+        # The default and None both use pr_norm: maxiter counts restart cycles.
+        for kwargs in ({}, {'callback_type': None}, {'callback_type': 'pr_norm'}):
+            cb_count = [0]
+            x, info = gmres(A, b, rtol=1e-6, atol=0.0, callback=pr_norm_cb,
+                            maxiter=2, restart=50, **kwargs)
+            assert info == 0
+            assert cb_count[0] > 2
 
         # 2 restart cycles is enough to solve the problem
         cb_count = [0]

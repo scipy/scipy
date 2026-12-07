@@ -365,8 +365,8 @@ def diagsvd(s, M, N):
 
 # Orthonormal decomposition
 
-@_apply_over_batch(('A', 2), signature="(i,j)->(i,j)")
-def orth(A, rcond=None):
+# Don't add batch support as output shape is rank dependent
+def orth(A, rcond=None, *, overwrite_a=False, check_finite=True, lapack_driver='gesdd'):
     """
     Construct an orthonormal basis for the range of A using SVD.
 
@@ -378,6 +378,18 @@ def orth(A, rcond=None):
         Relative condition number. Singular values ``s`` smaller than
         ``rcond * max(s)`` are considered zero.
         Default: floating point eps * max(M,N).
+    overwrite_a : bool, optional
+        Whether to overwrite `a`; may improve performance. Default is False.
+        See :ref:`tutorial_linalg_overwrite` for details.
+    check_finite : bool, optional
+        Whether to check that the input matrix contains only finite numbers.
+        Disabling may give a performance gain, but may result in problems
+        (crashes, non-termination) if the inputs do contain infinities or NaNs.
+    lapack_driver : {'gesdd', 'gesvd'}, optional
+        Whether to use the more efficient divide-and-conquer approach
+        (``'gesdd'``) or general rectangular approach (``'gesvd'``)
+        to compute the SVD. MATLAB and Octave use the ``'gesvd'`` approach.
+        Default is ``'gesdd'``.
 
     Returns
     -------
@@ -389,6 +401,11 @@ def orth(A, rcond=None):
     --------
     svd : Singular value decomposition of a matrix
     null_space : Matrix null space
+
+    Notes
+    -----
+    This function does not support batched input arrays as the output would be ragged
+    unless all input matrices have the same effective rank.
 
     Examples
     --------
@@ -404,7 +421,11 @@ def orth(A, rcond=None):
            [0., 0.]])
 
     """
-    u, s, vh = svd(A, full_matrices=False)
+    A = np.atleast_2d(_asarray_validated(A, check_finite=check_finite))
+    if A.ndim != 2:
+        raise ValueError("Input array must be two-dimensional.")
+    u, s, vh = svd(A, full_matrices=False, overwrite_a=overwrite_a,
+                   lapack_driver=lapack_driver, check_finite=check_finite)
     M, N = u.shape[0], vh.shape[1]
     if rcond is None:
         rcond = np.finfo(s.dtype).eps * max(M, N)
@@ -414,7 +435,7 @@ def orth(A, rcond=None):
     return Q
 
 
-@_apply_over_batch(('A', 2), signature="(m,n)->(n,n)", zero_size_fill=None)
+# Don't add batch support as output shape is rank dependent
 def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
                lapack_driver='gesdd'):
     """
@@ -452,6 +473,11 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
     svd : Singular value decomposition of a matrix
     orth : Matrix range
 
+    Notes
+    -----
+    This function does not support batched input arrays as the output would be ragged
+    unless all input matrices have the same effective rank.
+
     Examples
     --------
     1-D null space:
@@ -482,6 +508,10 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
            [  6.92087741e-17,   1.00000000e+00]])
 
     """
+    A = _asarray_validated(A, check_finite=check_finite)
+    A = np.atleast_2d(A)
+    if A.ndim != 2:
+        raise ValueError("Input array must be two-dimensional.")
     M, N = A.shape
     full = M <= N
     u, s, vh = svd(A, full_matrices=full, overwrite_a=overwrite_a,
@@ -500,7 +530,10 @@ def _subspace_angles_signature(A, B):
     return f"(i,j),(i,k)->float({min(n,k)},)"
 
 
-@_apply_over_batch(('A', 2), ('B', 2), signature=_subspace_angles_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('A', 2), ('B', 2), signature=_subspace_angles_signature, as_numpy=True
+)
 def subspace_angles(A, B):
     r"""
     Compute the subspace angles between two matrices.

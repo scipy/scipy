@@ -4,7 +4,7 @@ import numpy as np
 from numpy.lib.stride_tricks import as_strided
 from scipy._lib._util import _apply_over_batch, _validate_int
 from scipy._lib._array_api import (
-    array_namespace, xp_capabilities, xp_promote, xp_device
+    array_namespace, is_lazy_array, is_numpy, xp_capabilities, xp_promote, xp_device
 )
 import scipy._external.array_api_extra as xpx
 
@@ -20,7 +20,30 @@ __all__ = ['toeplitz', 'circulant', 'hankel',
 # -----------------------------------------------------------------------------
 
 
-@xp_capabilities(np_only=True)
+def _concat(a, b, xp):
+    if a.shape[:-1] != b.shape[:-1]:
+        batch_shape = np.broadcast_shapes(a.shape[:-1], b.shape[:-1])
+        a = xp.broadcast_to(a, batch_shape + a.shape[-1:])
+        b = xp.broadcast_to(b, batch_shape + b.shape[-1:])
+    return xp.concat((a, b), axis=-1)
+
+
+def _windows(vals, start, step, m, n, xp):
+    # Return A with A[..., i, j] = vals[..., start + i*step + j].
+    shape = vals.shape[:-1] + (m, n)
+    if is_numpy(xp):
+        # A strided view avoids allocating an (m, n) index array.
+        s = vals.strides[-1]
+        return as_strided(vals[..., start:], shape=shape,
+                          strides=vals.strides[:-1] + (step*s, s)).copy()
+    device = xp_device(vals)
+    i = start + step*xp.arange(m, device=device)
+    idx = i[:, xp.newaxis] + xp.arange(n, device=device)
+    A = xp.take(vals, xp.reshape(idx, (-1,)), axis=-1)
+    return xp.reshape(A, shape)
+
+
+@xp_capabilities()
 def toeplitz(c, r=None):
     r"""
     Construct a Toeplitz matrix.
@@ -74,25 +97,21 @@ def toeplitz(c, r=None):
            [ 4.-1.j,  2.+3.j,  1.+0.j]])
 
     """
-    c = np.atleast_1d(c)
+    xp = array_namespace(c, r)
+    c, r = xp_promote(c, r, xp=xp)
+    c = xpx.atleast_nd(c, ndim=1, xp=xp)
     if r is None:
-        r = c.conjugate()
+        r = xp.conj(c) if xp.isdtype(c.dtype, 'complex floating') else c
     else:
-        r = np.atleast_1d(r)
-    return _toeplitz(c, r)
+        r = xpx.atleast_nd(r, ndim=1, xp=xp)
+    m, n = c.shape[-1], r.shape[-1]
+    # Form an array containing a reversed c followed by r[1:] (r may be
+    # empty) that could be strided to give us toeplitz matrix.
+    vals = _concat(xp.flip(c, axis=-1), r[..., min(1, n):], xp)
+    return _windows(vals, m - 1, -1, m, n, xp)
 
 
-@_apply_over_batch(("c", 1), ("r", 1), signature="(i),(j)->(i,j)")
-def _toeplitz(c, r):
-    # Form a 1-D array containing a reversed c followed by r[1:] that could be
-    # strided to give us toeplitz matrix.
-    vals = np.concatenate((c[::-1], r[1:]))
-    out_shp = len(c), len(r)
-    n = vals.strides[0]
-    return as_strided(vals[len(c)-1:], shape=out_shp, strides=(-n, n)).copy()
-
-
-@xp_capabilities(np_only=True)
+@xp_capabilities()
 def circulant(c):
     """
     Construct a circulant matrix.
@@ -142,24 +161,15 @@ def circulant(c):
             [5, 4, 6],
             [6, 5, 4]]])
     """
-    c = np.atleast_1d(c)
-    batch_shape, N = c.shape[:-1], c.shape[-1]
-    # Need to use `prod(batch_shape)` instead of `-1` in case array has zero size
-    c = c.reshape(math.prod(batch_shape), N) if batch_shape else c
-    # Form an extended array that could be strided to give circulant version
-    c_ext = np.concatenate((c[..., ::-1], c[..., :0:-1]), axis=-1).ravel()
-    L = c.shape[-1]
-    n = c_ext.strides[-1]
-    if c.ndim == 1:
-        A = as_strided(c_ext[L-1:], shape=(L, L), strides=(-n, n))
-    else:
-        m = c.shape[0]
-        A = as_strided(c_ext[L-1:], shape=(m, L, L), strides=(n*(2*L-1), -n, n))
-    return A.reshape(batch_shape + (N, N)).copy()
+    xp = array_namespace(c)
+    c = xpx.atleast_nd(xp.asarray(c), ndim=1, xp=xp)
+    n = c.shape[-1]
+    c = xp.flip(c, axis=-1)
+    vals = xp.concat((c, c[..., :max(0, n - 1)]), axis=-1)
+    return _windows(vals, n - 1, -1, n, n, xp)
 
 
-@xp_capabilities(np_only=True)
-@_apply_over_batch(("c", 1), ("r", 1), signature="(i),(j)->(i,j)")
+@xp_capabilities()
 def hankel(c, r=None):
     r"""
     Construct a Hankel matrix.
@@ -170,6 +180,11 @@ def hankel(c, r=None):
     replaced by the last element of `c` to ensure that anti-diagonals
     remain constant. If `r` is not given, then `r = zeros_like(c)` is
     assumed.
+
+    The documentation is written assuming array arguments are of specified
+    "core" shapes. However, array argument(s) of this function may have additional
+    "batch" dimensions prepended to the core shape. In this case, the array is treated
+    as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
 
     Parameters
     ----------
@@ -204,19 +219,16 @@ def hankel(c, r=None):
            [4, 7, 7, 8, 9]])
 
     """
-    c = np.asarray(c)
+    xp = array_namespace(c, r)
+    c, r = xp_promote(c, r, xp=xp)
     if r is None:
-        r = np.zeros_like(c)
-    else:
-        r = np.asarray(r)
+        r = xp.zeros_like(c)
 
-    # Form a 1-D array of values to be used in the matrix, containing `c`
-    # followed by r[1:].
-    vals = np.concatenate((c, r[1:]))
-    # Stride on concatenated array to get hankel matrix
-    out_shp = len(c), len(r)
-    n = vals.strides[0]
-    return as_strided(vals, shape=out_shp, strides=(n, n)).copy()
+    m, n = c.shape[-1], r.shape[-1]
+    # Form an array of values to be used in the matrix, containing `c`
+    # followed by r[1:] (r may be empty).
+    vals = _concat(c, r[..., min(1, n):], xp)
+    return _windows(vals, 0, 1, m, n, xp)
 
 
 def hadamard(n, dtype=int):
@@ -437,7 +449,8 @@ def block_diag(*arrs):
     return out
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(extra_note="With JAX and Dask, a zero leading coefficient "
+                            "gives NaN in the first row instead of raising.")
 def companion(a):
     """
     Create a companion matrix.
@@ -490,21 +503,37 @@ def companion(a):
            [  0.,   1.,   0.]])
 
     """
-    a = np.atleast_1d(a)
+    xp = array_namespace(a)
+    a = xp_promote(a, force_floating=True, xp=xp)
+    a = xpx.atleast_nd(a, ndim=1, xp=xp)
     n = a.shape[-1]
 
     if n < 2:
         raise ValueError("The length of `a` along the last axis must be at least 2.")
 
-    if np.any(a[..., 0] == 0):
+    a0 = a[..., :1]
+    invalid = a0 == 0
+    if is_lazy_array(invalid):
+        # Lazy backends can't raise based on values; return NaN instead.
+        a0 = xp.where(invalid, xp.nan, a0)
+    elif xp.any(invalid):
         raise ValueError("The first coefficient(s) of `a` (i.e. elements "
                          "of `a[..., 0]`) must not be zero.")
 
-    first_row = -a[..., 1:] / (1.0 * a[..., 0:1])
-    c = np.zeros(a.shape[:-1] + (n - 1, n - 1), dtype=first_row.dtype)
-    c[..., 0, :] = first_row
-    c[..., np.arange(1, n - 1), np.arange(0, n - 2)] = 1
-    return c
+    first_row = -a[..., 1:] / a0
+    m = n - 1
+    batch_shape = a.shape[:-1]
+    shape = batch_shape + (m, m)
+    device = xp_device(a)
+
+    if 0 in batch_shape:
+        # Avoid setting items of size-0 arrays (dask/dask#11800).
+        return xp.empty(shape, dtype=first_row.dtype, device=device)
+
+    c = xp.zeros(batch_shape + (m * m,), dtype=first_row.dtype, device=device)
+    c = xpx.at(c)[..., m::m + 1].set(1)
+    c = xp.reshape(c, shape)
+    return xpx.at(c)[..., 0, :].set(first_row)
 
 
 def helmert(n, full=False):
@@ -1019,8 +1048,8 @@ def fiedler(a):
     return xp.abs(a[..., :, xp.newaxis] - a[..., xp.newaxis, :])
 
 
-@xp_capabilities(np_only=True)
-@_apply_over_batch(("a", 1), signature="(i)->(i-1,i-1)", zero_size_fill=None)
+@xp_capabilities(extra_note="With JAX and Dask, a zero leading coefficient "
+                            "gives NaN entries instead of raising.")
 def fiedler_companion(a):
     """Returns a Fiedler companion matrix.
 
@@ -1081,46 +1110,55 @@ def fiedler_companion(a):
     array([7.+0.j, 5.+0.j, 3.+0.j, 1.+0.j])
 
     """
-    a = np.atleast_1d(a)
+    xp = array_namespace(a)
+    a = xp_promote(a, force_floating=True, xp=xp)
+    a = xpx.atleast_nd(a, ndim=1, xp=xp)
+    n = a.shape[-1] - 1
+    batch_shape = a.shape[:-1]
+    device = xp_device(a)
 
-    if a.size <= 2:
-        if a.size == 2:
-            return np.array([[-(a/a[0])[-1]]])
-        if a.size == 1:
-            return np.empty((0, 0), dtype=a.dtype)
-        return np.array([], dtype=a.dtype)
+    if n == 0:
+        return xp.empty(batch_shape + (0, 0), dtype=a.dtype, device=device)
+    if n < 0:
+        return xp.empty(batch_shape + (0,), dtype=a.dtype, device=device)
 
-    if a[0] == 0.:
+    a0 = a[..., :1]
+    invalid = a0 == 0
+    if is_lazy_array(invalid):
+        # Lazy backends can't raise based on values; return NaN instead.
+        a0 = xp.where(invalid, xp.nan, a0)
+    elif xp.any(invalid):
         raise ValueError('Leading coefficient is zero.')
 
-    a = a/a[0]
-    n = a.size - 1
-    c = np.zeros((n, n), dtype=a.dtype)
+    shape = batch_shape + (n, n)
+    if 0 in batch_shape:
+        # Avoid setting items of size-0 arrays (dask/dask#11800).
+        return xp.empty(shape, dtype=a.dtype, device=device)
+
+    if n == 1:
+        return xp.reshape(-(a[..., 1:] / a0), shape)
+
+    a = -(a / a0)
+    c = xp.zeros(batch_shape + (n*n,), dtype=a.dtype, device=device)
+
+    # In the flattened matrix, (i, j) is at index i*n + j, so every other
+    # element of a diagonal is a slice with step 2*(n + 1).
+    step = 2*(n + 1)
     # subdiagonals
-    c[range(3, n, 2), range(1, n-2, 2)] = 1.
-    c[range(2, n, 2), range(1, n-1, 2)] = -a[3::2]
+    if n > 3:
+        c = xpx.at(c)[..., 3*n + 1::step].set(1., xp=xp)
+    if n > 2:
+        c = xpx.at(c)[..., 2*n + 1::step].set(a[..., 3::2], xp=xp)
     # superdiagonals
-    c[range(0, n-2, 2), range(2, n, 2)] = 1.
-    c[range(0, n-1, 2), range(1, n, 2)] = -a[2::2]
-    c[[0, 1], 0] = [-a[1], 1]
+    c = xpx.at(c)[..., 2:(n - 2)*n:step].set(1., xp=xp)
+    c = xpx.at(c)[..., 1::step].set(a[..., 2::2], xp=xp)
+    c = xpx.at(c)[..., 0].set(a[..., 1], xp=xp)
+    c = xpx.at(c)[..., n].set(1., xp=xp)
 
-    return c
-
-
-def _convolution_matrix_signature(a, n, mode='full'):
-    if mode == 'full':
-        return f"(m)->(m+{n}-1,{n})"
-    elif mode == 'same':  # avoid commas in max(m, n), etc..., due to signature parsing
-        return f"(m)->(m if m > {n} else {n},{n})"
-    elif mode == 'valid':
-        return f"(m)->(m-{n}+1 if m > {n} else {n}-m+1,{n})"
-    else:
-        raise ValueError("'mode' argument must be one of ('full', 'valid', 'same')")
+    return xp.reshape(c, shape)
 
 
-@xp_capabilities(np_only=True)
-@_apply_over_batch(("a", 1), signature=_convolution_matrix_signature,
-                   zero_size_fill=None)
+@xp_capabilities()
 def convolution_matrix(a, n, mode='full'):
     """
     Construct a convolution matrix.
@@ -1196,11 +1234,12 @@ def convolution_matrix(a, n, mode='full'):
 
     In 'valid' mode, the entries of `A` are given by::
 
-        A[i, j] == (a[i-j+m-1] if (0 <= (i-j+m-1) < m) else 0)
+        d = min(m, n) - 1
+        A[i, j] == (a[i-j+d] if (0 <= (i-j+d) < m) else 0)
 
     This corresponds to a matrix whose rows are the subset of those from
-    the 'full' case where all the coefficients in `a` are contained in the
-    row.  For input ``[x, y, z]``, this array looks like::
+    the 'full' case where ``min(m, n)`` coefficients of `a` are contained in
+    the row.  For input ``[x, y, z]``, this array looks like::
 
         [z, y, x, 0, 0, ..., 0, 0, 0]
         [0, z, y, x, 0, ..., 0, 0, 0]
@@ -1212,7 +1251,7 @@ def convolution_matrix(a, n, mode='full'):
 
     In the 'same' mode, the entries of `A` are given by::
 
-        d = (m - 1) // 2
+        d = (min(m, n) - 1) // 2
         A[i, j] == (a[i-j+d] if (0 <= (i-j+d) < m) else 0)
 
     The typical application of the 'same' mode is when one has a signal of
@@ -1280,9 +1319,11 @@ def convolution_matrix(a, n, mode='full'):
     """
     n = _validate_int(n, 'n', minimum=1)
 
-    a = np.asarray(a)
+    xp = array_namespace(a)
+    a = xp.asarray(a)
+    m = a.shape[-1]
 
-    if a.size == 0:
+    if m == 0:
         raise ValueError('len(a) must be at least 1.')
 
     if mode not in ('full', 'valid', 'same'):
@@ -1290,21 +1331,22 @@ def convolution_matrix(a, n, mode='full'):
             "'mode' argument must be one of ('full', 'valid', 'same')")
 
     # create zero padded versions of the array
-    az = np.pad(a, (0, n-1), 'constant')
-    raz = np.pad(a[::-1], (0, n-1), 'constant')
+    zeros = xp.zeros(a.shape[:-1] + (n-1,), dtype=a.dtype, device=xp_device(a))
+    az = xp.concat((a, zeros), axis=-1)
+    raz = xp.concat((xp.flip(a, axis=-1), zeros), axis=-1)
 
     if mode == 'same':
-        trim = min(n, len(a)) - 1
+        trim = min(n, m) - 1
         tb = trim//2
         te = trim - tb
-        col0 = az[tb:len(az)-te]
-        row0 = raz[-n-tb:len(raz)-tb]
+        col0 = az[..., tb:az.shape[-1]-te]
+        row0 = raz[..., -n-tb:raz.shape[-1]-tb]
     elif mode == 'valid':
-        tb = min(n, len(a)) - 1
+        tb = min(n, m) - 1
         te = tb
-        col0 = az[tb:len(az)-te]
-        row0 = raz[-n-tb:len(raz)-tb]
+        col0 = az[..., tb:az.shape[-1]-te]
+        row0 = raz[..., -n-tb:raz.shape[-1]-tb]
     else:  # 'full'
         col0 = az
-        row0 = raz[-n:]
+        row0 = raz[..., -n:]
     return toeplitz(col0, row0)

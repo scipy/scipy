@@ -7,6 +7,7 @@ from scipy.linalg._cythonized_array_utils cimport (
     np_numeric_t
     )
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch
 
 __all__ = ['issymmetric', 'ishermitian']
@@ -36,7 +37,10 @@ cdef inline void swap_c_and_f_layout(lapack_t *a, lapack_t *b, int r, int c) noe
 # ============================================================================
 
 
-@_apply_over_batch(('a', 2), signature="(i,i)->bool()", zero_size_fill=True)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), signature="(i,i)->bool()", zero_size_fill=True, as_numpy=True
+)
 @cython.embedsignature(True)
 def issymmetric(a, atol=None, rtol=None):
     """Check if a square 2D array is symmetric.
@@ -167,7 +171,10 @@ cdef inline bint is_sym_her_real_noncontig_internal(const np_numeric_t[:, :]A) n
     return True
 
 
-@_apply_over_batch(('a', 2), signature="(i,i)->bool()", zero_size_fill=True)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), signature="(i,i)->bool()", zero_size_fill=True, as_numpy=True
+)
 @cython.embedsignature(True)
 def ishermitian(a, atol=None, rtol=None):
     """Check if a square 2D array is Hermitian.
