@@ -2500,6 +2500,12 @@ def is_valid_y(y, warning=False, throw=False, name=None):
     return True
 
 
+@xp_capabilities(
+    skip_backends=[
+        ("dask.array", "distance matrix validation requires eager arrays"),
+        ("jax.numpy", "distance matrix validation requires eager arrays"),
+    ],
+)
 def num_obs_dm(d):
     """
     Return the number of original observations that correspond to a
@@ -2525,8 +2531,9 @@ def num_obs_dm(d):
     >>> num_obs_dm(d)
     3
     """
-    d = np.asarray(d, order='c')
-    is_valid_dm(d, tol=np.inf, throw=True, name='d')
+    xp = array_namespace(d)
+    d = xp.asarray(d)
+    is_valid_dm(d, tol=xp.inf, throw=True, name='d')
     return d.shape[0]
 
 
