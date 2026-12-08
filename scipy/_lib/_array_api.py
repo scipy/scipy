@@ -1333,6 +1333,11 @@ def xp_take(data, indices, axis=None, mode='raise', *, xp):
 
 
 def is_numeric_scalar_or_ndarray(x):
+    """Return True if x is None, a numerical scalar, or a numerical ndarray.
+
+    These inputs can bypass array_namespace validation when all inputs
+    satisfy this predicate.
+    """
     if x is None or type(x) in (bool, int, float, complex):
         return True
     if type(x) is np.ndarray or isinstance(x, np.generic):
