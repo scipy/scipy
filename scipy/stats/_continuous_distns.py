@@ -1231,7 +1231,7 @@ class burr_gen(rv_continuous):
         return np.exp(self._logsf(x, c, d))
 
     def _logsf(self, x, c, d):
-        return np.log1p(- (1 + x**(-c))**(-d))
+        return np.log(-sc.expm1(-d * sc.log1p(x**(-c))))
 
     def _ppf(self, q, c, d):
         return (q**(-1.0/d) - 1)**(-1.0/c)
@@ -2996,11 +2996,35 @@ class truncweibull_min_gen(rv_continuous):
         return lognum - logdenum
 
     def _sf(self, x, c, a, b):
+        return xpx.apply_where(np.isfinite(b), (x, c, a, b),
+                               self._sf_finite_b, self._sf_infinite_b)
+
+    def _sf_finite_b(self, x, c, a, b):
+        with np.errstate(divide='ignore'):
+            log_x_over_b = sc.log1p((x - b)/b)
+            log_a_over_b = sc.log1p((a - b)/b)
+        delta_x = b**c * (-sc.expm1(c*log_x_over_b))
+        delta_a = b**c * (-sc.expm1(c*log_a_over_b))
+        return sc.expm1(delta_x) / sc.expm1(delta_a)
+
+    def _sf_infinite_b(self, x, c, a, b):
         num = (np.exp(-pow(x, c)) - np.exp(-pow(b, c)))
         denum = (np.exp(-pow(a, c)) - np.exp(-pow(b, c)))
         return num / denum
 
     def _logsf(self, x, c, a, b):
+        return xpx.apply_where(np.isfinite(b), (x, c, a, b),
+                               self._logsf_finite_b, self._logsf_infinite_b)
+
+    def _logsf_finite_b(self, x, c, a, b):
+        with np.errstate(divide='ignore'):
+            log_x_over_b = sc.log1p((x - b)/b)
+            log_a_over_b = sc.log1p((a - b)/b)
+        delta_x = b**c * (-sc.expm1(c*log_x_over_b))
+        delta_a = b**c * (-sc.expm1(c*log_a_over_b))
+        return np.log(sc.expm1(delta_x)) - np.log(sc.expm1(delta_a))
+
+    def _logsf_infinite_b(self, x, c, a, b):
         lognum = np.log(np.exp(-pow(x, c)) - np.exp(-pow(b, c)))
         logdenum = np.log(np.exp(-pow(a, c)) - np.exp(-pow(b, c)))
         return lognum - logdenum
@@ -10715,14 +10739,19 @@ class truncpareto_gen(rv_continuous):
 
     def _sf(self, x, b, c):
         x, b, c = xp_promote(x, b, c, force_floating=True, xp=np)
-        return (x**-b - 1/c**b) / (1 - 1/c**b)
+        log_c_over_x = sc.log1p((c - x)/x)
+        log_c = sc.log1p(c - 1.0)
+        num = -sc.expm1(-b*log_c_over_x)
+        den = -sc.expm1(-b*log_c)
+        return x**-b * num / den
 
     def _logsf(self, x, b, c):
         x, b, c = xp_promote(x, b, c, force_floating=True, xp=np)
-        return xpx.apply_where(b > 0, (x, b, c), self._logsf_pos_b, super()._logsf)
-
-    def _logsf_pos_b(self, x, b, c):
-        return np.log(x**-b - 1/c**b) - np.log1p(-1/c**b)
+        log_c_over_x = sc.log1p((c - x)/x)
+        log_c = sc.log1p(c - 1.0)
+        lognum = np.log(np.abs(sc.expm1(-b*log_c_over_x)))
+        logden = np.log(np.abs(sc.expm1(-b*log_c)))
+        return -b*np.log(x) + lognum - logden
 
     def _isf(self, q, b, c):
         q, b, c = xp_promote(q, b, c, force_floating=True, xp=np)
