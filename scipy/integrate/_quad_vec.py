@@ -7,7 +7,9 @@ import functools
 import numpy as np
 
 from scipy._lib._util import MapWrapper, _FunctionWrapper
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import (array_namespace, is_numpy,
+                                   xp_capabilities, xp_copy, xp_device,
+                                   xp_vector_norm)
 
 
 class LRUDict(collections.OrderedDict):
@@ -79,7 +81,14 @@ class DoubleInfiniteFunc:
 
 
 def _max_norm(x):
-    return np.amax(abs(x))
+    xp = array_namespace(x)
+    return xp.max(xp.abs(x))
+
+
+def _2_norm(x):
+    xp = array_namespace(x)
+    # `np.linalg.norm` keeps NumPy results bit-for-bit unchanged
+    return np.linalg.norm(x) if is_numpy(xp) else xp_vector_norm(x, xp=xp)
 
 
 class _Bunch:
@@ -94,7 +103,10 @@ class _Bunch:
         return f"_Bunch({key_value_pairs})"
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(
+    cpu_only=True, reason="error estimates are moved to the host at every step",
+    skip_backends=[("dask.array", "needs concrete values at every step")],
+    jax_jit=False)
 def quad_vec(f, a, b, epsabs=1e-200, epsrel=1e-8, norm='2', cache_size=100e6,
              limit=10000, workers=1, points=None, quadrature=None, full_output=False,
              *, args=()):
@@ -103,7 +115,8 @@ def quad_vec(f, a, b, epsabs=1e-200, epsrel=1e-8, norm='2', cache_size=100e6,
     Parameters
     ----------
     f : callable
-        Vector-valued function f(x) to integrate.
+        Vector-valued function f(x) to integrate, where ``x`` is a Python float.
+        The result has the array type, dtype, and device of the output of `f`.
     a : float
         Initial point.
     b : float
@@ -287,7 +300,7 @@ def quad_vec(f, a, b, epsabs=1e-200, epsrel=1e-8, norm='2', cache_size=100e6,
     norm_funcs = {
         None: _max_norm,
         'max': _max_norm,
-        '2': np.linalg.norm
+        '2': _2_norm
     }
     if callable(norm):
         norm_func = norm
@@ -331,23 +344,30 @@ def quad_vec(f, a, b, epsabs=1e-200, epsrel=1e-8, norm='2', cache_size=100e6,
         neval += _quadrature.num_eval
 
         if global_integral is None:
+            # The limits are Python floats, so take the namespace from `f`'s output
+            xp = array_namespace(ig)
+
             if isinstance(ig, float | complex):
                 # Specialize for scalars
-                if norm_func in (_max_norm, np.linalg.norm):
+                if norm_func in (_max_norm, _2_norm):
                     norm_func = abs
 
             global_integral = ig
             global_error = float(err)
             rounding_error = float(rnd)
 
-            cache_count = cache_size // sys.getsizeof(ig)
+            # `sys.getsizeof` excludes the data of some array types
+            cache_count = cache_size // max(sys.getsizeof(ig),
+                                            getattr(ig, 'nbytes', 0))
             interval_cache = LRUDict(cache_count)
         else:
             global_integral += ig
             global_error += err
             rounding_error += rnd
 
-        interval_cache[(x1, x2)] = copy.copy(ig)
+        # `global_integral += ...` mutates `ig`; `copy.copy` may share data for
+        # non-NumPy arrays
+        interval_cache[(x1, x2)] = copy.copy(ig) if is_numpy(xp) else xp_copy(ig, xp=xp)
         intervals.append((-err, x1, x2))
 
     heapq.heapify(intervals)
@@ -422,12 +442,16 @@ def quad_vec(f, a, b, epsabs=1e-200, epsrel=1e-8, norm='2', cache_size=100e6,
     err = global_error + rounding_error
 
     if full_output:
-        res_arr = np.asarray(res)
-        dummy = np.full(res_arr.shape, np.nan, dtype=res_arr.dtype)
-        integrals = np.array([interval_cache.get((z[1], z[2]), dummy)
-                                      for z in intervals], dtype=res_arr.dtype)
-        errors = np.array([-z[0] for z in intervals])
-        intervals = np.array([[z[1], z[2]] for z in intervals])
+        res_arr = xp.asarray(res)
+        dtype, device = res_arr.dtype, xp_device(res_arr)
+        dummy = xp.full(res_arr.shape, xp.nan, dtype=dtype, device=device)
+        integrals = xp.stack([xp.asarray(interval_cache.get((z[1], z[2]), dummy),
+                                         dtype=dtype, device=device)
+                              for z in intervals])
+        errors = xp.asarray([-z[0] for z in intervals],
+                            dtype=xp.float64, device=device)
+        intervals = xp.asarray([[z[1], z[2]] for z in intervals],
+                               dtype=xp.float64, device=device)
 
         info = _Bunch(neval=neval,
                       success=(ier == CONVERGED),

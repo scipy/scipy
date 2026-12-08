@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 import numpy as np
@@ -216,3 +218,36 @@ class TestQuadVec:
         for p in interval_sets:
             j = np.searchsorted(sorted(points), tuple(p))
             assert np.all(j == j[0])
+
+    @pytest.mark.parametrize('norm', ['max', '2'])
+    @pytest.mark.parametrize('dtype', ['float32', 'float64'])
+    def test_array_api(self, norm, dtype, xp):
+        # The array type and dtype of the output of `f` are kept, also in `info`
+        dtype = getattr(xp, dtype)
+        n = xp.arange(5, dtype=dtype)
+        rtol = 1e-4 if dtype == xp.float32 else 1e-10
+        res, err, info = quad_vec(lambda x: x**n, 0, 2, norm=norm, epsrel=rtol,
+                                  full_output=True)
+        xp_assert_close(res, 2**(n + 1) / (n + 1), rtol=rtol)
+        assert info.success
+        xp_assert_close(xp.sum(info.integrals, axis=0), res, rtol=rtol)
+        assert info.intervals.dtype == info.errors.dtype == xp.float64
+
+    def test_array_api_infinite_args(self, xp):
+        # Arrays in `args`, Python floats returned by `f` (here, as the first value
+        # of a rule), `points`, infinite limits
+        c = xp.asarray([1., 2.], dtype=xp.float64)
+
+        def f(x, c):
+            return 0.0 if abs(x) > 40 else math.exp(-x**2) * c
+
+        res, err = quad_vec(f, -math.inf, math.inf, args=(c,), points=(0.5,),
+                            epsabs=1e-12)
+        xp_assert_close(res, math.sqrt(math.pi) * c)
+
+    def test_array_api_scalar(self, xp):
+        def f(x):
+            return xp.asarray(x, dtype=xp.float64)**2
+
+        res, err = quad_vec(f, 0, 1)
+        xp_assert_close(res, xp.asarray(1/3, dtype=xp.float64), check_0d=False)
