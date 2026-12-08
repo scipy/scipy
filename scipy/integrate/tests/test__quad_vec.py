@@ -1,10 +1,9 @@
 import pytest
 
 import numpy as np
-from numpy.testing import assert_allclose
 
 from scipy.integrate import quad_vec
-from scipy._lib._array_api import make_xp_test_case
+from scipy._lib._array_api import make_xp_test_case, xp_assert_close
 from scipy._lib._testutils import IS_WASM
 
 from multiprocessing.dummy import Pool
@@ -37,20 +36,20 @@ class TestQuadVec:
             exact = 2**(n+1)/(n + 1)
 
             res, err = quad_vec(f, 0, 2, norm='max', **kwargs)
-            assert_allclose(res, exact, rtol=0, atol=epsabs)
+            xp_assert_close(res, exact, rtol=0, atol=epsabs)
 
             res, err = quad_vec(f, 0, 2, norm='2', **kwargs)
             assert np.linalg.norm(res - exact) < epsabs
 
             res, err = quad_vec(f, 0, 2, norm='max', points=(0.5, 1.0), **kwargs)
-            assert_allclose(res, exact, rtol=0, atol=epsabs)
+            xp_assert_close(res, exact, rtol=0, atol=epsabs)
 
             res, err, *rest = quad_vec(f, 0, 2, norm='max',
                                     epsrel=1e-8,
                                     full_output=True,
                                     limit=10000,
                                     **kwargs)
-            assert_allclose(res, exact, rtol=0, atol=epsabs)
+            xp_assert_close(res, exact, rtol=0, atol=epsabs)
 
 
     @quadrature_params
@@ -66,31 +65,35 @@ class TestQuadVec:
             kwargs = dict(norm='max', epsabs=epsabs, quadrature=quadrature)
 
             res, err = quad_vec(f, 0, np.inf, **kwargs)
-            assert_allclose(res, np.pi/2, rtol=0, atol=max(epsabs, err))
+            xp_assert_close(res, np.pi/2, rtol=0, atol=max(epsabs, err), check_0d=False)
 
             res, err = quad_vec(f, 0, -np.inf, **kwargs)
-            assert_allclose(res, -np.pi/2, rtol=0, atol=max(epsabs, err))
+            xp_assert_close(
+                res, -np.pi/2, rtol=0, atol=max(epsabs, err), check_0d=False
+            )
 
             res, err = quad_vec(f, -np.inf, 0, **kwargs)
-            assert_allclose(res, np.pi/2, rtol=0, atol=max(epsabs, err))
+            xp_assert_close(res, np.pi/2, rtol=0, atol=max(epsabs, err), check_0d=False)
 
             res, err = quad_vec(f, np.inf, 0, **kwargs)
-            assert_allclose(res, -np.pi/2, rtol=0, atol=max(epsabs, err))
+            xp_assert_close(
+                res, -np.pi/2, rtol=0, atol=max(epsabs, err), check_0d=False
+            )
 
             res, err = quad_vec(f, -np.inf, np.inf, **kwargs)
-            assert_allclose(res, np.pi, rtol=0, atol=max(epsabs, err))
+            xp_assert_close(res, np.pi, rtol=0, atol=max(epsabs, err), check_0d=False)
 
             res, err = quad_vec(f, np.inf, -np.inf, **kwargs)
-            assert_allclose(res, -np.pi, rtol=0, atol=max(epsabs, err))
+            xp_assert_close(res, -np.pi, rtol=0, atol=max(epsabs, err), check_0d=False)
 
             res, err = quad_vec(f, np.inf, np.inf, **kwargs)
-            assert_allclose(res, 0, rtol=0, atol=max(epsabs, err))
+            xp_assert_close(res, 0., rtol=0, atol=max(epsabs, err), check_0d=False)
 
             res, err = quad_vec(f, -np.inf, -np.inf, **kwargs)
-            assert_allclose(res, 0, rtol=0, atol=max(epsabs, err))
+            xp_assert_close(res, 0., rtol=0, atol=max(epsabs, err), check_0d=False)
 
             res, err = quad_vec(f, 0, np.inf, points=(1.0, 2.0), **kwargs)
-            assert_allclose(res, np.pi/2, rtol=0, atol=max(epsabs, err))
+            xp_assert_close(res, np.pi/2, rtol=0, atol=max(epsabs, err), check_0d=False)
 
         def f(x):
             return np.sin(x + 2) / (1 + x ** 2)
@@ -101,7 +104,7 @@ class TestQuadVec:
                                   epsabs=epsabs, quadrature=quadrature,
                                   full_output=True)
         assert info.status == 1
-        assert_allclose(res, exact, rtol=0, atol=max(epsabs, 1.5 * err))
+        xp_assert_close(res, exact, rtol=0, atol=max(epsabs, 1.5 * err))
 
 
     def test_quad_vec_args(self):
@@ -111,21 +114,21 @@ class TestQuadVec:
         exact = np.array([0, 4/3, 8/3])
 
         res, err = quad_vec(f, 0, 1, args=(a,))
-        assert_allclose(res, exact, rtol=0, atol=1e-4)
+        xp_assert_close(res, exact, rtol=0, atol=1e-4)
 
     @pytest.mark.xfail(IS_WASM, reason="cannot create process pool in Pyodide/WASM")
     @pytest.mark.fail_slow(10)
     def test_quad_vec_pool(self):
         f = _lorenzian
         res, err = quad_vec(f, -np.inf, np.inf, norm='max', epsabs=1e-4, workers=4)
-        assert_allclose(res, np.pi, rtol=0, atol=1e-4)
+        xp_assert_close(res, np.pi, rtol=0, atol=1e-4)
 
         with Pool(10) as pool:
             def f(x):
                 return 1 / (1 + x ** 2)
             res, _ = quad_vec(f, -np.inf, np.inf, norm='max', epsabs=1e-4,
                               workers=pool.map)
-            assert_allclose(res, np.pi, rtol=0, atol=1e-4)
+            xp_assert_close(res, np.pi, rtol=0, atol=1e-4)
 
     @pytest.mark.xfail(IS_WASM, reason="cannot create process pool in Pyodide/WASM")
     @pytest.mark.fail_slow(10)
@@ -139,11 +142,11 @@ class TestQuadVec:
         exact = np.array([0, 4/3, 8/3])
 
         res, err = quad_vec(f, 0, 1, args=extra_args, workers=workers)
-        assert_allclose(res, exact, rtol=0, atol=1e-4)
+        xp_assert_close(res, exact, rtol=0, atol=1e-4)
 
         with Pool(workers) as pool:
             res, err = quad_vec(f, 0, 1, args=extra_args, workers=pool.map)
-            assert_allclose(res, exact, rtol=0, atol=1e-4)
+            xp_assert_close(res, exact, rtol=0, atol=1e-4)
 
     @quadrature_params
     def test_num_eval(self, quadrature):
