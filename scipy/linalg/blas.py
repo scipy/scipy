@@ -237,6 +237,7 @@ __all__ = ['get_blas_funcs', 'find_best_blas_type']
 import numpy as np
 import functools
 from scipy.__config__ import CONFIG
+from scipy._lib._array_api import xp_capabilities as _xp_capabilities
 
 # If `_fblas` was built, it means the Cython BLAS ABI is LP64, and we're then also
 # keeping `linalg.blas` as LP64.
@@ -290,6 +291,7 @@ _blas_alias = {'cnrm2': 'scnrm2', 'znrm2': 'dznrm2',
                'ddotc': 'ddot', 'ddotu': 'ddot'}
 
 
+@_xp_capabilities(out_of_scope=True)
 def find_best_blas_type(arrays=(), dtype=None):
     """Find best-matching BLAS/LAPACK type.
 
@@ -431,6 +433,7 @@ def _memoize_get_funcs(func):
     return getter
 
 
+@_xp_capabilities(out_of_scope=True)
 @_memoize_get_funcs
 def get_blas_funcs(names, arrays=(), dtype=None, ilp64="preferred"):
     """Return available BLAS function objects from names.
