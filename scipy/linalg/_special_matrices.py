@@ -932,7 +932,8 @@ def invpascal(n, kind='symmetric', exact=True):
     return invp
 
 
-def dft(n, scale=None):
+@xp_capabilities()
+def dft(n, scale=None, *, xp=None, device=None):
     """
     Discrete Fourier transform matrix.
 
@@ -943,13 +944,19 @@ def dft(n, scale=None):
     Parameters
     ----------
     n : int
-        Size the matrix to create.
+        Size of the matrix to create. If zero, return an empty (0, 0) array.
     scale : str, optional
         Must be None, 'sqrtn', or 'n'.
         If `scale` is 'sqrtn', the matrix is divided by `sqrt(n)`.
         If `scale` is 'n', the matrix is divided by `n`.
         If `scale` is None (the default), the matrix is not normalized, and the
         return value is simply the Vandermonde matrix of the roots of unity.
+    xp : array_namespace, optional
+        Optional array namespace. Should be compatible with the array API standard,
+        or supported by array-api-compat. Default: ``numpy``.
+    device : any, optional
+        Device specification for output. Should match one of the supported device
+        specifications in ``xp``.
 
     Returns
     -------
@@ -995,8 +1002,14 @@ def dft(n, scale=None):
         raise ValueError("scale must be None, 'sqrtn', or 'n'; "
                          f"{scale!r} is not valid.")
 
-    omegas = np.exp(-2j * np.pi * np.arange(n) / n).reshape(-1, 1)
-    m = omegas ** np.arange(n)
+    xp = xp_compat_namespace(xp)
+    dtype = xpx.default_dtype(xp, "complex floating", device=device)
+    if n == 0:
+        return xp.empty((0, 0), dtype=dtype, device=device)
+
+    k = xp.astype(xp.arange(n, device=device), dtype)
+    omegas = xp.exp(-2j * xp.pi * k / n)
+    m = omegas[:, xp.newaxis] ** k
     if scale == 'sqrtn':
         m /= math.sqrt(n)
     elif scale == 'n':

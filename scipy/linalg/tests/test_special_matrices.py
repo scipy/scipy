@@ -1,6 +1,6 @@
 import pytest
 import numpy as np
-from numpy import array, eye, sqrt
+from numpy import array, eye
 from numpy.testing import (assert_equal, assert_array_equal,
                            assert_array_almost_equal, assert_allclose)
 from pytest import raises as assert_raises
@@ -586,20 +586,20 @@ def test_invpascal():
             check_invpascal(n, kind, True)
 
 
-def test_dft():
-    m = dft(2)
-    expected = array([[1.0, 1.0], [1.0, -1.0]])
-    assert_array_almost_equal(m, expected)
-    m = dft(2, scale='n')
-    assert_array_almost_equal(m, expected/2.0)
-    m = dft(2, scale='sqrtn')
-    assert_array_almost_equal(m, expected/sqrt(2.0))
+@make_xp_test_case(dft)
+class TestDft:
+    @pytest.mark.parametrize("scale, norm", [(None, "backward"), ("n", "forward"),
+                                            ("sqrtn", "ortho")])
+    def test_basic(self, xp, scale, norm):
+        n = 8
+        dtype = xpx.default_dtype(xp, "complex floating")
+        expected = xp.asarray(fft(eye(n), axis=0, norm=norm), dtype=dtype)
+        m = dft(n, scale, xp=xp)
+        xp_assert_close(m, expected)
 
-    x = array([0, 1, 2, 3, 4, 5, 0, 1])
-    m = dft(8)
-    mx = m.dot(x)
-    fx = fft(x)
-    assert_array_almost_equal(mx, fx)
+    def test_empty(self, xp):
+        dtype = xpx.default_dtype(xp, "complex floating")
+        xp_assert_equal(dft(0, xp=xp), xp.empty((0, 0), dtype=dtype))
 
 
 @make_xp_test_case(fiedler)
