@@ -16,7 +16,7 @@ import numpy as np
 from scipy._lib._array_api import (Array, array_namespace, is_lazy_array, is_numpy,
                                    is_marray, xp_size, xp_result_device, xp_result_type,
                                    xp_capabilities, xp_isscalar, xp_device, np_compat,
-                                   tuple_aware_to_xp)
+                                   tuple_aware_to_xp, is_numeric_scalar_or_ndarray)
 
 from scipy._lib._docscrape import FunctionDoc, Parameter
 from scipy._lib._sparse import issparse
@@ -1224,14 +1224,21 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
                     else:
                         arrays.append(kwargs.pop(name))
 
+            if all(is_numeric_scalar_or_ndarray(arg) for arg in arrays):
+                return apply(arrays, other_args, kwargs, np_compat, None)
+
             xp = array_namespace(*arrays)
+
+            if is_numpy(xp):
+                return apply(arrays, other_args, kwargs, np_compat, None)
+
             device = xp_result_device(*arrays)
-            if is_numpy(xp) or not as_numpy:
-                return apply(arrays, other_args, kwargs, xp, device)
 
-            result = apply(arrays, other_args, kwargs, np_compat, None)
-            return tuple_aware_to_xp(result, xp, device=device)
+            if as_numpy:
+                result = apply(arrays, other_args, kwargs, np_compat, None)
+                return tuple_aware_to_xp(result, xp, device=device)
 
+            return apply(arrays, other_args, kwargs, xp, device)
 
         def apply(arrays, other_args, kwargs, xp, device):
             # Determine core and batch shapes

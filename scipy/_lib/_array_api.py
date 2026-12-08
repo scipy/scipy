@@ -53,7 +53,7 @@ import scipy._external.array_api_extra.testing as xpt
 __all__ = [
     '_asarray', 'array_namespace', 'assert_almost_equal', 'assert_array_almost_equal',
     'default_xp', 'eager_warns', 'is_lazy_array', 'is_marray', 'is_pydata_sparse_array',
-    'is_array_api_strict', 'is_complex',
+    'is_array_api_strict', 'is_complex', 'is_numeric_scalar_or_ndarray',
     'is_cupy', 'is_dask', 'is_jax', 'is_numpy', 'is_torch',
     'np_compat', 'get_native_namespace_name',
     'SCIPY_ARRAY_API', 'SCIPY_DEVICE', 'scipy_namespace_for',
@@ -1332,7 +1332,7 @@ def xp_take(data, indices, axis=None, mode='raise', *, xp):
     return xp.take(data, indices, axis=axis)
 
 
-def _is_numpy_like(x):
+def _is_numeric_scalar_or_ndarray(x):
     if x is None or type(x) in (bool, int, float, complex):
         return True
     if type(x) is np.ndarray or isinstance(x, np.generic):
@@ -1360,7 +1360,7 @@ def enter_numpy_sandwich(*args):
     device : object
 
     """
-    if all(_is_numpy_like(arg) for arg in args):
+    if all(is_numeric_scalar_or_ndarray(arg) for arg in args):
         return args, np_compat, None
 
     xp = array_namespace(*args)
