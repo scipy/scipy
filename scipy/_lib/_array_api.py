@@ -1332,7 +1332,7 @@ def xp_take(data, indices, axis=None, mode='raise', *, xp):
     return xp.take(data, indices, axis=axis)
 
 
-def _is_numeric_scalar_or_ndarray(x):
+def is_numeric_scalar_or_ndarray(x):
     if x is None or type(x) in (bool, int, float, complex):
         return True
     if type(x) is np.ndarray or isinstance(x, np.generic):
