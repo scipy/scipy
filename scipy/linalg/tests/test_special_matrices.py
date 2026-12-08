@@ -308,20 +308,22 @@ class TestHelmert:
         xp_assert_equal(helmert(1, xp=xp), xp.empty((0, 1)))
 
     def test_orthogonality(self, xp):
+        atol = 1e-12 if xpx.default_dtype(xp) is xp.float64 else 5e-8
         for n in range(1, 7):
             H = helmert(n, full=True, xp=xp)
             Id = xp.eye(n)
-            xp_assert_close(H @ H.T, Id, atol=1e-12)
-            xp_assert_close(H.T @ H, Id, atol=1e-12)
+            xp_assert_close(H @ H.T, Id, atol=atol)
+            xp_assert_close(H.T @ H, Id, atol=atol)
 
     def test_subspace(self, xp):
+        atol = 1e-12 if xpx.default_dtype(xp) is xp.float64 else 5e-8
         for n in range(2, 7):
             H_full = helmert(n, full=True, xp=xp)
             H_partial = helmert(n, xp=xp)
             for U in H_full[1:, :].T, H_partial.T:
                 C = xp.eye(n) - xp.full((n, n), 1 / n)
                 xp_assert_close(U @ U.T, C)
-                xp_assert_close(U.T @ U, xp.eye(n-1), atol=1e-12)
+                xp_assert_close(U.T @ U, xp.eye(n-1), atol=atol)
 
 
 class TestHilbert:
