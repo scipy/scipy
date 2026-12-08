@@ -342,6 +342,16 @@ def test_1d_matmul_vector():
     assert_equal(res, exp)
 
 
+@pytest.mark.parametrize("shape", [(3,), (1, 3)])
+def test_coo_matvec_single_result(shape):
+    dense = np.array([1, 2, 3]).reshape(shape)
+    sparse = coo_array(dense)
+    vector = np.array([4, 5, 6])
+
+    assert_equal(sparse @ vector, dense @ vector, strict=True)
+    assert_equal(vector @ sparse.T, vector @ dense.T, strict=True)
+
+
 def test_1d_matmul_multivector():
     den = np.array([0, -2, -3, 0])
     other = np.array([[0, 1, 2, 3], [3, 2, 1, 0]]).T
