@@ -1560,8 +1560,8 @@ class TestDifferentialEvolutionSolver:
             polish=False,
             rng=12093
         )
-        # When they're scaled to an actual parameter value check that the output value is
-        # still within range for the integral parameters
+        # When they're scaled to an actual parameter value check that the output value
+        # is still within range for the integral parameters
         np.testing.assert_equal(solver._scale_parameters(np.array([0.0, 1.0]))[0], 1)
         np.testing.assert_equal(solver._scale_parameters(np.array([1.0, 1.0]))[0], 2)
 
