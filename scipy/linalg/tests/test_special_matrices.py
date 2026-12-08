@@ -326,18 +326,17 @@ class TestHelmert:
                 xp_assert_close(U.T @ U, xp.eye(n-1), atol=atol)
 
 
+@make_xp_test_case(hilbert)
 class TestHilbert:
+    def test_basic(self, xp):
+        h3 = xp.asarray([[1.0, 1/2., 1/3.],
+                         [1/2., 1/3., 1/4.],
+                         [1/3., 1/4., 1/5.]])
+        xp_assert_close(hilbert(3, xp=xp), h3)
 
-    def test_basic(self):
-        h3 = array([[1.0, 1/2., 1/3.],
-                    [1/2., 1/3., 1/4.],
-                    [1/3., 1/4., 1/5.]])
-        assert_array_almost_equal(hilbert(3), h3)
+        xp_assert_close(hilbert(1, xp=xp), xp.asarray([[1.0]]))
 
-        assert_array_equal(hilbert(1), [[1.0]])
-
-        h0 = hilbert(0)
-        assert_equal(h0.shape, (0, 0))
+        xp_assert_equal(hilbert(0, xp=xp), xp.empty((0, 0)))
 
 
 class TestInvHilbert:

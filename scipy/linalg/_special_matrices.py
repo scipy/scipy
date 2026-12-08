@@ -606,7 +606,8 @@ def helmert(n, full=False, *, xp=None, device=None):
     return H_full[1:, :] if n > 1 else H_full[:0, :]
 
 
-def hilbert(n):
+@xp_capabilities()
+def hilbert(n, *, xp=None, device=None):
     """
     Create a Hilbert matrix of order `n`.
 
@@ -615,7 +616,14 @@ def hilbert(n):
     Parameters
     ----------
     n : int
-        The size of the array to create.
+        The size of the array to create. If zero, return an empty (0, 0) array.
+    xp : array_namespace, optional
+        Optional array namespace.
+        Should be compatible with the array API standard, or supported by
+        array-api-compat. Default: ``numpy``
+    device : any
+        optional device specification for output. Should match one of the
+        supported device specification in ``xp``.
 
     Returns
     -------
@@ -639,10 +647,14 @@ def hilbert(n):
            [ 0.33333333,  0.25      ,  0.2       ]])
 
     """
+    xp = xp_compat_namespace(xp)
     n = _validate_int(n, 'n', minimum=0)
-    values = 1.0 / (1.0 + np.arange(2 * n - 1))
-    h = hankel(values[:n], r=values[n - 1:])
-    return h
+    dtype = xpx.default_dtype(xp)
+    if n == 0:
+        return xp.empty((0, 0), dtype=dtype, device=device)
+
+    values = 1.0 / (1.0 + xp.arange(2 * n - 1, dtype=dtype, device=device))
+    return hankel(values[:n], r=values[n - 1:])
 
 
 def invhilbert(n, exact=False):
