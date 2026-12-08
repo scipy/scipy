@@ -244,6 +244,8 @@ Deprecated features
   variants moving forward.
 - The ``lwork`` argument has been broadly deprecated in `scipy.linalg` and is no
   longer used.
+- `scipy.stats.tiecorrect` has been deprecated. It is a small helper function that
+  is nearly trivial and has very little use in the wild.
 
 
 ********************
