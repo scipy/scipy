@@ -4,7 +4,8 @@ import numpy as np
 from numpy.lib.stride_tricks import as_strided
 from scipy._lib._util import _apply_over_batch, _validate_int
 from scipy._lib._array_api import (
-    array_namespace, is_lazy_array, is_numpy, xp_capabilities, xp_promote, xp_device
+    array_namespace, is_lazy_array, is_numpy, xp_capabilities, xp_compat_namespace,
+    xp_promote, xp_device
 )
 import scipy._external.array_api_extra as xpx
 
@@ -231,7 +232,8 @@ def hankel(c, r=None):
     return _windows(vals, 0, 1, m, n, xp)
 
 
-def hadamard(n, dtype=int):
+@xp_capabilities()
+def hadamard(n, dtype=int, *, xp=None, device=None):
     """
     Construct a Hadamard matrix.
 
@@ -244,6 +246,13 @@ def hadamard(n, dtype=int):
         The order of the matrix. `n` must be a power of 2.
     dtype : dtype, optional
         The data type of the array to be constructed.
+    xp : array_namespace, optional
+        Optional array namespace.
+        Should be compatible with the array API standard, or supported by
+        array-api-compat. Default: ``numpy``
+    device : any
+        optional device specification for output. Should match one of the
+        supported device specification in ``xp``.
 
     Returns
     -------
@@ -270,18 +279,22 @@ def hadamard(n, dtype=int):
 
     # This function is a slightly modified version of the
     # function contributed by Ivo in ticket #675.
+    xp = xp_compat_namespace(xp)
+    if dtype is int:
+        dtype = xpx.default_dtype(xp, "integral")
 
     n = _validate_int(n, 'n', minimum=1)
     lg2 = int(math.log(n, 2))
     if 2 ** lg2 != n:
-        raise ValueError("n must be a positive integer, and n must be "
-                         "a power of 2")
+        raise ValueError("n must be a positive integer, and n must be a power of 2")
 
-    H = np.array([[1]], dtype=dtype)
+    H = xp.asarray([[1]], dtype=dtype, device=device)
 
     # Sylvester's construction
-    for i in range(0, lg2):
-        H = np.vstack((np.hstack((H, H)), np.hstack((H, -H))))
+    for _ in range(0, lg2):
+        top = xp.concat((H, H), axis=1)
+        bottom = xp.concat((H, -H), axis=1)
+        H = xp.concat((top, bottom), axis=0)
 
     return H
 
@@ -536,7 +549,8 @@ def companion(a):
     return xpx.at(c)[..., 0, :].set(first_row)
 
 
-def helmert(n, full=False):
+@xp_capabilities()
+def helmert(n, full=False, *, xp=None, device=None):
     """
     Create a Helmert matrix of order `n`.
 
@@ -552,6 +566,13 @@ def helmert(n, full=False):
         Otherwise the submatrix that does not include the first
         row will be returned.
         Default: False.
+    xp : array_namespace, optional
+        Optional array namespace.
+        Should be compatible with the array API standard, or supported by
+        array-api-compat. Default: ``numpy``
+    device : any
+        optional device specification for output. Should match one of the
+        supported device specification in ``xp``.
 
     Returns
     -------
@@ -570,17 +591,19 @@ def helmert(n, full=False):
            [ 0.2236068 ,  0.2236068 ,  0.2236068 ,  0.2236068 , -0.89442719]])
 
     """
+    xp = xp_compat_namespace(xp)
     n = _validate_int(n, 'n', minimum=1)
 
-    H = np.tril(np.ones((n, n)), -1) - np.diag(np.arange(n))
-    d = np.arange(n) * np.arange(1, n+1)
-    H[0] = 1
-    d[0] = n
-    H_full = H / np.sqrt(d)[:, np.newaxis]
+    H = xp.tril(xp.ones((n, n), device=device), k=-1)
+    i = xp.arange(n, dtype=H.dtype, device=device)
+    H = H - xpx.create_diagonal(i, xp=xp)
+    d = i * (i + 1)
+    H = xpx.at(H)[0, :].set(1)
+    d = xpx.at(d)[0].set(n)
+    H_full = H / xp.sqrt(d)[:, xp.newaxis]
     if full:
         return H_full
-    else:
-        return H_full[1:]
+    return H_full[1:, :] if n > 1 else H_full[:0, :]
 
 
 def hilbert(n):

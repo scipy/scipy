@@ -137,22 +137,21 @@ class TestCirculant:
         assert_array_equal(y, [[1, 3, 2], [2, 1, 3], [3, 2, 1]])
 
 
+@make_xp_test_case(hadamard)
 class TestHadamard:
+    @pytest.mark.parametrize("n, expected", [
+        (1, [[1]]),
+        (2, [[1, 1], [1, -1]]),
+        (4, [[1, 1, 1, 1],
+             [1, -1, 1, -1],
+             [1, 1, -1, -1],
+             [1, -1, -1, 1]])
+    ])
+    def test_basic(self, n, expected, xp):
+        y = hadamard(n, xp=xp)
+        xp_assert_equal(y, expected)
 
-    def test_basic(self):
-
-        y = hadamard(1)
-        assert_array_equal(y, [[1]])
-
-        y = hadamard(2, dtype=float)
-        assert_array_equal(y, [[1.0, 1.0], [1.0, -1.0]])
-
-        y = hadamard(4)
-        assert_array_equal(y, [[1, 1, 1, 1],
-                               [1, -1, 1, -1],
-                               [1, 1, -1, -1],
-                               [1, -1, -1, 1]])
-
+    def test_input_validation(self):
         assert_raises(ValueError, hadamard, 0)
         assert_raises(ValueError, hadamard, 5)
 
@@ -303,23 +302,28 @@ class TestBlockDiag:
                                        [0, 0, 6, 7, 0, 0]]))
 
 
+@make_xp_test_case(helmert)
 class TestHelmert:
+    def test_partial_order_one(self, xp):
+        xp_assert_equal(helmert(1, xp=xp), xp.empty((0, 1)))
 
-    def test_orthogonality(self):
+    def test_orthogonality(self, xp):
+        atol = 1e-12 if xpx.default_dtype(xp) is xp.float64 else 5e-8
         for n in range(1, 7):
-            H = helmert(n, full=True)
-            Id = np.eye(n)
-            assert_allclose(H.dot(H.T), Id, atol=1e-12)
-            assert_allclose(H.T.dot(H), Id, atol=1e-12)
+            H = helmert(n, full=True, xp=xp)
+            Id = xp.eye(n)
+            xp_assert_close(H @ H.T, Id, atol=atol)
+            xp_assert_close(H.T @ H, Id, atol=atol)
 
-    def test_subspace(self):
+    def test_subspace(self, xp):
+        atol = 1e-12 if xpx.default_dtype(xp) is xp.float64 else 5e-8
         for n in range(2, 7):
-            H_full = helmert(n, full=True)
-            H_partial = helmert(n)
+            H_full = helmert(n, full=True, xp=xp)
+            H_partial = helmert(n, xp=xp)
             for U in H_full[1:, :].T, H_partial.T:
-                C = np.eye(n) - np.full((n, n), 1 / n)
-                assert_allclose(U.dot(U.T), C)
-                assert_allclose(U.T.dot(U), np.eye(n-1), atol=1e-12)
+                C = xp.eye(n) - xp.full((n, n), 1 / n)
+                xp_assert_close(U @ U.T, C)
+                xp_assert_close(U.T @ U, xp.eye(n-1), atol=atol)
 
 
 class TestHilbert:
