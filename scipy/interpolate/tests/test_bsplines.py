@@ -3922,6 +3922,28 @@ class TestNdBSpline:
         assert dm2.indices[-1] == 34
         assert dm2.shape == (1, 36)
 
+    def test_design_matrix_shape2(self):
+        # 2D, cubic in x, quadratic in y, clamped knots on [0, 1] x [0, 1]
+        t = (np.array([0, 0, 0, 0, 0.5, 1, 1, 1, 1.0]), np.array([0, 0, 0, 1, 1, 1.0]))
+        k = (3, 2)
+
+        # the shape of the design matrix
+        sh = tuple(len(ti) - ki - 1 for ti, ki in zip(t, k))  # (9-3-1, 6-2-1) = (5, 3)
+        N = math.prod(sh)                                     # 15 basis functions
+
+        # Both points lie in x-interval [0, 0.5), so the x-basis function with index 4
+        # (columns 12, 13, 14) is never reached
+        xvals = np.array([[0.25, 0.5], [0.0, 0.0]])
+
+        dm = NdBSpline.design_matrix(xvals, t, k)
+        assert dm.shape == (xvals.shape[0], N)
+
+        dm_dense = np.column_stack(
+            [NdBSpline(t, np.eye(N)[i].reshape(sh), k)(xvals) for i in range(N)]
+        )
+
+        xp_assert_close(dm.toarray(), dm_dense, atol=1e-15)
+
     @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
     def test_concurrency(self):
         rng = np.random.default_rng(12345)
