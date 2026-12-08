@@ -2033,6 +2033,7 @@ class TestNumObsDM:
         D = xp.asarray(squareform(pdist(X)), dtype=xpx.default_dtype(xp))
         assert num_obs_dm(D) == n
 
+    @pytest.mark.parametrize("n", range(5))
     def test_invalid_matrix(self, n, xp):
         D = xp.reshape(xp.arange(1, n * n + 1, dtype=xpx.default_dtype(xp)), (n, n))
         assert num_obs_dm(D) == n
