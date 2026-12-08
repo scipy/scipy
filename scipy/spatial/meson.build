@@ -53,24 +53,6 @@ py3.extension_module('_ckdtree',
   subdir: 'scipy/spatial'
 )
 
-py3.extension_module('_distance_wrap',
-  'src/distance_wrap.c',
-  include_directories: '../_lib',
-  dependencies: np_dep,
-  link_args: version_link_args,
-  install: true,
-  subdir: 'scipy/spatial'
-)
-
-py3.extension_module('_distance_pybind',
-  ['src/distance_pybind.cpp'],
-  include_directories: ['src/'],
-  dependencies: [np_dep, pybind11_dep],
-  link_args: version_link_args,
-  install: true,
-  subdir: 'scipy/spatial'
-)
-
 py3.extension_module('_voronoi',
   [cython_gen.process('_voronoi.pyx')],
   c_args: [cython_c_args, Wno_maybe_uninitialized],
@@ -80,25 +62,9 @@ py3.extension_module('_voronoi',
   subdir: 'scipy/spatial'
 )
 
-py3.extension_module('_hausdorff',
-  [cython_gen.process('_hausdorff.pyx')],
-  c_args: cython_c_args,
-  dependencies: np_dep,
-  link_args: version_link_args,
-  install: true,
-  subdir: 'scipy/spatial'
-)
-
-py3.install_sources([
-    'COPYING_QHULL.txt',  # copied from subprojects/qhull_r (see gh-23428)
-  ],
-  subdir: 'scipy/spatial/qhull_src'
-)
-
 py3.install_sources([
     '_qhull.pyi',
-    '_voronoi.pyi',
-    'distance.pyi'
+    '_voronoi.pyi'
   ],
   subdir: 'scipy/spatial'
 )
@@ -110,13 +76,10 @@ py3.install_sources([
     '_plotutils.py',
     '_procrustes.py',
     '_spherical_voronoi.py',
-    'ckdtree.py',
-    'distance.py',
-    'kdtree.py',
-    'qhull.py'
   ],
   subdir: 'scipy/spatial'
 )
 
+subdir('distance')
 subdir('tests')
 subdir('transform')

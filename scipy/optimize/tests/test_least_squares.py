@@ -765,6 +765,18 @@ class LossFunctionMixin:
                     assert_(norm(res_robust.x - p.p_opt) <
                             norm(res_lsq.x - p.p_opt))
 
+    def test_soft_l1_small_residuals(self):
+        # gh-26966: when the scaled residuals are small, 1 + z rounds to 1,
+        # and the 'soft_l1' cost used to be exactly zero, so the solver
+        # stopped at the initial guess.
+        res = least_squares(lambda x: x - 3, [0.0], loss='soft_l1',
+                            f_scale=1e9, method=self.method)
+        assert_allclose(res.x, 3)
+
+        res = least_squares(lambda x: (2e-4 * (x - 1)).astype(np.float32),
+                            [0.0], loss='soft_l1', method=self.method)
+        assert_allclose(res.x, 1, rtol=1e-3)
+
 
 class TestDogbox(BaseMixin, BoundsMixin, SparseMixin, LossFunctionMixin):
     method = 'dogbox'
@@ -813,11 +825,11 @@ class TestLM(BaseMixin):
 
         assert_raises(ValueError, least_squares, fun_trivial, 2.0,
                       method='lm', loss='huber')
-    
+
     def test_callback_with_lm_method(self):
         def callback(x):
             assert(False)  # Dummy callback function
-        
+
         with warnings.catch_warnings():
             warnings.filterwarnings(
                 "ignore",
@@ -837,17 +849,17 @@ def test_callback():
     # test that callback function works as expected
 
     results = []
-    
+
     def my_callback_optimresult(intermediate_result: OptimizeResult):
         results.append(intermediate_result)
-        
+
     def my_callback_x(x):
         r = OptimizeResult()
         r.nit = 1
         r.x = x
         results.append(r)
         return False
-        
+
     def my_callback_optimresult_stop_exception(
         intermediate_result: OptimizeResult):
         results.append(intermediate_result)
@@ -864,14 +876,14 @@ def test_callback():
     callbacks_nostop = [my_callback_optimresult, my_callback_x]
     callbacks_stop = [my_callback_optimresult_stop_exception,
                       my_callback_x_stop_exception]
-    
+
     # Try for all the implemented methods: trf, trf_bounds and dogbox
     calls = [
-        lambda callback: least_squares(fun_trivial, 5.0, method='trf', 
+        lambda callback: least_squares(fun_trivial, 5.0, method='trf',
                                        callback=callback),
-        lambda callback: least_squares(fun_trivial, 5.0, method='trf', 
+        lambda callback: least_squares(fun_trivial, 5.0, method='trf',
                                        bounds=(-8.0, 8.0), callback=callback),
-        lambda callback: least_squares(fun_trivial, 5.0, method='dogbox', 
+        lambda callback: least_squares(fun_trivial, 5.0, method='dogbox',
                                        callback=callback)
     ]
 

@@ -4,6 +4,8 @@ import pytest
 import numpy as np
 from numpy.testing import assert_, assert_allclose, assert_equal
 from pytest import raises as assert_raises
+from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close)
 from scipy import linalg
 import scipy.linalg._decomp_update as _decomp_update
 from scipy.linalg._decomp_update import qr_delete, qr_update, qr_insert
@@ -1702,3 +1704,29 @@ def check_form_qTu(q_order, q_shape, u_order, u_shape, u_ndim, dtype):
     expected = np.dot(q.T.conj(), u)
     res = _decomp_update._form_qTu(q, u)
     assert_allclose(res, expected, rtol=rtol, atol=atol)
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    qr_delete: (1,),
+    qr_insert: ([2., 3.], 1),
+    qr_update: ([1., 2., 3.], [2., -1.]),
+}
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,)])
+def test_alternative_backends(func, batch_shape, xp):
+    a = np.array([[1., 2.], [3., 4.], [5., 7.]])
+    q, r = linalg.qr(a)
+    q = np.broadcast_to(q, batch_shape + q.shape).copy()
+
+    args_np = (q, r, *map(np.asarray, _ALTERNATIVE_BACKEND_CASES[func]))
+    args_xp = tuple_aware_to_xp(args_np, xp)
+
+    ref = func(*args_np)
+    res = func(*args_xp)
+    ref = tuple_aware_to_xp(ref, xp)
+
+    tuple_aware_xp_assert_close(res, ref)

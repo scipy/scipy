@@ -5,11 +5,29 @@ from scipy import stats
 from scipy import special as sc
 from ._qmc import (check_random_state as check_random_state_qmc,
                    Halton, QMCEngine)
-from ._unuran.unuran_wrapper import NumericalInversePolynomial
+from ._unuran.unuran_wrapper import (
+    DiscreteAliasUrn,
+    DiscreteGuideTable,
+    NumericalInverseHermite,
+    NumericalInversePolynomial,
+    SimpleRatioUniforms,
+    TransformedDensityRejection,
+)
 from scipy._lib._util import check_random_state
+from scipy._lib._array_api import xp_capabilities
 
 
 __all__ = ['FastGeneratorInversion', 'RatioUniforms']
+
+
+# The UNU.RAN generators are Cython extension types, which cannot carry a
+# Python decorator in Cython; register their capabilities here instead.
+xp_capabilities(np_only=True)(TransformedDensityRejection)
+xp_capabilities(np_only=True)(DiscreteAliasUrn)
+xp_capabilities(np_only=True)(DiscreteGuideTable)
+xp_capabilities(np_only=True)(NumericalInversePolynomial)
+xp_capabilities(np_only=True)(NumericalInverseHermite)
+xp_capabilities(np_only=True)(SimpleRatioUniforms)
 
 
 # define pdfs and other helper functions to create the generators
@@ -420,6 +438,7 @@ class CustomDistPINV:
         return self._pdf(x)
 
 
+@xp_capabilities(np_only=True)
 class FastGeneratorInversion:
     """
     Fast sampling by numerical inversion of the CDF for a large class of
@@ -446,8 +465,7 @@ class FastGeneratorInversion:
         high, raise a ValueError. If True, any shape parameters that are valid
         for the distribution are accepted. This can be useful for testing.
         The default is False.
-    random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             A NumPy random number generator or seed for the underlying NumPy
             random number generator used to generate the stream of uniform
@@ -613,7 +631,7 @@ class FastGeneratorInversion:
     In this particular, case, `scipy.stats.truncnorm` could also be used to
     generate truncated normal random variates.
 
-    """
+    """  # noqa: E501
 
     def __init__(
         self,
@@ -882,11 +900,11 @@ class FastGeneratorInversion:
         - After `d` is determined according to the rules above, the output
           shape is ``tuple_shape + d_shape``, where:
 
-              - ``tuple_shape = tuple()`` if `size` is ``None``,
-              - ``tuple_shape = (size,)`` if `size` is an ``int``,
-              - ``tuple_shape = size`` if `size` is a sequence,
-              - ``d_shape = tuple()`` if `d` is ``None`` or `d` is 1, and
-              - ``d_shape = (d,)`` if `d` is greater than 1.
+          - ``tuple_shape = tuple()`` if `size` is ``None``,
+          - ``tuple_shape = (size,)`` if `size` is an ``int``,
+          - ``tuple_shape = size`` if `size` is a sequence,
+          - ``d_shape = tuple()`` if `d` is ``None`` or `d` is 1, and
+          - ``d_shape = (d,)`` if `d` is greater than 1.
 
         The elements of the returned array are part of a low-discrepancy
         sequence. If `d` is 1, this means that none of the samples are truly
@@ -935,8 +953,7 @@ class FastGeneratorInversion:
         size : int, optional
             The number of random points over which the error is estimated.
             Default is ``100000``.
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             A NumPy random number generator or seed for the underlying NumPy
             random number generator used to generate the stream of uniform
@@ -1032,7 +1049,7 @@ class FastGeneratorInversion:
         >>> x_error
         4.507068014335139e-07  # may vary
 
-        """
+        """  # noqa: E501
         if not isinstance(size, numbers.Integral | np.integer):
             raise ValueError("size must be an integer.")
         # urng will be used to draw the samples for testing the error
@@ -1127,6 +1144,7 @@ class FastGeneratorInversion:
         return np.clip(x, self._domain_adj[0], self._domain_adj[1])
 
 
+@xp_capabilities(np_only=True)
 class RatioUniforms:
     """
     Generate random samples from a probability density function using the
@@ -1145,8 +1163,7 @@ class RatioUniforms:
         The upper bound of the bounding rectangle in the v-direction.
     c : float, optional
         Shift parameter of ratio-of-uniforms method, see Notes. Default is 0.
-    random_state : {None, int, `numpy.random.Generator`,
-                    `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         If `seed` is None (or `np.random`), the `numpy.random.RandomState`
         singleton is used.
@@ -1250,7 +1267,7 @@ class RatioUniforms:
     >>> stats.kstest(r, 'expon')[1]
     0.21121052054580314
 
-    """
+    """  # noqa: E501
 
     def __init__(self, pdf, *, umax, vmin, vmax, c=0, random_state=None):
         if vmin >= vmax:

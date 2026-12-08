@@ -10,7 +10,8 @@ from scipy.sparse import coo_array
 from scipy.special import erf
 from scipy.integrate._bvp import (modify_mesh, estimate_fun_jac,
                                   estimate_bc_jac, compute_jac_indices,
-                                  construct_global_jac, solve_bvp)
+                                  construct_global_jac, solve_bvp,
+                                  stacked_matmul)
 
 import pytest
 
@@ -340,6 +341,7 @@ def test_compute_bc_jac():
     assert_(dbc_dp is None)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_compute_jac_indices():
     n = 2
     m = 4
@@ -361,6 +363,7 @@ def test_compute_jac_indices():
     assert_array_equal(s, s_true)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_compute_global_jac():
     n = 2
     m = 5
@@ -440,6 +443,7 @@ def test_parameter_validation():
     assert_raises(ValueError, solve_bvp, exp_fun, exp_bc, x, y, S=S)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_no_params():
     x = np.linspace(0, 1, 5)
     x_test = np.linspace(0, 1, 100)
@@ -469,6 +473,7 @@ def test_no_params():
             assert_allclose(sol.sol(sol.x, 1), sol.yp, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_with_params():
     x = np.linspace(0, np.pi, 5)
     x_test = np.linspace(0, np.pi, 100)
@@ -502,6 +507,7 @@ def test_with_params():
             assert_allclose(sol.sol(sol.x, 1), sol.yp, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_singular_term():
     x = np.linspace(0, 1, 10)
     x_test = np.linspace(0.05, 1, 100)
@@ -533,6 +539,7 @@ def test_singular_term():
             assert_allclose(sol.sol(sol.x, 1), sol.yp, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_complex():
     # The test is essentially the same as test_no_params, but boundary
     # conditions are turned into complex.
@@ -564,6 +571,7 @@ def test_complex():
             assert_allclose(sol.sol(sol.x, 1), sol.yp, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_failures():
     x = np.linspace(0, 1, 2)
     y = np.zeros((2, x.size))
@@ -578,6 +586,7 @@ def test_failures():
     assert_(not res.success)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_big_problem():
     n = 30
     x = np.linspace(0, 1, 5)
@@ -602,6 +611,7 @@ def test_big_problem():
     assert_allclose(sol.sol(sol.x, 1), sol.yp, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_big_problem_with_parameters():
     n = 30
     x = np.linspace(0, np.pi, 5)
@@ -639,6 +649,7 @@ def test_big_problem_with_parameters():
             assert_allclose(sol.sol(sol.x, 1), sol.yp, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_shock_layer():
     x = np.linspace(-1, 1, 5)
     x_test = np.linspace(-1, 1, 100)
@@ -663,6 +674,7 @@ def test_shock_layer():
     assert_allclose(sol.sol(sol.x, 1), sol.yp, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 def test_nonlin_bc():
     x = np.linspace(0, 0.1, 5)
     x_test = x
@@ -687,6 +699,7 @@ def test_nonlin_bc():
     assert_allclose(sol.sol(sol.x, 1), sol.yp, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 @pytest.mark.thread_unsafe(reason="multithreaded sys.stdout parsing is not thread-safe")
 def test_verbose():
     # Smoke test that checks the printing does something and does not crash
@@ -708,3 +721,53 @@ def test_verbose():
             assert_("Solved in" in text, text)
         if verbose >= 2:
             assert_("Max residual" in text, text)
+
+
+def test_complex_dynamics():
+    # Regression test for gh-26899: y' = lam * y, y(0) = 1 with complex rates.
+    lam = np.array([0.3 + 0.5j, -0.2 + 0.7j])
+
+    def fun(x, y):
+        return lam[:, None] * y
+
+    def bc(ya, yb):
+        return ya - 1
+
+    x = np.linspace(0, 1, 21)
+    y = np.ones((2, x.size), dtype=complex)
+    sol = solve_bvp(fun, bc, x, y)
+    assert_equal(sol.status, 0)
+    assert sol.success
+    xt = np.linspace(0, 1, 7)
+    assert_allclose(sol.sol(xt), np.exp(np.outer(lam, xt)), rtol=1e-5)
+
+
+def test_complex_large_system():
+    n = 52
+    lam = np.linspace(-0.5, 0.5, n) + 1j * np.linspace(0.2, 0.9, n)
+
+    def fun(x, y):
+        return lam[:, None] * y
+
+    def fun_jac(x, y):
+        return np.repeat(np.diag(lam)[:, :, None], x.size, axis=2)
+
+    def bc(ya, yb):
+        return ya - 1
+
+    x = np.linspace(0, 1, 11)
+    y = np.ones((n, x.size), dtype=complex)
+    sol = solve_bvp(fun, bc, x, y, fun_jac=fun_jac)
+    assert_equal(sol.status, 0)
+    assert sol.success
+    xt = np.linspace(0, 1, 5)
+    assert_allclose(sol.sol(xt), np.exp(np.outer(lam, xt)), rtol=1e-5)
+
+
+def test_stacked_matmul_complex():
+    # gh-26899: the loop branch (n > 50) used to allocate a real output.
+    rng = np.random.default_rng(1234)
+    for n in (3, 60):  # einsum branch and loop branch
+        a = rng.random((4, n, n)) + 1j * rng.random((4, n, n))
+        b = rng.random((4, n, n)) + 1j * rng.random((4, n, n))
+        assert_allclose(stacked_matmul(a, b), a @ b, rtol=1e-12)

@@ -7,11 +7,14 @@ from numpy.testing import (assert_equal, assert_almost_equal,
 import pytest
 from pytest import raises as assert_raises
 
+from scipy._lib._testutils import IS_WASM
 import scipy.spatial._qhull as qhull
 from scipy.spatial import cKDTree as KDTree
 from scipy.spatial import Voronoi
 
 import itertools
+import threading
+import pickle
 
 def sorted_tuple(x):
     return tuple(sorted(x))
@@ -425,6 +428,35 @@ class TestDelaunay:
     Check that triangulation works.
 
     """
+    @pytest.mark.skipif(IS_WASM, reason="can't start thread")
+    def test_transform_single_init(self):
+        # racing threads used to each compute their own transform
+        rng = np.random.default_rng(1234)
+        tri = qhull.Delaunay(rng.random((100, 2)))
+        barrier = threading.Barrier(4)
+        ids = []
+
+        def worker():
+            barrier.wait()
+            ids.append(id(tri.transform))
+
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(set(ids)) == 1
+
+    def test_pickle_lazy_lock(self):
+        # the lock must not break pickling
+        rng = np.random.default_rng(1234)
+        tri = qhull.Delaunay(rng.random((30, 2)))
+        tri2 = pickle.loads(pickle.dumps(tri))
+        assert tri2._transform is None
+        assert tri2.transform.shape == tri.transform.shape
+        tri3 = pickle.loads(pickle.dumps(tri2))
+        assert_almost_equal(tri3.transform, tri.transform)
+
     def test_masked_array_fails(self):
         masked_array = np.ma.masked_all(1)
         assert_raises(ValueError, qhull.Delaunay, masked_array)
@@ -610,6 +642,11 @@ class TestConvexHull:
     def test_masked_array_fails(self):
         masked_array = np.ma.masked_all(1)
         assert_raises(ValueError, qhull.ConvexHull, masked_array)
+
+    @pytest.mark.parametrize("points", [np.ones((5,)), np.ones((5, 1, 3))])
+    def test_points_wrong_dim_fails(self, points):
+        with pytest.raises(ValueError, match="shape"):
+            qhull.ConvexHull(points)
 
     def test_array_with_nans_fails(self):
         points_with_nan = np.array([(0,0), (1,1), (2,np.nan)], dtype=np.float64)
@@ -1212,7 +1249,7 @@ class Test_HalfspaceIntersection:
                                            [-1., 1.],
                                            [-1., -1.]])
         actual_intersections = hs.intersections
-        # They may be in any order, so just check that under some permutation 
+        # They may be in any order, so just check that under some permutation
         # expected=actual.
 
         ind1 = np.lexsort((actual_intersections[:, 1], actual_intersections[:, 0]))

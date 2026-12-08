@@ -1,6 +1,6 @@
 from scipy._lib._util import float_factorial
-from scipy._external.array_api_compat import numpy as np_compat
-from scipy._lib._array_api import array_namespace, xp_swapaxes, xp_device
+from scipy._lib._array_api import (array_namespace, xp_compat_namespace,
+                                   xp_swapaxes, xp_device)
 import scipy._external.array_api_extra as xpx
 
 from scipy.ndimage import convolve1d
@@ -126,8 +126,7 @@ def savgol_coeffs(window_length, polyorder, deriv=0, delta=1.0, pos=None,
     if use not in ['conv', 'dot']:
         raise ValueError("`use` must be 'conv' or 'dot'")
 
-    # cf windows/_windows.py
-    xp = np_compat if xp is None else array_namespace(xp.empty(0))
+    xp = xp_compat_namespace(xp)
 
     if deriv > polyorder:
         coeffs = xp.zeros(window_length, dtype=xp.float64, device=device)
@@ -313,6 +312,14 @@ def savgol_filter(x, window_length, polyorder, deriv=0, delta=1.0,
 
     Notes
     -----
+    When `deriv` is greater than 0, `window_length` controls the tradeoff
+    between noise amplification and bias. A short window can amplify noise
+    in `x`, while a long window can smooth out features of the signal and
+    bias the derivative estimate. Increasing `window_length` can reduce noise,
+    but it does not necessarily improve the derivative estimate.
+    A suitable window length depends on the input signal-to-noise ratio,
+    `polyorder`, and the number of samples across the features of interest.
+
     Details on the `mode` options:
 
     - 'mirror':

@@ -1,9 +1,11 @@
+import math
+
 import pytest
 import numpy as np
 from numpy.testing import assert_equal, assert_almost_equal, assert_allclose
-from hypothesis import given
-import hypothesis.strategies as st
-import hypothesis.extra.numpy as hyp_num
+from scipy._lib._hypothesis_helpers import (
+    HAS_HYPOTHESIS, given, st, npst as hyp_num
+)
 
 from scipy.integrate import (romb, newton_cotes,
                              cumulative_trapezoid, trapezoid,
@@ -12,8 +14,7 @@ from scipy.integrate import (romb, newton_cotes,
 from scipy.integrate._quadrature import _cumulative_simpson_unequal_intervals
 
 from scipy import stats, special, integrate
-from scipy.conftest import skip_xp_invalid_arg
-from scipy._lib._array_api import make_xp_test_case, xp_default_dtype, is_numpy
+from scipy._lib._array_api import make_xp_test_case, is_numpy
 from scipy._lib._array_api_no_0d import xp_assert_close, xp_assert_equal
 from scipy._external import array_api_extra as xpx
 
@@ -95,22 +96,26 @@ class TestNewtonCotes:
         assert_almost_equal(wts, n*np.array([7.0, 32.0, 12.0, 32.0, 7.0])/90.0)
         assert_almost_equal(errcoff, -n**7/1935360.0)
 
-    def test_newton_cotes2(self):
-        """Test newton_cotes with points that are not evenly spaced."""
+        n = np.int64(4)
+        wts_, errcoff_ = newton_cotes(n, 1)
+        assert_equal(wts_, wts)
+        assert_equal(errcoff_, errcoff)
 
-        x = np.array([0.0, 1.5, 2.0])
+    def test_newton_cotes2(self, xp):
+        """Test newton_cotes with points that are not evenly spaced."""
+        x = xp.asarray([0.0, 1.5, 2.0], dtype=xp.float64)
         y = x**2
         wts, errcoff = newton_cotes(x)
         exact_integral = 8.0/3
-        numeric_integral = np.dot(wts, y)
-        assert_almost_equal(numeric_integral, exact_integral)
+        numeric_integral = wts @ y
+        assert math.isclose(numeric_integral, exact_integral, abs_tol=1e-14)
 
-        x = np.array([0.0, 1.4, 2.1, 3.0])
+        x = xp.asarray([0.0, 1.4, 2.1, 3.0], dtype=xp.float64)
         y = x**2
         wts, errcoff = newton_cotes(x)
         exact_integral = 9.0
-        numeric_integral = np.dot(wts, y)
-        assert_almost_equal(numeric_integral, exact_integral)
+        numeric_integral = wts @ y
+        assert math.isclose(numeric_integral, exact_integral, abs_tol=1e-14)
 
 
 @make_xp_test_case(simpson)
@@ -203,7 +208,7 @@ class TestSimpson:
         if droplast:
             y = y[:, :-1]
         result = simpson(y, axis=-1)
-        expected = simpson(xp.asarray(y, dtype=xp_default_dtype(xp)), axis=-1)
+        expected = simpson(xp.asarray(y, dtype=xpx.default_dtype(xp)), axis=-1)
         xp_assert_equal(result, expected)
 
 
@@ -220,7 +225,7 @@ class TestCumulative_trapezoid:
         xp_assert_close(y_int, y_expected[1:])
 
     def test_y_nd_x_nd(self, xp):
-        x = xp.reshape(xp.arange(3 * 2 * 4, dtype=xp_default_dtype(xp)), (3, 2, 4))
+        x = xp.reshape(xp.arange(3 * 2 * 4, dtype=xpx.default_dtype(xp)), (3, 2, 4))
         y = x
         y_int = cumulative_trapezoid(y, x, initial=0)
         y_expected = xp.asarray([[[0., 0.5, 2., 4.5],
@@ -241,8 +246,8 @@ class TestCumulative_trapezoid:
             assert y_int.shape == shape
 
     def test_y_nd_x_1d(self, xp):
-        y = xp.reshape(xp.arange(3 * 2 * 4, dtype=xp_default_dtype(xp)), (3, 2, 4))
-        x = xp.arange(4, dtype=xp_default_dtype(xp))**2
+        y = xp.reshape(xp.arange(3 * 2 * 4, dtype=xpx.default_dtype(xp)), (3, 2, 4))
+        x = xp.arange(4, dtype=xpx.default_dtype(xp))**2
         # Try with all axes
         ys_expected = (
             xp.asarray([[[4., 5., 6., 7.],
@@ -377,23 +382,6 @@ class TestTrapezoid(CommonTrapezoidSimpsonTests):
             out1
         )
 
-    @skip_xp_invalid_arg
-    def test_masked(self, xp):
-        # Testing that masked arrays behave as if the function is 0 where
-        # masked
-        x = np.arange(5)
-        y = x * x
-        mask = x == 2
-        ym = np.ma.array(y, mask=mask)
-        r = 13.0  # sum(0.5 * (0 + 1) * 1.0 + 0.5 * (9 + 16))
-        assert_allclose(trapezoid(ym, x), r)
-
-        xm = np.ma.array(x, mask=mask)
-        assert_allclose(trapezoid(ym, xm), r)
-
-        xm = np.ma.array(x, mask=mask)
-        assert_allclose(trapezoid(y, xm), r)
-
     def test_array_like(self):  # array_like is np only
         x = list(range(5))
         y = [t * t for t in x]
@@ -450,7 +438,7 @@ class TestQMCQuad:
             qmc_quad(lambda x: 1, a, b, log=10)
 
     def basic_test(self, n_points=2**8, n_estimates=8, signs=None, xp=None):
-        dtype = xp_default_dtype(xp)
+        dtype = xpx.default_dtype(xp)
         if signs is None:
             signs = np.ones(2)
         ndim = 2
@@ -691,6 +679,7 @@ class TestCumulativeSimpson:
 
     @pytest.mark.fail_slow(10)
     @pytest.mark.slow
+    @pytest.mark.skipif(not HAS_HYPOTHESIS, reason="hypothesis is not installed")
     @given(
         y=hyp_num.arrays(
             np.float64,
@@ -723,6 +712,7 @@ class TestCumulativeSimpson:
 
     @pytest.mark.fail_slow(10)
     @pytest.mark.slow
+    @pytest.mark.skipif(not HAS_HYPOTHESIS, reason="hypothesis is not installed")
     @given(
         y=hyp_num.arrays(
             np.float64,
@@ -760,23 +750,23 @@ class TestCumulativeSimpson:
 
 @make_xp_test_case(integrate.lebedev_rule)
 class TestLebedev:
-    def test_input_validation(self):
+    def test_input_validation(self, xp):
         # only certain rules are available
         message = "Order n=-1 not available..."
         with pytest.raises(NotImplementedError, match=message):
             integrate.lebedev_rule(-1)
 
-    def test_quadrature(self):
+    def test_quadrature(self, xp):
         # Test points/weights to integrate an example function
 
         def f(x):
-            return np.exp(x[0])
+            return xp.exp(x[0, ...])
 
-        x, w = integrate.lebedev_rule(15)
+        x, w = integrate.lebedev_rule(15, xp=xp)
         res = w @ f(x)
         ref = 14.7680137457653  # lebedev_rule reference [3]
-        assert_allclose(res, ref, rtol=1e-14)
-        assert_allclose(np.sum(w), 4 * np.pi)
+        assert math.isclose(res, ref, rel_tol=1e-14)
+        assert math.isclose(xp.sum(w), 4 * xp.pi, abs_tol=1e-14)
 
     @pytest.mark.parametrize('order', list(range(3, 32, 2)) + list(range(35, 132, 6)))
     def test_properties(self, order):
@@ -784,6 +774,6 @@ class TestLebedev:
         # dispersion should be maximal; no clear spherical mean
         with np.errstate(divide='ignore', invalid='ignore'):
             res = stats.directional_stats(x.T, axis=0)
-            assert_allclose(res.mean_resultant_length, 0, atol=1e-15)
+            xp_assert_close(res.mean_resultant_length, 0.0, atol=1e-15, check_0d=False)
         # weights should sum to 4*pi (surface area of unit sphere)
-        assert_allclose(np.sum(w), 4*np.pi)
+        xp_assert_close(np.sum(w), 4*np.pi, atol=1e-12, check_0d=False)

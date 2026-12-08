@@ -72,9 +72,6 @@ dist
 # The shelf plugin uses this dir
 ./.shelf
 MANIFEST
-# distutils configuration
-site.cfg
-setup.cfg
 # other temporary files
 .coverage
 .deps
@@ -120,6 +117,7 @@ gh_cache.json
 # Patches #
 ###########
 *.patch
+!tools/vendoring/patches/*.patch
 *.diff
 
 # OS generated files #
@@ -248,7 +246,7 @@ scipy/sparse/sparsetools/other_impl.h
 scipy/sparse/sparsetools/sparsetools_impl.h
 scipy/spatial/_ckdtree.cxx
 scipy/spatial/ckdtree.h
-scipy/spatial/_hausdorff.c
+scipy/spatial/distance/_hausdorff.c
 scipy/spatial/_qhull.c
 scipy/spatial/_voronoi.c
 scipy/spatial/transform/_rotation.c
@@ -269,9 +267,6 @@ scipy/special/cython_special.c
 scipy/special/cython_special.h
 scipy/special/_specfunmodule.c
 scipy/special/tests/data/*.npz
-scipy/special/ellint_carlson_cpp_lite/Makefile
-scipy/special/ellint_carlson_cpp_lite/cellint.*
-scipy/special/ellint_carlson_cpp_lite/tests
 scipy/stats/_rank.c
 scipy/stats/_mvnmodule.c
 scipy/stats/_statlibmodule.c

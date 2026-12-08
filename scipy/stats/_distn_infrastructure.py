@@ -30,9 +30,7 @@ from scipy import integrate
 # to approximate the pdf of a continuous distribution given its cdf
 from scipy.stats._finite_differences import _derivative
 
-# for scipy.stats.entropy. Attempts to import just that function or file
-# have cause import problems
-from scipy import stats
+from scipy.stats._entropy import entropy
 
 from numpy import (arange, putmask, ones, shape, ndarray, zeros, floor,
                    logical_and, log, sqrt, place, argmax, vectorize, asarray,
@@ -1091,8 +1089,7 @@ class rv_generic:
             Scale parameter (default=1).
         size : int or tuple of ints, optional
             Defining number of random variates (default is 1).
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `random_state` is None (or `np.random`), the
             `numpy.random.RandomState` singleton is used.
@@ -1106,7 +1103,7 @@ class rv_generic:
         rvs : ndarray or scalar
             Random variates of given `size`.
 
-        """
+        """  # noqa: E501
         discrete = kwds.pop('discrete', None)
         rndm = kwds.pop('random_state', None)
         args, loc, scale, size = self._parse_args_rvs(*args, **kwds)
@@ -3484,8 +3481,7 @@ class rv_discrete(rv_generic):
         size : int or tuple of ints, optional
             Defining number of random variates (Default is 1). Note that `size`
             has to be given as keyword, not as positional argument.
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `random_state` is None (or `np.random`), the
             `numpy.random.RandomState` singleton is used.
@@ -3499,7 +3495,7 @@ class rv_discrete(rv_generic):
         rvs : ndarray or scalar
             Random variates of given `size`.
 
-        """
+        """  # noqa: E501
         kwargs['discrete'] = True
         return super().rvs(*args, **kwargs)
 
@@ -3848,7 +3844,7 @@ class rv_discrete(rv_generic):
 
     def _entropy(self, *args):
         if hasattr(self, 'pk'):
-            return stats.entropy(self.pk)
+            return entropy(self.pk)
         else:
             _a, _b = self._get_support(*args)
             return _expect(lambda x: entr(self._pmf(x, *args)),
@@ -4191,7 +4187,7 @@ class rv_sample(rv_discrete):
         return Y
 
     def _entropy(self):
-        return stats.entropy(self.pk)
+        return entropy(self.pk)
 
     def generic_moment(self, n):
         n = asarray(n)

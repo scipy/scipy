@@ -4,8 +4,6 @@ import numpy as np
 import scipy.linalg as linalg
 import pytest
 
-from scipy._lib._array_api import SCIPY_ARRAY_API
-
 #
 # When the deprecation expires
 #     1. Change the test from asserting a DeprecationWarning to assert_raises
@@ -29,7 +27,6 @@ _skip_names = [
     # _sketches does not use LAPACK
     'clarkson_woodruff_transform',
     # these did not accepted weird dtypes already
-    'expm', 'tanm', 'tanhm', 'sinm', 'cosm', 'sinhm', 'coshm', 'expm_cond',
     'solve_continuous_are',
     'rsf2csf',
 ]
@@ -47,10 +44,10 @@ _skip_dict = {
     'bandwidth': 'egGmM',
     # already raise
     'det': 'gGmM',
-    'expm': 'gG',
 
     # datetime specific + float16 specific
     'cdf2rdf' : 'mM',
+    'expm_cond' : 'mM' + 'e',
     'expm_frechet' : 'mM' + 'e',
     'pinv': 'mM',
     'signm': 'mM',
@@ -69,13 +66,15 @@ _skip_dict = {
 }
 
 
-# these raise if SCIPY_ARRAY_API env var is defined
+# these raise now
 _array_api_skip_dict = {
     'cho_factor' : 'mM',
     'cho_solve' : 'mM',
     'cho_solve_banded' : 'mM',
     'cholesky' : 'mM',
     'cholesky_banded' : 'mM',
+    'coshm' : 'mM',
+    'cosm' : 'mM',
     'cossin' : 'mM',
     'diagsvd' : 'mM',
     'eig_banded' : 'mM',
@@ -100,22 +99,36 @@ _array_api_skip_dict = {
     'qz' : 'mM',
     'rq' : 'mM',
     'schur' : 'mM',
+    'sinhm' : 'mM',
+    'sinm' : 'mM',
     'solve_banded' : 'mM',
     'solve_continuous_lyapunov' : 'mM',
     'solve_lyapunov' : 'mM',
     'solve_triangular' : 'mM',
     'solveh_banded' : 'mM',
     'subspace_angles' : 'mM',
+    'tanhm' : 'mM',
+    'tanm' : 'mM',
+    'eig' : 'mM',
+    'eigvals' : 'mM',
+    'expm' : 'mM',
+    'inv' : 'mM',
+    'lstsq' : 'mM',
+    'lu' : 'mM',
+    'solve' : 'mM',
+    'sqrtm' : 'mM',
+    'svd' : 'mM',
+    'svdvals' : 'mM',
+    'norm': 'mM',
 }
 
 
-if SCIPY_ARRAY_API:
-    #_skip_dict.update(**_array_api_skip_dict)
-    for key, val in _array_api_skip_dict.items():
-        if key in _skip_dict:
-            _skip_dict[key] += val
-        else:
-            _skip_dict[key] = val
+#_skip_dict.update(**_array_api_skip_dict)
+for key, val in _array_api_skip_dict.items():
+    if key in _skip_dict:
+        _skip_dict[key] += val
+    else:
+        _skip_dict[key] = val
 
 
 # loop over all names
@@ -159,7 +172,7 @@ def _patch_args(func_name, args):
         a = args[0]
         piv = np.arange(a.shape[0])
         args = ((a, piv), args[1])
-    elif func_name in ('eigh_tridiagonal', 'eigvalsh_tridiagonal'):       
+    elif func_name in ('eigh_tridiagonal', 'eigvalsh_tridiagonal'):
         d, e = args
         args = (d, e[:, :-1])
     elif func_name == 'cossin':
@@ -177,6 +190,10 @@ def _patch_args(func_name, args):
     elif func_name == 'solve_toeplitz':
         c = args[0][1]
         args = (c, np.ones_like(c))
+    elif func_name in ('tanhm', 'expm_cond'):
+        # the exponential of the unscaled matrix (1-norm 2184) overflows; astype keeps
+        # 'g'/'G' where longdouble is double, since the division returns float64 there
+        args = ((args[0] / 1000).astype(args[0].dtype),)
     return args
 
 
@@ -188,6 +205,9 @@ def _patch_args(func_name, args):
 @pytest.mark.filterwarnings('ignore:invalid value encountered in dot:RuntimeWarning')
 @pytest.mark.filterwarnings('ignore:logm result may be inaccurate:RuntimeWarning')
 @pytest.mark.filterwarnings('ignore:overflow encountered in multiply:RuntimeWarning')
+@pytest.mark.filterwarnings(
+    'ignore:invalid value encountered in multiply:RuntimeWarning'
+)
 @pytest.mark.parametrize('func_name', _objs.keys())
 @pytest.mark.parametrize('tcode', 'e' + 'mMgG')
 def test_deprecations(func_name, tcode):

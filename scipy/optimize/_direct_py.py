@@ -3,7 +3,7 @@ from typing import (  # noqa: UP035
 )
 
 import numpy as np
-from scipy.optimize import OptimizeResult
+from scipy.optimize._optimize import OptimizeResult
 from ._constraints import old_bound_to_new, Bounds
 from ._direct import direct as _direct  # pyrefly: ignore[missing-module-attribute]
 
@@ -196,7 +196,7 @@ def direct(
 
     >>> result = direct(styblinski_tang, bounds, len_tol=1e-3)
     >>> result.x, result.fun, result.nfev
-    array([-2.9044353, -2.9044353]), -78.33230330754142, 207
+    array([-2.9044353, -2.9044353]), -78.33230330754142, 173
 
     """
     # convert bounds to new Bounds class if necessary

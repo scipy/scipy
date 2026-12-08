@@ -1722,9 +1722,13 @@ class TestOptimizeSimple(CheckOptimize):
             # call to the callback
             assert res.fun == ref.fun
             assert_equal(res.x, ref.x)
-        assert res.status == 3 if method in {'trust-constr', 'cobyqa'} else 99
-        if method != 'cobyqa':
-            assert not res.success
+        if method == 'trust-constr':
+            assert res.status == 3
+        elif method == 'cobyqa':
+            assert res.status == 4
+        else:
+            assert res.status == 99
+        assert not res.success
 
     def test_ndim_error(self):
         msg = "'x0' must only have one dimension."
@@ -1814,6 +1818,13 @@ class TestLBFGSBBounds:
                                 jac=self.jac, bounds=self.bounds)
         assert res['success'], res['message']
         assert_allclose(res.x, self.solution, atol=1e-6)
+
+
+    def test_bounds_x0_different_len(self):
+        # Minimize with method='L-BFGS-B' with bounds
+        with pytest.raises(ValueError, match='length of x0*'):
+            optimize.fmin_l_bfgs_b(self.fun, [0],
+                                   bounds=self.bounds)
 
     @pytest.mark.parametrize('bounds', [
         ([(10, 1), (1, 10)]),
@@ -2573,6 +2584,13 @@ class TestOptimizeResultAttributes:
         self.hessp = optimize.rosen_hess_prod
         self.bounds = [(0., 10.), (0., 10.)]
 
+    def test_repr_with_empty_dict_value(self):
+        # gh-25893
+        res = optimize.OptimizeResult(x=1, options={})
+        assert 'options' in repr(res)
+        res = optimize.OptimizeResult(options={}, info={'a': 1})
+        assert 'a: 1' in repr(res)
+
     @pytest.mark.fail_slow(2)
     def test_attributes_present(self):
         attributes = ['nit', 'nfev', 'x', 'success', 'status', 'fun',
@@ -3192,6 +3210,27 @@ def test_bounds_with_list():
     )
 
 
+@pytest.mark.parametrize('method', ('nelder-mead', 'powell', 'l-bfgs-b', 'tnc',
+                                    'slsqp', 'cobyla', 'cobyqa', 'trust-constr'))
+def test_minimize_does_not_mutate_bounds(method):
+    # `minimize` broadcast lb/ub onto the caller's `Bounds`; cf. gh-8419
+    bounds = optimize.Bounds(0., np.inf)
+    lb, ub, keep_feasible = bounds.lb, bounds.ub, bounds.keep_feasible
+    optimize.minimize(optimize.rosen, [0.5, 0.5], method=method, bounds=bounds)
+    assert bounds.lb is lb
+    assert bounds.ub is ub
+    assert bounds.keep_feasible is keep_feasible
+
+
+def test_minimize_bounds_reusable_across_sizes():
+    # consequence of the above: a dimension-agnostic `Bounds` was only usable once
+    bounds = optimize.Bounds(0., np.inf)
+    optimize.minimize(optimize.rosen, [0.5, 0.5], method='trust-constr',
+                      bounds=bounds)
+    optimize.minimize(optimize.rosen, [0.5, 0.5, 0.5], method='trust-constr',
+                      bounds=bounds)
+
+
 @pytest.mark.parametrize('method', (
     'slsqp', 'cg', 'cobyqa', 'powell','nelder-mead', 'bfgs', 'l-bfgs-b',
     'trust-constr'))
@@ -3423,6 +3462,7 @@ def test_gh12513_trustregion_exact_infinite_loop():
     assert abs(fun(res.x)) < 1e-5
 
 
+@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
 @pytest.mark.parametrize('method', ['Newton-CG', 'trust-constr'])
 @pytest.mark.parametrize('sparse_type', [coo_matrix, csc_matrix, csr_matrix,
                                          coo_array, csr_array, csc_array])

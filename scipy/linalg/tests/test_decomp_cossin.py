@@ -4,13 +4,26 @@ from numpy.random import default_rng
 from numpy.testing import assert_allclose
 
 from scipy import linalg
+from scipy.__config__ import CONFIG
 from scipy.linalg.lapack import _compute_lwork
 from scipy.stats import ortho_group, unitary_group
+from scipy._lib._array_api import make_xp_test_case, xp_assert_close
 from scipy.linalg import cossin, get_lapack_funcs
 
 REAL_DTYPES = (np.float32, np.float64)
 COMPLEX_DTYPES = (np.complex64, np.complex128)
 DTYPES = REAL_DTYPES + COMPLEX_DTYPES
+
+
+def _is_atlas():
+    # ATLAS ships an old reference LAPACK. Detect it so we can skip tests that
+    # rely on LAPACK routines with known bugs in that version.
+    deps = CONFIG['Build Dependencies']
+    names = (deps['blas']['name'], deps['lapack']['name'])
+    return any('atlas' in (name or '').lower() for name in names)
+
+
+IS_ATLAS = _is_atlas()
 
 
 @pytest.mark.parametrize('dtype_', DTYPES)
@@ -28,6 +41,12 @@ DTYPES = REAL_DTYPES + COMPLEX_DTYPES
                              (100, 50, 50),
                          ])
 @pytest.mark.parametrize('swap_sign', [True, False])
+@pytest.mark.skipif(
+    IS_ATLAS,
+    reason="ATLAS ships old reference LAPACK; the complex CS decomposition "
+           "driver (?uncsd, via internal ?bbcsd) has a flaky sign-consistency "
+           "bug there. ATLAS is unmaintained, so this is skipped, not xfailed.",
+)
 def test_cossin(dtype_, m, p, q, swap_sign):
     rng = default_rng(1708093570726217)
     if dtype_ in COMPLEX_DTYPES:
@@ -117,13 +136,13 @@ def test_cossin_error_invalid_shape():
     p, q = 3, 4
     invalid_x12 = np.ones((p, q + 2))
     valid_ones = np.ones((p, q))
-    with pytest.raises(ValueError, 
+    with pytest.raises(ValueError,
             match=r"Invalid x12 dimensions: desired \(3, 4\), got \(3, 6\)"):
         cossin((valid_ones, invalid_x12, valid_ones, valid_ones))
 
     # Invalid x21 dimensions
     invalid_x21 = np.ones(p + 2)
-    with pytest.raises(ValueError, 
+    with pytest.raises(ValueError,
             match=r"Invalid x21 dimensions: desired \(3, 4\), got \(1, 5\)"):
         cossin((valid_ones, valid_ones, invalid_x21, valid_ones))
 
@@ -136,6 +155,14 @@ def test_cossin_error_partitioning():
     x = np.array(ortho_group.rvs(4), dtype=np.float64)
     with pytest.raises(ValueError, match="invalid p=0.*0<p<4.*"):
         cossin(x, 0, 1)
+    with pytest.raises(ValueError, match="invalid p=0.*0<p<4.*"):
+        cossin(x, 0)
+    with pytest.raises(ValueError, match="invalid p=0.*0<p<4.*"):
+        cossin(x, 0, 0)
+    with pytest.raises(ValueError, match="invalid q=0.*0<q<4.*"):
+        cossin(x, 1, 0)
+    with pytest.raises(ValueError, match="invalid q=0.*0<q<4.*"):
+        cossin(x, q=0)
     with pytest.raises(ValueError, match="invalid p=4.*0<p<4.*"):
         cossin(x, 4, 1)
     with pytest.raises(ValueError, match="invalid q=-2.*0<q<4.*"):
@@ -312,3 +339,33 @@ def test_indexing_bug_gh19365():
     X = unitary_group.rvs(m, random_state=rng)  # random unitary matrix
     U, D, Vt = linalg.cossin(X, p=p, q=q, separate=False)
     assert np.allclose(U @ D @ Vt, X)
+
+
+@make_xp_test_case(cossin)
+@pytest.mark.parametrize("batch_shape", [(), (2,)])
+@pytest.mark.parametrize("subblocks", [False, True])
+@pytest.mark.parametrize("separate", [False, True])
+def test_cossin_alternative_backends(xp, batch_shape, subblocks, separate):
+    rng = np.random.default_rng(12345)
+    X, _ = np.linalg.qr(rng.standard_normal(batch_shape + (5, 5)))
+    p, q = 2, 3
+
+    if subblocks:
+        args = ([X[..., :p, :q], X[..., :p, q:],
+                 X[..., p:, :q], X[..., p:, q:]],)
+        xp_args = ([xp.asarray(block) for block in args[0]],)
+    else:
+        args = (X, p, q)
+        xp_args = (xp.asarray(X), p, q)
+
+    expected = cossin(*args, separate=separate)
+    actual = cossin(*xp_args, separate=separate)
+
+    if separate:
+        u, theta, vh = actual
+        u_ref, theta_ref, vh_ref = expected
+        actual = (*u, theta, *vh)
+        expected = (*u_ref, theta_ref, *vh_ref)
+
+    for res, ref in zip(actual, expected, strict=True):
+        xp_assert_close(res, xp.asarray(ref))

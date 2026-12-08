@@ -1,4 +1,4 @@
-__all__ = ['interp1d', 'interp2d', 'lagrange', 'PPoly', 'BPoly', 'NdPPoly']
+__all__ = ['interp1d', 'lagrange', 'PPoly', 'BPoly', 'NdPPoly']
 import functools
 import os
 from math import prod
@@ -9,11 +9,11 @@ import numpy as np
 from numpy import array, asarray, intp, poly1d, searchsorted
 
 import scipy.special as spec
-from scipy._lib._util import copy_if_needed
 from scipy.special import comb
 
 from scipy._lib._array_api import (
-    array_namespace, xp_capabilities, scipy_namespace_for, is_numpy
+    array_namespace, xp_capabilities, scipy_namespace_for, is_numpy,
+    xp_result_device
 )
 
 from . import _fitpack_py
@@ -35,7 +35,7 @@ def lagrange(x, w):
     be able to use more than about 20 points even if they are chosen optimally.
 
     .. deprecated:: 1.18.0
-        This function is deprecated and will be removed in SciPy 1.20.0. Use
+        This function is deprecated and will be removed in SciPy 2.1.0. Use
         `scipy.interpolate.BarycentricInterpolator` instead.
 
     Parameters
@@ -102,7 +102,7 @@ def lagrange(x, w):
 
     """
     _warn_skips = (os.path.dirname(__file__),)
-    msg = ("`lagrange` is deprecated and will be removed in SciPy 1.20.0. Use "
+    msg = ("`lagrange` is deprecated and will be removed in SciPy 2.1.0. Use "
            "`scipy.interpolate.BarycentricInterpolator` instead.")
     warnings.warn(msg, DeprecationWarning, skip_file_prefixes=_warn_skips)
     M = len(x)
@@ -120,47 +120,6 @@ def lagrange(x, w):
 
 # !! Need to find argument for keeping initialize. If it isn't
 # !! found, get rid of it!
-
-
-err_mesg = """\
-`interp2d` has been removed in SciPy 1.14.0.
-
-For legacy code, nearly bug-for-bug compatible replacements are
-`RectBivariateSpline` on regular grids, and `bisplrep`/`bisplev` for
-scattered 2D data.
-
-In new code, for regular grids use `RegularGridInterpolator` instead.
-For scattered data, prefer `LinearNDInterpolator` or
-`CloughTocher2DInterpolator`.
-
-For more details see
-https://scipy.github.io/devdocs/tutorial/interpolate/interp_transition_guide.html
-"""
-
-class interp2d:
-    """
-    interp2d(x, y, z, kind='linear', copy=True, bounds_error=False,
-             fill_value=None)
-
-    Class for 2D interpolation (deprecated and removed).
-
-    .. versionremoved:: 1.14.0
-
-        `interp2d` has been removed in SciPy 1.14.0.
-
-        For legacy code, nearly bug-for-bug compatible replacements are
-        `RectBivariateSpline` on regular grids, and `bisplrep`/`bisplev` for
-        scattered 2D data.
-
-        In new code, for regular grids use `RegularGridInterpolator` instead.
-        For scattered data, prefer `LinearNDInterpolator` or
-        `CloughTocher2DInterpolator`.
-
-        For more details see :ref:`interp-transition-guide`.
-    """
-    def __init__(self, x, y, z, kind='linear', copy=True, bounds_error=False,
-                 fill_value=None):
-        raise NotImplementedError(err_mesg)
 
 
 def _check_broadcast_up_to(arr_from, shape_to, name):
@@ -265,7 +224,6 @@ class interp1d(_Interpolator1D):
     splrep, splev
         Spline interpolation/smoothing based on FITPACK.
     UnivariateSpline : An object-oriented wrapper of the FITPACK routines.
-    interp2d : 2-D interpolation
 
     Notes
     -----
@@ -303,11 +261,9 @@ class interp1d(_Interpolator1D):
 
         self.bounds_error = bounds_error  # used by fill_value setter
 
-        # `copy` keyword semantics changed in NumPy 2.0, once that is
-        # the minimum version this can use `copy=None`.
         self.copy = copy
         if not copy:
-            self.copy = copy_if_needed
+            self.copy = None
 
         if kind in ['zero', 'slinear', 'quadratic', 'cubic']:
             order = {'zero': 0, 'slinear': 1,
@@ -938,10 +894,7 @@ class _PPoly(_PPolyBase):
             return r[0]
         else:
             r2 = np.empty(prod(self.c.shape[2:]), dtype=object)
-            # this for-loop is equivalent to ``r2[...] = r``, but that's broken
-            # in NumPy 1.6.0
-            for ii, root in enumerate(r):
-                r2[ii] = root
+            r2[...] = r
 
             return r2.reshape(self.c.shape[2:])
 
@@ -1082,6 +1035,8 @@ class _BPoly(_PPolyBase):
                 sign = -1
 
             xs, xe = self.x[0], self.x[-1]
+            if xs > xe:
+                xs, xe = xe, xs
             period = xe - xs
             interval = b - a
             n_periods, left = divmod(interval, period)
@@ -1399,11 +1354,15 @@ class PPoly:
     def __init__(self, c, x, extrapolate=None, axis=0):
         xp = array_namespace(c, x)
         xp_ppoly_cls, xp_internal = _get_xp_ppoly_cls(xp)
+        # a NumPy round-trip in the delegate must return results on the
+        # device of the inputs, not on the backend's default device
+        device = xp_result_device(c, x)
         if not is_numpy(xp):
             c, x = xp_internal.asarray(c), xp_internal.asarray(x)
         self._delegate_to = xp_ppoly_cls(c, x, extrapolate=extrapolate, axis=axis)
         self._xp = xp
         self._xp_internal = xp_internal
+        self._device = device
 
     def __getstate__(self):
         state = self.__dict__.copy()
@@ -1416,13 +1375,15 @@ class PPoly:
         _, xp_internal = _get_xp_ppoly_cls(self._xp)
         self._xp_internal = xp_internal
         self.__dict__.update(state)
+        self.__dict__.setdefault("_device", None)
 
     @classmethod
-    def _construct_from_xp(cls, xp_ppoly, *, xp_external):
+    def _construct_from_xp(cls, xp_ppoly, *, xp_external, device=None):
         self = object.__new__(cls)
         self._delegate_to = xp_ppoly
         self._xp = xp_external
         self._xp_internal = array_namespace(xp_ppoly.c)
+        self._device = device
         return self
 
     @classmethod
@@ -1437,17 +1398,19 @@ class PPoly:
         """
         xp = array_namespace(c, x)
         xp_ppoly_cls, xp_internal = _get_xp_ppoly_cls(xp)
+        device = xp_result_device(c, x)
         c, x = xp_internal.asarray(c), xp_internal.asarray(x)
         return cls._construct_from_xp(
             xp_ppoly_cls.construct_fast(
                 c, x, extrapolate=extrapolate, axis=axis
             ),
             xp_external=xp,
+            device=device,
         )
 
     @property
     def c(self):
-        return self._xp.asarray(self._delegate_to.c)
+        return self._xp.asarray(self._delegate_to.c, device=self._device)
 
     @c.setter
     def c(self, c):
@@ -1457,7 +1420,7 @@ class PPoly:
 
     @property
     def x(self):
-        return self._xp.asarray(self._delegate_to.x)
+        return self._xp.asarray(self._delegate_to.x, device=self._device)
 
     @x.setter
     def x(self, x):
@@ -1535,10 +1498,14 @@ class PPoly:
         ``[a, b)``, except for the last interval which is closed
         ``[a, b]``.
         """
+        device = xp_result_device(x)
+        if device is None:
+            device = self._device
         return self._xp.asarray(
             self._delegate_to(
                 self._xp_internal.asarray(x), nu=nu, extrapolate=extrapolate
-            )
+            ),
+            device=device,
         )
 
     def derivative(self, nu=1):
@@ -1568,6 +1535,7 @@ class PPoly:
         return self._construct_from_xp(
             self._delegate_to.derivative(nu=nu),
             xp_external=self._xp,
+            device=self._device,
         )
 
     def antiderivative(self, nu=1):
@@ -1603,6 +1571,7 @@ class PPoly:
         return self._construct_from_xp(
             self._delegate_to.antiderivative(nu=nu),
             xp_external=self._xp,
+            device=self._device,
         )
 
     def integrate(self, a, b, extrapolate=None):
@@ -1627,7 +1596,8 @@ class PPoly:
             Definite integral of the piecewise polynomial over [a, b]
         """
         return self._xp.asarray(
-            self._delegate_to.integrate(a, b, extrapolate=extrapolate)
+            self._delegate_to.integrate(a, b, extrapolate=extrapolate),
+            device=self._device,
         )
 
     def solve(self, y=0, discontinuity=True, extrapolate=None):
@@ -1682,7 +1652,8 @@ class PPoly:
         return self._xp.asarray(
             self._delegate_to.solve(
                 y=y, discontinuity=discontinuity, extrapolate=extrapolate
-            )
+            ),
+            device=self._device,
         )
 
     def roots(self, discontinuity=True, extrapolate=None):
@@ -1790,9 +1761,10 @@ class PPoly:
             t, c, k = tck
             xp = array_namespace(t, c)
         xp_cls, xp_internal = _get_xp_ppoly_cls(xp)
+        device = xp_result_device(t, c)
         t, c = xp_internal.asarray(t), xp_internal.asarray(c)
         pp = xp_cls.from_spline((t, c, k), extrapolate=extrapolate)
-        return cls._construct_from_xp(pp, xp_external=xp)
+        return cls._construct_from_xp(pp, xp_external=xp, device=device)
 
     @classmethod
     def from_bernstein_basis(cls, bp, extrapolate=None):
@@ -1815,7 +1787,7 @@ class PPoly:
         xp = bp._xp
         xp_cls, _ = _get_xp_ppoly_cls(xp)
         pp = xp_cls.from_bernstein_basis(bp._delegate_to, extrapolate=extrapolate)
-        return cls._construct_from_xp(pp, xp_external=xp)
+        return cls._construct_from_xp(pp, xp_external=xp, device=bp._device)
 
 
 _bpoly_extra_note = (
@@ -1925,7 +1897,7 @@ class BPoly:
                \\times b_{2, 2}(x) \\\\
              = 1 \\times (1-x)^2 + 2 \\times 2 x (1 - x) + 3 \\times x^2
 
-    """  # noqa: E501
+    """
 
     # generic type compatibility with scipy-stubs
     __class_getitem__: classmethod = classmethod(GenericAlias)
@@ -1933,11 +1905,15 @@ class BPoly:
     def __init__(self, c, x, extrapolate=None, axis=0):
         xp = array_namespace(c, x)
         xp_bpoly_cls, xp_internal = _get_xp_bpoly_cls(xp)
+        # a NumPy round-trip in the delegate must return results on the
+        # device of the inputs, not on the backend's default device
+        device = xp_result_device(c, x)
         if not is_numpy(xp):
             c, x = xp_internal.asarray(c), xp_internal.asarray(x)
         self._delegate_to = xp_bpoly_cls(c, x, extrapolate=extrapolate, axis=axis)
         self._xp = xp
         self._xp_internal = xp_internal
+        self._device = device
 
     def __getstate__(self):
         state = self.__dict__.copy()
@@ -1950,13 +1926,15 @@ class BPoly:
         _, xp_internal = _get_xp_bpoly_cls(self._xp)
         self._xp_internal = xp_internal
         self.__dict__.update(state)
+        self.__dict__.setdefault("_device", None)
 
     @classmethod
-    def _construct_from_xp(cls, xp_bpoly, *, xp_external):
+    def _construct_from_xp(cls, xp_bpoly, *, xp_external, device=None):
         self = object.__new__(cls)
         self._delegate_to = xp_bpoly
         self._xp = xp_external
         self._xp_internal = array_namespace(xp_bpoly.c)
+        self._device = device
         return self
 
     @classmethod
@@ -1971,17 +1949,19 @@ class BPoly:
         """
         xp = array_namespace(c, x)
         xp_ppoly_cls, xp_internal = _get_xp_ppoly_cls(xp)
+        device = xp_result_device(c, x)
         c, x = xp_internal.asarray(c), xp_internal.asarray(x)
         return cls._construct_from_xp(
             xp_ppoly_cls.construct_fast(
                 c, x, extrapolate=extrapolate, axis=axis
             ),
             xp_external=xp,
+            device=device,
         )
 
     @property
     def c(self):
-        return self._xp.asarray(self._delegate_to.c)
+        return self._xp.asarray(self._delegate_to.c, device=self._device)
 
     @c.setter
     def c(self, c):
@@ -1991,7 +1971,7 @@ class BPoly:
 
     @property
     def x(self):
-        return self._xp.asarray(self._delegate_to.x)
+        return self._xp.asarray(self._delegate_to.x, device=self._device)
 
     @x.setter
     def x(self, x):
@@ -2069,10 +2049,14 @@ class BPoly:
         ``[a, b)``, except for the last interval which is closed
         ``[a, b]``.
         """
+        device = xp_result_device(x)
+        if device is None:
+            device = self._device
         return self._xp.asarray(
             self._delegate_to(
                 self._xp_internal.asarray(x), nu=nu, extrapolate=extrapolate
-            )
+            ),
+            device=device,
         )
 
     def derivative(self, nu=1):
@@ -2095,6 +2079,7 @@ class BPoly:
         return self._construct_from_xp(
             self._delegate_to.derivative(nu=nu),
             xp_external=self._xp,
+            device=self._device,
         )
 
     def antiderivative(self, nu=1):
@@ -2123,6 +2108,7 @@ class BPoly:
         return self._construct_from_xp(
             self._delegate_to.antiderivative(nu=nu),
             xp_external=self._xp,
+            device=self._device,
         )
 
     def integrate(self, a, b, extrapolate=None):
@@ -2147,7 +2133,8 @@ class BPoly:
 
         """
         return self._xp.asarray(
-            self._delegate_to.integrate(a, b, extrapolate=extrapolate)
+            self._delegate_to.integrate(a, b, extrapolate=extrapolate),
+            device=self._device,
         )
 
     @classmethod
@@ -2171,7 +2158,7 @@ class BPoly:
         xp = pp._xp
         xp_cls, _ = _get_xp_bpoly_cls(xp)
         bp = xp_cls.from_power_basis(pp._delegate_to, extrapolate=extrapolate)
-        return cls._construct_from_xp(bp, xp_external=xp)
+        return cls._construct_from_xp(bp, xp_external=xp, device=pp._device)
 
     @classmethod
     def from_derivatives(cls, xi, yi, orders=None, extrapolate=None):
@@ -2237,7 +2224,7 @@ class BPoly:
         So that f'(1-0) = -1 and f'(1+0) = 2
 
         """
-        if isinstance(yi, (list, tuple)):
+        if isinstance(yi, list | tuple):
             # yi is documented as accepting arrays or lists of
             # arrays.  The following line with star unpacking will not
             # work for array ``yi`` for some backends because some are
@@ -2246,8 +2233,10 @@ class BPoly:
         else:
             xp = array_namespace(xi, yi)
         xp_cls, xp_internal = _get_xp_bpoly_cls(xp)
+        yi_seq = yi if isinstance(yi, (list, tuple)) else (yi,)
+        device = xp_result_device(xi, *yi_seq)
         xi = xp_internal.asarray(xi)
-        if isinstance(yi, (list, tuple)):
+        if isinstance(yi, list | tuple):
             # If yi is a ragged list or tuple of arrays, then need to apply
             # xp_internal.asarray separately over each element.
             yi = list(map(xp_internal.asarray, yi))
@@ -2257,7 +2246,7 @@ class BPoly:
         bp = xp_cls.from_derivatives(
             xi, yi, orders=orders, extrapolate=extrapolate
         )
-        return cls._construct_from_xp(bp, xp_external=xp)
+        return cls._construct_from_xp(bp, xp_external=xp, device=device)
 
     @staticmethod
     def _construct_from_derivatives(xa, xb, ya, yb):
@@ -2316,8 +2305,10 @@ class BPoly:
         """
         xp = array_namespace(ya, yb)
         xp_cls, xp_internal = _get_xp_bpoly_cls(xp)
+        device = xp_result_device(ya, yb)
         ya, yb = xp_internal.asarray(ya), xp_internal.asarray(yb)
-        return xp.asarray(xp_cls._construct_from_derivatives(xa, xb, ya, yb))
+        return xp.asarray(
+            xp_cls._construct_from_derivatives(xa, xb, ya, yb), device=device)
 
     @staticmethod
     def _raise_degree(c, d):
@@ -2349,71 +2340,14 @@ class BPoly:
         """
         xp = array_namespace(c)
         xp_cls, xp_internal = _get_xp_bpoly_cls(xp)
-        return xp.asarray(xp_cls._raise_degree(xp_internal.asarray(c), d))
+        device = xp_result_device(c)
+        return xp.asarray(
+            xp_cls._raise_degree(xp_internal.asarray(c), d), device=device)
 
-class NdPPoly:
-    """
-    Piecewise tensor product polynomial.
 
-    The value at point ``xp = (x', y', z', ...)`` is evaluated by first
-    computing the interval indices `i` such that::
+class _NdPPoly:
+    """NumPy backend for NdPPoly."""
 
-        x[0][i[0]] <= x' < x[0][i[0]+1]
-        x[1][i[1]] <= y' < x[1][i[1]+1]
-        ...
-
-    and then computing::
-
-        S = sum(c[k0-m0-1,...,kn-mn-1,i[0],...,i[n]]
-                * (xp[0] - x[0][i[0]])**m0
-                * ...
-                * (xp[n] - x[n][i[n]])**mn
-                for m0 in range(k[0]+1)
-                ...
-                for mn in range(k[n]+1))
-
-    where ``k[j]`` is the degree of the polynomial in dimension j. This
-    representation is the piecewise multivariate power basis.
-
-    Parameters
-    ----------
-    c : ndarray, shape (k0, ..., kn, m0, ..., mn, ...)
-        Polynomial coefficients, with polynomial order `kj` and
-        `mj+1` intervals for each dimension `j`.
-    x : ndim-tuple of ndarrays, shapes (mj+1,)
-        Polynomial breakpoints for each dimension. These must be
-        sorted in increasing order.
-    extrapolate : bool, optional
-        Whether to extrapolate to out-of-bounds points based on first
-        and last intervals, or to return NaNs. Default: True.
-
-    Attributes
-    ----------
-    x : tuple of ndarrays
-        Breakpoints.
-    c : ndarray
-        Coefficients of the polynomials.
-
-    Methods
-    -------
-    __call__
-    derivative
-    antiderivative
-    integrate
-    integrate_1d
-    construct_fast
-
-    See Also
-    --------
-    PPoly : piecewise polynomials in 1D
-
-    Notes
-    -----
-    High-order polynomials in the power basis can be numerically
-    unstable.
-
-    """
-    
     # generic type compatibility with scipy-stubs
     __class_getitem__: classmethod = classmethod(GenericAlias)
 
@@ -2441,15 +2375,6 @@ class NdPPoly:
 
     @classmethod
     def construct_fast(cls, c, x, extrapolate=None):
-        """
-        Construct the piecewise polynomial without making checks.
-
-        Takes the same parameters as the constructor. Input arguments
-        ``c`` and ``x`` must be arrays of the correct shape and type.  The
-        ``c`` array can only be of dtypes float and complex, and ``x``
-        array must have dtype float.
-
-        """
         self = object.__new__(cls)
         self.c = c
         self.x = x
@@ -2472,34 +2397,6 @@ class NdPPoly:
             self.x = tuple(self.x)
 
     def __call__(self, x, nu=None, extrapolate=None):
-        """
-        Evaluate the piecewise polynomial or its derivative
-
-        Parameters
-        ----------
-        x : array-like
-            Points to evaluate the interpolant at.
-        nu : tuple, optional
-            Orders of derivatives to evaluate. Each must be non-negative.
-        extrapolate : bool, optional
-            Whether to extrapolate to out-of-bounds points based on first
-            and last intervals, or to return NaNs.
-
-        Returns
-        -------
-        y : array-like
-            Interpolated values. Shape is determined by replacing
-            the interpolation axis in the original array with the shape of x.
-
-        Notes
-        -----
-        Derivatives are evaluated piecewise for each polynomial
-        segment, even if the polynomial is not differentiable at the
-        breakpoints. The polynomial intervals are considered half-open,
-        ``[a, b)``, except for the last interval which is closed
-        ``[a, b]``.
-
-        """
         if extrapolate is None:
             extrapolate = self.extrapolate
         else:
@@ -2611,6 +2508,332 @@ class NdPPoly:
         self.c = c2
 
     def derivative(self, nu):
+        p = self.construct_fast(self.c.copy(), self.x, self.extrapolate)
+
+        for axis, n in enumerate(nu):
+            p._derivative_inplace(n, axis)
+
+        p._ensure_c_contiguous()
+        return p
+
+    def antiderivative(self, nu):
+        p = self.construct_fast(self.c.copy(), self.x, self.extrapolate)
+
+        for axis, n in enumerate(nu):
+            p._antiderivative_inplace(n, axis)
+
+        p._ensure_c_contiguous()
+        return p
+
+    def integrate_1d(self, a, b, axis, extrapolate=None):
+        if extrapolate is None:
+            extrapolate = self.extrapolate
+        else:
+            extrapolate = bool(extrapolate)
+
+        ndim = len(self.x)
+        axis = int(axis) % ndim
+
+        # reuse 1-D integration routines
+        c = self.c
+        swap = list(range(c.ndim))
+        swap.insert(0, swap[axis])
+        del swap[axis + 1]
+        swap.insert(1, swap[ndim + axis])
+        del swap[ndim + axis + 1]
+
+        c = c.transpose(swap)
+        p = _PPoly.construct_fast(c.reshape(c.shape[0], c.shape[1], -1),
+                                  self.x[axis],
+                                  extrapolate=extrapolate)
+        out = p.integrate(a, b, extrapolate=extrapolate)
+
+        # Construct result
+        if ndim == 1:
+            return out.reshape(c.shape[2:])
+        else:
+            c = out.reshape(c.shape[2:])
+            x = self.x[:axis] + self.x[axis+1:]
+            return self.construct_fast(c, x, extrapolate=extrapolate)
+
+    def integrate(self, ranges, extrapolate=None):
+        ndim = len(self.x)
+
+        if extrapolate is None:
+            extrapolate = self.extrapolate
+        else:
+            extrapolate = bool(extrapolate)
+
+        if not hasattr(ranges, '__len__') or len(ranges) != ndim:
+            raise ValueError("Range not a sequence of correct length")
+
+        self._ensure_c_contiguous()
+
+        # Reuse 1D integration routine
+        c = self.c
+        for n, (a, b) in enumerate(ranges):
+            swap = list(range(c.ndim))
+            swap.insert(1, swap[ndim - n])
+            del swap[ndim - n + 1]
+
+            c = c.transpose(swap)
+
+            p = _PPoly.construct_fast(c, self.x[n], extrapolate=extrapolate)
+            out = p.integrate(a, b, extrapolate=extrapolate)
+            c = out.reshape(c.shape[2:])
+
+        return c
+
+
+@functools.lru_cache(16)
+def _get_xp_ndppoly_cls(xp):
+    """Returns ndppoly class to delegate to for xp along with internal namespace.
+
+    Parameters
+    ----------
+    xp : module
+
+    Returns
+    -------
+    cls : type
+        The ndppoly class to delegate to for namespace `xp`.
+    namespace : module
+        The internal namespace that calculations are performed with
+        (may differ from `xp`, e.g. numpy delegation for torch on CPU).
+    """
+    if is_numpy(xp):
+        return _NdPPoly, xp
+    spx = scipy_namespace_for(xp)
+    cls = getattr(getattr(spx, "interpolate", None), "NdPPoly", None)
+    if cls is not None:
+        return cls, xp
+    return _NdPPoly, np
+
+
+_ndppoly_extra_note = (
+    """If an ndppoly object is called on input arrays ``x`` with namespace
+    different from the namespace ``xp`` of the breakpoints and coefficients
+    with which the ndppoly object was instantiated, an attempt will be made to
+    coerce ``x`` to the ``xp`` namespace. If the conversion succeeds, the
+    output will be an array from the ``xp`` namespace. Mixing namespaces in
+    this way is not recommended.
+
+    """
+)
+
+
+@xp_capabilities(
+    cpu_only=True, jax_jit=False,
+    exceptions=["cupy"],
+    skip_backends=[
+        ("dask.array",
+         "https://github.com/scipy/scipy/issues/24205")
+    ],
+    extra_note=_ndppoly_extra_note,
+)
+class NdPPoly:
+    """
+    Piecewise tensor product polynomial.
+
+    The value at point ``xp = (x', y', z', ...)`` is evaluated by first
+    computing the interval indices `i` such that::
+
+        x[0][i[0]] <= x' < x[0][i[0]+1]
+        x[1][i[1]] <= y' < x[1][i[1]+1]
+        ...
+
+    and then computing::
+
+        S = sum(c[k0-m0-1,...,kn-mn-1,i[0],...,i[n]]
+                * (xp[0] - x[0][i[0]])**m0
+                * ...
+                * (xp[n] - x[n][i[n]])**mn
+                for m0 in range(k[0]+1)
+                ...
+                for mn in range(k[n]+1))
+
+    where ``k[j]`` is the degree of the polynomial in dimension j. This
+    representation is the piecewise multivariate power basis.
+
+    Parameters
+    ----------
+    c : ndarray, shape (k0, ..., kn, m0, ..., mn, ...)
+        Polynomial coefficients, with polynomial order `kj` and
+        `mj+1` intervals for each dimension `j`.
+    x : ndim-tuple of ndarrays, shapes (mj+1,)
+        Polynomial breakpoints for each dimension. These must be
+        sorted in increasing order.
+    extrapolate : bool, optional
+        Whether to extrapolate to out-of-bounds points based on first
+        and last intervals, or to return NaNs. Default: True.
+
+    Attributes
+    ----------
+    x : tuple of ndarrays
+        Breakpoints.
+    c : ndarray
+        Coefficients of the polynomials.
+
+    Methods
+    -------
+    __call__
+    derivative
+    antiderivative
+    integrate
+    integrate_1d
+    construct_fast
+
+    See Also
+    --------
+    PPoly : piecewise polynomials in 1D
+
+    Notes
+    -----
+    High-order polynomials in the power basis can be numerically
+    unstable.
+
+    """
+
+    # generic type compatibility with scipy-stubs
+    __class_getitem__: classmethod = classmethod(GenericAlias)
+
+    def __init__(self, c, x, extrapolate=None):
+        x = tuple(x)
+        xp = array_namespace(c, *x)
+        xp_ndppoly_cls, xp_internal = _get_xp_ndppoly_cls(xp)
+        # a NumPy round-trip in the delegate must return results on the
+        # device of the inputs, not on the backend's default device
+        device = xp_result_device(c, *x)
+        if not is_numpy(xp):
+            c = xp_internal.asarray(c)
+            x = tuple(xp_internal.asarray(v) for v in x)
+        self._delegate_to = xp_ndppoly_cls(c, x, extrapolate=extrapolate)
+        self._xp = xp
+        self._xp_internal = xp_internal
+        self._device = device
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_xp"] = state["_xp"].empty(0)
+        state.pop("_xp_internal")
+        return state
+
+    def __setstate__(self, state):
+        self._xp = array_namespace(state.pop("_xp"))
+        _, xp_internal = _get_xp_ndppoly_cls(self._xp)
+        self._xp_internal = xp_internal
+        self.__dict__.update(state)
+
+    @classmethod
+    def _construct_from_xp(cls, xp_ndppoly, *, xp_external, device=None):
+        self = object.__new__(cls)
+        self._delegate_to = xp_ndppoly
+        self._xp = xp_external
+        self._xp_internal = array_namespace(xp_ndppoly.c)
+        self._device = device
+        return self
+
+    @classmethod
+    def construct_fast(cls, c, x, extrapolate=None):
+        """
+        Construct the piecewise polynomial without making checks.
+
+        Takes the same parameters as the constructor. Input arguments
+        ``c`` and ``x`` must be arrays of the correct shape and type.  The
+        ``c`` array can only be of dtypes float and complex, and ``x``
+        array must have dtype float.
+
+        """
+        x = tuple(x)
+        xp = array_namespace(c, *x)
+        xp_ndppoly_cls, xp_internal = _get_xp_ndppoly_cls(xp)
+        device = xp_result_device(c, *x)
+        c = xp_internal.asarray(c)
+        x = tuple(xp_internal.asarray(v) for v in x)
+        return cls._construct_from_xp(
+            xp_ndppoly_cls.construct_fast(c, x, extrapolate=extrapolate),
+            xp_external=xp,
+            device=device,
+        )
+
+    @property
+    def c(self):
+        return self._xp.asarray(self._delegate_to.c, device=self._device)
+
+    @c.setter
+    def c(self, c):
+        self._delegate_to.c = (
+            self._xp_internal.asarray(c) if is_numpy(self._xp_internal) else c
+        )
+
+    @property
+    def x(self):
+        return tuple(
+            self._xp.asarray(v, device=self._device) for v in self._delegate_to.x
+        )
+
+    @x.setter
+    def x(self, x):
+        self._delegate_to.x = (
+            tuple(self._xp_internal.asarray(v) for v in x)
+            if is_numpy(self._xp_internal) else x
+        )
+
+    @property
+    def extrapolate(self):
+        return self._delegate_to.extrapolate
+
+    @extrapolate.setter
+    def extrapolate(self, extrapolate):
+        self._delegate_to.extrapolate = extrapolate
+
+    def __call__(self, x, nu=None, extrapolate=None):
+        """
+        Evaluate the piecewise polynomial or its derivative
+
+        Parameters
+        ----------
+        x : array-like
+            Points to evaluate the interpolant at.
+        nu : tuple, optional
+            Orders of derivatives to evaluate. Each must be non-negative.
+        extrapolate : bool, optional
+            Whether to extrapolate to out-of-bounds points based on first
+            and last intervals, or to return NaNs.
+
+        Returns
+        -------
+        y : array-like
+            Interpolated values. Shape is determined by replacing
+            the interpolation axis in the original array with the shape of x.
+
+        Notes
+        -----
+        Derivatives are evaluated piecewise for each polynomial
+        segment, even if the polynomial is not differentiable at the
+        breakpoints. The polynomial intervals are considered half-open,
+        ``[a, b)``, except for the last interval which is closed
+        ``[a, b]``.
+
+        """
+        # NB: `_ndim_coords_from_arrays` special-cases tuples: a tuple holds
+        # one coordinate array per dimension, while an array holds points.
+        # So convert each item of a tuple, and keep it a tuple.
+        if isinstance(x, tuple):
+            device = xp_result_device(*x)
+            x = tuple(self._xp_internal.asarray(v) for v in x)
+        else:
+            device = xp_result_device(x)
+            x = self._xp_internal.asarray(x)
+
+        if device is None:
+            device = self._device
+        return self._xp.asarray(
+            self._delegate_to(x, nu=nu, extrapolate=extrapolate),
+            device=device,
+        )
+
+    def derivative(self, nu):
         """
         Construct a new piecewise polynomial representing the derivative.
 
@@ -2635,13 +2858,11 @@ class NdPPoly:
         which is closed ``[a, b]``.
 
         """
-        p = self.construct_fast(self.c.copy(), self.x, self.extrapolate)
-
-        for axis, n in enumerate(nu):
-            p._derivative_inplace(n, axis)
-
-        p._ensure_c_contiguous()
-        return p
+        return self._construct_from_xp(
+            self._delegate_to.derivative(nu),
+            xp_external=self._xp,
+            device=self._device,
+        )
 
     def antiderivative(self, nu):
         """
@@ -2669,13 +2890,11 @@ class NdPPoly:
         rounding error.
 
         """
-        p = self.construct_fast(self.c.copy(), self.x, self.extrapolate)
-
-        for axis, n in enumerate(nu):
-            p._antiderivative_inplace(n, axis)
-
-        p._ensure_c_contiguous()
-        return p
+        return self._construct_from_xp(
+            self._delegate_to.antiderivative(nu),
+            xp_external=self._xp,
+            device=self._device,
+        )
 
     def integrate_1d(self, a, b, axis, extrapolate=None):
         r"""
@@ -2708,35 +2927,12 @@ class NdPPoly:
             otherwise, an NdPPoly object.
 
         """
-        if extrapolate is None:
-            extrapolate = self.extrapolate
-        else:
-            extrapolate = bool(extrapolate)
-
-        ndim = len(self.x)
-        axis = int(axis) % ndim
-
-        # reuse 1-D integration routines
-        c = self.c
-        swap = list(range(c.ndim))
-        swap.insert(0, swap[axis])
-        del swap[axis + 1]
-        swap.insert(1, swap[ndim + axis])
-        del swap[ndim + axis + 1]
-
-        c = c.transpose(swap)
-        p = PPoly.construct_fast(c.reshape(c.shape[0], c.shape[1], -1),
-                                 self.x[axis],
-                                 extrapolate=extrapolate)
-        out = p.integrate(a, b, extrapolate=extrapolate)
-
-        # Construct result
-        if ndim == 1:
-            return out.reshape(c.shape[2:])
-        else:
-            c = out.reshape(c.shape[2:])
-            x = self.x[:axis] + self.x[axis+1:]
-            return self.construct_fast(c, x, extrapolate=extrapolate)
+        out = self._delegate_to.integrate_1d(a, b, axis, extrapolate=extrapolate)
+        if len(self._delegate_to.x) == 1:
+            return self._xp.asarray(out, device=self._device)
+        return self._construct_from_xp(
+            out, xp_external=self._xp, device=self._device
+        )
 
     def integrate(self, ranges, extrapolate=None):
         """
@@ -2758,30 +2954,7 @@ class NdPPoly:
             [a[0], b[0]] x ... x [a[ndim-1], b[ndim-1]]
 
         """
-
-        ndim = len(self.x)
-
-        if extrapolate is None:
-            extrapolate = self.extrapolate
-        else:
-            extrapolate = bool(extrapolate)
-
-        if not hasattr(ranges, '__len__') or len(ranges) != ndim:
-            raise ValueError("Range not a sequence of correct length")
-
-        self._ensure_c_contiguous()
-
-        # Reuse 1D integration routine
-        c = self.c
-        for n, (a, b) in enumerate(ranges):
-            swap = list(range(c.ndim))
-            swap.insert(1, swap[ndim - n])
-            del swap[ndim - n + 1]
-
-            c = c.transpose(swap)
-
-            p = PPoly.construct_fast(c, self.x[n], extrapolate=extrapolate)
-            out = p.integrate(a, b, extrapolate=extrapolate)
-            c = out.reshape(c.shape[2:])
-
-        return c
+        return self._xp.asarray(
+            self._delegate_to.integrate(ranges, extrapolate=extrapolate),
+            device=self._device,
+        )

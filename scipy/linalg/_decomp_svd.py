@@ -1,12 +1,17 @@
 """SVD decomposition functions."""
 import numpy as np
 
-from scipy._lib._util import _apply_over_batch, _deprecate_dtypes
+from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
+from scipy._lib._array_api import (
+    array_namespace, enter_numpy_sandwich, exit_numpy_sandwich,
+    xp_capabilities, xp_device,
+)
+import scipy._external.array_api_extra as xpx
 from . import _batched_linalg
 
 # Local imports.
 from ._misc import LinAlgError, _datacopied
-from .lapack import _normalize_lapack_dtype, _ensure_aligned_and_native, HAS_ILP64
+from .lapack import _normalize_lapack_dtype, _ensure_aligned_and_native
 from scipy.linalg.lapack import get_lapack_funcs   # noqa: F401  (backwards compat)
 from ._decomp import _asarray_validated
 
@@ -34,6 +39,7 @@ def _format_emit_errors_warnings(err_lst, lapack_driver):
                 )
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         check_finite=True, lapack_driver='gesdd'):
     """
@@ -147,6 +153,7 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         message = f'lapack_driver must be "gesdd" or "gesvd", not "{lapack_driver}"'
         raise ValueError(message)
 
+    (a,), xp, device = enter_numpy_sandwich(a)
     # basic sanity checks of the input matrix
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("svd", a1)
@@ -165,38 +172,39 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
 
     # accommodate empty matrix
     if a1.size == 0:
+        k = min(m, n)
         u0, s0, v0 = svd(np.eye(2, dtype=a1.dtype))
 
         batch_shape = a1.shape[:-2]
-        s = np.empty_like(a1, shape=batch_shape + (0,), dtype=s0.dtype)
+        s = np.empty_like(a1, shape=batch_shape + (k,), dtype=s0.dtype)
         if full_matrices:
             u = np.empty_like(a1, shape=batch_shape + (m, m), dtype=u0.dtype)
             u[...] = np.identity(m)
             v = np.empty_like(a1, shape=batch_shape + (n, n), dtype=v0.dtype)
             v[...] = np.identity(n)
         else:
-            u = np.empty_like(a1, shape=batch_shape + (m, 0), dtype=u0.dtype)
-            v = np.empty_like(a1, shape=batch_shape + (0, n), dtype=v0.dtype)
+            u = np.empty_like(a1, shape=batch_shape + (m, k), dtype=u0.dtype)
+            v = np.empty_like(a1, shape=batch_shape + (k, n), dtype=v0.dtype)
         if compute_uv:
-            return u, s, v
+            return exit_numpy_sandwich((u, s, v), xp, device)
         else:
-            return s
+            return exit_numpy_sandwich(s, xp, device)
 
     if compute_uv:
         max_mn, min_mn = (m, n) if m > n else (n, m)
         if full_matrices:
             if not HAS_ILP64 and max_mn*max_mn > np.iinfo(np.int32).max:
-                raise ValueError(f"Indexing a matrix size {max_mn} x {max_mn} "
-                                  "would incur integer overflow in LAPACK. "
-                                  "Instead, either use using numpy.linalg.svd or build"
-                                  "SciPy with ILP64 support.")
+                raise ValueError(f"scipy.linalg.svd: the {max_mn} x {max_mn} matrix "
+                                 f"of singular vectors would have {max_mn*max_mn} "
+                                 "elements, more than what a 32-bit integer can "
+                                 "index, hence an ILP64-enabled LAPACK is required.")
         else:
             sz = max(m * min_mn, n * min_mn)
             if not HAS_ILP64 and max(m * min_mn, n * min_mn) > np.iinfo(np.int32).max:
-                raise ValueError(f"Indexing a matrix of {sz} elements would "
-                                  "incur an in integer overflow in LAPACK. "
-                                  "Instead, either use using numpy.linalg.svd or build"
-                                  "SciPy with ILP64 support.")
+                raise ValueError("scipy.linalg.svd: the matrix of singular vectors "
+                                 f"would have {sz} elements, more than what a 32-bit "
+                                 "integer can index, hence an ILP64-enabled LAPACK is "
+                                 "required.")
 
     res = _batched_linalg._svd(
         a1, lapack_driver, compute_uv, full_matrices, overwrite_a
@@ -207,11 +215,12 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         _format_emit_errors_warnings(err_lst, lapack_driver)
 
     if compute_uv:
-        return res[:-1]    # u, s, v
+        return exit_numpy_sandwich(res[:-1], xp, device)  # u, s, v
     else:
-        return res[0]   # s
+        return exit_numpy_sandwich(res[0], xp, device)  # s
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def svdvals(a, overwrite_a=False, check_finite=True):
     """
     Compute singular values of a matrix.
@@ -301,7 +310,12 @@ def svdvals(a, overwrite_a=False, check_finite=True):
                check_finite=check_finite)
 
 
-@_apply_over_batch(('s', 1))
+def _diagsvd_signature(s, M, N):
+    return f"(i)->({M}, {N})"
+
+
+@xp_capabilities()
+@_apply_over_batch(('s', 1), signature=_diagsvd_signature)
 def diagsvd(s, M, N):
     """
     Construct the sigma matrix in SVD from singular values and size M, N.
@@ -341,21 +355,25 @@ def diagsvd(s, M, N):
            [0, 0, 0]])
 
     """
-    part = np.diag(s)
-    typ = part.dtype.char
-    MorN = len(s)
+    xp = array_namespace(s)
+    s = xp.asarray(s)
+    part = xpx.create_diagonal(s, xp=xp)
+    MorN = s.shape[0]
     if MorN == M:
-        return np.hstack((part, np.zeros((M, N - M), dtype=typ)))
+        return xp.concat((part,xp.zeros((M, N - M), dtype=part.dtype,
+                                        device=xp_device(part))), axis=1)
     elif MorN == N:
-        return np.r_[part, np.zeros((M - N, N), dtype=typ)]
+        return xp.concat((part, xp.zeros((M - N, N), dtype=part.dtype,
+                                         device=xp_device(part))), axis=0)
     else:
         raise ValueError("Length of s must be M or N.")
 
 
 # Orthonormal decomposition
 
-@_apply_over_batch(('A', 2))
-def orth(A, rcond=None):
+# Don't add batch support as output shape is rank dependent
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+def orth(A, rcond=None, *, overwrite_a=False, check_finite=True, lapack_driver='gesdd'):
     """
     Construct an orthonormal basis for the range of A using SVD.
 
@@ -367,6 +385,18 @@ def orth(A, rcond=None):
         Relative condition number. Singular values ``s`` smaller than
         ``rcond * max(s)`` are considered zero.
         Default: floating point eps * max(M,N).
+    overwrite_a : bool, optional
+        Whether to overwrite `a`; may improve performance. Default is False.
+        See :ref:`tutorial_linalg_overwrite` for details.
+    check_finite : bool, optional
+        Whether to check that the input matrix contains only finite numbers.
+        Disabling may give a performance gain, but may result in problems
+        (crashes, non-termination) if the inputs do contain infinities or NaNs.
+    lapack_driver : {'gesdd', 'gesvd'}, optional
+        Whether to use the more efficient divide-and-conquer approach
+        (``'gesdd'``) or general rectangular approach (``'gesvd'``)
+        to compute the SVD. MATLAB and Octave use the ``'gesvd'`` approach.
+        Default is ``'gesdd'``.
 
     Returns
     -------
@@ -378,6 +408,11 @@ def orth(A, rcond=None):
     --------
     svd : Singular value decomposition of a matrix
     null_space : Matrix null space
+
+    Notes
+    -----
+    This function does not support batched input arrays as the output would be ragged
+    unless all input matrices have the same effective rank.
 
     Examples
     --------
@@ -393,17 +428,23 @@ def orth(A, rcond=None):
            [0., 0.]])
 
     """
-    u, s, vh = svd(A, full_matrices=False)
+    (A,), xp, device = enter_numpy_sandwich(A)
+    A = np.atleast_2d(_asarray_validated(A, check_finite=check_finite))
+    if A.ndim != 2:
+        raise ValueError("Input array must be two-dimensional.")
+    u, s, vh = svd(A, full_matrices=False, overwrite_a=overwrite_a,
+                   lapack_driver=lapack_driver, check_finite=check_finite)
     M, N = u.shape[0], vh.shape[1]
     if rcond is None:
         rcond = np.finfo(s.dtype).eps * max(M, N)
     tol = np.amax(s, initial=0.) * rcond
     num = np.sum(s > tol, dtype=int)
     Q = u[:, :num]
-    return Q
+    return exit_numpy_sandwich(Q, xp, device)
 
 
-@_apply_over_batch(('A', 2))
+# Don't add batch support as output shape is rank dependent
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
                lapack_driver='gesdd'):
     """
@@ -441,6 +482,11 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
     svd : Singular value decomposition of a matrix
     orth : Matrix range
 
+    Notes
+    -----
+    This function does not support batched input arrays as the output would be ragged
+    unless all input matrices have the same effective rank.
+
     Examples
     --------
     1-D null space:
@@ -471,18 +517,33 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
            [  6.92087741e-17,   1.00000000e+00]])
 
     """
-    u, s, vh = svd(A, full_matrices=True, overwrite_a=overwrite_a,
+    (A,), xp, device = enter_numpy_sandwich(A)
+    A = _asarray_validated(A, check_finite=check_finite)
+    A = np.atleast_2d(A)
+    if A.ndim != 2:
+        raise ValueError("Input array must be two-dimensional.")
+    M, N = A.shape
+    full = M <= N
+    u, s, vh = svd(A, full_matrices=full, overwrite_a=overwrite_a,
                    check_finite=check_finite, lapack_driver=lapack_driver)
-    M, N = u.shape[0], vh.shape[1]
     if rcond is None:
         rcond = np.finfo(s.dtype).eps * max(M, N)
     tol = np.amax(s, initial=0.) * rcond
     num = np.sum(s > tol, dtype=int)
     Q = vh[num:,:].T.conj()
-    return Q
+    return exit_numpy_sandwich(Q, xp, device)
 
 
-@_apply_over_batch(('A', 2), ('B', 2))
+def _subspace_angles_signature(A, B):
+    _, n = A.shape[-2:]
+    _, k = B.shape[-2:]
+    return f"(i,j),(i,k)->float({min(n,k)},)"
+
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('A', 2), ('B', 2), signature=_subspace_angles_signature, as_numpy=True
+)
 def subspace_angles(A, B):
     r"""
     Compute the subspace angles between two matrices.
