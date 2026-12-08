@@ -138,10 +138,11 @@ class TestCholesky:
     @pytest.mark.parametrize("lower",
         [True, False, [True, False], np.array(True), 1, np.True_]
     )
-    def test_lower(self, lower):
+    @pytest.mark.parametrize("batch_shape", [(), (3, 2)])
+    def test_lower(self, lower, batch_shape):
         rng = np.random.default_rng(seed=2613072120)
-        a_base = rng.normal(size=(5, 5))
-        a = a_base @ a_base.T
+        a_base = rng.normal(size=batch_shape + (5, 5))
+        a = a_base @ a_base.swapaxes(-2, -1)
 
         if not isinstance(lower, bool):
             with pytest.raises(TypeError):
@@ -150,7 +151,11 @@ class TestCholesky:
             c = cholesky(a, lower=lower)
 
             atol=10*np.finfo(a.dtype).eps
-            xp_assert_close(c @ c.T if lower else c.T @ c, a, atol=atol)
+            xp_assert_close(
+                c @ c.swapaxes(-2, -1) if lower else c.swapaxes(-2, -1) @ c,
+                a,
+                atol=atol
+            )
 
     @pytest.mark.parametrize("dtype", [np.float32, np.float64,
                              np.complex64, np.complex128])
@@ -470,10 +475,11 @@ class TestChoFactor:
     @pytest.mark.parametrize("lower",
         [True, False, [True, False], np.array(True), 1, np.True_]
     )
-    def test_lower(self, lower):
+    @pytest.mark.parametrize("batch_shape", [(), (3, 2)])
+    def test_lower(self, lower, batch_shape):
         rng = np.random.default_rng(seed=2613072120)
-        a_base = rng.normal(size=(5, 5))
-        a = a_base @ a_base.T
+        a_base = rng.normal(size=batch_shape + (5, 5))
+        a = a_base @ a_base.swapaxes(-2, -1)
 
         if not isinstance(lower, bool):
             with pytest.raises(TypeError):
@@ -482,7 +488,11 @@ class TestChoFactor:
             c, lower_out = cho_factor(a, lower=lower)
 
             atol=10*np.finfo(a.dtype).eps
-            xp_assert_close(c @ c.T if lower else c.T @ c, a, atol=atol)
+            xp_assert_close(
+                c @ c.swapaxes(-2, -1) if lower else c.swapaxes(-2, -1) @ c,
+                a,
+                atol=atol
+            )
             assert isinstance(lower_out, bool)
             assert lower_out == lower
 
