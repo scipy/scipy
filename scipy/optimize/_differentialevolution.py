@@ -942,6 +942,14 @@ class DifferentialEvolutionSolver:
             nlb = np.where(lb == ub, lb, np.nextafter(lb - 0.5, np.inf))
             nub = np.where(lb == ub, ub, np.nextafter(ub + 0.5, -np.inf))
 
+            # Near float64's exact-integer precision limit (~2**53), the +/-0.5
+            # widening above can round both bounds onto the same float, collapsing
+            # the scale range to a point and making _scale_parameters constant.
+            # Fall back to a one-ULP step outward from lb/ub in that case.
+            collapsed = (lb != ub) & (nlb >= nub)
+            nlb = np.where(collapsed, np.nextafter(lb, -np.inf), nlb)
+            nub = np.where(collapsed, np.nextafter(ub, np.inf), nub)
+
             self.integrality = integrality
             self.limits[0, self.integrality] = nlb[integrality]
             self.limits[1, self.integrality] = nub[integrality]
@@ -1748,8 +1756,8 @@ class DifferentialEvolutionSolver:
             scaled[i] = np.round(scaled[i])
             scaled[..., self.integrality] = np.clip(
                 scaled[..., self.integrality],
-                np.ceil(self.limits[0][self.integrality]),
-                np.floor(self.limits[1][self.integrality])
+                np.ceil(self._user_limits[0][self.integrality]),
+                np.floor(self._user_limits[1][self.integrality])
             )
         return scaled
 

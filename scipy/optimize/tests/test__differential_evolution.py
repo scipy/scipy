@@ -1549,8 +1549,8 @@ class TestDifferentialEvolutionSolver:
 
             assert (np.array(samples) <= upper).all()
 
-        def quad(x):
-            assert x[0] in (1, 2)
+        def quad(x, *args):
+            assert x[0] in np.arange(args[0], args[1])
             return np.sum(x ** 2)
 
         solver = DifferentialEvolutionSolver(
@@ -1559,6 +1559,7 @@ class TestDifferentialEvolutionSolver:
             integrality=[True, False],
             init=np.ones((10, 2)),
             polish=False,
+            args=(1, 3),
             rng=12093
         )
         p = solver._scale_parameters(solver.population)
@@ -1569,6 +1570,7 @@ class TestDifferentialEvolutionSolver:
             [(1, 2), (-10, 10)],
             integrality=[True, False],
             init=np.ones((10, 2)) * 2,
+            args=(1, 3),
             polish=False,
             rng=12093
         )
@@ -1585,6 +1587,33 @@ class TestDifferentialEvolutionSolver:
         with pytest.raises(AssertionError):
             np.testing.assert_equal(solver.limits[1, 0], 2.5)
         np.testing.assert_allclose(solver.limits[1, 0], 2.5)
+
+        maxint = np.finfo(np.float64).nmant + 1
+        solver = DifferentialEvolutionSolver(
+            quad,
+            [(-2 + 2**maxint, 2**maxint), (-10, 10)],
+            integrality=[True, False],
+            init=np.ones((10, 2)) * 2**maxint - 2,
+            polish=False,
+            args=(-2 + 2**maxint, 1 + 2**maxint),
+            rng=12093
+        )
+        p = solver._scale_parameters(solver.population)
+        assert_equal(p[..., 0], -2 + 2**maxint)
+        solver.solve()
+
+        solver = DifferentialEvolutionSolver(
+            quad,
+            [(-2 + 2**maxint, 2**maxint), (-10, 10)],
+            integrality=[True, False],
+            init=np.ones((10, 2)) * 2**maxint,
+            polish=False,
+            args=(-2 + 2**maxint, 1 + 2**maxint),
+            rng=12093
+        )
+        p = solver._scale_parameters(solver.population)
+        assert_equal(p[..., 0], 2**maxint)
+        solver.solve()
 
     @pytest.mark.fail_slow(10)
     def test_vectorized(self):
