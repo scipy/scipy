@@ -2037,7 +2037,7 @@ class TestNumObsDM:
         D = xp.reshape(xp.arange(1, n * n + 1, dtype=xpx.default_dtype(xp)), (n, n))
         assert num_obs_dm(D) == n
     def test_zero_dim(self, xp):
-        assert num_obs_dm(xp.zeros((0, 0)))) == 0
+        assert num_obs_dm(xp.zeros((0, 0))) == 0
 
 @make_xp_test_case(is_valid_dm)
 class TestIsValidDM:
