@@ -135,7 +135,9 @@ class TestCholesky:
         with pytest.raises(ValueError, match="Expected a square matrix"):
             cholesky(a)
 
-    @pytest.mark.parametrize("lower", [False, True, [False, True], np.array(False)])
+    @pytest.mark.parametrize("lower",
+        [True, False, [True, False], np.array(True), 1, np.True_]
+    )
     def test_lower(self, lower):
         rng = np.random.default_rng(seed=2613072120)
         a_base = rng.normal(size=(5, 5))
@@ -465,7 +467,9 @@ class TestChoFactor:
         with pytest.raises(ValueError, match="Expected a square matrix or batch"):
             cho_factor(a)
 
-    @pytest.mark.parametrize("lower", [True, False, [True, False], np.array(True)])
+    @pytest.mark.parametrize("lower",
+        [True, False, [True, False], np.array(True), 1, np.True_]
+    )
     def test_lower(self, lower):
         rng = np.random.default_rng(seed=2613072120)
         a_base = rng.normal(size=(5, 5))
