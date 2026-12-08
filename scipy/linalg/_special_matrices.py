@@ -5,7 +5,7 @@ from numpy.lib.stride_tricks import as_strided
 from scipy._lib._util import _apply_over_batch, _validate_int
 from scipy._lib._array_api import (
     array_namespace, is_lazy_array, is_numpy, xp_capabilities, xp_compat_namespace,
-    xp_promote, xp_device
+    xp_promote, xp_device, xp_arange
 )
 import scipy._external.array_api_extra as xpx
 
@@ -653,7 +653,7 @@ def hilbert(n, *, xp=None, device=None):
     if n == 0:
         return xp.empty((0, 0), dtype=dtype, device=device)
 
-    values = 1.0 / (1.0 + xp.arange(2 * n - 1, dtype=dtype, device=device))
+    values = 1.0 / (1.0 + xp_arange(2 * n - 1, dtype=dtype, device=device, xp=xp))
     return hankel(values[:n], r=values[n - 1:])
 
 
@@ -1007,7 +1007,7 @@ def dft(n, scale=None, *, xp=None, device=None):
     if n == 0:
         return xp.empty((0, 0), dtype=dtype, device=device)
 
-    k = xp.astype(xp.arange(n, device=device), dtype)
+    k = xp_arange(0, n, device=device, dtype=dtype, xp=xp)
     omegas = xp.exp(-2j * xp.pi * k / n)
     m = omegas[:, xp.newaxis] ** k
     if scale == 'sqrtn':

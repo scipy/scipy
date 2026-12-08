@@ -1431,3 +1431,21 @@ def tuple_aware_xp_assert_close(actual, desired, **kwargs):
         actual, desired = (actual,), (desired,)
     for actual_i, desired_i in zip(actual, desired):
         xp_assert_close(actual_i, desired_i, **kwargs)
+
+def xp_arange(start, /, stop=None, step=1, *, dtype=None, device=None, xp):
+    """
+    Array API arange with explicit device support for CuPy.
+    https://github.com/cupy/cupy/issues/9848
+    """
+    if device is None:
+        return xp.arange(start, stop, step, dtype=dtype)  # skip device check
+
+    if is_cupy(xp):
+        # Work around https://github.com/cupy/cupy/issues/9848.
+        if int(device) == xp.cuda.runtime.getDevice():
+            return xp.arange(start, stop, step, dtype=dtype)  # skip device check
+
+        with xp.cuda.Device(device):
+            return xp.arange(start, stop, step, dtype=dtype)  # skip device check
+
+    return xp.arange(start, stop, step, dtype=dtype, device=device)
