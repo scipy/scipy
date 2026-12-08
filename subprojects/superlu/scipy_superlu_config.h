@@ -1,7 +1,53 @@
-#ifndef SCIPY_SLU_BLAS_CONFIG_H
-#define SCIPY_SLU_BLAS_CONFIG_H
+#ifndef SCIPY_SUPERLU_CONFIG_H
+#define SCIPY_SUPERLU_CONFIG_H
 
-#include "scipy_slu_config.h"
+/*
+ * SciPy's replacement for SuperLU's generated `superlu_config.h`; meson copies
+ * this file to `superlu_config.h` in the build directory.
+ *
+ * Every vendored SuperLU source that needs SciPy's configuration includes
+ * "superlu_config.h" before using any of it, either directly or via
+ * `slu_[sdcz]defs.h`. Shadowing that header lets us inject our configuration
+ * without patching the vendored sources.
+ *
+ * SciPy's definitions must come before upstream's header (included at the
+ * end): upstream's template only typedefs `slu_blasint` if it is not already
+ * defined as a macro.
+ */
+
+#include <stdlib.h>
+
+/*
+ * Support routines: route SuperLU's allocation and abort through Python.
+ * These are implemented by the `_superlu` extension module, in
+ * `scipy/sparse/linalg/_dsolve/_superlu_utils.c`, and resolved when it links
+ * against this library.
+ */
+void superlu_python_module_abort(char *msg);
+void *superlu_python_module_malloc(size_t size);
+void superlu_python_module_free(void *ptr);
+
+#define USER_ABORT  superlu_python_module_abort
+#define USER_MALLOC superlu_python_module_malloc
+#define USER_FREE   superlu_python_module_free
+
+/*
+ * BLAS integer type: matches the BLAS library's integer ABI.
+ * When HAVE_BLAS_ILP64 is defined (ILP64 build), this is int64_t;
+ * otherwise it is int (LP64, the default).
+ *
+ * This is a macro rather than a typedef: upstream's header, included at the
+ * end of this file, typedefs `slu_blasint` (as `int`) unless it is already
+ * defined as a macro.
+ */
+#ifndef slu_blasint
+#ifdef HAVE_BLAS_ILP64
+#include <stdint.h>
+#define slu_blasint int64_t
+#else
+#define slu_blasint int
+#endif
+#endif
 
 /*
  * BLAS symbol name mangling for ILP64.
@@ -182,4 +228,6 @@
 #undef zher2_
 #define zher2_    SLU_BLAS_FUNC(zher2)
 
-#endif /* SCIPY_SLU_BLAS_CONFIG_H */
+#include "superlu_config_upstream.h"
+
+#endif /* SCIPY_SUPERLU_CONFIG_H */
