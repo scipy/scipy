@@ -2657,6 +2657,20 @@ def test_correlation_lags(mode, behind, input_size, xp):
 
 
 @make_xp_test_case(correlation_lags)
+@pytest.mark.parametrize("in1_len,in2_len,expected_lags", [
+    (3, 2, [-1, 0, 1]),
+    (2, 3, [-1, 0]),
+    (4, 2, [0, 1, 2, 3]),
+    (2, 4, [-2, -1]),
+    (3, 3, [-1, 0, 1]),
+    (4, 4, [-1, 0, 1, 2]),
+])
+def test_correlation_lags_same_mode(in1_len, in2_len, expected_lags, xp):
+    lags = correlation_lags(in1_len, in2_len, mode="same")
+    xp_assert_equal(lags, xp.asarray(expected_lags))
+
+
+@make_xp_test_case(correlation_lags)
 def test_correlation_lags_invalid_mode(xp):
     with pytest.raises(ValueError, match="Mode asdfgh is invalid"):
         correlation_lags(100, 100, mode="asdfgh")
