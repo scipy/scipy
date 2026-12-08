@@ -2,7 +2,7 @@
 import numpy as np
 
 from scipy._lib._array_api import (
-    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from scipy._lib.deprecation import _NoValue
@@ -162,8 +162,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
 
     modeFlag = modes[mode] # convert the string to an int for the C enum
 
-    xp = array_namespace(a)
-    device = xp_result_device(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
     if check_finite:
         a1 = np.asarray_chkfinite(a)
     else:
@@ -222,14 +221,14 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
             Rj = R,
 
         if mode == 'r':
-            return tuple_aware_to_xp(Rj, xp, device=device)
+            return exit_numpy_sandwich(Rj, xp, device)
         elif mode == 'raw':
             qr = np.empty_like(a1, shape=batch_shape + (M, N))
             tau = np.zeros_like(a1, shape=batch_shape + (K,))
-            return (tuple_aware_to_xp((qr, tau), xp, device=device),
-                    *tuple_aware_to_xp(Rj, xp, device=device))
+            return (exit_numpy_sandwich((qr, tau), xp, device),
+                    *exit_numpy_sandwich(Rj, xp, device))
 
-        return tuple_aware_to_xp((Q,) + Rj, xp, device=device)
+        return exit_numpy_sandwich((Q,) + Rj, xp, device)
 
     overwrite_a = overwrite_a or (_datacopied(a1, a))
     overwrite_a = overwrite_a and (a1.ndim == 2) and a1.flags["F_CONTIGUOUS"]
@@ -247,15 +246,15 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
         Rj = (R,)
 
     if modeFlag == modes["raw"]:
-        return (tuple_aware_to_xp((Q, tau), xp, device=device),
-                *tuple_aware_to_xp(Rj, xp, device=device))
+        return (exit_numpy_sandwich((Q, tau), xp, device),
+                *exit_numpy_sandwich(Rj, xp, device))
     elif modeFlag == modes["economic"] and M < N:
         Q = Q[..., :, :M]
 
     if modeFlag == modes["r"]:
-        return tuple_aware_to_xp(Rj, xp, device=device)
+        return exit_numpy_sandwich(Rj, xp, device)
     else:
-        return tuple_aware_to_xp((Q,) + Rj, xp, device=device)
+        return exit_numpy_sandwich((Q,) + Rj, xp, device)
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
