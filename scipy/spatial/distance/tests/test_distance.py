@@ -2028,16 +2028,16 @@ class TestNumObsY:
 @make_xp_test_case(num_obs_dm)
 class TestNumObsDM:
     @pytest.mark.parametrize("n", range(1, 10))
-    def test_num_obs_dm_multi_matrix(self, n, xp):
+    def test_num_obs_dm(self, n, xp):
         X = np.arange(n * 4).reshape(n, 4)
         D = xp.asarray(squareform(pdist(X)), dtype=xpx.default_dtype(xp))
         assert num_obs_dm(D) == n
 
-    @pytest.mark.parametrize("n", range(5))
-    def test_num_obs_dm(self, n, xp):
+    def test_invalid_matrix(self, n, xp):
         D = xp.reshape(xp.arange(1, n * n + 1, dtype=xpx.default_dtype(xp)), (n, n))
         assert num_obs_dm(D) == n
-
+    def test_zero_dim(self, xp):
+        assert num_obs_dm(xp.zeros((0, 0)))) == 0
 
 @make_xp_test_case(is_valid_dm)
 class TestIsValidDM:
