@@ -2025,38 +2025,20 @@ class TestNumObsY:
                     num_obs_y(xp.asarray(rng.random(i)))
 
 
+@make_xp_test_case(num_obs_dm)
 class TestNumObsDM:
+    @pytest.mark.parametrize("n", range(1, 10))
+    def test_num_obs_dm(self, n, xp):
+        X = np.arange(n * 4).reshape(n, 4)
+        D = xp.asarray(squareform(pdist(X)), dtype=xpx.default_dtype(xp))
+        assert num_obs_dm(D) == n
 
-    def test_num_obs_dm_multi_matrix(self):
-        for n in range(1, 10):
-            X = np.random.rand(n, 4)
-            Y = wpdist_no_const(X)
-            A = squareform(Y)
-            assert num_obs_dm(A) == n
-
-    def test_num_obs_dm_0(self):
-        # Tests num_obs_dm(D) on a 0x0 distance matrix. Expecting exception.
-        assert self.check_D(0)
-
-    def test_num_obs_dm_1(self):
-        # Tests num_obs_dm(D) on a 1x1 distance matrix.
-        assert self.check_D(1)
-
-    def test_num_obs_dm_2(self):
-        assert self.check_D(2)
-
-    def test_num_obs_dm_3(self):
-        assert self.check_D(2)
-
-    def test_num_obs_dm_4(self):
-        assert self.check_D(4)
-
-    def check_D(self, n):
-        return num_obs_dm(self.make_D(n)) == n
-
-    def make_D(self, n):
-        return np.random.rand(n, n)
-
+    @pytest.mark.parametrize("n", range(5))
+    def test_invalid_matrix(self, n, xp):
+        D = xp.reshape(xp.arange(1, n * n + 1, dtype=xpx.default_dtype(xp)), (n, n))
+        assert num_obs_dm(D) == n
+    def test_zero_dim(self, xp):
+        assert num_obs_dm(xp.zeros((0, 0))) == 0
 
 @make_xp_test_case(is_valid_dm)
 class TestIsValidDM:
