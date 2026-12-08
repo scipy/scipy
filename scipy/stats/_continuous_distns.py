@@ -3000,34 +3000,49 @@ class truncweibull_min_gen(rv_continuous):
                                self._sf_finite_b, self._sf_infinite_b)
 
     def _sf_finite_b(self, x, c, a, b):
-        with np.errstate(divide='ignore'):
-            log_x_over_b = sc.log1p((x - b)/b)
-            log_a_over_b = sc.log1p((a - b)/b)
-        delta_x = b**c * (-sc.expm1(c*log_x_over_b))
-        delta_a = b**c * (-sc.expm1(c*log_a_over_b))
-        return sc.expm1(delta_x) / sc.expm1(delta_a)
+        delta_x = self._upper_exponent_difference(x, c, b)
+        return xpx.apply_where(delta_x < np.log(2), (x, c, a, b),
+                               self._sf_near_upper_b, self._sf_direct_b)
 
-    def _sf_infinite_b(self, x, c, a, b):
+    def _sf_near_upper_b(self, x, c, a, b):
+        return np.exp(self._logsf_near_upper_b(x, c, a, b))
+
+    def _sf_direct_b(self, x, c, a, b):
         num = (np.exp(-pow(x, c)) - np.exp(-pow(b, c)))
         denum = (np.exp(-pow(a, c)) - np.exp(-pow(b, c)))
         return num / denum
+
+    def _sf_infinite_b(self, x, c, a, b):
+        return self._sf_direct_b(x, c, a, b)
 
     def _logsf(self, x, c, a, b):
         return xpx.apply_where(np.isfinite(b), (x, c, a, b),
                                self._logsf_finite_b, self._logsf_infinite_b)
 
     def _logsf_finite_b(self, x, c, a, b):
-        with np.errstate(divide='ignore'):
-            log_x_over_b = sc.log1p((x - b)/b)
-            log_a_over_b = sc.log1p((a - b)/b)
-        delta_x = b**c * (-sc.expm1(c*log_x_over_b))
-        delta_a = b**c * (-sc.expm1(c*log_a_over_b))
-        return np.log(sc.expm1(delta_x)) - np.log(sc.expm1(delta_a))
+        delta_x = self._upper_exponent_difference(x, c, b)
+        return xpx.apply_where(delta_x < np.log(2), (x, c, a, b),
+                               self._logsf_near_upper_b, self._logsf_direct_b)
 
-    def _logsf_infinite_b(self, x, c, a, b):
+    def _logsf_near_upper_b(self, x, c, a, b):
+        delta_x = self._upper_exponent_difference(x, c, b)
+        delta_a = self._upper_exponent_difference(a, c, b)
+        lognum = delta_x + scu._log1mexp(-delta_x)
+        logden = delta_a + scu._log1mexp(-delta_a)
+        return lognum - logden
+
+    def _logsf_direct_b(self, x, c, a, b):
         lognum = np.log(np.exp(-pow(x, c)) - np.exp(-pow(b, c)))
         logdenum = np.log(np.exp(-pow(a, c)) - np.exp(-pow(b, c)))
         return lognum - logdenum
+
+    def _logsf_infinite_b(self, x, c, a, b):
+        return self._logsf_direct_b(x, c, a, b)
+
+    def _upper_exponent_difference(self, x, c, b):
+        with np.errstate(divide='ignore'):
+            log_x_over_b = sc.log1p((x - b) / b)
+        return b**c * (-sc.expm1(c * log_x_over_b))
 
     def _isf(self, q, c, a, b):
         return pow(
