@@ -1746,6 +1746,11 @@ class DifferentialEvolutionSolver:
         if np.count_nonzero(self.integrality):
             i = np.broadcast_to(self.integrality, scaled.shape)
             scaled[i] = np.round(scaled[i])
+            scaled[..., self.integrality] = np.clip(
+                scaled[..., self.integrality],
+                np.ceil(self.limits[0][self.integrality]),
+                np.floor(self.limits[1][self.integrality])
+            )
         return scaled
 
     def _unscale_parameters(self, parameters):

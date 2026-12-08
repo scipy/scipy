@@ -1557,18 +1557,27 @@ class TestDifferentialEvolutionSolver:
             quad,
             [(1, 2), (-10, 10)],
             integrality=[True, False],
+            init=np.ones((10, 2)),
             polish=False,
             rng=12093
         )
-        # When they're scaled to an actual parameter value check that the output value
-        # is still within range for the integral parameters
-        np.testing.assert_equal(solver._scale_parameters(np.array([0.0, 1.0]))[0], 1)
-        np.testing.assert_equal(solver._scale_parameters(np.array([1.0, 1.0]))[0], 2)
+        p = solver._scale_parameters(solver.population)
+        assert_equal(p[..., 0], 1)
+
+        solver = DifferentialEvolutionSolver(
+            quad,
+            [(1, 2), (-10, 10)],
+            integrality=[True, False],
+            init=np.ones((10, 2)) * 2,
+            polish=False,
+            rng=12093
+        )
+        p = solver._scale_parameters(solver.population)
+        assert_equal(p[..., 0], 2)
 
         # if there are any floating point values lying outside the permitted values
         # then they should be asserted in quad.
         solver.solve()
-
         # the limits for the integral parameter shouldn't be exactly equal.
         with pytest.raises(AssertionError):
             np.testing.assert_equal(solver.limits[0, 0], 0.5)
