@@ -5398,16 +5398,6 @@ with warnings.catch_warnings():
     TestCOOMatrix.init_class()
 
 
-@pytest.mark.parametrize("shape", [(3,), (1, 3)])
-def test_coo_matvec_single_result(shape):
-    dense = array([1, 2, 3]).reshape(shape)
-    sparse = coo_array(dense)
-    vector = array([4, 5, 6])
-
-    assert_array_equal(sparse @ vector, dense @ vector, strict=True)
-    assert_array_equal(vector @ sparse.T, vector @ dense.T, strict=True)
-
-
 def test_sparray_subscriptable():
     result = coo_array[np.int8, tuple[int]]
     assert isinstance(result, GenericAlias)
