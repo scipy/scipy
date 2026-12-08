@@ -1549,6 +1549,33 @@ class TestDifferentialEvolutionSolver:
 
             assert (np.array(samples) <= upper).all()
 
+        def quad(x):
+            assert x[0] in (1, 2)
+            return np.sum(x ** 2)
+
+        solver = DifferentialEvolutionSolver(
+            quad,
+            [(1, 2), (-10, 10)],
+            integrality=[True, False],
+            polish=False,
+            rng=12093
+        )
+        # When they're scaled to an actual parameter value check that the output value is
+        # still within range for the integral parameters
+        np.testing.assert_equal(solver._scale_parameters(np.array([0.0, 1.0]))[0], 1)
+        np.testing.assert_equal(solver._scale_parameters(np.array([1.0, 1.0]))[0], 2)
+
+        # if there are any floating point values lying outside the permitted values
+        # then they should be asserted in quad.
+        solver.solve()
+
+        # the limits for the integral parameter shouldn't be exactly equal.
+        with pytest.raises(AssertionError):
+            np.testing.assert_equal(solver.limits[0, 0], 0.5)
+        np.testing.assert_allclose(solver.limits[0, 0], 0.5)
+        with pytest.raises(AssertionError):
+            np.testing.assert_equal(solver.limits[1, 0], 2.5)
+        np.testing.assert_allclose(solver.limits[1, 0], 2.5)
 
     @pytest.mark.fail_slow(10)
     def test_vectorized(self):
