@@ -254,6 +254,14 @@ class TestQuad:
         assert_quad(quad(myfunc, 0, 5, args=0.4, weight='cauchy', wvar=2.0),
                     tabledValue, error_tolerance=1.9e-8)
 
+    @pytest.mark.parametrize('c', [1e-12, 1 - 1e-12])
+    def test_cauchypv_weight_near_endpoint(self, c):
+        expected = np.log1p(-c) - np.log(c)
+        result, _ = quad(lambda x: 1.0, 0, 1,
+                         weight='cauchy', wvar=c)
+
+        np.testing.assert_allclose(result, expected, rtol=1e-14)
+
     def test_b_less_than_a(self):
         def f(x, p, q):
             return p * np.exp(-q*x)

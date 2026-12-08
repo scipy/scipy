@@ -3229,6 +3229,7 @@ dqc25c(double(*fcn)(double* x), const double a, const double b, const double c,
     //
     int i, isym, k, kp;
     double ak22, amom0, amom1, amom2, cc, centr, hlgth, resabs, resasc, res12, res24, u;
+    double ratio;
     double fval[25], cheb12[13], cheb24[25];
     double mut_D;
 
@@ -3285,7 +3286,10 @@ dqc25c(double(*fcn)(double* x), const double a, const double b, const double c,
 
     // The modified Chebyshev moments are computed by forward recursion, using
     // amom0 and amom1 as starting values.
-    amom0 = log(fabs((1.0 - cc) / (1.0 + cc)));
+    ratio = (b - c) / (c - a);
+    amom0 = (isfinite(ratio) && (ratio != 0.0))
+                ? log(fabs(ratio))
+                : log(fabs(b - c)) - log(fabs(c - a));
     amom1 = 2.0 + (cc * amom0);
     res12 = cheb12[0]*amom0 + cheb12[1]*amom1;
     res24 = cheb24[0]*amom0 + cheb24[1]*amom1;
