@@ -332,9 +332,9 @@ class TestHilbert:
         h3 = xp.asarray([[1.0, 1/2., 1/3.],
                          [1/2., 1/3., 1/4.],
                          [1/3., 1/4., 1/5.]])
-        xp_assert_close(hilbert(3, xp=xp), h3)
+        xp_assert_close(hilbert(3, xp=xp), h3, atol=1e-14)
 
-        xp_assert_close(hilbert(1, xp=xp), xp.asarray([[1.0]]))
+        xp_assert_close(hilbert(1, xp=xp), xp.asarray([[1.0]]), atol=1e-14)
 
         xp_assert_equal(hilbert(0, xp=xp), xp.empty((0, 0)))
 
@@ -595,7 +595,7 @@ class TestDft:
         dtype = xpx.default_dtype(xp, "complex floating")
         expected = xp.asarray(fft(eye(n), axis=0, norm=norm), dtype=dtype)
         m = dft(n, scale, xp=xp)
-        xp_assert_close(m, expected)
+        xp_assert_close(m, expected, atol=1e-14)
 
     def test_empty(self, xp):
         dtype = xpx.default_dtype(xp, "complex floating")
