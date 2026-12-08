@@ -332,8 +332,20 @@ def hmean(a, axis=0, dtype=None, *, weights=None):
                    "non-negative; otherwise, the result is NaN.")
         warnings.warn(message, RuntimeWarning, stacklevel=2)
 
-    with np.errstate(divide='ignore'):
-        return 1.0 / _xp_mean(1.0 / a, axis=axis, weights=weights)
+    positive_mask = a > 0
+    if weights is not None:
+        positive_mask = positive_mask & (weights != 0)
+    positive_a = xp.where(positive_mask, a, xp.inf)
+    scale = xp.min(positive_a, axis=axis)
+    scale_keepdims = xp.min(positive_a, axis=axis, keepdims=True)
+
+    valid_scale = xp.isfinite(scale) & (scale > 0)
+    scale = xp.where(valid_scale, scale, 1.0)
+    valid_scale_keepdims = xp.isfinite(scale_keepdims) & (scale_keepdims > 0)
+    scale_keepdims = xp.where(valid_scale_keepdims, scale_keepdims, 1.0)
+
+    with np.errstate(divide='ignore', invalid='ignore'):
+        return scale / _xp_mean(scale_keepdims / a, axis=axis, weights=weights)
 
 
 @xp_capabilities(marray=True)

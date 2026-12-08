@@ -6936,6 +6936,18 @@ class TestHMean:
         desired = 4. / (1. / 1 + 1. / 2 + 1. / 3 + 1. / 4)
         check_equal_hmean(a, desired, dtype=dtype, xp=xp)
 
+    @pytest.mark.parametrize('a, weights, desired', [
+        # The harmonic mean of a constant sample is that constant. The first
+        # case overflows when the reciprocal sum is computed directly; the
+        # second overflows even when the individual reciprocals are computed.
+        ([1e-308, 1e-308], None, 1e-308),
+        ([5e-324, 5e-324], None, 5e-324),
+        # High-precision reference: 4/(3/1e-320 + 1/1e-300)
+        ([1e-320, 1e-300], [3, 1], 1.3335e-320),
+    ])
+    def test_1d_small_values(self, a, weights, desired, xp):
+        check_equal_hmean(a, desired, weights=weights, xp=xp, rtol=0.0)
+
     @pytest.mark.filterwarnings("ignore:divide by zero encountered:RuntimeWarning:dask")
     @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning:dask")
     def test_1d_with_zero(self, xp):
