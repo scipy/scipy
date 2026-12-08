@@ -5248,6 +5248,17 @@ class TestTTestRel:
         xp_assert_close(p, xp.asarray(pr/2))
         xp_assert_close(t, xp.asarray(tr))
 
+    def test_integer_input_promotion(self, xp):
+        # gh-27073: `a - b` must not wrap around for unsigned integer input
+        x = xp.asarray([10, 12, 13, 15, 16], dtype=xp.uint8)
+        y = xp.asarray([11, 14, 15, 18, 17], dtype=xp.uint8)
+        res = stats.ttest_rel(x, y, alternative='less')
+        ref = stats.ttest_rel(xp.astype(x, xp.float64),
+                              xp.astype(y, xp.float64), alternative='less')
+        xp_assert_close(res.statistic, ref.statistic, rtol=1e-6)
+        xp_assert_close(res.pvalue, ref.pvalue, rtol=1e-6)
+        assert xp.all(res.statistic < 0)
+
     def test_nan_policy_propagate(self, xp):
         # check nan policy
         rng = np.random.RandomState(12345678)
