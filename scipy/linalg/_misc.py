@@ -4,7 +4,7 @@ from .blas import get_blas_funcs
 from .lapack import get_lapack_funcs, _ensure_aligned_and_native
 from ._batched_linalg import _bandwidth
 from scipy._lib._array_api import (
-    xp_capabilities, array_namespace, xp_result_device, exit_numpy_sandwich
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
 from scipy._lib._util import _deprecate_dtypes
 
@@ -147,8 +147,7 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     0.0
 
     """
-    xp = array_namespace(a)
-    device = xp_result_device(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
 
     # Differs from numpy only in non-finite handling and the use of blas.
     if check_finite:
@@ -271,8 +270,7 @@ def bandwidth(a):
     (3, 1)
 
     """
-    xp = array_namespace(a)
-    device = xp_result_device(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
     a = np.asarray(a)
     if a.ndim < 2:
         raise ValueError('Input array must be at least 2D.')

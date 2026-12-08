@@ -7,8 +7,9 @@ import numpy as np
 from scipy.signal._wavelets import _cwt, _ricker
 from scipy.stats import scoreatpercentile
 from scipy._lib._array_api import (
-    array_namespace, xp_result_device, xp_take, enter_numpy_sandwich, np_compat,
-    is_array_api_obj, is_numpy_array,
+    array_namespace, xp_result_device, xp_take, enter_numpy_sandwich,
+    enter_numpy_sandwich_with_sequence_args, exit_numpy_sandwich, np_compat,
+    is_array_api_obj, is_numpy_array, is_numpy
 )
 
 from ._peak_finding_utils import (
@@ -483,15 +484,13 @@ def peak_prominences(x, peaks, wlen=None):
     and a smaller prominence is calculated.
     """
     xp = array_namespace(x, peaks)
-    device = xp_result_device(x, peaks)
+    device = None if is_numpy(xp) else xp_result_device(x, peaks)
 
     # np.asarray conversion happens within as_expected functions
     x = _arg_x_as_expected(x)
     peaks = _arg_peaks_as_expected(peaks)
     wlen = _arg_wlen_as_expected(wlen)
-    return tuple(
-        xp.asarray(val, device=device) for val in _peak_prominences(x, peaks, wlen)
-    )
+    return exit_numpy_sandwich(_peak_prominences(x, peaks, wlen), xp, device)
 
 
 def peak_widths(x, peaks, rel_height=0.5, prominence_data=None, wlen=None):
@@ -614,7 +613,7 @@ def peak_widths(x, peaks, rel_height=0.5, prominence_data=None, wlen=None):
     >>> plt.hlines(*results_full[1:], color="C3")
     >>> plt.show()
     """
-    (x, peaks, prominence_data), xp, device = enter_numpy_sandwich(
+    (x, peaks, prominence_data), xp, device = enter_numpy_sandwich_with_sequence_args(
         x, peaks, prominence_data, sequence_args=(2,)
     )
 
@@ -624,9 +623,8 @@ def peak_widths(x, peaks, rel_height=0.5, prominence_data=None, wlen=None):
         # Calculate prominence if not supplied and use wlen if supplied.
         wlen = _arg_wlen_as_expected(wlen)
         prominence_data = _peak_prominences(x, peaks, wlen)
-    return tuple(
-        xp.asarray(val, device=device) for val in
-        _peak_widths(x, peaks, rel_height, *prominence_data)
+    return exit_numpy_sandwich(
+        _peak_widths(x, peaks, rel_height, *prominence_data), xp, device
     )
 
 
@@ -1012,7 +1010,7 @@ def find_peaks(x, height=None, threshold=None, distance=None,
 
     (
         x, height, threshold, prominence, width, plateau_size
-    ), xp, device = enter_numpy_sandwich(
+    ), xp, device = enter_numpy_sandwich_with_sequence_args(
         x, height, threshold, prominence, width, plateau_size,
         sequence_args=(1, 2, 3, 4, 5),
     )
@@ -1088,6 +1086,9 @@ def find_peaks(x, height=None, threshold=None, distance=None,
         keep = _select_by_property(properties['widths'], wmin, wmax)
         peaks = peaks[keep]
         properties = {key: array[keep] for key, array in properties.items()}
+
+    if is_numpy(xp):
+        return peaks, properties
 
     return (
         xp.asarray(peaks, device=device),
@@ -1395,4 +1396,4 @@ def find_peaks_cwt(vector, widths, wavelet=None, max_distances=None,
     max_locs = np.asarray([x[1][0] for x in filtered])
     max_locs.sort()
 
-    return xp.asarray(max_locs, device=device)
+    return exit_numpy_sandwich(max_locs, xp, device)

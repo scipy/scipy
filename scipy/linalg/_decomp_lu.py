@@ -6,7 +6,7 @@ from numpy import asarray, asarray_chkfinite
 import numpy as np
 
 from scipy._lib._array_api import (
-    tuple_aware_to_xp, xp_capabilities, array_namespace, xp_result_device
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 
@@ -332,8 +332,7 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
     True
 
     """
-    xp = array_namespace(a)
-    device = xp_result_device(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
     a1 = np.asarray_chkfinite(a) if check_finite else np.asarray(a)
     _deprecate_dtypes("lu", a1)
     if a1.ndim < 2:
@@ -352,24 +351,24 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
         if permute_l:
             PL = np.empty(shape=[*nd, m, k], dtype=a1.dtype)
             U = np.empty(shape=[*nd, k, n], dtype=a1.dtype)
-            return tuple_aware_to_xp((PL, U), xp, device=device)
+            return exit_numpy_sandwich((PL, U), xp, device)
         else:
             P = (np.empty([*nd, 0], dtype=np.int32) if p_indices else
                  np.empty([*nd, 0, 0], dtype=real_dchar))
             L = np.empty(shape=[*nd, m, k], dtype=a1.dtype)
             U = np.empty(shape=[*nd, k, n], dtype=a1.dtype)
-            return tuple_aware_to_xp((P, L, U), xp, device=device)
+            return exit_numpy_sandwich((P, L, U), xp, device)
 
     # Scalar case
     if a1.shape[-2:] == (1, 1):
         if permute_l:
             result = np.ones_like(a1), (a1 if overwrite_a else a1.copy())
-            return tuple_aware_to_xp(result, xp, device=device)
+            return exit_numpy_sandwich(result, xp, device)
         else:
             P = (np.zeros(shape=[*nd, m], dtype=int) if p_indices
                  else np.ones_like(a1))
             result = P, np.ones_like(a1), (a1 if overwrite_a else a1.copy())
-            return tuple_aware_to_xp(result, xp, device=device)
+            return exit_numpy_sandwich(result, xp, device)
 
     P, L, U = _linalg_lu(a1, permute_l, overwrite_a)
 
@@ -388,4 +387,4 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
             P = Pa
 
     result = (L, U) if permute_l else (P, L, U)
-    return tuple_aware_to_xp(result, xp, device=device)
+    return exit_numpy_sandwich(result, xp, device)

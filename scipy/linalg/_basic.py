@@ -7,8 +7,7 @@
 import warnings
 import numpy as np
 from scipy._lib._array_api import (
-    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities, array_namespace,
-    xp_result_device,
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from .lapack import (
@@ -243,14 +242,14 @@ def solve(a, b, lower=False, overwrite_a=False,
         x = np.empty_like(b1)
         if b_is_1D:
             x = x[..., 0]
-        return xp.asarray(x, device=device)
+        return exit_numpy_sandwich(x, xp, device)
 
     if a_is_scalar:
         if a1.item() == 0:
             raise LinAlgError("A singular matrix detected.")
 
         out = b1 / a1
-        return xp.asarray(out[..., 0] if b_is_1D else out, device=device)
+        return exit_numpy_sandwich(out[..., 0] if b_is_1D else out, xp, device)
 
     # XXX a1.ndim > 2 ; b1.ndim > 2
     # XXX can do something if a1 C ordered & transposed==True ?
@@ -267,7 +266,7 @@ def solve(a, b, lower=False, overwrite_a=False,
 
     if b_is_1D:
         x = x[..., 0]
-    return xp.asarray(x, device=device)
+    return exit_numpy_sandwich(x, xp, device)
 
 
 def _to_banded(n_below, n_above, a):
@@ -974,7 +973,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
     if b.size == 0:
         dt = solve_circulant(np.arange(3, dtype=c.dtype),
                              np.ones(3, dtype=b.dtype)).dtype
-        return xp.asarray(np.empty_like(b, dtype=dt), device=device)
+        return exit_numpy_sandwich(np.empty_like(b, dtype=dt), xp, device)
 
     fc = np.fft.fft(np.moveaxis(c, caxis, -1), axis=-1)
     abs_fc = np.abs(fc)
@@ -1014,7 +1013,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
         x = x.real
     if outaxis != -1:
         x = np.moveaxis(x, -1, outaxis)
-    return xp.asarray(x, device=device)
+    return exit_numpy_sandwich(x, xp, device)
 
 
 # matrix inversion
@@ -1122,8 +1121,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
            [[1.  , 2.  ],   # off-diagonal elements are incorrect
             [3.  , 0.25]]])
     """
-    xp = array_namespace(a)
-    device = xp_result_device(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("linalg.inv", a1)
 
@@ -1135,7 +1133,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     # accommodate empty matrices
     if a1.size == 0:
         dt = inv(np.eye(2, dtype=a1.dtype)).dtype
-        return xp.asarray(np.empty_like(a1, dtype=dt), device=device)
+        return exit_numpy_sandwich(np.empty_like(a1, dtype=dt), xp, device)
 
     # Also check if dtype is LAPACK compatible
     a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
@@ -1163,7 +1161,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     if err_lst:
         _format_emit_errors_warnings(err_lst)
 
-    return xp.asarray(inv_a, device=device)
+    return exit_numpy_sandwich(inv_a, xp, device)
 
 
 # Determinant
@@ -1233,8 +1231,7 @@ def det(a, overwrite_a=False, check_finite=True):
     >>> linalg.det(c[0, 0])  # Confirm the (0, 0) slice, [[1, 2], [3, 4]]
     -2.0
     """
-    xp = array_namespace(a)
-    device = xp_result_device(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
     # The goal is to end up with a writable contiguous array to pass to Cython
 
     # First we check and make arrays.
@@ -1626,8 +1623,7 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     >>> ranks
     array([0, 3])
     """
-    xp = array_namespace(a)
-    device = xp_result_device(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
     a = _asarray_validated(a, check_finite=check_finite)
     u, s, vh = _decomp_svd.svd(a.conj(), full_matrices=False, check_finite=False)
 
@@ -1651,7 +1647,7 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
     if return_rank:
         return exit_numpy_sandwich((B, rank), xp, device)
     else:
-        return xp.asarray(B, device=device)
+        return exit_numpy_sandwich(B, xp, device)
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
@@ -1723,8 +1719,7 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
     True
 
     """
-    xp = array_namespace(a)
-    device = xp_result_device(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
     a = _asarray_validated(a, check_finite=check_finite)
     s, u = _decomp.eigh(a, lower=lower, check_finite=False, driver='ev')
     t = u.dtype.char.lower()
@@ -1747,7 +1742,7 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
         rank = np.count_nonzero(above_cutoff, axis=-1)
         return exit_numpy_sandwich((B, rank), xp, device)
     else:
-        return xp.asarray(B, device=device)
+        return exit_numpy_sandwich(B, xp, device)
 
 
 def _matrix_balance_signature(*args, **kwargs):

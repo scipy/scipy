@@ -3,7 +3,8 @@ import numpy as np
 
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 from scipy._lib._array_api import (
-    array_namespace, tuple_aware_to_xp, xp_capabilities, xp_device, xp_result_device
+    array_namespace, enter_numpy_sandwich, exit_numpy_sandwich,
+    xp_capabilities, xp_device,
 )
 import scipy._external.array_api_extra as xpx
 from . import _batched_linalg
@@ -152,8 +153,7 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         message = f'lapack_driver must be "gesdd" or "gesvd", not "{lapack_driver}"'
         raise ValueError(message)
 
-    xp = array_namespace(a)
-    device = xp_result_device(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
     # basic sanity checks of the input matrix
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("svd", a1)
@@ -186,9 +186,9 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
             u = np.empty_like(a1, shape=batch_shape + (m, k), dtype=u0.dtype)
             v = np.empty_like(a1, shape=batch_shape + (k, n), dtype=v0.dtype)
         if compute_uv:
-            return tuple_aware_to_xp((u, s, v), xp, device=device)
+            return exit_numpy_sandwich((u, s, v), xp, device)
         else:
-            return xp.asarray(s, device=device)
+            return exit_numpy_sandwich(s, xp, device)
 
     if compute_uv:
         max_mn, min_mn = (m, n) if m > n else (n, m)
@@ -215,9 +215,9 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
         _format_emit_errors_warnings(err_lst, lapack_driver)
 
     if compute_uv:
-        return tuple_aware_to_xp(res[:-1], xp, device=device)  # u, s, v
+        return exit_numpy_sandwich(res[:-1], xp, device)  # u, s, v
     else:
-        return xp.asarray(res[0], device=device)  # s
+        return exit_numpy_sandwich(res[0], xp, device)  # s
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
@@ -428,8 +428,7 @@ def orth(A, rcond=None, *, overwrite_a=False, check_finite=True, lapack_driver='
            [0., 0.]])
 
     """
-    xp = array_namespace(A)
-    device = xp_result_device(A)
+    (A,), xp, device = enter_numpy_sandwich(A)
     A = np.atleast_2d(_asarray_validated(A, check_finite=check_finite))
     if A.ndim != 2:
         raise ValueError("Input array must be two-dimensional.")
@@ -441,7 +440,7 @@ def orth(A, rcond=None, *, overwrite_a=False, check_finite=True, lapack_driver='
     tol = np.amax(s, initial=0.) * rcond
     num = np.sum(s > tol, dtype=int)
     Q = u[:, :num]
-    return xp.asarray(Q, device=device)
+    return exit_numpy_sandwich(Q, xp, device)
 
 
 # Don't add batch support as output shape is rank dependent
@@ -518,8 +517,7 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
            [  6.92087741e-17,   1.00000000e+00]])
 
     """
-    xp = array_namespace(A)
-    device = xp_result_device(A)
+    (A,), xp, device = enter_numpy_sandwich(A)
     A = _asarray_validated(A, check_finite=check_finite)
     A = np.atleast_2d(A)
     if A.ndim != 2:
@@ -533,7 +531,7 @@ def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True,
     tol = np.amax(s, initial=0.) * rcond
     num = np.sum(s > tol, dtype=int)
     Q = vh[num:,:].T.conj()
-    return xp.asarray(Q, device=device)
+    return exit_numpy_sandwich(Q, xp, device)
 
 
 def _subspace_angles_signature(A, B):
