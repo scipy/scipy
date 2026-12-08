@@ -324,39 +324,39 @@ Authors
 * berce (1) +
 * Parijat Biswas (1) +
 * Florian Bourgey (163)
-* Jake Bowhay (166)
+* Jake Bowhay (189)
 * Amadeus Brandes (1) +
 * Michael Bratsch (1)
 * Dietrich Brunn (44)
-* Evgeni Burovski (80)
+* Evgeni Burovski (91)
 * Matthias Bussonnier (4)
 * CJ Carey (2)
 * Christine P. Chai (1)
 * Yi-Han Chen (1) +
 * Aadya Chinubhai (50)
 * Clément_Basdevant (1) +
-* Lucas Colley (228)
+* Lucas Colley (259)
 * Arthur Araujo da Silva (2) +
 * Daniel Sánchez Pagán (1) +
 * William Davies (1) +
 * Davis (1) +
-* Deshan (1) +
 * Monika Dvorackova (1) +
 * eeshsaxena (1) +
 * Sylvanus Chinedu Egbosiuba (1) +
-* Enricoftw (3) +
 * Tekin Ertekin (4) +
 * evfrpol (1) +
+* Scott Ferguson (1) +
 * William Flores (2) +
 * Travis Fortney (1) +
 * Michael Fowler (1) +
 * Fuyugithub (4) +
 * John Gallagher-Post (1) +
+* Deshan Gautam (1) +
 * Gabriel Gerlero (1)
 * Abhirav Gholba (4) +
 * GiulioDER (2) +
 * GokulP (1) +
-* Ralf Gommers (147)
+* Ralf Gommers (153)
 * Max Gorbuk (1) +
 * Rohit Goswami (1)
 * Mohith GR (1) +
@@ -382,13 +382,14 @@ Authors
 * Seairth Jacobs (1) +
 * VeeraBabu Jakkula (3) +
 * Jay (1) +
-* William Johns (1) +
+* William Johns (2) +
 * Ethan Ju (1) +
 * Rahul Rathnavel K (2) +
 * Omkar Kabde (1) +
 * Johnny Kao (1) +
 * Zuhal Karadavut (1) +
 * Atishay Kasliwal (2) +
+* Jeffrey Kent (1) +
 * KenX049 (1) +
 * Mohd Maaz Khan (2) +
 * Agriya Khetarpal (14)
@@ -396,30 +397,34 @@ Authors
 * Yeonho Kim (7) +
 * Kiril1Shevtsov (1) +
 * Jakub Krasuski (2) +
-* krishneetRAJ (1)
 * Amit Kumar (1) +
 * Sagar Kurada (2) +
 * Veronika Kurth (1) +
 * Arthur Lacote (2)
+* Sreeram Lagisetty (1) +
 * Auguste Lalande (1) +
 * Eric Larson (22)
 * layeh (4) +
 * Jungeun Lee (1) +
 * lesshaste (2) +
 * Basil Liekens (21)
+* linzch3 (1) +
 * Jesse Livezey (2)
-* Enrico Lockner (7) +
+* Enrico Lockner (10) +
 * Christian Lorentzen (3)
 * Anugraha Mahesh (1) +
 * Shane Maloney (1) +
+* Christopher J. Markiewicz (4) +
 * Cory McLean (1) +
 * Alex Mitre (1) +
+* Pratik Mukherjee (3) +
 * Elle Musoke (3)
 * Samarth D N (1) +
 * Andrew Nelson (60)
 * Nevsor (1) +
 * Michael Newman (3) +
 * nightcityblade (4) +
+* Michael Niklas (6) +
 * nikolasvalsamidis97 (1) +
 * nileshpatil6 (2) +
 * Chris Ninham (2) +
@@ -431,14 +436,14 @@ Authors
 * RYAN AKMAL PASYA (1) +
 * Nilesh Patil (1) +
 * Matti Picus (6)
-* Ilhan Polat (32)
+* Ilhan Polat (33)
 * Pratham (1) +
-* pratik9751 (3) +
 * Jaideep Pyne (1) +
-* Yash Raghubanshi (3) +
+* Yash Raghubanshi (4) +
 * Tom Ragonneau (1) +
+* Krishneet Raj (1)
 * Pradyot Ranjan (8) +
-* Tyler Reddy (54)
+* Tyler Reddy (76)
 * Martin Reinecke (1)
 * Nicholas Riley (1) +
 * Hannah Rittich (1) +
@@ -452,24 +457,25 @@ Authors
 * Vladimir Saraikin (21) +
 * Thomas Schmelzer (3)
 * Daniel Schmitz (19)
-* Martin Schuck (95)
+* Martin Schuck (98)
 * Nikolaus Schuetz (1) +
-* Dan Schult (7)
+* Dan Schult (9)
 * Wanja Schulze (5) +
 * Senanur Çetin (1) +
 * serge-sans-paille (2)
-* sferguson-dal (1) +
 * Shivam Shrivastava (4) +
 * Michael Simacek (1) +
 * sleshaaineni (1) +
 * SpookyJumpyBeans (1) +
-* Sreeram (1) +
 * Sangeetha Grama Srinivasan (1) +
-* Albert Steppi (38)
+* Albert Steppi (40)
+* Albert Joseph Steppi (1) +
 * Harmen Stoppels (4) +
+* subotac (1) +
 * Veerendra Sunkavalli (1) +
-* Veerendra Kumar Sunkavalli (9) +
+* Veerendra Kumar Sunkavalli (10) +
 * Swapnil-J20 (1) +
+* Swayam-27 (1) +
 * Tatvagna (1) +
 * Julia Tatz (1)
 * tecruz (1) +
@@ -498,7 +504,7 @@ Authors
 * ਗਗਨਦੀਪ ਸਿੰਘ (Gagandeep Singh) (2)
 * 陈志谦 (2) +
 
-    A total of 192 people contributed to this release.
+    A total of 198 people contributed to this release.
     People with a "+" by their names contributed a patch for the first time.
     This list of names is automatically generated, and may not be fully complete.
 
