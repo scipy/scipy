@@ -12,7 +12,7 @@ from pytest import raises as assert_raises
 
 from scipy._lib._array_api import (make_xp_test_case, xp_assert_close,
                                    make_xp_pytest_param, tuple_aware_to_xp,
-                                   tuple_aware_xp_assert_close, xp_device)
+                                   tuple_aware_xp_assert_close)
 from scipy.linalg import (eig, eigvals, lu, svd, svdvals, cholesky, qr,
                           schur, rsf2csf, lu_solve, lu_factor, solve, diagsvd,
                           hessenberg, rq, eig_banded, eigvals_banded, eigh,
@@ -1202,7 +1202,8 @@ class TestEigh:
         a = scipy.sparse.eye_array(2).tocsc()
         b = np.atleast_2d(a)
         assert_raises(ValueError, eigh, a)
-        assert_raises(ValueError, eigh, b)
+        with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
+            eigh(b)
 
     @pytest.mark.parametrize('dtype_', DTYPES)
     @pytest.mark.parametrize('driver', ("ev", "evd", "evr", "evx"))
@@ -4164,7 +4165,18 @@ class TestCDF2RDF:
         assert_raises(ValueError, cdf2rdf, w, v)
 
 
+_A = [[3., -1.], [-1., 2.]]
+_B = [[2., 0.], [0., 3.]]
+
 _ALTERNATIVE_BACKEND_CASES = {
+    eig: ((_A, _B), dict(left=True, homogeneous_eigvals=True)),
+    eigvals: ((_A, _B), {}),
+    eigh: ((_A, _B), dict(subset_by_index=[0, 0])),
+    eigvalsh: ((_A, _B), {}),
+    lu: (([[1., 3.], [2., 4.], [5., 6.]],), dict(p_indices=True)),
+    qr: (([[1., 2.], [3., 4.], [5., 7.]],), dict(pivoting=True)),
+    svd: (([[1., 2.], [3., 4.], [5., 7.]],), dict(full_matrices=False)),
+    svdvals: (([[1., 2.], [3., 4.], [5., 7.]],), {}),
     eig_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
     eigvals_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
     eigh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
@@ -4172,33 +4184,82 @@ _ALTERNATIVE_BACKEND_CASES = {
     hessenberg: (([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]],),
                  dict(calc_q=True)),
     qz: (([[2., 1.], [1., -3.]], [[2., 0.5], [0., 1.]]), {}),
-    subspace_angles: (([[1., 0.], [0., 1.], [0., 0.], [0., 0.]],
-                       [[1., 0.], [0., 2.], [1., 0.], [0., 1.]]), {}),
     qr_multiply: (([[1., 2.], [3., 4.], [5., 7.]], [1., 2., 3.]),
                   dict(pivoting=True)),
+    subspace_angles: (([[1., 0.], [0., 1.], [0., 0.], [0., 0.]],
+                       [[1., 0.], [0., 2.], [1., 0.], [0., 1.]]), {}),
     rq: (([[1., 2., 3.], [4., 5., 7.]],), dict(mode="economic")),
     schur: (([[0., 2., 2.], [0., 1., 2.], [1., 0., 1.]],), {}),
     rsf2csf: (([[1., -2.], [2., 1.]], [[1., 0.], [0., 1.]]), {}),
 }
 
 
-@pytest.mark.parametrize("func", [
-    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
-])
-@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
-def test_alternative_backends(func, batch_shape, xp):
-    if func.__name__ == "qr_multiply" and batch_shape == (0,):
-        pytest.skip("qr_multiply does not support zero-size batches")
-    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
-    args_np = tuple(np.asarray(arg) for arg in args)
-    args_np = (
-        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
-        *args_np[1:],
-    )
+class TestAlternativeBackends:
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cases(self, func, batch_shape, xp):
+        if func.__name__ == "qr_multiply" and batch_shape == (0,):
+            pytest.xfail("qr_multiply does not support zero-size batches")
+        args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+        args = [np.asarray(a) for a in args]
+        a = args[0]
+        args[0] = np.broadcast_to(a, batch_shape + a.shape).copy()
 
-    ref = func(*args_np, **kwargs)
-    args_xp = tuple_aware_to_xp(args_np, xp)
-    res = func(*args_xp, **kwargs)
-    ref = tuple_aware_to_xp(ref, xp, device=xp_device(args_xp[0]))
+        ref = func(*args, **kwargs)
+        args_xp = tuple_aware_to_xp(tuple(args), xp)
+        res = func(*args_xp, **kwargs)
 
-    tuple_aware_xp_assert_close(res, ref)
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(res, ref, rtol=1e-15)
+
+    @make_xp_test_case(cdf2rdf)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cdf2rdf(self, xp, batch_shape):
+        w = np.array([1.+2.j, 1.-2.j])
+        v = np.array([[1., 1.], [1.j, -1.j]])
+        w = np.broadcast_to(w, batch_shape + w.shape).copy()
+        v = np.broadcast_to(v, batch_shape + v.shape).copy()
+
+        ref = cdf2rdf(w, v)
+        w, v = xp.asarray(w), xp.asarray(v)
+        res = cdf2rdf(w, v)
+
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(res, ref, rtol=1e-15)
+
+    @make_xp_test_case(qr)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_qr_raw(self, xp, batch_shape):
+        a = np.broadcast_to(_A, batch_shape + (2, 2)).copy()
+
+        (h_ref, tau_ref), r_ref, p_ref = qr(a, mode="raw", pivoting=True)
+        a = xp.asarray(a)
+        (h, tau), r, p = qr(a, mode="raw", pivoting=True)
+
+        ref = tuple_aware_to_xp((h_ref, tau_ref, r_ref, p_ref), xp)
+        tuple_aware_xp_assert_close((h, tau, r, p), ref, rtol=1e-15)
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(orth),
+        make_xp_pytest_param(null_space),
+    ])
+    @pytest.mark.parametrize("a", [
+        [[1., 2.], [3., 4.], [5., 7.]],
+        [[1., 2., 3.], [4., 5., 7.]],
+        [[1., 2.], [2., 4.]],
+        [[1., 1j], [2., 2j]],
+        [[0., 0.], [0., 0.]],
+        np.empty((0, 3)),
+        np.empty((3, 0)),
+    ])
+    def test_orth_and_null_space(self, func, a, xp):
+        # These functions do not support batching.
+        a = np.asarray(a)
+
+        ref = func(a)
+        a = xp.asarray(a)
+        res = func(a)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)

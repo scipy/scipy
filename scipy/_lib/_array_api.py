@@ -1405,6 +1405,17 @@ def enter_numpy_sandwich(*args, sequence_args=()):
     return tuple(converted), xp, device
 
 
+def exit_numpy_sandwich(res, xp, device):
+    """Convert results of a NumPy computation to the original namespace.
+
+    If the namespace is NumPy, return the result unchanged, preserving
+    scalar return types.
+    """
+    if is_numpy(xp):
+        return res
+    return tuple_aware_to_xp(res, xp, device=device)
+
+
 def tuple_aware_to_xp(x, xp, *, device=None):
     """Convert array x to xp array and tuple of arrays to tuple of xp arrays."""
     if isinstance(x, tuple):

@@ -8,7 +8,9 @@ from numpy import (dot, diag, prod, logical_not, ravel, transpose,
                    conjugate, absolute, amax, sign, isfinite, triu)
 
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes
-from scipy._lib._array_api import array_namespace, xp_size, xp_capabilities
+from scipy._lib._array_api import (
+    array_namespace, xp_result_device, xp_size, xp_capabilities,
+)
 
 # Local imports
 from ._misc import LinAlgError, LinAlgWarning, norm
@@ -210,6 +212,7 @@ def logm(A):
     return F
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def expm(A):
     """Compute the matrix exponential of an array.
 
@@ -281,11 +284,13 @@ def expm(A):
            [ 1.06860742+0.48905626j, -1.71075555+0.91406299j]])
 
     """
+    xp = array_namespace(A)
+    device = xp_result_device(A)
     a = np.asarray(A)
     _deprecate_dtypes("expm", a)
 
     if a.size == 1 and a.ndim < 2:
-        return np.array([[np.exp(a.item())]])
+        return xp.asarray(np.array([[np.exp(a.item())]]), device=device)
 
     if a.ndim < 2:
         raise LinAlgError('The input array must be at least two-dimensional')
@@ -295,11 +300,11 @@ def expm(A):
     # Empty array
     if min(*a.shape) == 0:
         dtype = expm(np.eye(2, dtype=a.dtype)).dtype
-        return np.empty_like(a, dtype=dtype)
+        return xp.asarray(np.empty_like(a, dtype=dtype), device=device)
 
     # Scalar case
     if a.shape[-2:] == (1, 1):
-        return np.exp(a)
+        return xp.asarray(np.exp(a), device=device)
 
     a, = _ensure_dtype_cdsz(a)
     a, _ = _ensure_aligned_and_native(a, False)
@@ -325,9 +330,10 @@ def expm(A):
             raise RuntimeError("scipy.linalg.expm: Internal LAPACK "
                                 "error during the exponential computation "
                                 f"(error code {info})")
-    return eA
+    return xp.asarray(eA, device=device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def sqrtm(A):
     """
     Compute, if exists, the matrix square root.
@@ -391,10 +397,12 @@ def sqrtm(A):
            [ 1.,  4.]])
 
     """
+    xp = array_namespace(A)
+    device = xp_result_device(A)
     a = np.asarray(A)
     _deprecate_dtypes('sqrtm', a)
     if a.size == 1 and a.ndim < 2:
-        return np.array([[np.sqrt(a.item())]])
+        return xp.asarray(np.array([[np.sqrt(a.item())]]), device=device)
 
     if a.ndim < 2:
         raise LinAlgError('The input array must be at least two-dimensional')
@@ -404,11 +412,11 @@ def sqrtm(A):
     # Empty array
     if min(*a.shape) == 0:
         dtype = sqrtm(np.eye(2, dtype=a.dtype)).dtype
-        return np.empty_like(a, dtype=dtype)
+        return xp.asarray(np.empty_like(a, dtype=dtype), device=device)
 
     # Scalar case
     if a.shape[-2:] == (1, 1):
-        return np.emath.sqrt(a)
+        return xp.asarray(np.emath.sqrt(a), device=device)
 
     a, = _ensure_dtype_cdsz(a)
 
@@ -430,7 +438,7 @@ def sqrtm(A):
                    " or the array might not have a square root.")
         warnings.warn(msg, LinAlgWarning, stacklevel=2)
 
-    return res
+    return xp.asarray(res, device=device)
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
