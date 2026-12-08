@@ -106,7 +106,9 @@ class _Bunch:
 @xp_capabilities(
     cpu_only=True, reason="error estimates are moved to the host at every step",
     skip_backends=[("dask.array", "needs concrete values at every step")],
-    jax_jit=False)
+    jax_jit=False,
+    extra_note="The result has the array type, dtype, and device of the output of `f`."
+)
 def quad_vec(f, a, b, epsabs=1e-200, epsrel=1e-8, norm='2', cache_size=100e6,
              limit=10000, workers=1, points=None, quadrature=None, full_output=False,
              *, args=()):
@@ -116,7 +118,6 @@ def quad_vec(f, a, b, epsabs=1e-200, epsrel=1e-8, norm='2', cache_size=100e6,
     ----------
     f : callable
         Vector-valued function f(x) to integrate, where ``x`` is a Python float.
-        The result has the array type, dtype, and device of the output of `f`.
     a : float
         Initial point.
     b : float
