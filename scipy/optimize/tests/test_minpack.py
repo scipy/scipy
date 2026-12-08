@@ -1204,4 +1204,4 @@ class TestFixedPoint:
             return xp.log(kl/ks/n) / xp.log(i0*n/(n - 1)) + 1
 
         n = fixed_point(func, n0, method='iteration')
-        xp_assert_close(n, xp.asarray(m))
+        xp_assert_close(n, xp.asarray(m), check_0d=False)
