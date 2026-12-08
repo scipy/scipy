@@ -267,6 +267,11 @@ class AAA(_BarycentricRational):
         Poles with residues less than this number times the geometric mean
         of `values` times the minimum distance to `points` are deemed spurious by the
         cleanup procedure, defaults to 1e-13. See notes for more details.
+    return_best : bool, optional
+        If True, use the iteration with the smallest maximum error on the input
+        points, before any cleanup. Only differs from the final iteration when
+        `max_terms` is reached before the desired tolerance is achieved.
+        If False (default), use the final iteration.
 
     Attributes
     ----------
@@ -280,7 +285,7 @@ class AAA(_BarycentricRational):
         Weights of the barycentric approximation.
     errors : array
         Error :math:`|f(z) - r(z)|_\infty` over `points` in the successive iterations
-        of AAA.
+        of AAA, including iterations after the one selected by `return_best`.
 
     Warns
     -----
@@ -452,15 +457,15 @@ class AAA(_BarycentricRational):
     image then shows the poles after the `clean_up` method has been called.
     """
     def __init__(self, x, y, *, rtol=None, max_terms=100, clean_up=True,
-                 clean_up_tol=1e-13):
-        super().__init__(x, y, rtol=rtol, max_terms=max_terms)
+                 clean_up_tol=1e-13, return_best=False):
+        super().__init__(x, y, rtol=rtol, max_terms=max_terms, return_best=return_best)
 
         if clean_up:
             self.clean_up(clean_up_tol)
 
     # pyrefly:ignore[bad-override]
     def _input_validation(self, x, y, rtol=None, max_terms=100, clean_up=True,
-                          clean_up_tol=1e-13):
+                          clean_up_tol=1e-13, return_best=False):
         max_terms = operator.index(max_terms)
         if max_terms < 1:
             raise ValueError("`max_terms` must be an integer value greater than or "
@@ -480,7 +485,7 @@ class AAA(_BarycentricRational):
         return self._support_values
 
     # pyrefly:ignore[bad-override]
-    def _compute_weights(self, z, f, rtol, max_terms):
+    def _compute_weights(self, z, f, rtol, max_terms, return_best):
         # Initialization for AAA iteration
         M = np.size(z)
         mask = np.ones(M, dtype=np.bool_)
@@ -489,6 +494,8 @@ class AAA(_BarycentricRational):
         atol = rtol * np.linalg.norm(f, ord=np.inf)
         zj = np.empty(max_terms, dtype=dtype)
         fj = np.empty(max_terms, dtype=dtype)
+        best_error = np.inf
+        best_wj = None
         # Cauchy matrix
         C = np.empty((M, max_terms), dtype=dtype)
         # Loewner matrix
@@ -567,6 +574,10 @@ class AAA(_BarycentricRational):
             # Check if converged
             max_error = np.linalg.norm(f - R, ord=np.inf)
             errors[m] = max_error
+            if return_best and max_error < best_error:
+                best_error = max_error
+                best_wj = wj
+
             if max_error <= atol:
                 break
 
@@ -574,9 +585,10 @@ class AAA(_BarycentricRational):
             warnings.warn(f"AAA failed to converge within {max_terms} iterations.",
                           RuntimeWarning, stacklevel=2)
 
-        # Trim off unused array allocation
-        zj = zj[: m + 1]
-        fj = fj[: m + 1]
+        if best_wj is not None:
+            wj = best_wj
+        zj = zj[: wj.size]
+        fj = fj[: wj.size]
 
         # Remove support points with zero weight
         i_non_zero = wj != 0
