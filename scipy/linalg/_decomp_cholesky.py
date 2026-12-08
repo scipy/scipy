@@ -5,7 +5,7 @@ from numpy import asarray_chkfinite, asarray, empty_like
 
 # Local imports
 from scipy._lib._array_api import (
-    exit_numpy_sandwich, xp_capabilities, array_namespace, xp_result_device
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities
 )
 from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
 from ._misc import LinAlgError, _datacopied
@@ -58,6 +58,7 @@ def _cholesky(a, lower=False, overwrite_a=False, clean=True,
     return c
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def cholesky(a, lower=False, overwrite_a=False, check_finite=True):
     """
     Compute the Cholesky decomposition of a matrix.
@@ -120,9 +121,10 @@ def cholesky(a, lower=False, overwrite_a=False, check_finite=True):
 
     """
     # `clean = True` represents setting other triangle to 0.
+    (a,), xp, device = enter_numpy_sandwich(a)
     c = _cholesky(a, lower=lower, overwrite_a=overwrite_a, clean=True,
                 check_finite=check_finite)
-    return c
+    return exit_numpy_sandwich(c, xp, device)
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
@@ -212,9 +214,7 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
     True
 
     """
-    xp = array_namespace(a)
-    device = xp_result_device(a)
-    a = np.asarray(a)
+    (a,), xp, device = enter_numpy_sandwich(a)
     # `clean=False` to represent that it is not necessary to set other triangle to 0.
     c = _cholesky(a, lower=lower, overwrite_a=overwrite_a, clean=False,
                     check_finite=check_finite)

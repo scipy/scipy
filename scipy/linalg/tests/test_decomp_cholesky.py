@@ -540,3 +540,16 @@ class TestAlternativeBackends:
                         triangle(xp.asarray(factor_ref)), rtol=1e-15)
         xp_assert_equal(lower_result, xp.asarray(lower_ref),
                         check_0d=not is_numpy(xp))
+
+    @make_xp_test_case(cholesky)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    @pytest.mark.parametrize("lower", [False, True])
+    def test_cholesky(self, xp, batch_shape, lower):
+        a = np.array([[4., 1.], [2., 5.]])
+        a = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+        ref = cholesky(a, lower=lower)
+        a = xp.asarray(a)
+        res = cholesky(a, lower=lower)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)

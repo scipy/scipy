@@ -53,7 +53,7 @@ import scipy._external.array_api_extra.testing as xpt
 __all__ = [
     '_asarray', 'array_namespace', 'assert_almost_equal', 'assert_array_almost_equal',
     'default_xp', 'eager_warns', 'is_lazy_array', 'is_marray', 'is_pydata_sparse_array',
-    'is_array_api_strict', 'is_complex',
+    'is_array_api_strict', 'is_complex', 'is_numeric_scalar_or_ndarray',
     'is_cupy', 'is_dask', 'is_jax', 'is_numpy', 'is_torch',
     'np_compat', 'get_native_namespace_name',
     'SCIPY_ARRAY_API', 'SCIPY_DEVICE', 'scipy_namespace_for',
@@ -63,8 +63,8 @@ __all__ = [
     'xp_unsupported_param_msg', 'xp_vector_norm', 'xp_capabilities',
     'xp_result_type', 'xp_result_device', 'xp_promote',
     'make_xp_test_case', 'make_xp_pytest_marks', 'make_xp_pytest_param',
-    'xp_take', 'enter_numpy_sandwich', 'tuple_aware_to_xp',
-    'tuple_aware_xp_assert_close',
+    'xp_take', 'enter_numpy_sandwich', 'enter_numpy_sandwich_with_sequence_args',
+    'exit_numpy_sandwich', 'tuple_aware_to_xp', 'tuple_aware_xp_assert_close',
 ]
 
 
@@ -1332,7 +1332,20 @@ def xp_take(data, indices, axis=None, mode='raise', *, xp):
     return xp.take(data, indices, axis=axis)
 
 
-def enter_numpy_sandwich(*args, sequence_args=()):
+def is_numeric_scalar_or_ndarray(x):
+    """Return True if x is None, a numerical scalar, or a numerical ndarray.
+
+    These inputs can bypass array_namespace validation when all inputs
+    satisfy this predicate.
+    """
+    if x is None or type(x) in (bool, int, float, complex):
+        return True
+    if type(x) is np.ndarray or isinstance(x, np.generic):
+        return x.dtype.kind in 'iufcb'
+    return False
+
+
+def enter_numpy_sandwich(*args):
     """Returns args converted to NumPy along with target xp backend and device.
 
     Helper for the NumPy sandwich pattern for baseline ``xp``
@@ -1340,6 +1353,36 @@ def enter_numpy_sandwich(*args, sequence_args=()):
     of the desired output backend and device, and converts back after
     calculation is finished. Python scalars and non-array objects are
     left unconverted in order to ensure proper NEP-50 support.
+
+    Parameters
+    ----------
+    *args : tuple, optional
+
+    Returns
+    -------
+    converted_args : tuple
+    xp : ModuleType
+    device : object
+
+    """
+    if all(is_numeric_scalar_or_ndarray(arg) for arg in args):
+        return args, np_compat, None
+
+    xp = array_namespace(*args)
+    if is_numpy(xp):
+        return args, xp, None
+
+    device = xp_result_device(*args)
+
+    converted = tuple(
+        np.asarray(arg) if is_array_api_obj(arg) else arg for arg in args
+    )
+
+    return converted, xp, device
+
+
+def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
+    """Like enter_numpy_sandwich but args that take sequences of arrays.
 
     Parameters
     ----------
@@ -1361,20 +1404,13 @@ def enter_numpy_sandwich(*args, sequence_args=()):
     Examples
     --------
     >>> import jax.numpy as jnp
-    >>> from scipy._lib._array_api import enter_numpy_sandwich
+    >>> from scipy._lib._array_api import enter_numpy_sandwich_with_sequence_args
     >>> x = jnp.ones(3, dtype=jnp.float32)
 
     With `sequence_args`, `(1, 2)` is treated as a sequence of two scalars.
 
-    >>> enter_numpy_sandwich(x, (1, 2), sequence_args=(1,))[0]
+    >>> enter_numpy_sandwich_with_sequence_args(x, (1, 2), sequence_args=(1,))[0]
     (array([1., 1., 1.], dtype=float32), (1, 2))
-
-    Without `sequence_args`, `(1, 2)` is treated as NumPy array-like.
-
-    >>> enter_numpy_sandwich(x, (1, 2))[0]
-    Traceback (most recent call last):
-        ...
-    TypeError: Multiple namespaces for array inputs
 
     """
     array_inputs = []
@@ -1387,9 +1423,9 @@ def enter_numpy_sandwich(*args, sequence_args=()):
             array_inputs.append(arg)
 
     xp = array_namespace(*array_inputs)
-    device = xp_result_device(*array_inputs)
     if is_numpy(xp):
-        return args, xp, device
+        return args, xp, None
+    device = xp_result_device(*array_inputs)
 
     converted = list(args)
     for i, arg in enumerate(args):
