@@ -80,7 +80,7 @@ depends_on = ["scipy._lib", "scipy.fft", "scipy.linalg.blas", "scipy.linalg.lapa
 
 [[modules]]
 path = "scipy.linalg.blas"
-depends_on = ["scipy.linalg"]
+depends_on = ["scipy._lib", "scipy.linalg"]
 
 [[modules]]
 path = "scipy.linalg.interpolative"
