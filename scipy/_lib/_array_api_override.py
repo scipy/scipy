@@ -15,7 +15,9 @@ import numpy.typing as npt
 
 from scipy._external import array_api_compat
 import scipy._external.array_api_compat.numpy as np_compat
-from scipy._external.array_api_compat import is_array_api_obj, is_jax_array
+from scipy._external.array_api_compat import (
+    is_array_api_obj, is_jax_array, is_numpy_namespace
+)
 from scipy._lib._sparse import SparseABC
 
 
@@ -93,10 +95,12 @@ def array_namespace(
     masked_ok : bool
         ``True`` if `numpy.ma.MaskedArray` arrays should be accepted where the
         namespace would otherwise be NumPy. Default: ``False``.
-    linop_op : bool
+    linop_op : bool | str
         ``True`` if ``scipy.sparse.linalg.LinearOperator`` instances should be
          accepted. Their associated namespaces will participate in over-all
-         namespace determination and validation. Default: ``False``.
+         namespace determination and validation. If ``"np_only"``, only NumPy-backed
+       ``LinearOperator``s are accepted.
+         Default: ``False``.
 
     Returns
     -------
@@ -131,7 +135,7 @@ def array_namespace(
 
     for array in arrays:
         arr_info = _validate_array_cls(type(array), sparse_ok=sparse_ok,  # type:ignore[arg-type]
-                                       masked_ok=masked_ok, linop_ok=linop_ok)
+                                       masked_ok=masked_ok, linop_ok=bool(linop_ok))
         if arr_info is _ArrayClsInfo.skip:
             pass
 
@@ -150,6 +154,8 @@ def array_namespace(
             api_arrays.append(array)
 
         elif arr_info is _ArrayClsInfo.linop:
+            if linop_ok == "np_only" and not is_numpy_namespace(array._xp):
+                raise TypeError("Only NumPy-backed LinearOperator inputs are supported.")
             if linop_xp is None:
                 linop_xp = array._xp
             elif linop_xp != array._xp:
