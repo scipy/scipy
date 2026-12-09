@@ -203,12 +203,13 @@ def _set_invalid_nan(f):
                     "shape as the distribution parameters.")
                 raise ValueError(message) from e
 
-        low, high = endpoints.get(method_name, self.support())
+        low, high = endpoints.get(method_name, self._cached_support())
 
         if circular:
             x = xp.asarray(x, dtype=dtype, copy=True)  # ideally, avoid multiple copies
             x[xp.isinf(x)] = xp.nan
-            a, b = self.support()  # not the same as low, high for inverse methods
+            # not the same as low, high for inverse methods
+            a, b = self._cached_support()
             period = b - a
             if method_name in wrap_unit:
                 turn = x // 1
@@ -290,7 +291,7 @@ def _set_invalid_nan(f):
 
         # For arguments at the endpoints of the domain, replace results
         if any_endpoint:
-            a, b = self.support()
+            a, b = self._cached_support()
             if a.shape != shape:
                 a = xp.asarray(xp.broadcast_to(a, shape), copy=True)
                 b = xp.asarray(xp.broadcast_to(b, shape), copy=True)
@@ -865,7 +866,7 @@ class UnivariateDistribution(_ProbabilityDistribution):
 
     def __rtruediv__(self, other):
         xp = self._xp
-        a, b = self.support()
+        a, b = self._cached_support()
         with np.printoptions(threshold=10):
             funcs = dict(g=lambda u: 1 / u,
                          repr_pattern=f"{repr(other)}/({repr(self)})",
@@ -1161,6 +1162,12 @@ class UnivariateDistribution(_ProbabilityDistribution):
     # and we use quadrature otherwise.
 
     def support(self):
+        # The cached endpoints may be the parameter arrays themselves. Return
+        # copies so that modifying them cannot change the distribution.
+        a, b = self._cached_support()
+        return xp_copy(a)[()], xp_copy(b)[()]
+
+    def _cached_support(self):
         # If this were a `cached_property`, we couldn't update the value
         # when the distribution parameters change.
         # Caching is important, though, because calls to _support take a few
@@ -2572,7 +2579,7 @@ class UnivariateDistribution(_ProbabilityDistribution):
         x_name, y_name = x, y
         t_name = 'cdf' if t is None else t[0]
 
-        a, b = self.support()
+        a, b = self._cached_support()
         tliml_default = 0 if np.all(np.isfinite(a)) else 0.0005
         tliml = tliml_default if t is None else t[1]
         tlimr_default = 1 if np.all(np.isfinite(b)) else 0.9995
@@ -2929,7 +2936,7 @@ class DiscreteDistribution(UnivariateDistribution):
         # and ``round(x)`` and the nearest integer other than these.
         xp = self._xp
         x = super()._mode_optimization(xatol=0.5, **params)
-        low, high = self.support()
+        low, high = self._cached_support()
         xl, xr = xp.floor(x), xp.ceil(x)
         nearest = xp.round(x)
         # Clip to stay within support. There will be redundant calculation
@@ -3046,7 +3053,7 @@ class CircularDistribution(UnivariateDistribution):
 
     def mean(self, *, method=None):
         xp = self._xp
-        a, b = self.support()
+        a, b = self._cached_support()
         period = b - a
         scale = 2*xp.pi / period
         phi = self.moment(1, kind='raw', method=method)

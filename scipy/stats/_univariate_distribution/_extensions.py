@@ -1277,8 +1277,9 @@ class Mixture(_ProbabilityDistribution):
         a = self._full(xp.inf)
         b = self._full(-xp.inf)
         for var in self._components:
-            a = xp.minimum(a, var.support()[0])
-            b = xp.maximum(b, var.support()[1])
+            a_var, b_var = var.support()
+            a = xp.minimum(a, a_var)
+            b = xp.maximum(b, b_var)
         return a, b
 
     def _raise_if_method(self, method):
