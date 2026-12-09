@@ -160,7 +160,7 @@ def array_namespace(
                 )
             if linop_xp is None:
                 linop_xp = xp
-            elif linop_xp != xp
+            elif linop_xp != xp:
                 raise TypeError("Multiple namespaces for array inputs.")
 
         else:
