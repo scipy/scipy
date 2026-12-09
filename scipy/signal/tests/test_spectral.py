@@ -151,6 +151,7 @@ class TestPeriodogram:
         q = xp.broadcast_to(q, (2, 9))
         xp_assert_close(p, xp.moveaxis(q, -1, axis))
 
+    @pytest.mark.skip_xp_backends("cupy", reason="different error message")
     @pytest.mark.parametrize("win_length", [10, 32])
     def test_window_length_error(self, xp, win_length):
         x = xp.zeros((16,))

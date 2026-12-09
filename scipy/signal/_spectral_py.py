@@ -467,7 +467,12 @@ def periodogram(x, fs=1.0, window='boxcar', nfft=None, detrend='constant',
     2.0077340678640727
 
     """
-    from scipy.signal import welch  # Use the backend-dispatching version.
+    # JAX doesn't implement periodogram directly, so JAX arrays end up here rather
+    # than delegating. However, JAX does provide an implementation of Welch's method,
+    # which we use instead of the NumPy sandwich implementation located in this file.
+    # However, to do so we need to import the welch function from scipy.signal to
+    # ensure we go through the delegation machinary.
+    from scipy.signal import welch
 
     if window is None:
         window = 'boxcar'
