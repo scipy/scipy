@@ -1020,3 +1020,17 @@ class TestApproxDerivativeArrayAPI:
 
         assert array_namespace(J) is xp
         xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
+
+    @pytest.mark.skip_xp_backends('numpy', reason='only non-NumPy backends are rejected')
+    @pytest.mark.parametrize(
+        'kwargs', [{'as_linear_operator': True}, {'sparsity': np.ones((3, 3))}]
+    )
+    def test_sparse_and_linear_operator_require_numpy(self, xp, kwargs):
+        # `as_linear_operator` and `sparsity` are implemented in terms of
+        # `scipy.sparse`, which is NumPy-only; they are not array-API generic,
+        # so non-NumPy `x0` must be rejected rather than silently
+        # mishandled (some backends raised confusing internal errors, and
+        # others ran to completion without actually being supported).
+        x0 = xp.asarray([1.0, 2.0, 3.0])
+        with pytest.raises(NotImplementedError):
+            approx_derivative(self.f, x0, **kwargs)

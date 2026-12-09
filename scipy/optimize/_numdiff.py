@@ -7,7 +7,7 @@ from scipy.sparse.linalg import LinearOperator
 from ..sparse import issparse, spmatrix, find, csc_array, csr_array, csr_matrix
 from ._group_columns import group_dense, group_sparse
 from scipy._lib._array_api import (
-    array_namespace, xp_result_type, xp_float_to_complex, xp_copy
+    array_namespace, xp_result_type, xp_float_to_complex, xp_copy, is_numpy
 )
 from scipy._lib._util import MapWrapper
 from scipy._external import array_api_extra as xpx
@@ -537,6 +537,14 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
     info_dict = {'nfev': None}
 
     xp = array_namespace(x0)
+    if not is_numpy(xp) and (as_linear_operator or sparsity is not None):
+        raise NotImplementedError(
+            "`as_linear_operator=True` and `sparsity` are only supported "
+            "when `x0` is a NumPy array; they rely on `scipy.sparse`, which "
+            "is NumPy-only. Use the default dense `sparsity=None`, "
+            "`as_linear_operator=False` behaviour for other array API "
+            "backends."
+        )
     _x = xpx.atleast_nd(xp.asarray(x0), ndim=1, xp=xp)
     _dtype = xp.float64
     if xp.isdtype(_x.dtype, "real floating"):
@@ -695,6 +703,11 @@ def _linear_operator_difference(fun, x0, f0, h, method):
 
 def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
     xp = array_namespace(x0, f0, h)
+    # numpy arrays are mutable, so plain copy + item assignment is both
+    # correct and much cheaper than routing every element through
+    # `array_api_extra`'s backend-generic (and therefore immutable-array
+    # safe) `xpx.at(...).set()` machinery.
+    numpy_fast_path = is_numpy(xp)
     m = f0.shape[0]
     n = x0.shape[0]
     nfev = 0
@@ -714,7 +727,12 @@ def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
                 # I also considered creating all the vectors at once, but that
                 # means assembling a very large N x N array. It's therefore a
                 # trade-off between N array copies or creating an NxN array.
-                yield xpx.at(x0)[i].set(x0[i] + h[i], copy=True)
+                if numpy_fast_path:
+                    x1 = np.copy(x0)
+                    x1[i] = x0[i] + h[i]
+                else:
+                    x1 = xpx.at(x0)[i].set(x0[i] + h[i], copy=True)
+                yield x1
 
         # only f_evals (numerator) needs parallelization, the denominator
         # (the step size) is fast to calculate.
@@ -728,7 +746,16 @@ def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
         def x_generator3(x0, h, use_one_sided):
             for i in range(n):
                 one_sided = use_one_sided[i]
-                if one_sided:
+                if numpy_fast_path:
+                    x1 = np.copy(x0)
+                    x2 = np.copy(x0)
+                    if one_sided:
+                        x1[i] = x0[i] + h[i]
+                        x2[i] = x0[i] + 2*h[i]
+                    else:
+                        x1[i] = x0[i] - h[i]
+                        x2[i] = x0[i] + h[i]
+                elif one_sided:
                     x1 = xpx.at(x0)[i].set(x0[i] + h[i], copy=True)
                     x2 = xpx.at(x0)[i].set(x0[i] + 2*h[i], copy=True)
                 else:
@@ -760,9 +787,15 @@ def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
         nfev += 2 * len(df_dx)
     elif method == 'cs':
         def x_generator_cs(x0, h):
-            xc = xp_float_to_complex(x0, xp=xp)
-            for i in range(n):
-                yield xpx.at(xc)[i].add(h[i] * 1.j, copy=True)
+            if numpy_fast_path:
+                for i in range(n):
+                    xc = x0.astype(complex, copy=True)
+                    xc[i] += h[i] * 1.j
+                    yield xc
+            else:
+                xc = xp_float_to_complex(x0, xp=xp)
+                for i in range(n):
+                    yield xpx.at(xc)[i].add(h[i] * 1.j, copy=True)
 
         f_evals = iter(workers(fun, x_generator_cs(x0, h)))
         df_dx = [xp.imag(f1) / hi for f1, hi in zip(f_evals, h)]
@@ -771,7 +804,10 @@ def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
         raise RuntimeError("Never be here.")
 
     for i, v in enumerate(df_dx):
-        J_transposed = xpx.at(J_transposed)[i, :].set(v)
+        if numpy_fast_path:
+            J_transposed[i] = v
+        else:
+            J_transposed = xpx.at(J_transposed)[i, :].set(v)
 
     if m == 1:
         return xp.reshape(J_transposed, (-1,)), nfev
@@ -913,18 +949,31 @@ class _Fun_Wrapper:
         self.args = args
         self.kwargs = kwargs
         self._xp = array_namespace(x0)
+        self._xpf = None
+        self._atleast_1d = None
 
     def __call__(self, x):
         # send user function same fp type as x0. (but only if cs is not being
         # used
         xp = self._xp
+        xpf = self._xpf
 
         if xp.isdtype(x.dtype, "real floating"):
             x = xp.astype(x, self.x0.dtype)
 
         f = self.fun(x, *self.args, **self.kwargs)
-        xpf = array_namespace(self.x0, f)
-        f = xpx.atleast_nd(xpf.asarray(f), ndim=1, xp=xpf)
+        if xpf is None:
+            xpf = self._xpf = array_namespace(self.x0, f)
+            # `xpx.atleast_nd` re-derives this same `atleast_1d` dispatch
+            # (a handful of `is_*_namespace` checks) on every call. Cache it
+            # once per instance instead, since the namespace never changes.
+            self._atleast_1d = getattr(xpf, "atleast_1d", None)
+
+        f = xpf.asarray(f)
+        if self._atleast_1d is not None:
+            f = self._atleast_1d(f)
+        else:
+            f = xpx.atleast_nd(f, ndim=1, xp=xpf)
         if f.ndim > 1:
             raise RuntimeError("`fun` return value has "
                                "more than 1 dimension.")
@@ -935,11 +984,15 @@ class _Fun_Wrapper:
         # so drop it from the pickled state and recompute it on unpickling.
         state = self.__dict__.copy()
         state.pop("_xp")
+        state.pop("_xpf")
+        state.pop("_atleast_1d")
         return state
 
     def __setstate__(self, state):
         self.__dict__.update(state)
         self._xp = array_namespace(self.x0)
+        self._atleast_1d = None
+        self._xpf = None
 
 
 def check_derivative(fun, jac, x0, bounds=(-np.inf, np.inf), args=(),
