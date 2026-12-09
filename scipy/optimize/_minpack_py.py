@@ -175,7 +175,7 @@ def fsolve(func, x0, args=(), fprime=None, full_output=False,
                'factor': factor,
                'diag': diag}
 
-    res = _root_hybr(_wrapped_func, x0, args, jac=fprime, **options)
+    res = _root_hybr(_wrapped_func, x0, 'fsolve', args=args, jac=fprime, **options)
     res.nfev = _wrapped_func.nfev
 
     if full_output:
@@ -198,7 +198,7 @@ def fsolve(func, x0, args=(), fprime=None, full_output=False,
         return res['x']
 
 
-def _root_hybr(func, x0, args=(), jac=None,
+def _root_hybr(func, x0, checker, /, args=(), jac=None,
                col_deriv=False, xtol=1.49012e-08, maxfev=0, band=None, eps=None,
                factor=100, diag=None, **unknown_options):
     """
@@ -243,7 +243,8 @@ def _root_hybr(func, x0, args=(), jac=None,
     n = len(x0)
     if not isinstance(args, tuple):
         args = (args,)
-    shape, dtype = _check_func('fsolve', 'func', func, x0, args, n, (n,))
+    func_arg, jac_arg = ('fun', 'jac') if checker == 'root' else ('func', 'fprime')
+    shape, dtype = _check_func(checker, func_arg, func, x0, args, n, (n,))
     if epsfcn is None:
         epsfcn = finfo(dtype).eps
     Dfun = jac
@@ -257,7 +258,7 @@ def _root_hybr(func, x0, args=(), jac=None,
         retval = _minpack._hybrd(func, x0, args, 1, xtol, maxfev,
                                  ml, mu, epsfcn, factor, diag)
     else:
-        _check_func('fsolve', 'fprime', Dfun, x0, args, n, (n, n))
+        _check_func(checker, jac_arg, Dfun, x0, args, n, (n, n))
         if (maxfev == 0):
             maxfev = 100 * (n + 1)
         retval = _minpack._hybrj(func, Dfun, x0, args, 1,

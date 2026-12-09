@@ -254,7 +254,7 @@ def root(fun, x0, args=(), method='hybr', jac=None, tol=None, callback=None,
             options.setdefault('fatol', np.inf)
 
     if meth == 'hybr':
-        sol = _root_hybr(_wrapped_fun, x0, args=args, jac=jac, **options)
+        sol = _root_hybr(_wrapped_fun, x0, 'root', args=args, jac=jac, **options)
     elif meth == 'lm':
         sol = _root_leastsq(_wrapped_fun, x0, args=args, jac=jac, **options)
     elif meth == 'df-sane':

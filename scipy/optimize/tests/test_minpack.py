@@ -175,6 +175,12 @@ class TestFSolve:
         with assert_raises(ValueError, match='I raised'):
             optimize.fsolve(func, x0=[0], fprime=deriv_func)
 
+    def test_sparse_jacobian(self):
+        match = r"^fsolve: 'fprime' must return a dense array\.$"
+        with pytest.raises(TypeError, match=match):
+            optimize.fsolve(lambda x: x, [1.0, 1.0],
+                            fprime=lambda x: sparse.eye_array(x.size))
+
     def test_float32(self):
         def func(x):
             return np.array([x[0] - 100, x[1] - 1000], dtype=np.float32) ** 2
@@ -223,7 +229,8 @@ class TestFSolve:
 
 class TestRootHybr:
     def test_sparse_jacobian(self):
-        with pytest.raises(TypeError, match="must return a dense array"):
+        match = r"^root: 'jac' must return a dense array\.$"
+        with pytest.raises(TypeError, match=match):
             optimize.root(lambda x: x, [1.0, 1.0], method="hybr",
                           jac=lambda x: sparse.eye_array(x.size))
 
