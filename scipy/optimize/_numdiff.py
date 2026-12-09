@@ -614,17 +614,19 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
             h = _compute_absolute_step(rel_step, x0, f0, method)
         else:
             # user specifies an absolute step
-            sign_x0 = (x0 >= 0).astype(x0.dtype) * 2 - 1
-            h = abs_step
+            device = xp_device(x0)
+            sign_x0 = xp.astype(x0 >= 0, x0.dtype) * 2 - 1
+            h = xp.asarray(abs_step, dtype=x0.dtype, device=device)
 
             # cannot have a zero step. This might happen if x0 is very large
             # or small. In which case fall back to relative step.
             dx = ((x0 + h) - x0)
-            h = np.where(dx == 0,
-                         _eps_for_method(x0.dtype, f0.dtype, method) *
-                         sign_x0 * np.maximum(1.0, np.abs(x0)),
+            one = xp.asarray(1.0, dtype=x0.dtype, device=device)
+            h = xp.where(dx == 0,
+                         _eps_for_method(x0.dtype, f0.dtype, method, xp=xp) *
+                         sign_x0 * xp.maximum(one, xp.abs(x0)),
                          h)
-            h = h.astype(x0.dtype)
+            h = xp.astype(h, x0.dtype)
 
         if method == '2-point':
             h, use_one_sided = _adjust_scheme_to_bounds(
