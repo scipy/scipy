@@ -93,7 +93,7 @@ New features
 - The BLAS and LAPACK functions of `scipy.linalg.blas` and `scipy.linalg.lapack`
   are provided through C++ wrappers instead of the f2py tool. These were the last
   consumers of f2py and hence the f2py dependency is removed.
-- `scipy.linalg.cython_blas` and `scipy.linalg.cython_lapack` were upgrade to
+- `scipy.linalg.cython_blas` and `scipy.linalg.cython_lapack` were upgraded to
   Reference LAPACK version 3.9.1.
 - The LAPACK function families ``?gesvdx``, ``?pbcon``, ``?tbcon``, and ``?lansb``
   are now available in `scipy.linalg.lapack` namespace.
@@ -176,13 +176,13 @@ Array API standard support improvements
 - SciPy now has preliminary support for arbitrary precision arrays via ``mparray``.
 - Array API support was added for the following functions in `scipy.spatial.distance`:
   ``braycurtis``, ``jensenshannon``, ``canberra``, ``chebychev``, ``num_obs_y``,
-  ``jaccard``, ``is_valid_y``, ``correlation``, ``sqeuclidean``, ``seuclidan``,
+  ``jaccard``, ``is_valid_y``, ``correlation``, ``sqeuclidean``, ``seuclidean``,
   ``euclidean``, ``minkowski``, ``cosine``, ``rogerstanimoto``, ``yule``, and
   ``russellrao``.
 - Array API support has been added for `scipy.spatial.geometric_slerp`.
 - Many functions in `scipy.special` now support mixed ``torch.tensor`` and Python
   scalar inputs. Backend delegation support has been substantially expanded to
-  include: error functions, ellipsoidal harmonics, othogonal polynomial evaluation,
+  include: error functions, ellipsoidal harmonics, orthogonal polynomial evaluation,
   spherical bessel functions, zeta functions, Legendre functions, Bessel functions,
   integrals of Bessel functions, Airy functions, Elliptic functions.
 - The new `scipy.stats` distribution infrastructure now has support for the CuPy
@@ -190,7 +190,7 @@ Array API standard support improvements
 - Array API support is now available for `scipy.stats.anderson_ksamp`,
   `scipy.stats.anderson`, and `scipy.stats.median_test`.
 - Array API support is now available for `scipy.linalg.diagsvd`,
-  `scipy.lianlg.khatri_rao`, `scipy.linalg.leslie`, `scipy.linalg.circulant`,
+  `scipy.linalg.khatri_rao`, `scipy.linalg.leslie`, `scipy.linalg.circulant`,
   `scipy.linalg.fiedler_companion`, and `scipy.linalg.companion`.
 - Limited array API support, transiting through core functions performed by NumPy
   and then returning in the original array namespace, are available for:
@@ -226,7 +226,7 @@ Deprecated features
 - The usage of ``uarray`` has been deprecated. To leverage another array backend with
   `scipy.fft` please use the Python array API standard moving forward.
 - The usage of `scipy.stats.mstats` has been deprecated. Viable workarounds include
-  using `sciyp.stats` functions with ``nan`` and ``nan_policy="omit"``, or simply
+  using `scipy.stats` functions with ``nan`` and ``nan_policy="omit"``, or simply
   passing the masked arrays to `scipy.stats` functions.
 - `scipy.special.mathieu_cem` and `scipy.special.mathieu_sem` are deprecated
   and will be removed in SciPy 2.2.0. Use `scipy.special.mathieu_ce` and
@@ -582,7 +582,7 @@ Issues closed for 2.0.0
 * `#23660 <https://github.com/scipy/scipy/issues/23660>`__: BUG: ``cobyqa`` reports ``success`` status when ``callback``...
 * `#23682 <https://github.com/scipy/scipy/issues/23682>`__: DOC: ``BSpline.derivative`` returns an invalid ``BSpline`` control...
 * `#23701 <https://github.com/scipy/scipy/issues/23701>`__: CI: pyparsing 3.3.0a1 deprecation warnings
-* `#23707 <https://github.com/scipy/scipy/issues/23707>`__: TST: FAILED scipy/interpolate/tests/test_bary_rational.py::TestAAA::test_spiral_...
+* `#23707 <https://github.com/scipy/scipy/issues/23707>`__: TST: FAILED scipy/interpolate/tests/test_bary_rational.py::TestAAA::test_spiral\_...
 * `#23785 <https://github.com/scipy/scipy/issues/23785>`__: DOC: ndimage.convolve "weights" parameter is ambiguously documented
 * `#23896 <https://github.com/scipy/scipy/issues/23896>`__: DOC: batched ``linalg.orth`` and ``linalg.null_space`` assumes...
 * `#23965 <https://github.com/scipy/scipy/issues/23965>`__: ENH: special: functions should accept Python scalars with non-NumPy...
