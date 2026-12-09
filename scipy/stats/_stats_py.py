@@ -35,7 +35,7 @@ from collections.abc import Sequence
 import os
 
 import numpy as np
-from numpy import array, asarray, ma
+from numpy import asarray, ma
 
 from scipy import sparse
 from scipy.spatial.distance import cdist
@@ -1957,7 +1957,8 @@ def jarque_bera(x, *, axis=None):
 #####################################
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(jax_jit=False,
+                 skip_backends=[("dask.array", "sort produces unknown chunks")])
 def scoreatpercentile(a, per, limit=(), interpolation_method='fraction',
                       axis=None):
     """Calculate the score at a given percentile of the input sequence.
@@ -2020,32 +2021,37 @@ def scoreatpercentile(a, per, limit=(), interpolation_method='fraction',
     """
     # adapted from NumPy's percentile function.  When we require numpy >= 1.8,
     # the implementation of this function can be replaced by np.percentile.
-    a = np.asarray(a)
-    if a.size == 0:
-        # empty array, return nan(s) with shape matching `per`
-        if np.isscalar(per):
-            return np.nan
-        else:
-            return np.full(np.asarray(per).shape, np.nan, dtype=np.float64)
-
+    xp = array_namespace(a)
+    a = xp_promote(a, force_floating=True, xp=xp)
     if limit:
         a = a[(limit[0] <= a) & (a <= limit[1])]
 
-    sorted_ = np.sort(a, axis=axis)
-    if axis is None:
-        axis = 0
+    if xp_size(a) == 0:
+        # avoid np.shape() on non-host arrays (e.g. meta/GPU tensors)
+        per_shape = per.shape if hasattr(per, 'shape') else np.shape(per)
+        return _get_nan(a, shape=per_shape, xp=xp)
 
-    return _compute_qth_percentile(sorted_, per, interpolation_method, axis)
+    if axis is None:
+        a = xp.reshape(a, (-1,))
+        axis = 0
+    sorted_ = xp.sort(a, axis=axis)
+
+    return _compute_qth_percentile(sorted_, per, interpolation_method, axis, xp)
 
 
 # handle sequence of per's without calling sort multiple times
-def _compute_qth_percentile(sorted_, per, interpolation_method, axis):
-    if not np.isscalar(per):
+def _compute_qth_percentile(sorted_, per, interpolation_method, axis, xp):
+    per_shape = per.shape if hasattr(per, 'shape') else np.shape(per)
+    if per_shape:
         score = [_compute_qth_percentile(sorted_, i,
-                                         interpolation_method, axis)
+                                         interpolation_method, axis, xp)
                  for i in per]
-        return np.array(score)
+        if not score:
+            return xp.empty(per_shape, dtype=sorted_.dtype,
+                            device=xp_device(sorted_))
+        return xp.stack(score)
 
+    per = float(per)
     if not (0 <= per <= 100):
         raise ValueError("percentile must be in the range [0, 100]")
 
@@ -2055,9 +2061,9 @@ def _compute_qth_percentile(sorted_, per, interpolation_method, axis):
     if int(idx) != idx:
         # round fractional indices according to interpolation method
         if interpolation_method == 'lower':
-            idx = int(np.floor(idx))
+            idx = math.floor(idx)
         elif interpolation_method == 'higher':
-            idx = int(np.ceil(idx))
+            idx = math.ceil(idx)
         elif interpolation_method == 'fraction':
             pass  # keep idx as fraction and interpolate
         else:
@@ -2067,22 +2073,22 @@ def _compute_qth_percentile(sorted_, per, interpolation_method, axis):
     i = int(idx)
     if i == idx:
         indexer[axis] = slice(i, i + 1)
-        weights = array(1)
+        weights = xp.asarray(1.0, dtype=sorted_.dtype, device=xp_device(sorted_))
         sumval = 1.0
     else:
         indexer[axis] = slice(i, i + 2)
         j = i + 1
-        weights = array([(j - idx), (idx - i)], float)
+        weights = xp.asarray([(j - idx), (idx - i)], dtype=sorted_.dtype,
+                             device=xp_device(sorted_))
         wshape = [1] * sorted_.ndim
         wshape[axis] = 2
-        weights = weights.reshape(wshape)
-        sumval = weights.sum()
+        weights = xp.reshape(weights, tuple(wshape))
+        sumval = xp.sum(weights)
 
-    # Use np.add.reduce (== np.sum but a little faster) to coerce data type
-    return np.add.reduce(sorted_[tuple(indexer)] * weights, axis=axis) / sumval
+    return xp.sum(sorted_[tuple(indexer)] * weights, axis=axis) / sumval
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities()
 def percentileofscore(a, score, kind='rank', nan_policy='propagate'):
     """Compute the percentile rank of a score relative to a list of scores.
 
@@ -2174,64 +2180,73 @@ def percentileofscore(a, score, kind='rank', nan_policy='propagate'):
     array([nan, nan])
     """
 
-    a = np.asarray(a)
-    score = np.asarray(score)
+    xp = array_namespace(a, score)
+    # preserve int precision when possible; fall back on mixed int/float
+    try:
+        a, score = xp_promote(a, score, xp=xp)
+    except TypeError:
+        a, score = xp_promote(a, score, force_floating=True, xp=xp)
 
     if a.ndim != 1:
         raise ValueError("`a` must be 1-dimensional.")
 
-    n = len(a)
+    policies = {"propagate", "raise", "omit"}
+    if nan_policy not in policies:
+        raise ValueError(f"nan_policy must be one of {policies}.")
 
-    # Nan treatment
-    cna = _contains_nan(a, nan_policy)
-    cns = _contains_nan(score, nan_policy)
+    n = xp_size(a)
+    a_nan = xp.isnan(a) if xp.isdtype(a.dtype, "real floating") else None
+    score_nan = xp.isnan(score) if xp.isdtype(score.dtype, "real floating") else None
 
-    if cns:
-        # If a score is nan, then the output should be nan
-        # (also if nan_policy is "omit", because it only applies to `a`)
-        score = ma.masked_where(np.isnan(score), score)
+    if nan_policy == "raise":
+        _contains_nan(a, nan_policy, xp=xp)
+        _contains_nan(score, nan_policy, xp=xp)
+    elif nan_policy == "omit" and a_nan is not None:
+        # Comparisons with nan are False, so only the denominator needs fixing
+        n = n - xp.count_nonzero(a_nan)
 
-    if cna:
-        if nan_policy == "omit":
-            # Don't count nans
-            a = ma.masked_where(np.isnan(a), a)
-            n = a.count()
-
-        if nan_policy == "propagate":
-            # All outputs should be nans
-            n = 0
-
-    # Cannot compare to empty list ==> nan
-    if n == 0:
-        perct = np.full_like(score, np.nan, dtype=np.float64)
-
+    if xp_size(a) == 0:
+        perct = _get_nan(a, score, shape=score.shape, xp=xp)
     else:
-        # Prepare broadcasting
-        score = score[..., None]
+        score = xp.expand_dims(score, axis=-1)
+
+        float_dtype = xp_result_type(a, score, force_floating=True, xp=xp)
+        n_float = xp.asarray(n, dtype=float_dtype, device=xp_device(a))
+        # guard 0/0 when nan_policy='omit' leaves no valid elements
+        n_safe = xp.where(
+            n_float == 0,
+            xp.asarray(1.0, dtype=float_dtype, device=xp_device(a)),
+            n_float)
 
         def count(x):
-            return np.count_nonzero(x, -1)
+            return xp.count_nonzero(x, axis=-1)
 
-        # Main computations/logic
+        def scale(counts, factor):
+            return xp.astype(counts, float_dtype) * (factor / n_safe)
+
         if kind == 'rank':
             left = count(a < score)
             right = count(a <= score)
-            plus1 = left < right
-            perct = (left + right + plus1) * (50.0 / n)
+            plus1 = xp.astype(left < right, left.dtype)
+            perct = scale(left + right + plus1, 50.0)
         elif kind == 'strict':
-            perct = count(a < score) * (100.0 / n)
+            perct = scale(count(a < score), 100.0)
         elif kind == 'weak':
-            perct = count(a <= score) * (100.0 / n)
+            perct = scale(count(a <= score), 100.0)
         elif kind == 'mean':
             left = count(a < score)
             right = count(a <= score)
-            perct = (left + right) * (50.0 / n)
+            perct = scale(left + right, 50.0)
         else:
-            raise ValueError(
-                "kind can only be 'rank', 'strict', 'weak' or 'mean'")
+            raise ValueError("kind can only be 'rank', 'strict', 'weak' or 'mean'")
 
-    # Re-insert nan values
-    perct = ma.filled(perct, np.nan)
+        perct = xp.where(n_float == 0, xp.nan, perct)
+
+        if nan_policy == "propagate" and a_nan is not None:
+            perct = xp.where(xp.any(a_nan), xp.nan, perct)
+
+        if score_nan is not None:
+            perct = xp.where(score_nan, xp.nan, perct)
 
     if perct.ndim == 0:
         return perct[()]
