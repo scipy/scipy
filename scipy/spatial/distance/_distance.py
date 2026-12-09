@@ -2163,6 +2163,7 @@ def squareform(X, force="no", checks=True):
         ``X - X.T1`` is small and ``diag(X)`` is close to zero.
         These values are ignored any way so they do not disrupt the
         squareform transformation.
+        Not supported for lazy arrays.
 
     Returns
     -------
