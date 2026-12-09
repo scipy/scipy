@@ -95,12 +95,11 @@ def array_namespace(
     masked_ok : bool
         ``True`` if `numpy.ma.MaskedArray` arrays should be accepted where the
         namespace would otherwise be NumPy. Default: ``False``.
-    linop_op : bool | str
+    linop_ok : bool | str
         ``True`` if ``scipy.sparse.linalg.LinearOperator`` instances should be
          accepted. Their associated namespaces will participate in over-all
          namespace determination and validation. If ``"np_only"``, only NumPy-backed
-       ``LinearOperator``s are accepted.
-         Default: ``False``.
+         ``LinearOperator``s can be accepted. Default: ``False``.
 
     Returns
     -------
