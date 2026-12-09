@@ -1419,6 +1419,64 @@ class TestPdist:
         # test that output is numerically equivalent
         xp_assert_close(Y1, Y2, rtol=eps)
 
+    @pytest.mark.parametrize("fn", [
+        make_xp_pytest_param(fn) for fn in
+        [braycurtis, canberra, chebyshev, cityblock, correlation, cosine, euclidean,
+         hamming, minkowski, sqeuclidean]
+    ])
+    def test_pdist_xp(self, fn, xp):
+        rng = np.random.default_rng(0)
+        X = rng.random((5, 4))
+        res = pdist(xp.asarray(X), metric=fn)
+        xp_assert_close(res, xp.asarray(pdist(X, metric=fn)))
+
+    @make_xp_test_case(jensenshannon)
+    def test_pdist_xp_jensenshannon(self, xp):
+        rng = np.random.default_rng(0)
+        X = rng.random((5, 4))
+        res = pdist(xp.asarray(X), metric=jensenshannon, axis=-1)
+        xp_assert_close(res, xp.asarray(pdist(X, metric=jensenshannon, axis=-1)))
+
+    @make_xp_test_case(seuclidean)
+    def test_pdist_xp_seuclidean(self, xp):
+        rng = np.random.default_rng(0)
+        X = rng.random((5, 4))
+        V = rng.random(4)
+        res = pdist(xp.asarray(X), metric=seuclidean, V=xp.asarray(V))
+        xp_assert_close(res, xp.asarray(pdist(X, metric=seuclidean, V=V)))
+
+    @make_xp_test_case(mahalanobis)
+    def test_pdist_xp_mahalanobis(self, xp):
+        rng = np.random.default_rng(0)
+        X = rng.random((5, 4))
+        A = rng.random((4, 4))
+        VI = A @ A.T  # Symmetric positive definite covariance matrix
+        res = pdist(xp.asarray(X), metric=mahalanobis, VI=xp.asarray(VI))
+        xp_assert_close(res, xp.asarray(pdist(X, metric=mahalanobis, VI=VI)))
+
+    @pytest.mark.parametrize("fn", [
+        make_xp_pytest_param(fn) for fn in
+        [jaccard, rogerstanimoto, russellrao, yule]
+    ])
+    def test_pdist_xp_bool(self, fn, xp):
+        # Boolean metrics turn random floats all True, so we use random 0/1 inputs
+        rng = np.random.default_rng(0)
+        X = rng.integers(2, size=(5, 4))
+        res = pdist(xp.asarray(X), metric=fn)
+        xp_assert_close(res, xp.asarray(pdist(X, metric=fn)))
+
+    @pytest.mark.parametrize("fn", [
+        make_xp_pytest_param(dice), make_xp_pytest_param(sokalsneath)
+    ])
+    def test_pdist_xp_bool_nonzero(self, fn, xp):
+        # TODO: Unify behavior between pdist and xp implementation
+        # dice and sokalsneath are undefined for pairs of all-False rows
+        rng = np.random.default_rng(0)
+        X = rng.integers(2, size=(5, 4))
+        X[:, 0] = 1
+        res = pdist(xp.asarray(X), metric=fn)
+        xp_assert_close(res, xp.asarray(pdist(X, metric=fn)))
+
 
 @make_xp_test_case(minkowski)
 class TestMinkowski:
