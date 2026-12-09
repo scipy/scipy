@@ -212,10 +212,8 @@ def test_cdf_sf_noninteger_x(dist, args, loc, method, request):
     # x between two support points they must equal the value at the lower
     # one: P(X <= x) == P(X <= floor(x)). The values of loc and the offsets
     # are exact in binary, so x - loc is computed without rounding error.
-    if (dist in {'yulesimon', 'hypergeom'}
-            or (dist == 'logser' and method in {'sf', 'logsf'})):
-        fix = 'gh-26782' if dist == 'hypergeom' else 'gh-26726'
-        request.applymarker(pytest.mark.xfail(reason=f'fixed in {fix}'))
+    if dist == 'hypergeom':
+        request.applymarker(pytest.mark.xfail(reason='fixed in gh-26782'))
     try:
         distfn = getattr(stats, dist)
     except TypeError:
