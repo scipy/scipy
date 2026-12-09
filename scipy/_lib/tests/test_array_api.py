@@ -7,7 +7,8 @@ import pytest
 from scipy._lib._array_api import (
     array_namespace, _asarray, xp_copy, xp_assert_equal, is_numpy,
     np_compat, xp_device, xp_promote, xp_result_device,
-    xp_result_type, is_jax, is_dask, is_torch, xp_copy_to_numpy, xp_take
+    xp_result_type, is_jax, is_dask, is_torch, xp_copy_to_numpy, xp_take,
+    enter_numpy_sandwich, enter_numpy_sandwich_with_sequence_args
 )
 from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api_no_0d import xp_assert_equal as xp_assert_equal_no_0d
@@ -579,3 +580,171 @@ def test_xp_take(xp, axis, mode, indices, shape):
 
     result = xp_take(x_xp, indices_xp, axis=axis, mode=mode, xp=xp)
     xp_assert_equal(result, xp.asarray(expected))
+
+
+@pytest.mark.uses_xp_capabilities(False, reason="not applicable")
+@pytest.mark.skip_xp_backends(
+    "mparray", reason="Does not support conversion to NumPy",
+)
+@pytest.mark.skip_xp_backends(cpu_only=True, reason="Conversion to NumPy")
+class TestEnterNumPySandwich:
+
+    @pytest.mark.parametrize("func", [
+        enter_numpy_sandwich,
+        enter_numpy_sandwich_with_sequence_args,
+    ])
+    def test_basic(self, xp, func):
+        x_np = np.array([1., 2., 3.])
+        y_np = np.array([4, 5, 6], dtype=np.int32)
+        x = xp.asarray(x_np)
+        y = xp.asarray(y_np)
+        args = (1., x, None, y, 2)
+
+        converted, namespace, device = func(*args)
+
+        assert namespace is array_namespace(x)
+        assert device == xp_result_device(x)
+
+        for i in (0, 2, 4):
+            assert converted[i] is args[i]
+
+        for i, ref in [(1, x_np), (3, y_np)]:
+            assert isinstance(converted[i], np.ndarray)
+            np.testing.assert_array_equal(converted[i], ref, strict=True)
+            if is_numpy(xp):
+                assert converted[i] is args[i]
+
+    @pytest.mark.parametrize("func", [
+        enter_numpy_sandwich,
+        enter_numpy_sandwich_with_sequence_args,
+    ])
+    @pytest.mark.parametrize("args", [
+        (),
+        (1, 2., None),
+        (np.ones(3), np.int64(1), None),
+        (np.ones(3), [1, 2], (3, 4), np.float64(1), None),
+    ])
+    def test_array_likes(self, func, args):
+        converted, namespace, device = func(*args)
+
+        assert namespace is np_compat
+        assert device is None
+        assert len(converted) == len(args)
+        assert all(a is b for a, b in zip(converted, args))
+
+    @pytest.mark.parametrize("func", [
+        enter_numpy_sandwich,
+        enter_numpy_sandwich_with_sequence_args,
+    ])
+    @pytest.mark.parametrize("arg", [
+        np.array([object()]),
+        np.array(["abc"]),
+        [object()],
+    ])
+    def test_invalid_dtype(self, func, arg):
+        msg = "only boolean and numerical dtypes are supported"
+        with pytest.raises(TypeError, match=msg):
+            func(arg)
+
+    def test_sequence_args(self, xp):
+        x_np = np.array([1., 2.])
+        y_np = np.array([3, 4], dtype=np.int32)
+        z_np = np.array([5., 6.])
+
+        x = xp.asarray(x_np)
+        y = xp.asarray(y_np)
+        z = xp.asarray(z_np)
+        seq = [y, 2, z, None]
+
+        (a, b, c), namespace, device = enter_numpy_sandwich_with_sequence_args(
+            x, seq, None, sequence_args=(1,)
+        )
+
+        assert namespace is array_namespace(x)
+        assert device == xp_result_device(x)
+
+        assert c is None
+        assert b[1] is seq[1]
+        assert b[3] is None
+
+        for res, ref in [(a, x_np), (b[0], y_np), (b[2], z_np)]:
+            assert isinstance(res, np.ndarray)
+            np.testing.assert_array_equal(res, ref, strict=True)
+
+        if is_numpy(xp):
+            assert a is x
+            assert b is seq
+        else:
+            assert isinstance(b, tuple)
+
+    def test_sequence_namespace(self, xp):
+        x_np = np.array([1., 2.])
+        x = xp.asarray(x_np)
+
+        ((y,),), namespace, device = enter_numpy_sandwich_with_sequence_args(
+            (x,), sequence_args=(0,)
+        )
+
+        assert namespace is array_namespace(x)
+        assert device == xp_result_device(x)
+        assert isinstance(y, np.ndarray)
+        np.testing.assert_array_equal(y, x_np, strict=True)
+
+    @pytest.mark.parametrize("sequence", [False, True])
+    def test_sparse(self, sequence):
+        from scipy.sparse import csr_array
+
+        A = csr_array(np.eye(3))
+        x = np.ones(3)
+
+        if sequence:
+            func = enter_numpy_sandwich_with_sequence_args
+            args = ((A, x),)
+            kwargs = dict(sequence_args=(0,))
+        else:
+            func = enter_numpy_sandwich
+            args = (A, x)
+            kwargs = {}
+
+        with pytest.raises(ValueError):
+            func(*args, **kwargs)
+
+        converted, namespace, device = func(
+            *args, sparse_ok=True, **kwargs
+        )
+
+        assert namespace is np_compat
+        assert device is None
+        assert len(converted) == len(args)
+        assert all(a is b for a, b in zip(converted, args))
+
+    @pytest.mark.parametrize("sequence", [False, True])
+    @pytest.mark.parametrize("linop_ok", [False, True])
+    def test_linop(self, xp, sequence, linop_ok):
+        from scipy.sparse.linalg import LinearOperator
+
+        x = xp.asarray([1., 2., 3.])
+        L = LinearOperator((3, 3), matvec=lambda x: x,
+                           dtype=x.dtype, xp=array_namespace(x))
+
+        if sequence:
+            func = enter_numpy_sandwich_with_sequence_args
+            args = ((L, x),)
+            kwargs = dict(sequence_args=(0,))
+        else:
+            func = enter_numpy_sandwich
+            args = (L, x)
+            kwargs = {}
+
+        if linop_ok and is_numpy(xp):
+            converted, namespace, device = func(
+                *args, linop_ok=linop_ok, **kwargs
+            )
+
+            assert namespace is np_compat
+            assert device is None
+            assert len(converted) == len(args)
+            assert all(a is b for a, b in zip(converted, args))
+        else:
+            with pytest.raises(TypeError):
+                func(*args, linop_ok=linop_ok, **kwargs)
