@@ -153,13 +153,14 @@ def array_namespace(
             api_arrays.append(array)
 
         elif arr_info is _ArrayClsInfo.linop:
-            if linop_ok == "np_only" and not is_numpy_namespace(array._xp):
+            xp = array_api_compat.array_namespace(array._xp.empty(0))
+            if linop_ok == "np_only" and not is_numpy_namespace(xp):
                 raise TypeError(
                     "Only NumPy-backed LinearOperator inputs are supported."
                 )
             if linop_xp is None:
-                linop_xp = array._xp
-            elif linop_xp != array._xp:
+                linop_xp = xp
+            elif linop_xp != xp
                 raise TypeError("Multiple namespaces for array inputs.")
 
         else:
