@@ -96,6 +96,19 @@ class LowLevelCallable(tuple):
     The context of a PyCapsule passed in as ``function`` is used as ``user_data``,
     if an explicit value for ``user_data`` was not given.
 
+    A function exposed with pybind11's ``m.def`` is a Python callable, not a
+    low-level callback. To use the same C++ function as a low-level callback,
+    expose its address separately in a named capsule. For example, for
+    ``double square(double x)`` and a callback accepted by `scipy.integrate.quad`:
+
+    .. code-block:: cpp
+
+        m.attr("square_capsule") = py::capsule(
+            reinterpret_cast<void *>(&square), "double (double)");
+
+    Pass the exported ``square_capsule`` to `LowLevelCallable`, rather than
+    the object returned by looking up the Python callable.
+
     """
 
     # Make the class immutable
