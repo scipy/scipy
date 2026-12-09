@@ -214,19 +214,18 @@ def lombscargle(
     y = xp.asarray(y, dtype=xp.float64, device=device)
     freqs = xp.asarray(freqs, dtype=xp.float64, device=device)
 
-    # validate input shapes
-    if not (x.ndim == 1 and x.shape[0] > 0 and x.shape == y.shape == weights.shape):
-        raise ValueError("Parameters x, y, weights must be 1-D arrays of "
-                         "equal non-zero length!")
-    if not (freqs.ndim == 1 and freqs.shape[0] > 0):
-        raise ValueError("Parameter freqs must be a 1-D array of non-zero length!")
-
     # if no weights are provided, assume all data points are equally important
     if weights is None:
         weights = xp.ones_like(y)
     else:
         weights = xp.asarray(weights, dtype=xp.float64, device=device)
 
+    # validate input shapes
+    if not (x.ndim == 1 and x.shape[0] > 0 and x.shape == y.shape == weights.shape):
+        raise ValueError("Parameters x, y, weights must be 1-D arrays of "
+                         "equal non-zero length!")
+    if not (freqs.ndim == 1 and freqs.shape[0] > 0):
+        raise ValueError("Parameter freqs must be a 1-D array of non-zero length!")
 
     # validate weights
     weights_sum = xp.sum(weights)

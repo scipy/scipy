@@ -7,7 +7,7 @@ from numpy.testing import (assert_,
                            assert_array_almost_equal_nulp)
 import pytest
 from pytest import raises as assert_raises
-from scipy._lib._array_api import make_xp_test_case, xp_assert_close, is_jax
+from scipy._lib._array_api import make_xp_test_case, xp_assert_close, is_cupy, is_jax
 import scipy._external.array_api_extra as xpx
 from scipy import signal
 from scipy.fft import fftfreq, rfftfreq, fft, irfft
@@ -1042,7 +1042,13 @@ class TestSpectrogram:
 
 @make_xp_test_case(lombscargle)
 class TestLombscargle:
-    def test_frequency(self):
+    @pytest.mark.parametrize("weighted", [
+        False,
+        pytest.param(True, marks=pytest.mark.skip_xp_backends(
+            "cupy", reason="CuPy does not accept weights"
+        )),
+    ])
+    def test_frequency(self, xp, weighted):
         """Test if frequency location of peak corresponds to frequency of
         generated input signal.
         """
@@ -1067,22 +1073,16 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
-        P = lombscargle(t, y, f)
+        t, y, f = map(xp.asarray, (t, y, f))
+        kwargs = {"weights": xp.ones_like(t)} if weighted else {}
+        pgram = lombscargle(t, y, f, **kwargs)
 
         # Check if difference between found frequency maximum and input
         # frequency is less than accuracy
         delta = f[1] - f[0]
-        assert(w - f[np.argmax(P)] < (delta/2.))
+        assert xp.abs(w - f[int(xp.argmax(pgram))]) < delta / 2
 
-        # also, check that it works with weights
-        P = lombscargle(t, y, f, weights=np.ones_like(t, dtype=f.dtype))
-
-        # Check if difference between found frequency maximum and input
-        # frequency is less than accuracy
-        delta = f[1] - f[0]
-        assert(w - f[np.argmax(P)] < (delta/2.))
-
-    def test_amplitude(self):
+    def test_amplitude(self, xp):
         # Test if height of peak in unnormalized Lomb-Scargle periodogram
         # corresponds to amplitude of the generated input signal.
 
@@ -1104,16 +1104,19 @@ class TestLombscargle:
 
         # Define the array of frequencies for which to compute the periodogram
         f = np.linspace(0.01, 10., nout)
+        f_i = np.flatnonzero(f == w).item()
 
         # Calculate Lomb-Scargle periodogram
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram = lombscargle(t, y, f)
 
         # convert to the amplitude
-        pgram = np.sqrt(4.0 * pgram / t.shape[0])
+        pgram = xp.sqrt(4.0 * pgram / t.shape[0])
 
         # Check if amplitude is correct (this will not exactly match, due to
         # numerical differences when data is removed)
-        assert_allclose(pgram[f==w], ampl, rtol=5e-2)
+        xp_assert_close(pgram[f_i], xp.asarray(ampl, dtype=xp.float64),
+                        rtol=5e-2, check_0d=False)
 
     def test_normalize(self, xp):
         # Test normalize option of Lomb-Scarge.
@@ -1153,66 +1156,51 @@ class TestLombscargle:
         xp_assert_close(xp.max(pgram2), xp.asarray(1.0, dtype=xp.float64),
                         check_0d=False)
 
-    def test_wrong_shape(self):
+    @pytest.mark.parametrize("shapes", [
+        ((1,), (2,), (3,)),
+        ((2, 2), (2,), (3,)),
+        ((2,), (2, 2), (3,)),
+        ((2,), (2,), (3, 2)),
+    ])
+    def test_wrong_shape(self, xp, shapes):
+        t, y, f = (xp.ones(shape) for shape in shapes)
+        wrong_ndim = any(a.ndim != 1 for a in (t, y, f))
+        error = AssertionError if is_cupy(xp) and wrong_ndim else ValueError
+        with pytest.raises(error):
+            lombscargle(t, y, f)
 
-        # different length t and y
-        t = np.linspace(0, 1, 1)
-        y = np.linspace(0, 1, 2)
-        f = np.linspace(0, 1, 3) + 0.1
-        assert_raises(ValueError, lombscargle, t, y, f)
-
-        # t is 2D, with both axes length > 1
-        t = np.repeat(np.expand_dims(np.linspace(0, 1, 2), 1), 2, axis=1)
-        y = np.linspace(0, 1, 2)
-        f = np.linspace(0, 1, 3) + 0.1
-        assert_raises(ValueError, lombscargle, t, y, f)
-
-        # y is 2D, with both axes length > 1
-        t = np.linspace(0, 1, 2)
-        y = np.repeat(np.expand_dims(np.linspace(0, 1, 2), 1), 2, axis=1)
-        f = np.linspace(0, 1, 3) + 0.1
-        assert_raises(ValueError, lombscargle, t, y, f)
-
-        # f is 2D, with both axes length > 1
-        t = np.linspace(0, 1, 2)
-        y = np.linspace(0, 1, 2)
-        f = np.repeat(np.expand_dims(np.linspace(0, 1, 3), 1) + 0.1, 2, axis=1)
-        assert_raises(ValueError, lombscargle, t, y, f)
-
-        # weights is 2D, with both axes length > 1
-        t = np.linspace(0, 1, 2)
-        y = np.linspace(0, 1, 2)
-        f = np.linspace(0, 1, 3) + 0.1
-        weights = np.repeat(np.expand_dims(np.linspace(0, 1, 2), 1), 2, axis=1)
-        assert_raises(ValueError, lombscargle, t, y, f, weights=weights)
-
-    def test_lombscargle_atan_vs_atan2(self):
+    def test_lombscargle_atan_vs_atan2(self, xp):
         # https://github.com/scipy/scipy/issues/3787
         # This raised a ZeroDivisionError.
         t = np.linspace(0, 10, 1000, endpoint=False)
         y = np.sin(4*t)
         f = np.linspace(0, 50, 500, endpoint=False) + 0.1
-        lombscargle(t, y, f*2*np.pi)
+        t, y, f = map(xp.asarray, (t, y, f*2*np.pi))
+        assert xp.all(xp.isfinite(lombscargle(t, y, f)))
 
-    def test_wrong_shape_weights(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept weights")
+    @pytest.mark.parametrize("shape", [(3,), (2, 2)])
+    def test_wrong_shape_weights(self, xp, shape):
         # Weights must be the same shape as t
 
-        t = np.linspace(0, 1, 1)
-        y = np.linspace(0, 1, 1)
-        f = np.linspace(0, 1, 3) + 0.1
-        weights = np.linspace(1, 2, 2)
+        t = xp.linspace(0.0, 1.0, 2)
+        y = xp.linspace(0.0, 1.0, 2)
+        f = xp.linspace(0.1, 1.1, 3)
+        weights = xp.ones(shape)
         assert_raises(ValueError, lombscargle, t, y, f, weights=weights)
 
-    def test_zero_division_weights(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept weights")
+    def test_zero_division_weights(self, xp):
         # Weights cannot sum to 0
 
-        t = np.zeros(1)
-        y = np.zeros(1)
-        f = np.ones(1)
-        weights = np.zeros(1)
+        t = xp.zeros(1)
+        y = xp.zeros(1)
+        f = xp.ones(1)
+        weights = xp.zeros(1)
         assert_raises(ValueError, lombscargle, t, y, f, weights=weights)
 
-    def test_normalize_parameter(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy only supports boolean normalize")
+    def test_normalize_parameter(self, xp):
         # Test the validity of the normalize parameter input
 
         # Input parameters
@@ -1233,8 +1221,10 @@ class TestLombscargle:
 
         # Define the array of frequencies for which to compute the periodogram
         f = np.linspace(0.01, 10., nout)
+        f_i = np.flatnonzero(f == w).item()
 
         # check each of the valid inputs
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram_false = lombscargle(t, y, f, normalize=False)
         pgram_true = lombscargle(t, y, f, normalize=True)
         pgram_power = lombscargle(t, y, f, normalize='power')
@@ -1242,18 +1232,18 @@ class TestLombscargle:
         pgram_amp = lombscargle(t, y, f, normalize='amplitude')
 
         # validate the results that should be the same
-        assert_allclose(pgram_false, pgram_power)
-        assert_allclose(pgram_true, pgram_norm)
+        xp_assert_close(pgram_false, pgram_power)
+        xp_assert_close(pgram_true, pgram_norm)
 
         # validate that the power and norm outputs are proper wrt each other
-        weights = np.ones_like(y)/float(y.shape[0])
-        YY_hat = (weights * y * y).sum()
+        weights = xp.ones_like(y)/float(y.shape[0])
+        YY_hat = xp.sum(weights * y * y)
         YY = YY_hat  # correct formula for floating_mean=False
-        assert_allclose(pgram_power * 2.0 / (float(t.shape[0]) * YY), pgram_norm)
+        xp_assert_close(pgram_power * 2.0 / (float(t.shape[0]) * YY), pgram_norm)
 
         # validate that the amp output is correct for the given input
-        f_i = np.where(f==w)[0][0]
-        assert_allclose(np.abs(pgram_amp[f_i]), ampl)
+        xp_assert_close(xp.abs(pgram_amp[f_i]), xp.asarray(ampl, dtype=xp.float64),
+                        check_0d=False)
 
         # check invalid inputs
         #  1) a string that is not allowed
@@ -1261,7 +1251,8 @@ class TestLombscargle:
         #  2) something besides a bool or str
         assert_raises(ValueError, lombscargle, t, y, f, normalize=2)
 
-    def test_offset_removal(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept floating_mean")
+    def test_offset_removal(self, xp):
         # Verify that the amplitude is the same, even with an offset
         # must use floating_mean=True, otherwise it will not remove an offset
 
@@ -1286,13 +1277,14 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram = lombscargle(t, y, f, floating_mean=True)
         pgram_offset = lombscargle(t, y + offset, f, floating_mean=True)
 
         # check if offset removal works as expected
-        assert_allclose(pgram, pgram_offset)
+        xp_assert_close(pgram, pgram_offset)
 
-    def test_floating_mean_false(self):
+    def test_floating_mean_false(self, xp):
         # Verify that when disabling the floating_mean, the calculations are correct
 
         # Input parameters
@@ -1316,9 +1308,9 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
-        pgram = lombscargle(t, y, f, normalize=True, floating_mean=False)
-        pgram_offset = lombscargle(t, y + offset, f, normalize=True,
-                                   floating_mean=False)
+        t, y, f = map(xp.asarray, (t, y, f))
+        pgram = lombscargle(t, y, f, normalize=True)
+        pgram_offset = lombscargle(t, y + offset, f, normalize=True)
 
         # check if disabling floating_mean works as expected
         # nearly-zero for no offset, exact value will change based on seed
@@ -1326,7 +1318,8 @@ class TestLombscargle:
         # significant value with offset, exact value will change based on seed
         assert(pgram_offset[0] > 0.5)
 
-    def test_amplitude_is_correct(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept floating_mean")
+    def test_amplitude_is_correct(self, xp):
         # Verify that the amplitude is correct (when normalize='amplitude')
 
         # Input parameters
@@ -1350,25 +1343,24 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Get the index of where the exact result should be
-        f_indx = np.where(f==w)[0][0]
+        f_indx = np.flatnonzero(f == w).item()
 
         # Calculate Lomb-Scargle periodogram (amplitude + phase)
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram = lombscargle(t, y, f, normalize='amplitude', floating_mean=True)
 
-        # Check if amplitude is correct
-        assert_allclose(np.abs(pgram[f_indx]), ampl)
+        # The phase angle is the negative of the phase offset.
+        expected = xp.asarray(ampl * np.exp(-1j * phi), dtype=xp.complex128)
+        xp_assert_close(pgram[f_indx], expected, check_0d=False)
 
-        # Check if phase is correct
-        # (phase angle is the negative of the phase offset)
-        assert_allclose(-np.angle(pgram[f_indx]), phi)
-
-    def test_negative_weight(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept weights")
+    def test_negative_weight(self, xp):
         # Test that a negative weight produces an error
 
-        t = np.zeros(1)
-        y = np.zeros(1)
-        f = np.ones(1)
-        weights = -np.ones(1)
+        t = xp.zeros(1)
+        y = xp.zeros(1)
+        f = xp.ones(1)
+        weights = -xp.ones(1)
         assert_raises(ValueError, lombscargle, t, y, f, weights=weights)
 
     def test_list_input(self):
@@ -1443,7 +1435,8 @@ class TestLombscargle:
 
         lombscargle(t, y, angular_freq, normalize=True)
 
-    def test_zero_freq(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept floating_mean")
+    def test_zero_freq(self, xp):
         # Verify that function works when freqs includes 0
         # The value at f=0 will depend on the seed
 
@@ -1468,28 +1461,27 @@ class TestLombscargle:
         f = np.linspace(0, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram = lombscargle(t, y, f, normalize=True, floating_mean=True)
 
         # exact value will change based on seed
         # testing to make sure it is very small
         assert(pgram[0] < 1e-4)
 
-    def test_simple_div_zero(self):
+    def test_simple_div_zero(self, xp):
         # these are bare-minimum examples that would, without the eps adjustments,
         # cause division-by-zero errors
 
         # first, test with example that will cause first SS sum to be 0.0
-        t = [t + 1 for t in range(0, 32)]
-        y = np.ones(len(t))
-        freqs = [2.0*np.pi] * 2  # must have 2+ elements
-        lombscargle(t, y, freqs)
+        t = xp.arange(1, 33)
+        y = xp.ones_like(t)
+        freqs = xp.asarray([2.0*np.pi] * 2, dtype=xp.float64)
+        assert xp.all(xp.isfinite(lombscargle(t, y, freqs)))
 
         # second, test with example that will cause first CC sum to be 0.0
-        t = [t*4 + 1 for t in range(0, 32)]
-        y = np.ones(len(t))
-        freqs = [np.pi/2.0] * 2  # must have 2+ elements
-
-        lombscargle(t, y, freqs)
+        t = 4 * xp.arange(32) + 1
+        freqs = xp.asarray([np.pi/2.0] * 2, dtype=xp.float64)
+        assert xp.all(xp.isfinite(lombscargle(t, y, freqs)))
 
 
 class TestSTFT:
