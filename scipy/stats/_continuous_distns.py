@@ -3020,11 +3020,47 @@ class truncweibull_min_gen(rv_continuous):
         # both gammainc terms round to 1 and their difference cancels
         # catastrophically (gh-26957). gammaincc keeps the small tail
         # values, so the difference stays accurate.
-        gamma_fun = sc.gamma(n/c + 1.) * (
-            sc.gammaincc(n/c + 1., pow(a, c)) - sc.gammaincc(n/c + 1., pow(b, c))
-            )
-        denum = (np.exp(-pow(a, c)) - np.exp(-pow(b, c)))
-        return gamma_fun / denum
+        s = n/c + 1.
+        A = pow(a, c)
+        B = pow(b, c)
+        with np.errstate(under='ignore', invalid='ignore', divide='ignore'):
+            gamma_fun = sc.gamma(s) * (sc.gammaincc(s, A) - sc.gammaincc(s, B))
+            denum = np.exp(-A) - np.exp(-B)
+            result = gamma_fun / denum
+        # When a**c is above ~745, exp(-a**c) and both gammaincc terms
+        # underflow to 0, so the ratio above is 0/0 (gh-26994 review).
+        # Evaluate the same ratio in log space instead: writing the upper
+        # incomplete gamma function as x**(s-1) * exp(-x) * U(s, x), with
+        # U the asymptotic factor 1 + (s-1)/x + (s-1)(s-2)/x**2 + ...,
+        # the exp(-a**c) factor cancels exactly and every remaining
+        # factor is O(1). Used only where the direct ratio lost the
+        # information, and only where a**c >> s so the asymptotic
+        # factor is accurate.
+        with np.errstate(
+            under='ignore', invalid='ignore', divide='ignore', over='ignore'
+        ):
+            needs_fallback = ((gamma_fun == 0) | (denum == 0)) & (A > 20 * s)
+            if np.any(needs_fallback):
+                d = B - A
+                log_r = (s - 1.) * (np.log(B) - np.log(A)) - d
+                r = np.exp(log_r)
+                r = np.where(np.isinf(B), 0., r)
+                u_a = 1.
+                term = 1.
+                for k in range(1, 9):
+                    term *= (s - k) / A
+                    u_a += term
+                u_b = 1.
+                term = 1.
+                for k in range(1, 9):
+                    term *= (s - k) / B
+                    u_b += term
+                log_result = (pow(A, s - 1.) * u_a * (1. - r * u_b / u_a)
+                              / -np.expm1(-d))
+                result = np.where(needs_fallback, log_result, result)
+                if np.ndim(result) == 0:
+                    result = result[()]
+        return result
 
 
 truncweibull_min = truncweibull_min_gen(name='truncweibull_min')

@@ -8036,7 +8036,26 @@ class TestTruncWeibull:
             mean = stats.truncweibull_min.mean(c, a, b)
             assert a < mean <= b
 
+    def test_munp_underflow(self):
+        # gh-26994 review: when a**c is above ~745, exp(-a**c) and both
+        # gammaincc terms underflow to 0, so the ratio in _munp is 0/0
+        # and the mean comes back nan. Reference values computed with
+        # mpmath at 50 digits of precision.
+        cases = [
+            # c, a, b, mean, moment(2)
+            (1., 750., 755., 750.96608172546848, 563950.885160281),
+            (2., 30., 31., 30.016657422796805, 901.0),
+            (1., 1000., 1001., 1000.4180232931307, 1000836.3006561407),
+        ]
+        for c, a, b, mean_expected, m2_expected in cases:
+            mean = stats.truncweibull_min.mean(c, a, b)
+            assert a < mean <= b
+            assert_allclose(mean, mean_expected)
+            assert_allclose(stats.truncweibull_min.moment(2, c, a, b),
+                            m2_expected)
+
     def test_reference_values(self):
+
         a = 1.
         b = 3.
         c = 2.
