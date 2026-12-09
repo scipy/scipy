@@ -23,6 +23,20 @@ This release requires Python 3.12-3.15 and NumPy 2.0.0 or greater.
 **************************
 Highlights of this release
 **************************
+- Array API standard support is now enabled by default; the ``SCIPY_ARRAY_API``
+  environment variable is no longer needed. Array API coverage has expanded
+  substantially, and input array devices are now propagated throughout SciPy.
+- The `scipy.sparse` ``*_matrix`` classes are now deprecated in favor of sparse arrays.
+  `scipy.stats.mstats` and ``uarray`` backend support in `scipy.fft` are also deprecated.
+- Long-deprecated functionality has been removed, including the ``scipy.misc`` and
+  ``scipy.odr`` namespaces (use the ``odrpack`` package instead), and many public
+  modules that were intended to be private are no longer accessible.
+- `scipy.optimize` has gained a new global optimizer, `scipy.optimize.biteopt`.
+  `scipy.interpolate` has gained `scipy.interpolate.make_lsq_ndbspline` for
+  least-squares tensor-product B-spline fits, as well as many spline improvements.
+- New functions include `scipy.stats.circmedian`, `scipy.special.digammainv`,
+  `scipy.special.log_gammainc`, and `scipy.special.poisson_binom_cdf`, and
+  `scipy.stats.make_distribution` now supports custom discrete distributions.
 
 
 ************
