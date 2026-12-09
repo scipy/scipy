@@ -1,6 +1,9 @@
 cimport cython
 from libc cimport stdio, stdlib
 from cpython cimport PyBytes_FromStringAndSize
+from cpython.pythread cimport (
+    PyThread_type_lock, PyThread_allocate_lock, PyThread_acquire_lock,
+    PyThread_release_lock, WAIT_LOCK)
 
 import os
 import tempfile
@@ -31,21 +34,34 @@ cdef Py_ssize_t _n_messagestream = 0
 cdef Py_ssize_t _n_tempfile = 0
 cdef Py_ssize_t _close_errors = 0
 # Guards `_spare`, `_n_spare`, `_hits`, `_misses`, `_n_messagestream`,
-# `_n_tempfile` and `_close_errors`: take it for every read or write of
-# them. Hold it only around plain C statements (no calls into Python, no
-# other locks), so that it cannot deadlock.
-cdef cython.pymutex _spare_lock
+# `_n_tempfile` and `_close_errors`: take it (`_lock`/`_unlock`) for every
+# read or write of them. Hold it only around plain C statements (no calls
+# into Python, no other locks), so that it cannot deadlock. It is a PyThread
+# lock, which never detaches the thread state, so that no thread can be
+# frozen at interpreter shutdown while owning it.
+cdef PyThread_type_lock _spare_lock = PyThread_allocate_lock()
+if _spare_lock == NULL:
+    raise MemoryError("thread lock allocation failed")
+
+
+cdef inline void _lock() noexcept nogil:
+    PyThread_acquire_lock(_spare_lock, WAIT_LOCK)
+
+
+cdef inline void _unlock() noexcept nogil:
+    PyThread_release_lock(_spare_lock)
 
 
 cdef stdio.FILE *_take_spare() noexcept nogil:
     """Return a spare stream, now owned by the caller, or NULL if none."""
     global _n_spare
     cdef stdio.FILE *handle = NULL
-    with _spare_lock:
-        if _n_spare > 0:
-            _n_spare -= 1
-            handle = _spare[_n_spare]
-            _spare[_n_spare] = NULL
+    _lock()
+    if _n_spare > 0:
+        _n_spare -= 1
+        handle = _spare[_n_spare]
+        _spare[_n_spare] = NULL
+    _unlock()
     return handle
 
 
@@ -57,10 +73,11 @@ cdef void _close_tempfile(stdio.FILE *handle) noexcept nogil:
     # closed then depends on the OS, and retrying a close is unsafe, so the
     # failure is only counted, for `_fhcache_info`.
     cdef bint failed = stdio.fclose(handle) != 0
-    with _spare_lock:
-        _n_tempfile -= 1
-        if failed:
-            _close_errors += 1
+    _lock()
+    _n_tempfile -= 1
+    if failed:
+        _close_errors += 1
+    _unlock()
 
 
 cdef enum:  # how a MessageStream got its stream, for `_count_open`
@@ -69,19 +86,21 @@ cdef enum:  # how a MessageStream got its stream, for `_count_open`
 
 cdef void _count_open(int how) noexcept nogil:
     global _n_messagestream, _hits, _misses, _n_tempfile
-    with _spare_lock:
-        _n_messagestream += 1
-        if how == _GOT_SPARE:
-            _hits += 1
-        elif how == _GOT_NEW_TEMPFILE:
-            _misses += 1
-            _n_tempfile += 1
+    _lock()
+    _n_messagestream += 1
+    if how == _GOT_SPARE:
+        _hits += 1
+    elif how == _GOT_NEW_TEMPFILE:
+        _misses += 1
+        _n_tempfile += 1
+    _unlock()
 
 
 cdef void _count_close() noexcept nogil:
     global _n_messagestream
-    with _spare_lock:
-        _n_messagestream -= 1
+    _lock()
+    _n_messagestream -= 1
+    _unlock()
 
 
 cdef inline bint _past_max_size(stdio.FILE *handle) noexcept nogil:
@@ -100,11 +119,12 @@ cdef void _recycle(stdio.FILE *handle, bint too_large) noexcept nogil:
         _close_tempfile(handle)
         return
     stdio.rewind(handle)
-    with _spare_lock:
-        if _n_spare < _MAX_SPARE:
-            _spare[_n_spare] = handle
-            _n_spare += 1
-            handle = NULL
+    _lock()
+    if _n_spare < _MAX_SPARE:
+        _spare[_n_spare] = handle
+        _n_spare += 1
+        handle = NULL
+    _unlock()
     if handle != NULL:
         _close_tempfile(handle)
 
@@ -130,13 +150,14 @@ def _fhcache_info():
     """
     cdef Py_ssize_t hits, misses, n_messagestream, n_tempfile, close_errors
     cdef int n_spare
-    with _spare_lock:
-        hits = _hits
-        misses = _misses
-        n_spare = _n_spare
-        n_messagestream = _n_messagestream
-        n_tempfile = _n_tempfile
-        close_errors = _close_errors
+    _lock()
+    hits = _hits
+    misses = _misses
+    n_spare = _n_spare
+    n_messagestream = _n_messagestream
+    n_tempfile = _n_tempfile
+    close_errors = _close_errors
+    _unlock()
     return {"hits": hits, "misses": misses, "max_spare": _MAX_SPARE,
             "n_spare": n_spare, "n_messagestream": n_messagestream,
             "n_tempfile": n_tempfile, "close_errors": close_errors}
@@ -145,8 +166,9 @@ def _fhcache_info():
 def _fhcache_size():
     """Return the number of spare temporary files kept for reuse."""
     cdef int n
-    with _spare_lock:
-        n = _n_spare
+    _lock()
+    n = _n_spare
+    _unlock()
     return n
 
 
