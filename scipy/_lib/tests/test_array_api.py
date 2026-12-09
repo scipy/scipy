@@ -13,6 +13,7 @@ from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api_no_0d import xp_assert_equal as xp_assert_equal_no_0d
 from scipy._external.array_api_extra.testing import lazy_xp_function
 
+
 # Run all tests in this module in the Array API CI,
 # including those without the `xp` fixture
 pytestmark = pytest.mark.array_api_backends
@@ -130,6 +131,64 @@ class TestArrayAPI:
             array_namespace(void)
         with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
             array_namespace([void, void])
+
+    def test_sparse(self, xp):
+        from scipy.sparse import csr_array
+
+        A = csr_array(np.eye(3))
+        x = xp.asarray([1., 2., 3.])
+
+        with pytest.raises(ValueError):
+            array_namespace(A)
+
+        assert array_namespace(A, sparse_ok=True) is np_compat
+        assert array_namespace(A, 1, None, sparse_ok=True) is np_compat
+        assert array_namespace(A, A, sparse_ok=True) is np_compat
+
+        if is_numpy(xp):
+            assert array_namespace(A, x, sparse_ok=True) is np_compat
+            assert array_namespace(x, A, sparse_ok=True) is np_compat
+        else:
+            with pytest.raises(TypeError, match="not a supported array type"):
+                array_namespace(A, x, sparse_ok=True)
+            with pytest.raises(TypeError, match="not a supported array type"):
+                array_namespace(x, A, sparse_ok=True)
+
+    @pytest.mark.parametrize("linop_ok", [False, True, "np_only"])
+    def test_linop(self, xp, linop_ok):
+        from scipy.sparse.linalg import LinearOperator
+
+        x = xp.asarray([1., 2., 3.])
+        namespace = array_namespace(x)
+        L = LinearOperator((3, 3), matvec=lambda x: x,
+                           dtype=x.dtype, xp=namespace)
+
+        accepted = linop_ok is True or (linop_ok == "np_only" and is_numpy(xp))
+
+        for args in [(L,), (L, 1, None), (L, L), (L, x), (x, L)]:
+            if accepted:
+                assert array_namespace(*args, linop_ok=linop_ok) is namespace
+            else:
+                with pytest.raises(TypeError):
+                    array_namespace(*args, linop_ok=linop_ok)
+
+    def test_linop_namespace_mismatch(self, xp):
+        from scipy.sparse.linalg import LinearOperator
+
+        if is_numpy(xp):
+            pytest.skip("Requires distinct namespaces")
+
+        x = xp.asarray([1., 2., 3.])
+        y = np.ones(3)
+        L = LinearOperator((3, 3), matvec=lambda x: x,
+                           dtype=x.dtype, xp=array_namespace(x))
+        M = LinearOperator((3, 3), matvec=lambda x: x, dtype=y.dtype)
+
+        for args in [(L, y), (M, x), (L, M)]:
+            with pytest.raises(TypeError, match="Multiple namespaces"):
+                array_namespace(*args, linop_ok=True)
+            with pytest.raises(TypeError, match="Multiple namespaces"):
+                array_namespace(*args[::-1], linop_ok=True)
 
     def test_copy(self, xp):
         for _xp in [xp, None]:
