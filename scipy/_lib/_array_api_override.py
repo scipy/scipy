@@ -155,7 +155,9 @@ def array_namespace(
 
         elif arr_info is _ArrayClsInfo.linop:
             if linop_ok == "np_only" and not is_numpy_namespace(array._xp):
-                raise TypeError("Only NumPy-backed LinearOperator inputs are supported.")
+                raise TypeError(
+                    "Only NumPy-backed LinearOperator inputs are supported."
+                )
             if linop_xp is None:
                 linop_xp = array._xp
             elif linop_xp != array._xp:

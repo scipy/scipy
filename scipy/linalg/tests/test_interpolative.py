@@ -259,7 +259,7 @@ class TestInterpolativeDecomposition:
         )
         assert_allclose(res, ref)
 
-        
+
 class TestAlternativeBackends:
     @pytest.mark.parametrize("func, kwargs", [
         make_xp_pytest_param(
@@ -351,4 +351,4 @@ class TestAlternativeBackends:
 
         xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
 
-    
+
