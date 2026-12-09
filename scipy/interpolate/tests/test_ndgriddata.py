@@ -2,7 +2,7 @@ import pickle
 
 import numpy as np
 from scipy._lib._array_api import (
-    xp_assert_equal, xp_assert_close, make_xp_test_case
+    xp_assert_equal, xp_assert_close, make_xp_test_case, is_cupy
 )
 import pytest
 from pytest import raises as assert_raises
@@ -195,7 +195,10 @@ class TestNearestNDInterpolator:
         y = xp.arange(npts)
         nndi = NearestNDInterpolator(x, y)
 
-        opts = {'balanced_tree': False, 'compact_nodes': False}
+        if is_cupy(xp):
+            opts = {'compact_nodes': False}
+        else:
+            opts = {'balanced_tree': False, 'compact_nodes': False}
         nndi_o = NearestNDInterpolator(x, y, tree_options=opts)
         xp_assert_close(nndi(x), nndi_o(x), atol=1e-14)
 
@@ -264,14 +267,15 @@ class TestNearestNDInterpolator:
         ref = NearestNDInterpolator(x, y, rescale=rescale)
         nndi = NearestNDInterpolator(xp.asarray(x), xp.asarray(y), rescale=rescale)
 
-        xp_assert_equal(nndi.points, xp.asarray(ref.points))
-        xp_assert_equal(nndi.values, xp.asarray(y))
+        # NB: host-device equality comparisons fail, need tolerance ~epsilon
+        xp_assert_close(nndi.points, xp.asarray(ref.points), atol=1e-15)
+        xp_assert_close(nndi.values, xp.asarray(y), atol=1e-15)
         assert nndi.values_shape == ref.values_shape == (3,)
         assert nndi.is_complex == ref.is_complex
         assert np.isnan(nndi.fill_value)
         if rescale:
-            xp_assert_equal(nndi.scale, xp.asarray(ref.scale))
-            xp_assert_equal(nndi.offset, xp.asarray(ref.offset))
+            xp_assert_close(nndi.scale, xp.asarray(ref.scale), atol=1e-15)
+            xp_assert_close(nndi.offset, xp.asarray(ref.offset), atol=1e-15)
         else:
             assert nndi.scale is None
             assert not hasattr(nndi, "offset")
