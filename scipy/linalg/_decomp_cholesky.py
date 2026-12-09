@@ -225,7 +225,7 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
     c = _cholesky(a, lower=lower, overwrite_a=overwrite_a, clean=False,
                     check_finite=check_finite)
 
-    return exit_numpy_sandwich((c, lower), xp, device)
+    return exit_numpy_sandwich(c, xp, device), lower
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
