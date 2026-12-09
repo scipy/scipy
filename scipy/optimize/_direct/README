@@ -8,9 +8,10 @@ optimization algorithm invented by Jones et al.:
 This is a deterministic-search algorithm based on systematic division
 of the search domain into smaller and smaller hyperrectangles.
 
-The implementation is based on the 1998-2001 Fortran version by
-J. M. Gablonsky at North Carolina State University, converted to C by
-Steven G. Johnson.  The Fortran source was downloaded from:
+SciPy's C++ implementation is based on the former C implementation, which
+was converted by Steven G. Johnson from the 1998-2001 Fortran version by
+J. M. Gablonsky at North Carolina State University. The Fortran source was
+downloaded from:
 
     http://www4.ncsu.edu/~ctk/SOFTWARE/DIRECTv204.tar.gz
 

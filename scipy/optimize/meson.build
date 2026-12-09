@@ -1,14 +1,6 @@
 py3.extension_module('_direct',
-  ['_direct/direct_wrap.c',
-   '_direct/direct-internal.h',
-   '_direct/DIRect.c',
-   '_direct/DIRserial.c',
-   '_direct/DIRsubrout.c',
-   '_directmodule.h',
-   '_directmodule.c'
-  ],
-  include_directories: '../_lib/src',
-  dependencies: np_dep,
+  ['_direct.cpp'],
+  dependencies: [np_dep, pybind11_dep],
   link_args: version_link_args,
   install: true,
   subdir: 'scipy/optimize'
@@ -101,14 +93,6 @@ py3.extension_module('_pava_pybind',
 py3.extension_module('_biteopt',
   ['_biteopt/_biteopt.cpp'],
   dependencies: [np_dep, pybind11_dep, biteopt_dep],
-  link_args: version_link_args,
-  install: true,
-  subdir: 'scipy/optimize'
-)
-
-py3.extension_module('_direct_new',
-  ['_direct_new.cpp'],
-  dependencies: [np_dep, pybind11_dep],
   link_args: version_link_args,
   install: true,
   subdir: 'scipy/optimize'

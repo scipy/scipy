@@ -116,7 +116,6 @@ Global optimization
    shgo - Simplicial homology global optimizer.
    dual_annealing - Dual annealing stochastic optimizer.
    direct - DIRECT (Dividing Rectangles) optimizer.
-   direct_new - Memory-efficient C++ DIRECT optimizer.
    biteopt - BiteOpt derivative-free global optimizer.
 
 Least-squares and curve fitting
@@ -446,7 +445,7 @@ from ._hessian_update_strategy import HessianUpdateStrategy, BFGS, SR1
 from ._shgo import shgo
 from ._dual_annealing import dual_annealing
 from ._qap import quadratic_assignment
-from ._direct_py import direct, direct_new
+from ._direct_py import direct
 from ._biteopt_py import biteopt
 from ._milp import milp
 
