@@ -317,11 +317,12 @@ Authors
 * anuanas2007 (2) +
 * Florian Aymanns (2) +
 * Azhar (1) +
-* Rahul B (1) +
 * Kadir Barut (3) +
+* Clément Basdevant (1) +
 * Christoph Baumgarten (6)
 * Yong Yi Bay (1) +
 * berce (1) +
+* Rahul Billakanti (1) +
 * Parijat Biswas (1) +
 * Florian Bourgey (163)
 * Jake Bowhay (189)
@@ -334,12 +335,10 @@ Authors
 * Christine P. Chai (1)
 * Yi-Han Chen (1) +
 * Aadya Chinubhai (50)
-* Clément_Basdevant (1) +
 * Lucas Colley (259)
 * Arthur Araujo da Silva (2) +
 * Daniel Sánchez Pagán (1) +
 * William Davies (1) +
-* Davis (1) +
 * Monika Dvorackova (1) +
 * eeshsaxena (1) +
 * Sylvanus Chinedu Egbosiuba (1) +
@@ -373,6 +372,7 @@ Authors
 * Samuel Hills (1) +
 * Daragh Hollman (1) +
 * Alexander V. Hopp (1) +
+* Héctor Jiménez (4) +
 * Huzaifa Iftikhar (1) +
 * Ivan Ilyin (1) +
 * Graham Inggs (3) +
@@ -380,6 +380,8 @@ Authors
 * David Ivanov (1) +
 * Likhitha J (1) +
 * Seairth Jacobs (1) +
+* Swapnil Jadhav (1) +
+* Arka Jain (1) +
 * VeeraBabu Jakkula (3) +
 * Jay (1) +
 * William Johns (2) +
@@ -404,11 +406,11 @@ Authors
 * Sreeram Lagisetty (1) +
 * Auguste Lalande (1) +
 * Eric Larson (22)
-* layeh (4) +
 * Jungeun Lee (1) +
 * lesshaste (2) +
 * Basil Liekens (21)
 * linzch3 (1) +
+* Yicen Liu (1) +
 * Jesse Livezey (2)
 * Enrico Lockner (10) +
 * Christian Lorentzen (3)
@@ -454,7 +456,7 @@ Authors
 * Himesh Rupchandani (1) +
 * SamTonetto (1) +
 * Sanjay (1) +
-* Vladimir Saraikin (21) +
+* Vladimir Saraikin (22) +
 * Thomas Schmelzer (3)
 * Daniel Schmitz (19)
 * Martin Schuck (98)
@@ -474,12 +476,10 @@ Authors
 * subotac (1) +
 * Veerendra Sunkavalli (1) +
 * Veerendra Kumar Sunkavalli (10) +
-* Swapnil-J20 (1) +
 * Swayam-27 (1) +
 * Tatvagna (1) +
 * Julia Tatz (1)
 * tecruz (1) +
-* TheRestarted1 (1) +
 * Faris Basha TM (1) +
 * Charlie Tonneslan (1) +
 * Tryndaron (2) +
@@ -488,7 +488,6 @@ Authors
 * Jacob Vanderplas (4)
 * Siteshwar Vashisht (2) +
 * Christian Veenhuis (1)
-* vsaraikin (1) +
 * Martin Waser (1) +
 * Warren Weckesser (19)
 * whn (3) +
@@ -504,7 +503,7 @@ Authors
 * ਗਗਨਦੀਪ ਸਿੰਘ (Gagandeep Singh) (2)
 * 陈志谦 (2) +
 
-    A total of 198 people contributed to this release.
+    A total of 197 people contributed to this release.
     People with a "+" by their names contributed a patch for the first time.
     This list of names is automatically generated, and may not be fully complete.
 
