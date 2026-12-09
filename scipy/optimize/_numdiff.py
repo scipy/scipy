@@ -912,12 +912,15 @@ class _Fun_Wrapper:
         self.x0 = x0
         self.args = args
         self.kwargs = kwargs
+        self._xp = array_namespace(x0)
 
     def __call__(self, x):
         # send user function same fp type as x0. (but only if cs is not being
         # used
-        if np.isdtype(x.dtype, "real floating"):
-            x = np.astype(x, self.x0.dtype)
+        xp = self._xp
+
+        if xp.isdtype(x.dtype, "real floating"):
+            x = xp.astype(x, self.x0.dtype)
 
         f = self.fun(x, *self.args, **self.kwargs)
         xpf = array_namespace(self.x0, f)
@@ -926,6 +929,17 @@ class _Fun_Wrapper:
             raise RuntimeError("`fun` return value has "
                                "more than 1 dimension.")
         return f
+
+    def __getstate__(self):
+        # xp (an array namespace/module) isn't reliably picklable on its own,
+        # so drop it from the pickled state and recompute it on unpickling.
+        state = self.__dict__.copy()
+        state.pop("_xp")
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._xp = array_namespace(self.x0)
 
 
 def check_derivative(fun, jac, x0, bounds=(-np.inf, np.inf), args=(),

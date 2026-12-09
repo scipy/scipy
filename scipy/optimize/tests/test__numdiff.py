@@ -984,6 +984,28 @@ class TestApproxDerivativeArrayAPI:
         assert array_namespace(J) is xp
         xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
 
+    @pytest.mark.fail_slow(5.0)
+    @pytest.mark.skip_xp_backends(
+        'jax.numpy',
+        reason="jax's x64 configuration isn't inherited by spawned "
+               'multiprocessing workers, so results come back in float32'
+    )
+    def test_workers(self, xp):
+        # `_Fun_Wrapper` (used to evaluate `fun` for each perturbed point)
+        # must stay picklable, via its __getstate__/__setstate__ which drop
+        # and then recompute the array namespace, so that `workers=` keeps
+        # working with a real multiprocessing pool across backends.
+        x0_np = np.asarray([1.0, 2.0, 3.0])
+        ref = approx_derivative(self.f, x0_np)
+
+        x0 = xp.asarray(x0_np)
+        n_workers = 1 if IS_WASM else 2
+        with MapWrapper(n_workers) as mapper:
+            J = approx_derivative(self.f, x0, workers=mapper)
+
+        assert array_namespace(J) is xp
+        xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
+
     @pytest.mark.skip_xp_backends(
         'dask.array',
         reason='boolean-mask writes used to adjust steps near bounds '
