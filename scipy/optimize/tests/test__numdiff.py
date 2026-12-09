@@ -969,7 +969,7 @@ class TestApproxDerivativeArrayAPI:
         x0 = xp.asarray(x0_np)
         J = approx_derivative(self.f, x0, method=method)
 
-        assert array_namespace(J) is xp
+        assert array_namespace(J) == xp
         xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
 
     def test_scalar_output(self, xp):
@@ -981,7 +981,7 @@ class TestApproxDerivativeArrayAPI:
         J = approx_derivative(self.f_scalar, x0)
 
         assert J.shape == (3,)
-        assert array_namespace(J) is xp
+        assert array_namespace(J) == xp
         xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
 
     @pytest.mark.fail_slow(5.0)
@@ -1003,7 +1003,7 @@ class TestApproxDerivativeArrayAPI:
         with MapWrapper(n_workers) as mapper:
             J = approx_derivative(self.f, x0, workers=mapper)
 
-        assert array_namespace(J) is xp
+        assert array_namespace(J) == xp
         xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
 
     @pytest.mark.skip_xp_backends(
@@ -1018,10 +1018,12 @@ class TestApproxDerivativeArrayAPI:
         x0 = xp.asarray(x0_np)
         J = approx_derivative(self.f, x0, bounds=(0, 3))
 
-        assert array_namespace(J) is xp
+        assert array_namespace(J) == xp
         xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
 
-    @pytest.mark.skip_xp_backends('numpy', reason='only non-NumPy backends are rejected')
+    @pytest.mark.skip_xp_backends(
+        'numpy', reason='only non-NumPy backends are rejected'
+    )
     @pytest.mark.parametrize(
         'kwargs', [{'as_linear_operator': True}, {'sparsity': np.ones((3, 3))}]
     )

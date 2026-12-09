@@ -7,7 +7,8 @@ from scipy.sparse.linalg import LinearOperator
 from ..sparse import issparse, spmatrix, find, csc_array, csr_array, csr_matrix
 from ._group_columns import group_dense, group_sparse
 from scipy._lib._array_api import (
-    array_namespace, xp_result_type, xp_float_to_complex, xp_copy, is_numpy
+    array_namespace, xp_result_type, xp_float_to_complex, xp_copy, is_numpy,
+    xp_device, xp_result_device
 )
 from scipy._lib._util import MapWrapper
 from scipy._external import array_api_extra as xpx
@@ -88,7 +89,9 @@ def _adjust_scheme_to_bounds(x0, h, num_steps, scheme, lb, ub):
 
         min_dist = xp.minimum(upper_dist, lower_dist) / num_steps
         adjusted_central = (~central & (xp.abs(h_adjusted) <= min_dist))
-        h_adjusted = xpx.at(h_adjusted)[adjusted_central].set(min_dist[adjusted_central])
+        h_adjusted = xpx.at(h_adjusted)[adjusted_central].set(
+            min_dist[adjusted_central]
+        )
         use_one_sided = xpx.at(use_one_sided)[adjusted_central].set(False)
 
     return h_adjusted, use_one_sided
@@ -189,7 +192,11 @@ def _compute_absolute_step(rel_step, x0, f0, method):
     sign_x0 = xp.astype(x0 >= 0, x0.dtype) * 2 - 1
 
     rstep = _eps_for_method(x0.dtype, f0.dtype, method, xp=xp)
-    one = xp.asarray(1.0, dtype=x0.dtype)
+    # `one`/`rel_step` are built from scalars/host data, which carry no
+    # device of their own, so without an explicit `device=` they would be
+    # created on the backend's default device instead of `x0`'s (gh-22680).
+    device = xp_device(x0)
+    one = xp.asarray(1.0, dtype=x0.dtype, device=device)
     default_abs_step = xp.astype(
         rstep * sign_x0 * xp.maximum(one, xp.abs(x0)), x0.dtype
     )
@@ -200,7 +207,7 @@ def _compute_absolute_step(rel_step, x0, f0, method):
         # User has requested specific relative steps.
         # Don't multiply by max(1, abs(x0) because if x0 < 1 then their
         # requested step is not used.
-        rel_step = xp.asarray(rel_step, dtype=x0.dtype)
+        rel_step = xp.asarray(rel_step, dtype=x0.dtype, device=device)
         abs_step = xp.astype(rel_step * sign_x0 * xp.abs(x0), x0.dtype)
 
         # however we don't want an abs_step of 0, which can happen if
@@ -226,7 +233,10 @@ def _prepare_bounds(bounds, x0, xp):
     >>> _prepare_bounds([(0, 1, 2), (1, 2, np.inf)], np.asarray([0.5, 1.5, 2.5]), np)
     (array([0., 1., 2.]), array([ 1.,  2., inf]))
     """
-    lb, ub = (xp.asarray(b, dtype=x0.dtype) for b in bounds)
+    # bounds are scalars/host data and carry no device of their own; anchor
+    # them explicitly to `x0`'s device instead of the backend default
+    # (gh-22680).
+    lb, ub = (xp.asarray(b, dtype=x0.dtype, device=xp_device(x0)) for b in bounds)
     if lb.ndim == 0:
         lb = xp.broadcast_to(lb, x0.shape)
 
@@ -714,8 +724,11 @@ def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
 
     # h should have same dtype as x0
     result_type = xp_result_type(x0, f0, force_floating=True, xp=xp)
-    # output dtype should be the same as df_dx
-    J_transposed = xp.empty((n, m), dtype=result_type)
+    # output dtype should be the same as df_dx. `empty` creates from a shape,
+    # not an existing array, so it needs an explicit device anchor too.
+    J_transposed = xp.empty(
+        (n, m), dtype=result_type, device=xp_result_device(x0, f0, h)
+    )
 
     if method == '2-point':
         def x_generator2(x0, h):
