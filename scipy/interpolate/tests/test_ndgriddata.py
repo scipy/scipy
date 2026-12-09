@@ -1,6 +1,8 @@
+import pickle
+
 import numpy as np
 from scipy._lib._array_api import (
-    xp_assert_equal, xp_assert_close
+    xp_assert_equal, xp_assert_close, make_xp_test_case
 )
 import pytest
 from pytest import raises as assert_raises
@@ -9,6 +11,7 @@ from scipy.interpolate import (griddata, NearestNDInterpolator,
                                LinearNDInterpolator,
                                CloughTocher2DInterpolator)
 from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
+from scipy.spatial import Delaunay
 
 
 parametrize_interpolators = pytest.mark.parametrize(
@@ -183,12 +186,13 @@ class TestGriddata:
                       method=method)
 
 
+@make_xp_test_case(NearestNDInterpolator)
 class TestNearestNDInterpolator:
-    def test_nearest_options(self):
+    def test_nearest_options(self, xp):
         # smoke test that NearestNDInterpolator accept cKDTree options
         npts, nd = 4, 3
-        x = np.arange(npts*nd).reshape((npts, nd))
-        y = np.arange(npts)
+        x = xp.reshape(xp.arange(npts*nd), (npts, nd))
+        y = xp.arange(npts)
         nndi = NearestNDInterpolator(x, y)
 
         opts = {'balanced_tree': False, 'compact_nodes': False}
@@ -209,34 +213,94 @@ class TestNearestNDInterpolator:
         NI = NearestNDInterpolator((d[0], d[1]), list(d[2]))
         xp_assert_equal(NI([0.1, 0.9], [0.1, 0.9]), [0.0, 2.0])
 
-    def test_nearest_query_options(self):
-        nd = np.array([[0, 0.5, 0, 1],
-                       [0, 0, 0.5, 1],
-                       [0, 1, 1, 2]])
+    def test_nearest_query_options(self, xp):
+        nd = xp.asarray([[0, 0.5, 0, 1],
+                         [0, 0, 0.5, 1],
+                         [0, 1, 1, 2]], dtype=xp.float64)
         delta = 0.1
         query_points = [0 + delta, 1 + delta], [0 + delta, 1 + delta]
 
         # case 1 - query max_dist is smaller than
         # the query points' nearest distance to nd.
-        NI = NearestNDInterpolator((nd[0], nd[1]), nd[2])
+        NI = NearestNDInterpolator((nd[0, :], nd[1, :]), nd[2, :])
         distance_upper_bound = np.sqrt(delta ** 2 + delta ** 2) - 1e-7
         xp_assert_equal(NI(query_points, distance_upper_bound=distance_upper_bound),
-                           [np.nan, np.nan])
+                        xp.asarray([xp.nan, xp.nan], dtype=xp.float64))
 
         # case 2 - query p is inf, will return [0, 2]
         distance_upper_bound = np.sqrt(delta ** 2 + delta ** 2) - 1e-7
         p = np.inf
         xp_assert_equal(
             NI(query_points, distance_upper_bound=distance_upper_bound, p=p),
-            [0.0, 2.0]
+            xp.asarray([0.0, 2.0], dtype=xp.float64)
         )
 
         # case 3 - query max_dist is larger, so should return non np.nan
         distance_upper_bound = np.sqrt(delta ** 2 + delta ** 2) + 1e-7
         xp_assert_equal(
             NI(query_points, distance_upper_bound=distance_upper_bound),
-            [0.0, 2.0]
+            xp.asarray([0.0, 2.0], dtype=xp.float64)
         )
+
+    @pytest.mark.parametrize("rescale", [False, True])
+    def test_nearest_xp_roundtrip(self, rescale, xp):
+        # values with trailing dimensions, complex; separate coordinate arguments
+        rng = np.random.default_rng(1234)
+        x = rng.random((20, 3))
+        y = rng.random((20, 2)) + 1j * rng.random((20, 2))
+        xi = rng.random((5, 4, 3))
+        expected = NearestNDInterpolator(x, y, rescale=rescale)(xi)
+
+        nndi = NearestNDInterpolator(xp.asarray(x), xp.asarray(y), rescale=rescale)
+        xp_assert_equal(nndi(xp.asarray(xi)), xp.asarray(expected))
+        xp_assert_equal(nndi(*(xp.asarray(xi[..., j]) for j in range(3))),
+                        xp.asarray(expected))
+
+    @pytest.mark.parametrize("rescale", [False, True])
+    def test_nearest_attributes(self, rescale, xp):
+        rng = np.random.default_rng(1234)
+        x = rng.random((10, 2))
+        y = rng.random((10, 3)) + 1j * rng.random((10, 3))
+        ref = NearestNDInterpolator(x, y, rescale=rescale)
+        nndi = NearestNDInterpolator(xp.asarray(x), xp.asarray(y), rescale=rescale)
+
+        xp_assert_equal(nndi.points, xp.asarray(ref.points))
+        xp_assert_equal(nndi.values, xp.asarray(y))
+        assert nndi.values_shape == ref.values_shape == (3,)
+        assert nndi.is_complex == ref.is_complex
+        assert np.isnan(nndi.fill_value)
+        if rescale:
+            xp_assert_equal(nndi.scale, xp.asarray(ref.scale))
+            xp_assert_equal(nndi.offset, xp.asarray(ref.offset))
+        else:
+            assert nndi.scale is None
+            assert not hasattr(nndi, "offset")
+
+    @pytest.mark.skip_xp_backends("jax.numpy",
+                                  reason="JAX devices can't be pickled")
+    def test_nearest_pickle(self, xp):
+        rng = np.random.default_rng(1234)
+        x, y = xp.asarray(rng.random((10, 2))), xp.asarray(rng.random(10))
+        nndi = NearestNDInterpolator(x, y)
+        nndi2 = pickle.loads(pickle.dumps(nndi))
+        xp_assert_equal(nndi2(x), nndi(x))
+        xp_assert_equal(nndi2.values, y)
+
+    def test_nearest_delaunay(self):
+        rng = np.random.default_rng(1234)
+        x, y, xi = rng.random((10, 2)), rng.random(10), rng.random((5, 2))
+        tri = Delaunay(x)
+        nndi = NearestNDInterpolator(tri, y)
+        xp_assert_equal(nndi(xi), NearestNDInterpolator(x, y)(xi))
+        assert nndi.tri is tri
+        with assert_raises(ValueError, match="Rescaling is not supported"):
+            NearestNDInterpolator(tri, y, rescale=True)
+
+    @pytest.mark.skip_xp_backends("numpy", reason="the point is a non-NumPy `y`")
+    def test_nearest_delaunay_non_numpy(self, xp):
+        x = np.random.default_rng(1234).random((10, 2))
+        with assert_raises(TypeError, match="Delaunay triangulation"):
+            NearestNDInterpolator(Delaunay(x), xp.asarray(x[:, 0]))
 
     def test_nearest_query_valid_inputs(self):
         nd = np.array([[0, 1, 0, 1],

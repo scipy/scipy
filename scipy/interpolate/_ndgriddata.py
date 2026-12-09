@@ -4,10 +4,17 @@ Convenience interface to N-D interpolation
 .. versionadded:: 0.9
 
 """
+import functools
+from types import GenericAlias
+
 import numpy as np
 from ._interpnd import (LinearNDInterpolator, NDInterpolatorBase,
      CloughTocher2DInterpolator, _ndim_coords_from_arrays)
-from scipy.spatial import KDTree
+from scipy.spatial import Delaunay, KDTree
+from scipy._lib._array_api import (
+    array_namespace, is_numpy, scipy_namespace_for, xp_capabilities,
+    xp_result_device
+)
 
 __all__ = ['griddata', 'NearestNDInterpolator', 'LinearNDInterpolator',
            'CloughTocher2DInterpolator']
@@ -17,7 +24,113 @@ __all__ = ['griddata', 'NearestNDInterpolator', 'LinearNDInterpolator',
 #------------------------------------------------------------------------------
 
 
-class NearestNDInterpolator(NDInterpolatorBase):
+class _NearestNDInterpolator(NDInterpolatorBase):
+    """NumPy implementation of `NearestNDInterpolator`."""
+
+    def __init__(self, x, y, rescale=False, tree_options=None):
+        NDInterpolatorBase.__init__(self, x, y, rescale=rescale,
+                                    need_contiguous=False,
+                                    need_values=False)
+        if tree_options is None:
+            tree_options = dict()
+        self.tree = KDTree(self.points, **tree_options)
+        self.values = np.asarray(y)
+
+    def __call__(self, *args, **query_options):
+        # For the sake of enabling subclassing, NDInterpolatorBase._set_xi performs
+        # some operations which are not required by NearestNDInterpolator.__call__,
+        # hence here we operate on xi directly, without calling a parent class function.
+        xi = _ndim_coords_from_arrays(args, ndim=self.points.shape[1])
+        xi = self._check_call_shape(xi)
+        xi = self._scale_x(xi)
+
+        # We need to handle two important cases:
+        # (1) the case where xi has trailing dimensions (..., ndim), and
+        # (2) the case where y has trailing dimensions
+        # We will first flatten xi to deal with case (1),
+        # do the computation in flattened array while retaining y's dimensionality,
+        # and then reshape the interpolated values back to match xi's shape.
+
+        # Flatten xi for the query
+        xi_flat = xi.reshape(-1, xi.shape[-1])
+        original_shape = xi.shape
+        flattened_shape = xi_flat.shape
+
+        # if distance_upper_bound is set to not be infinite,
+        # then we need to consider the case where KDtree
+        # does not find any points within distance_upper_bound to return.
+        # It marks those points as having infinite distance, which is what will be used
+        # below to mask the array and return only the points that were deemed
+        # to have a close enough neighbor to return something useful.
+        dist, i = self.tree.query(xi_flat, **query_options)
+        valid_mask = np.isfinite(dist)
+
+        # create a holder interp_values array and fill with nans.
+        if self.values.ndim > 1:
+            interp_shape = flattened_shape[:-1] + self.values.shape[1:]
+        else:
+            interp_shape = flattened_shape[:-1]
+
+        if np.issubdtype(self.values.dtype, np.complexfloating):
+            interp_values = np.full(interp_shape, np.nan, dtype=self.values.dtype)
+        else:
+            interp_values = np.full(interp_shape, np.nan)
+
+        interp_values[valid_mask] = self.values[i[valid_mask], ...]
+
+        if self.values.ndim > 1:
+            new_shape = original_shape[:-1] + self.values.shape[1:]
+        else:
+            new_shape = original_shape[:-1]
+        interp_values = interp_values.reshape(new_shape)
+
+        return interp_values
+
+
+@functools.lru_cache(16)
+def _get_xp_nearest_cls(xp):
+    """Returns the class to delegate to for xp along with the internal namespace.
+
+    Parameters
+    ----------
+    xp : module
+
+    Returns
+    -------
+    cls : type
+        The nearest-neighbor interpolator class to delegate to for namespace `xp`.
+    namespace : module
+        The internal namespace that calculations are performed with
+        (may differ from `xp`, e.g. numpy delegation for torch on CPU).
+    """
+    if is_numpy(xp):
+        return _NearestNDInterpolator, xp
+    spx = scipy_namespace_for(xp)
+    cls = getattr(getattr(spx, "interpolate", None), "NearestNDInterpolator", None)
+    if cls is not None:
+        return cls, xp
+    return _NearestNDInterpolator, np
+
+
+_nearest_extra_note = (
+    """With CuPy, the interpolation is delegated to
+    ``cupyx.scipy.interpolate.NearestNDInterpolator``, which does not support
+    the ``workers`` option of ``__call__``.
+
+    """
+)
+
+
+@xp_capabilities(
+    cpu_only=True, jax_jit=False,
+    exceptions=["cupy"],
+    skip_backends=[
+        ("dask.array",
+         "https://github.com/scipy/scipy/issues/24205")
+    ],
+    extra_note=_nearest_extra_note,
+)
+class NearestNDInterpolator:
     """Nearest-neighbor interpolator in N > 1 dimensions.
 
     Parameters
@@ -85,14 +198,84 @@ class NearestNDInterpolator(NDInterpolatorBase):
     >>> plt.show()
     """
 
+    # generic type compatibility with scipy-stubs
+    __class_getitem__: classmethod = classmethod(GenericAlias)
+
     def __init__(self, x, y, rescale=False, tree_options=None):
-        NDInterpolatorBase.__init__(self, x, y, rescale=rescale,
-                                    need_contiguous=False,
-                                    need_values=False)
-        if tree_options is None:
-            tree_options = dict()
-        self.tree = KDTree(self.points, **tree_options)
-        self.values = np.asarray(y)
+        if isinstance(x, Delaunay):
+            arrays = ()  # the triangulation is passed on as is
+        else:
+            # a tuple holds one coordinate array per dimension
+            arrays = x if isinstance(x, tuple) else (x,)
+        xp = array_namespace(*arrays, y)
+        if isinstance(x, Delaunay) and not is_numpy(xp):
+            raise TypeError("`x` is a Delaunay triangulation: `y` must be a NumPy "
+                            "array.")
+        xp_cls, xp_internal = _get_xp_nearest_cls(xp)
+        if not isinstance(x, Delaunay):
+            x = tuple(xp_internal.asarray(xi) for xi in arrays)
+        self._delegate_to = xp_cls(x, xp_internal.asarray(y), rescale=rescale,
+                                   tree_options=tree_options)
+        # The user facing namespace and the internal namespace used by
+        # ``self._delegate_to`` may differ. Track the user facing namespace in
+        # ``self._xp`` and the internal namespace in ``self._xp_internal``.
+        # Custom ``__getstate__`` and ``__setstate__`` are needed to allow for
+        # pickling while keeping modules in attributes like this.
+        self._xp = xp
+        self._xp_internal = xp_internal
+        self._device = xp_result_device(*arrays, y)
+
+    @property
+    def points(self):
+        return self._xp.asarray(self._delegate_to.points, device=self._device)
+
+    @property
+    def values(self):
+        return self._xp.asarray(self._delegate_to.values, device=self._device)
+
+    @property
+    def scale(self):
+        if self._delegate_to.scale is None:
+            return None
+        return self._xp.asarray(self._delegate_to.scale, device=self._device)
+
+    @property
+    def offset(self):
+        return self._xp.asarray(self._delegate_to.offset, device=self._device)
+
+    @property
+    def tree(self):
+        return self._delegate_to.tree
+
+    @property
+    def tri(self):
+        return self._delegate_to.tri
+
+    @property
+    def fill_value(self):
+        return self._delegate_to.fill_value
+
+    @property
+    def is_complex(self):
+        return self._delegate_to.is_complex
+
+    @property
+    def values_shape(self):
+        return self._delegate_to.values_shape
+
+    def __getstate__(self):
+        # need custom __getstate__ and __setstate__ methods to allow pickling
+        # while holding onto namespaces.
+        return (
+            self._delegate_to,
+            self._xp.empty(0),  # skip device check
+            self._device,
+        )
+
+    def __setstate__(self, state):
+        self._delegate_to, sentinel_array, self._device = state
+        self._xp_internal = array_namespace(self._delegate_to.points)
+        self._xp = array_namespace(sentinel_array)
 
     def __call__(self, *args, **query_options):
         """
@@ -112,54 +295,17 @@ class NearestNDInterpolator(NDInterpolatorBase):
             .. versionadded:: 1.12.0
 
         """
-        # For the sake of enabling subclassing, NDInterpolatorBase._set_xi performs
-        # some operations which are not required by NearestNDInterpolator.__call__,
-        # hence here we operate on xi directly, without calling a parent class function.
-        xi = _ndim_coords_from_arrays(args, ndim=self.points.shape[1])
-        xi = self._check_call_shape(xi)
-        xi = self._scale_x(xi)
-
-        # We need to handle two important cases:
-        # (1) the case where xi has trailing dimensions (..., ndim), and
-        # (2) the case where y has trailing dimensions
-        # We will first flatten xi to deal with case (1),
-        # do the computation in flattened array while retaining y's dimensionality,
-        # and then reshape the interpolated values back to match xi's shape.
-
-        # Flatten xi for the query
-        xi_flat = xi.reshape(-1, xi.shape[-1])
-        original_shape = xi.shape
-        flattened_shape = xi_flat.shape
-
-        # if distance_upper_bound is set to not be infinite,
-        # then we need to consider the case where KDtree
-        # does not find any points within distance_upper_bound to return.
-        # It marks those points as having infinite distance, which is what will be used
-        # below to mask the array and return only the points that were deemed
-        # to have a close enough neighbor to return something useful.
-        dist, i = self.tree.query(xi_flat, **query_options)
-        valid_mask = np.isfinite(dist)
-
-        # create a holder interp_values array and fill with nans.
-        if self.values.ndim > 1:
-            interp_shape = flattened_shape[:-1] + self.values.shape[1:]
-        else:
-            interp_shape = flattened_shape[:-1]
-
-        if np.issubdtype(self.values.dtype, np.complexfloating):
-            interp_values = np.full(interp_shape, np.nan, dtype=self.values.dtype)
-        else:
-            interp_values = np.full(interp_shape, np.nan)
-
-        interp_values[valid_mask] = self.values[i[valid_mask], ...]
-
-        if self.values.ndim > 1:
-            new_shape = original_shape[:-1] + self.values.shape[1:]
-        else:
-            new_shape = original_shape[:-1]
-        interp_values = interp_values.reshape(new_shape)
-
-        return interp_values
+        if len(args) == 1 and isinstance(args[0], tuple):
+            args = args[0]  # a tuple holds one coordinate array per dimension
+        device = xp_result_device(*args)
+        if device is None:
+            device = self._device
+        return self._xp.asarray(
+            self._delegate_to(
+                *(self._xp_internal.asarray(a) for a in args), **query_options
+            ),
+            device=device,
+        )
 
 
 #------------------------------------------------------------------------------
