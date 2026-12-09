@@ -517,6 +517,21 @@ def xp_promote(*args, broadcast=False, force_floating=False, order=None, xp):
     See Also
     --------
     xp_result_type
+
+    Examples
+    --------
+    An integer-only input stays integer under the namespace's result type
+    rules. Use `force_floating=True` when the following operation requires
+    floating-point inputs.
+
+    >>> import numpy as np
+    >>> a = np.asarray([1, 3], dtype=np.int32)
+    >>> xp = array_namespace(a)
+    >>> xp.isdtype(xp.result_type(a), 'integral')
+    True
+    >>> a_float = xp_promote(a, force_floating=True, xp=xp)
+    >>> xp.isdtype(a_float.dtype, 'real floating')
+    True
     """
     if not args:
         return args
