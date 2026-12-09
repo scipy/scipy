@@ -764,6 +764,7 @@ class TestCdist:
         assert all(weak_ref() is None for weak_ref in weak_refs)
 
 
+@make_xp_test_case(pdist)
 class TestPdist:
 
     def setup_method(self):
@@ -1427,8 +1428,10 @@ class TestPdist:
     def test_pdist_xp(self, fn, xp):
         rng = np.random.default_rng(0)
         X = rng.random((5, 4))
-        res = pdist(xp.asarray(X), metric=fn)
-        xp_assert_close(res, xp.asarray(pdist(X, metric=fn)))
+        # TODO: remove once pdist has unified float32 handling
+        dtype = xpx.default_dtype(xp)
+        res = pdist(xp.asarray(X, dtype=dtype), metric=fn)
+        xp_assert_close(res, xp.asarray(pdist(X, metric=fn), dtype=dtype))
 
     @make_xp_test_case(jensenshannon)
     def test_pdist_xp_jensenshannon(self, xp):
@@ -1463,7 +1466,8 @@ class TestPdist:
         rng = np.random.default_rng(0)
         X = rng.integers(2, size=(5, 4))
         res = pdist(xp.asarray(X), metric=fn)
-        xp_assert_close(res, xp.asarray(pdist(X, metric=fn)))
+        ref = pdist(X, metric=fn)
+        xp_assert_close(res, xp.asarray(ref, dtype=xpx.default_dtype(xp)))
 
     @pytest.mark.parametrize("fn", [
         make_xp_pytest_param(dice), make_xp_pytest_param(sokalsneath)
@@ -1475,7 +1479,9 @@ class TestPdist:
         X = rng.integers(2, size=(5, 4))
         X[:, 0] = 1
         res = pdist(xp.asarray(X), metric=fn)
-        xp_assert_close(res, xp.asarray(pdist(X, metric=fn)))
+        ref = pdist(X, metric=fn)
+        # TODO: remove once pdist has unified float32 handling
+        xp_assert_close(res, xp.asarray(ref, dtype=xpx.default_dtype(xp)))
 
 
 @make_xp_test_case(minkowski)
