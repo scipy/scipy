@@ -342,6 +342,16 @@ def test_construct_shortest_path():
         for directed in (True, False):
             check(method, directed)
 
+
+@pytest.mark.parametrize("directed", [True, False])
+def test_construct_dist_matrix_input_unchanged(directed):
+    graph = np.array([[0, 3, 0], [0, 0, 2], [1, 0, 0]], dtype=float)
+    expected = graph.copy()
+    _, pred = shortest_path(graph, directed=directed, return_predecessors=True)
+    construct_dist_matrix(graph, pred, directed=directed)
+    assert_array_equal(graph, expected)
+
+
 @pytest.mark.parametrize("directed", [True, False])
 def test_construct_dist_matrix_predecessors_error(directed):
     SP1, pred = shortest_path(directed_G,
