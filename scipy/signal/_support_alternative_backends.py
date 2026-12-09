@@ -89,7 +89,6 @@ untested = {
     "dstep",
     "freqresp",
     "istft",
-    "lombscargle",
     "lsim",
     "max_len_seq",
     "periodogram",
@@ -160,6 +159,12 @@ abcd_normalize_extra_note = \
 chirp_extra_note = \
     """CuPy delegates to ``cupyx.scipy.signal.chirp``, which does not support
     ``complex=True``.
+
+    """
+
+lombscargle_extra_note = \
+    """CuPy delegates to ``cupyx.scipy.signal.lombscargle``, which supports only
+    boolean `normalize` values and does not accept `weights` or `floating_mean`.
 
     """
 
@@ -290,6 +295,8 @@ capabilities_overrides = {
                                   jax_jit=False),
     "lfiltic": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                allow_dask_compute=True, jax_jit=False),
+    "lombscargle": xp_capabilities(allow_dask_compute=True, jax_jit=False,
+                                   extra_note=lombscargle_extra_note),
     "lp2bp": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                              allow_dask_compute=True, jax_jit=False),
     "lp2bp_zpk": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],

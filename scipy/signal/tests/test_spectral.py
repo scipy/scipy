@@ -1038,6 +1038,9 @@ class TestSpectrogram:
         assert_allclose(f1, f3)
         assert_allclose(p1, p3)
 
+
+
+@make_xp_test_case(lombscargle)
 class TestLombscargle:
     def test_frequency(self):
         """Test if frequency location of peak corresponds to frequency of
@@ -1112,7 +1115,7 @@ class TestLombscargle:
         # numerical differences when data is removed)
         assert_allclose(pgram[f==w], ampl, rtol=5e-2)
 
-    def test_normalize(self):
+    def test_normalize(self, xp):
         # Test normalize option of Lomb-Scarge.
 
         # Input parameters
@@ -1135,18 +1138,20 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
-        pgram = lombscargle(t, y, f)
-        pgram2 = lombscargle(t, y, f, normalize=True)
+        args = tuple(map(xp.asarray, (t, y, f)))
+        pgram = lombscargle(*args)
+        pgram2 = lombscargle(*args, normalize=True)
 
         # Calculate the scale to convert from unnormalized to normalized
         weights = np.ones_like(t)/float(t.shape[0])
         YY_hat = (weights * y * y).sum()
         YY = YY_hat  # correct formula for floating_mean=False
-        scale_to_use = 2/(YY*t.shape[0])
+        scale_to_use = float(2/(YY*t.shape[0]))
 
         # check if normalization works as expected
-        assert_allclose(pgram * scale_to_use, pgram2)
-        assert_allclose(np.max(pgram2), 1.0)
+        xp_assert_close(pgram * scale_to_use, pgram2)
+        xp_assert_close(xp.max(pgram2), xp.asarray(1.0, dtype=xp.float64),
+                        check_0d=False)
 
     def test_wrong_shape(self):
 
