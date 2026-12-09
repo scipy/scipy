@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -39,7 +40,6 @@ enum class Termination {
     volume_tolerance = 4,
     length_tolerance = 5,
     precision_limit = 6,
-    division_limit = -6,
 };
 
 // Depths differ by at most one: level = n*minimum + number of shorter sides.
@@ -230,36 +230,33 @@ struct EvaluationContext {
     py::object callback;
     std::vector<Real> last_point;  // Legacy callbacks see the last sampled x.
     py::object scalar_type = py::none();
+    py::object float_type = py::type::of(py::float_(0.0));
     py::object asarray = py::module_::import("numpy").attr("asarray");
 
     Real evaluate(const py::array_t<Real>& point) {
         // The objective may mutate its input; preserve the sampled coordinates.
         last_point.assign(point.data(), point.data() + point.size());
-        py::tuple call_args(args.size() + 1);
-        call_args[0] = point;
-        for (std::size_t i = 0; i < args.size(); ++i) {
-            call_args[i + 1] = args[i];
-        }
-
-        PyObject* result = PyObject_CallObject(func.ptr(), call_args.ptr());
-        if (result == nullptr) {
-            throw py::error_already_set();
-        }
-        const auto value = py::reinterpret_steal<py::object>(result);
-        if (Py_TYPE(value.ptr())
-            == reinterpret_cast<PyTypeObject*>(scalar_type.ptr())) {
+        const py::object value = args.empty() ? func(point) : func(point, *args);
+        const auto value_type = py::type::of(value);
+        if (value_type.is(scalar_type)) {
             return value.cast<Real>();
         }
-        const auto scalar = PyFloat_CheckExact(value.ptr())
+        const auto scalar = value_type.is(float_type)
             ? value : asarray(value).attr("item")();
-        const double number = PyFloat_AsDouble(scalar.ptr());
-        if (number == -1.0 && PyErr_Occurred()) {
-            throw py::error_already_set();
+        // py::float_ also parses strings; objective values must be numeric.
+        if (!py::isinstance<py::float_>(scalar)
+            && !py::isinstance<py::int_>(scalar)) {
+            const auto type = py::type::of(scalar);
+            if (!py::hasattr(type, "__float__")
+                && !py::hasattr(type, "__index__")) {
+                throw py::type_error("objective value must be a real number");
+            }
         }
+        const double number = py::float_(scalar);
         if constexpr (std::is_same_v<Real, float>) {
             if (std::isfinite(number)
                 && std::abs(number) > std::numeric_limits<Real>::max()) {
-                throw py::value_error(
+                throw std::overflow_error(
                     "objective value cannot be represented in float32");
             }
         }
@@ -554,10 +551,10 @@ std::string termination_message(
 {
     switch (status) {
     case Termination::evaluation_limit:
-        return "Number of function evaluations done is larger than maxfun="
+        return "Maximum number of function evaluations reached: maxfun="
             + std::to_string(maxfun);
     case Termination::iteration_limit:
-        return "Number of iterations is larger than maxiter="
+        return "Maximum number of iterations reached, maxiter="
             + std::to_string(maxiter);
     case Termination::target_reached:
         return "The best function value found is within a relative error="
@@ -571,8 +568,6 @@ std::string termination_message(
         return "The side length measure of the hyperrectangle containing "
             "the lowest function value found is below len_tol="
             + py::str(py::float_(len_tol)).cast<std::string>();
-    case Termination::division_limit:
-        return "Maximum number of levels has been reached.";
     case Termination::precision_limit:
         return "No hyperrectangles can be refined further at "
             "floating-point precision.";
@@ -589,25 +584,15 @@ py::dict minimize(
     Real eps,
     int maxfun,
     int maxiter,
-    py::object locally_biased_arg,
+    bool locally_biased,
     Real f_min,
     Real f_min_rtol,
     Real vol_tol,
     Real len_tol,
-    py::object callback,
-    int maxdiv)
+    py::object callback)
 {
     static_assert(is_direct_real_v<Real>, "DIRECT requires float or double");
-    if (!PyCallable_Check(func.ptr())) {
-        throw py::type_error("func must be callable");
-    }
-    if (!callback.is_none() && !PyCallable_Check(callback.ptr())) {
-        throw py::type_error("callback must be callable");
-    }
-    if (!PyBool_Check(locally_biased_arg.ptr())) {
-        throw py::value_error("locally_biased must be True or False.");
-    }
-    const bool locally_biased = locally_biased_arg.cast<bool>();
+    // The private native entry point must not read malformed bounds out of range.
     if (lower.ndim() != 1 || upper.ndim() != 1
         || lower.shape(0) != upper.shape(0)) {
         throw py::value_error(
@@ -620,10 +605,13 @@ py::dict minimize(
     std::vector<Real> ranges(static_cast<std::size_t>(n));
     std::vector<Real> scaled_lower(static_cast<std::size_t>(n));
     for (py::ssize_t i = 0; i < n; ++i) {
-        if (!(lower.data()[i] < upper.data()[i])
-            || !std::isfinite(lower.data()[i])
-            || !std::isfinite(upper.data()[i])) {
-            throw py::value_error("bounds must be finite and satisfy lower < upper");
+        if constexpr (std::is_same_v<Real, float>) {
+            if (!(lower.data()[i] < upper.data()[i])
+                || !std::isfinite(lower.data()[i])
+                || !std::isfinite(upper.data()[i])) {
+                throw py::value_error(
+                    "bounds must be finite and satisfy lower < upper in float32");
+            }
         }
         const Real range = upper.data()[i] - lower.data()[i];
         const Real offset = lower.data()[i] / range;
@@ -636,20 +624,6 @@ py::dict minimize(
         ranges[i] = range;
         scaled_lower[i] = offset;
     }
-    if (maxfun < 1 || maxiter < 1) {
-        throw py::value_error("maxfun and maxiter must be positive");
-    }
-    if (maxdiv < 1) {
-        throw py::value_error("maxdiv must be positive");
-    }
-    if (eps < 0 || !std::isfinite(eps)
-        || f_min_rtol < 0 || f_min_rtol > 1
-        || vol_tol < 0 || vol_tol > 1
-        || len_tol < 0 || len_tol > 1
-        || std::isnan(f_min)) {
-        throw py::value_error("invalid DIRECT tolerance");
-    }
-
     EvaluationContext<Real> context{
         std::move(func), std::move(args), std::move(callback), {},
     };
@@ -699,9 +673,9 @@ py::dict minimize(
                     != physical);
     };
 
-    auto sample = [&](const Real* point) {
-        if (nfev == std::numeric_limits<std::int64_t>::max()) {
-            throw std::overflow_error("DIRECT evaluation count is too large");
+    auto sample = [&](const Real* point) -> std::optional<Real> {
+        if (nfev >= maxfun) {
+            return std::nullopt;
         }
         // Owning arrays let the objective retain inputs without aliasing state.
         py::array_t<Real> physical(n);
@@ -725,8 +699,24 @@ py::dict minimize(
         return value;
     };
 
+    auto make_result = [&](Termination status) {
+        const std::string message = termination_message(
+            status, maxfun, maxiter, f_min_rtol, vol_tol, len_tol);
+        py::dict result;
+        result["x"] = owned_array(best_point);
+        result["fun"] = best_value;
+        result["status"] = static_cast<int>(status);
+        result["success"] = status == Termination::target_reached
+            || status == Termination::volume_tolerance
+            || status == Termination::length_tolerance;
+        result["message"] = message;
+        result["nfev"] = nfev;
+        result["nit"] = nit;
+        return result;
+    };
+
     auto sample_pair = [&](std::size_t parent_index, DepthView parent_depth,
-                           std::size_t axis, Real delta, Real parent_value) {
+                           std::size_t axis, Real delta, Real parent_value) -> bool {
         const Real coordinate = center[axis];
         const Real physical = physical_coordinate(axis, coordinate);
         const bool collapsed =
@@ -736,19 +726,27 @@ py::dict minimize(
         // Reuse collapsed samples but keep child geometry for later refinement.
         for (int side = 0; side < 2; ++side) {
             center[axis] = side == 0 ? coordinate + delta : coordinate - delta;
-            const Real value = collapsed ? parent_value : sample(center.data());
+            const auto value = collapsed
+                ? std::optional<Real>(parent_value) : sample(center.data());
+            if (!value) {
+                return false;
+            }
             rectangles.append(
-                {parent_index, axis, center[axis]}, parent_depth, value);
+                {parent_index, axis, center[axis]}, parent_depth, *value);
         }
         center[axis] = coordinate;
         pairs.push_back({axis, plus_index});
+        return true;
     };
 
     // Initialize the unit-cube center and the neighboring thirds on each axis.
-    const Real initial_value = sample(center.data());
+    const Real initial_value = sample(center.data()).value();
     for (py::ssize_t i = 0; i < n; ++i) {
-        sample_pair(
-            initial_center_index, center_depth, i, Real(1) / Real(3), initial_value);
+        if (!sample_pair(
+                initial_center_index, center_depth, i, Real(1) / Real(3),
+                initial_value)) {
+            return make_result(Termination::evaluation_limit);
+        }
     }
     divide_depths(center_depth, rectangles, pairs, sorted_axes);
     for (const auto& pair : pairs) {
@@ -757,14 +755,11 @@ py::dict minimize(
     const std::size_t center_index = rectangles.append(
         {initial_center_index, 0, Real(0.5)}, center_depth, initial_value);
     levels.insert(center_index);
+    ++nit;
 
     Termination status = Termination::iteration_limit;
-    for (nit = 2; nit < maxiter; ++nit) {
+    while (nit < maxiter) {
         const auto& selected = levels.select(eps, scales);
-        if (selected.size() > static_cast<std::size_t>(maxdiv)) {
-            status = Termination::division_limit;
-            break;
-        }
         for (std::size_t index : selected) {
             const auto parent_depth = rectangles.depth(index);
             levels.erase(index);
@@ -787,8 +782,11 @@ py::dict minimize(
             pairs.clear();
             for (py::ssize_t axis = 0; axis < n; ++axis) {
                 if (!parent_depth.is_shorter(static_cast<std::size_t>(axis))) {
-                    sample_pair(
-                        index, parent_depth, axis, delta, rectangles.value(index));
+                    if (!sample_pair(
+                            index, parent_depth, axis, delta,
+                            rectangles.value(index))) {
+                        return make_result(Termination::evaluation_limit);
+                    }
                 }
             }
             divide_depths(
@@ -798,8 +796,9 @@ py::dict minimize(
             }
             levels.insert(index);
         }
+        ++nit;
 
-        // Preserve legacy stopping priority and iteration-boundary budget checks.
+        // Preserve legacy stopping priority at completed iteration boundaries.
         const auto best_depth = rectangles.depth(best_index);
         const Real volume = scales.third(best_depth.level());
         if (vol_tol > 0 && volume <= vol_tol) {
@@ -820,8 +819,7 @@ py::dict minimize(
             status = Termination::target_reached;
             break;
         }
-        // Legacy allocation arithmetic rounds odd evaluation budgets down.
-        if (nfev > maxfun - maxfun % 2) {
+        if (nfev >= maxfun) {
             status = Termination::evaluation_limit;
             break;
         }
@@ -833,19 +831,7 @@ py::dict minimize(
         context.invoke_callback();
     }
 
-    const std::string message = termination_message(
-        status, maxfun, maxiter, f_min_rtol, vol_tol, len_tol);
-    py::dict result;
-    result["x"] = owned_array(best_point);
-    result["fun"] = best_value;
-    result["status"] = static_cast<int>(status);
-    result["success"] = status == Termination::target_reached
-        || status == Termination::volume_tolerance
-        || status == Termination::length_tolerance;
-    result["message"] = message;
-    result["nfev"] = nfev;
-    result["nit"] = nit;
-    return result;
+    return make_result(status);
 }
 
 template <typename Real>
@@ -872,13 +858,12 @@ py::dict minimize_dispatch(
     double eps,
     int maxfun,
     int maxiter,
-    py::object locally_biased,
+    bool locally_biased,
     double f_min,
     double f_min_rtol,
     double vol_tol,
     double len_tol,
-    py::object callback,
-    int maxdiv)
+    py::object callback)
 {
     const bool single = lower.dtype().is(py::dtype::of<float>());
     if (single != upper.dtype().is(py::dtype::of<float>())) {
@@ -889,17 +874,17 @@ py::dict minimize_dispatch(
         return minimize<Real>(
             std::move(func), lower, upper, std::move(args),
             cast_option<Real>(eps, "eps"), maxfun, maxiter,
-            std::move(locally_biased), cast_option<Real>(f_min, "f_min"),
+            locally_biased, cast_option<Real>(f_min, "f_min"),
             cast_option<Real>(f_min_rtol, "f_min_rtol"),
             cast_option<Real>(vol_tol, "vol_tol"),
-            cast_option<Real>(len_tol, "len_tol"), std::move(callback), maxdiv);
+            cast_option<Real>(len_tol, "len_tol"), std::move(callback));
     };
     return single ? run(float{}) : run(double{});
 }
 
 }  // namespace
 
-PYBIND11_MODULE(_direct_new, module, py::mod_gil_not_used()) {
+PYBIND11_MODULE(_direct, module, py::mod_gil_not_used()) {
     module.def(
         "minimize", &minimize_dispatch,
         py::arg("func"), py::arg("lower"), py::arg("upper"),
@@ -908,14 +893,9 @@ PYBIND11_MODULE(_direct_new, module, py::mod_gil_not_used()) {
         py::arg("locally_biased") = true, py::arg("f_min") = -INFINITY,
         py::arg("f_min_rtol") = 1e-4, py::arg("vol_tol") = 1e-16,
         py::arg("len_tol") = 1e-6, py::arg("callback") = py::none(),
-        py::arg("maxdiv") = 5000,
-        "Experimental C++ DIRECT implementation.\n\n"
+        "C++ DIRECT implementation.\n\n"
         "Float32 bounds select single-precision arithmetic; other bounds\n"
-        "are converted to float64.\n"
-        "maxdiv is the maximum number of rectangles selected for division per\n"
-        "iteration (positive integer, default 5000). Exceeding it returns\n"
-        "status -6 before any rectangles in that iteration are divided.\n"
-        "Increasing maxdiv can increase runtime and memory usage. Storage\n"
-        "grows dynamically without an artificial memory cap."
+        "are converted to float64. Storage grows dynamically without an\n"
+        "artificial memory cap."
     );
 }
