@@ -8,8 +8,11 @@ import functools
 from types import GenericAlias
 
 import numpy as np
-from ._interpnd import (LinearNDInterpolator, NDInterpolatorBase,
-     CloughTocher2DInterpolator, _ndim_coords_from_arrays)
+from ._interpnd import (
+    LinearNDInterpolator as _LinearNDInterpolator, NDInterpolatorBase,
+    CloughTocher2DInterpolator as _CloughTocher2DInterpolator,
+    _ndim_coords_from_arrays
+)
 from scipy.spatial import Delaunay, KDTree
 from scipy._lib._array_api import (
     array_namespace, is_numpy, scipy_namespace_for, xp_capabilities,
@@ -88,28 +91,161 @@ class _NearestNDInterpolator(NDInterpolatorBase):
 
 
 @functools.lru_cache(16)
-def _get_xp_nearest_cls(xp):
+def _get_xp_cls(xp, name, np_cls):
     """Returns the class to delegate to for xp along with the internal namespace.
 
     Parameters
     ----------
     xp : module
+    name : str
+        The name of the interpolator class.
+    np_cls : type
+        The NumPy implementation of the interpolator.
 
     Returns
     -------
     cls : type
-        The nearest-neighbor interpolator class to delegate to for namespace `xp`.
+        The interpolator class to delegate to for namespace `xp`.
     namespace : module
         The internal namespace that calculations are performed with
         (may differ from `xp`, e.g. numpy delegation for torch on CPU).
     """
     if is_numpy(xp):
-        return _NearestNDInterpolator, xp
+        return np_cls, xp
     spx = scipy_namespace_for(xp)
-    cls = getattr(getattr(spx, "interpolate", None), "NearestNDInterpolator", None)
+    cls = getattr(getattr(spx, "interpolate", None), name, None)
     if cls is not None:
         return cls, xp
-    return _NearestNDInterpolator, np
+    return np_cls, np
+
+
+class _NDInterpolatorWrapper:
+    """Base class of the interpolators which delegate to the NumPy implementation
+    or, if there is one, to the implementation of the backend, e.g. CuPy."""
+
+    # generic type compatibility with scipy-stubs
+    __class_getitem__: classmethod = classmethod(GenericAlias)
+
+    def _set_delegate(self, name, np_cls, x, y, **kwargs):
+        if isinstance(x, Delaunay):
+            arrays = ()  # the triangulation is passed on as is
+        else:
+            # a tuple holds one coordinate array per dimension
+            arrays = x if isinstance(x, tuple) else (x,)
+        xp = array_namespace(*arrays, y)
+        if isinstance(x, Delaunay) and not is_numpy(xp):
+            raise TypeError("A Delaunay triangulation requires values which are a "
+                            "NumPy array.")
+        xp_cls, xp_internal = _get_xp_cls(xp, name, np_cls)
+        if not isinstance(x, Delaunay):
+            x = tuple(xp_internal.asarray(xi) for xi in arrays)
+        if y is not None:
+            y = xp_internal.asarray(y)
+        self._delegate_to = xp_cls(x, y, **kwargs)
+        # The user facing namespace and the internal namespace used by
+        # ``self._delegate_to`` may differ. Track the user facing namespace in
+        # ``self._xp`` and the internal namespace in ``self._xp_internal``.
+        # Custom ``__getstate__`` and ``__setstate__`` are needed to allow for
+        # pickling while keeping modules in attributes like this.
+        self._xp = xp
+        self._xp_internal = xp_internal
+        self._device = xp_result_device(*arrays, y)
+
+    @property
+    def points(self):
+        return self._xp.asarray(self._delegate_to.points, device=self._device)
+
+    @property
+    def values(self):
+        if self._delegate_to.values is None:
+            return None
+        return self._xp.asarray(self._delegate_to.values, device=self._device)
+
+    @property
+    def scale(self):
+        if self._delegate_to.scale is None:
+            return None
+        return self._xp.asarray(self._delegate_to.scale, device=self._device)
+
+    @property
+    def offset(self):
+        return self._xp.asarray(self._delegate_to.offset, device=self._device)
+
+    @property
+    def tri(self):
+        return self._delegate_to.tri
+
+    @property
+    def fill_value(self):
+        return self._delegate_to.fill_value
+
+    @property
+    def is_complex(self):
+        return self._delegate_to.is_complex
+
+    @property
+    def values_shape(self):
+        return self._delegate_to.values_shape
+
+    def __getstate__(self):
+        # need custom __getstate__ and __setstate__ methods to allow pickling
+        # while holding onto namespaces.
+        return (
+            self._delegate_to,
+            self._xp.empty(0),  # skip device check
+            self._device,
+        )
+
+    def __setstate__(self, state):
+        self._delegate_to, sentinel_array, self._device = state
+        self._xp_internal = array_namespace(self._delegate_to.points)
+        self._xp = array_namespace(sentinel_array)
+
+    def _call(self, args, **kwargs):
+        if len(args) == 1 and isinstance(args[0], tuple):
+            args = args[0]  # a tuple holds one coordinate array per dimension
+        device = xp_result_device(*args)
+        if device is None:
+            device = self._device
+        return self._xp.asarray(
+            self._delegate_to(
+                *(self._xp_internal.asarray(a) for a in args), **kwargs
+            ),
+            device=device,
+        )
+
+    def __call__(self, *args, simplex_tolerance=1.0):
+        """
+        interpolator(xi)
+
+        Evaluate interpolator at given points.
+
+        Parameters
+        ----------
+        x1, x2, ... xn: array-like of float
+            Points where to interpolate data at.
+            x1, x2, ... xn can be array-like of float with broadcastable shape.
+            or x1 can be array-like of float with shape ``(..., ndim)``
+        simplex_tolerance: float, optional
+            Multiplier for the default tolerance QHull uses to assign
+            a simplex to the xi in :meth:`scipy.spatial.Delaunay.find_simplex`.
+            Default is 1.0.  Increase if there are difficulties assigning points
+            to simplexes; this is most reproducible with points exactly on the
+            border of a very oblique triangle.  Only relevant for linear and 2-D
+            cubic interpolation.
+
+            .. versionadded:: 1.18.0
+
+        Raises
+        ------
+        ValueError
+            If simplex_tolerance <= 0
+        """
+        # the CuPy implementations do not have the `simplex_tolerance` argument
+        kwargs = {}
+        if simplex_tolerance != 1.0:
+            kwargs["simplex_tolerance"] = simplex_tolerance
+        return self._call(args, **kwargs)
 
 
 _nearest_extra_note = (
@@ -130,7 +266,7 @@ _nearest_extra_note = (
     ],
     extra_note=_nearest_extra_note,
 )
-class NearestNDInterpolator:
+class NearestNDInterpolator(_NDInterpolatorWrapper):
     """Nearest-neighbor interpolator in N > 1 dimensions.
 
     Parameters
@@ -198,84 +334,13 @@ class NearestNDInterpolator:
     >>> plt.show()
     """
 
-    # generic type compatibility with scipy-stubs
-    __class_getitem__: classmethod = classmethod(GenericAlias)
-
     def __init__(self, x, y, rescale=False, tree_options=None):
-        if isinstance(x, Delaunay):
-            arrays = ()  # the triangulation is passed on as is
-        else:
-            # a tuple holds one coordinate array per dimension
-            arrays = x if isinstance(x, tuple) else (x,)
-        xp = array_namespace(*arrays, y)
-        if isinstance(x, Delaunay) and not is_numpy(xp):
-            raise TypeError("`x` is a Delaunay triangulation: `y` must be a NumPy "
-                            "array.")
-        xp_cls, xp_internal = _get_xp_nearest_cls(xp)
-        if not isinstance(x, Delaunay):
-            x = tuple(xp_internal.asarray(xi) for xi in arrays)
-        self._delegate_to = xp_cls(x, xp_internal.asarray(y), rescale=rescale,
-                                   tree_options=tree_options)
-        # The user facing namespace and the internal namespace used by
-        # ``self._delegate_to`` may differ. Track the user facing namespace in
-        # ``self._xp`` and the internal namespace in ``self._xp_internal``.
-        # Custom ``__getstate__`` and ``__setstate__`` are needed to allow for
-        # pickling while keeping modules in attributes like this.
-        self._xp = xp
-        self._xp_internal = xp_internal
-        self._device = xp_result_device(*arrays, y)
-
-    @property
-    def points(self):
-        return self._xp.asarray(self._delegate_to.points, device=self._device)
-
-    @property
-    def values(self):
-        return self._xp.asarray(self._delegate_to.values, device=self._device)
-
-    @property
-    def scale(self):
-        if self._delegate_to.scale is None:
-            return None
-        return self._xp.asarray(self._delegate_to.scale, device=self._device)
-
-    @property
-    def offset(self):
-        return self._xp.asarray(self._delegate_to.offset, device=self._device)
+        self._set_delegate("NearestNDInterpolator", _NearestNDInterpolator, x, y,
+                           rescale=rescale, tree_options=tree_options)
 
     @property
     def tree(self):
         return self._delegate_to.tree
-
-    @property
-    def tri(self):
-        return self._delegate_to.tri
-
-    @property
-    def fill_value(self):
-        return self._delegate_to.fill_value
-
-    @property
-    def is_complex(self):
-        return self._delegate_to.is_complex
-
-    @property
-    def values_shape(self):
-        return self._delegate_to.values_shape
-
-    def __getstate__(self):
-        # need custom __getstate__ and __setstate__ methods to allow pickling
-        # while holding onto namespaces.
-        return (
-            self._delegate_to,
-            self._xp.empty(0),  # skip device check
-            self._device,
-        )
-
-    def __setstate__(self, state):
-        self._delegate_to, sentinel_array, self._device = state
-        self._xp_internal = array_namespace(self._delegate_to.points)
-        self._xp = array_namespace(sentinel_array)
 
     def __call__(self, *args, **query_options):
         """
@@ -295,17 +360,61 @@ class NearestNDInterpolator:
             .. versionadded:: 1.12.0
 
         """
-        if len(args) == 1 and isinstance(args[0], tuple):
-            args = args[0]  # a tuple holds one coordinate array per dimension
-        device = xp_result_device(*args)
-        if device is None:
-            device = self._device
-        return self._xp.asarray(
-            self._delegate_to(
-                *(self._xp_internal.asarray(a) for a in args), **query_options
-            ),
-            device=device,
-        )
+        return self._call(args, **query_options)
+
+
+#------------------------------------------------------------------------------
+# Piecewise linear and Clough-Tocher interpolation
+#------------------------------------------------------------------------------
+
+_simplex_extra_note = (
+    """With CuPy, the interpolation is delegated to the class of the same name in
+    ``cupyx.scipy.interpolate``, which does not support the ``simplex_tolerance``
+    option of ``__call__``. Precomputed Delaunay triangulations are only supported
+    with NumPy.
+
+    """
+)
+
+
+@xp_capabilities(
+    cpu_only=True, jax_jit=False,
+    exceptions=["cupy"],
+    skip_backends=[
+        ("dask.array",
+         "https://github.com/scipy/scipy/issues/24205")
+    ],
+    extra_note=_simplex_extra_note,
+)
+class LinearNDInterpolator(_NDInterpolatorWrapper):
+    __doc__ = _LinearNDInterpolator.__doc__
+
+    def __init__(self, points, values, fill_value=np.nan, rescale=False):
+        self._set_delegate("LinearNDInterpolator", _LinearNDInterpolator,
+                           points, values, fill_value=fill_value, rescale=rescale)
+
+
+@xp_capabilities(
+    cpu_only=True, jax_jit=False,
+    exceptions=["cupy"],
+    skip_backends=[
+        ("dask.array",
+         "https://github.com/scipy/scipy/issues/24205")
+    ],
+    extra_note=_simplex_extra_note,
+)
+class CloughTocher2DInterpolator(_NDInterpolatorWrapper):
+    __doc__ = _CloughTocher2DInterpolator.__doc__
+
+    def __init__(self, points, values, fill_value=np.nan,
+                 tol=1e-6, maxiter=400, rescale=False):
+        self._set_delegate("CloughTocher2DInterpolator", _CloughTocher2DInterpolator,
+                           points, values, fill_value=fill_value, tol=tol,
+                           maxiter=maxiter, rescale=rescale)
+
+    @property
+    def grad(self):
+        return self._xp.asarray(self._delegate_to.grad, device=self._device)
 
 
 #------------------------------------------------------------------------------
@@ -475,15 +584,15 @@ def griddata(points, values, xi, method='linear', fill_value=np.nan,
                       fill_value=fill_value)
         return ip(xi)
     elif method == 'nearest':
-        ip = NearestNDInterpolator(points, values, rescale=rescale)
+        ip = _NearestNDInterpolator(points, values, rescale=rescale)
         return ip(xi)
     elif method == 'linear':
-        ip = LinearNDInterpolator(points, values, fill_value=fill_value,
-                                  rescale=rescale)
+        ip = _LinearNDInterpolator(points, values, fill_value=fill_value,
+                                   rescale=rescale)
         return ip(xi, simplex_tolerance=simplex_tolerance)
     elif method == 'cubic' and ndim == 2:
-        ip = CloughTocher2DInterpolator(points, values, fill_value=fill_value,
-                                        rescale=rescale)
+        ip = _CloughTocher2DInterpolator(points, values, fill_value=fill_value,
+                                         rescale=rescale)
         return ip(xi, simplex_tolerance=simplex_tolerance)
     else:
         raise ValueError(

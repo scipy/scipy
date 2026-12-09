@@ -5,12 +5,17 @@ import warnings
 import numpy as np
 from pytest import raises as assert_raises
 import pytest
-from scipy._lib._array_api import xp_assert_close, assert_almost_equal
+from scipy._lib._array_api import (
+    xp_assert_close, assert_almost_equal, make_xp_test_case, make_xp_pytest_param,
+    is_cupy
+)
 
 from scipy._lib._testutils import check_free_memory
+from scipy.interpolate import LinearNDInterpolator, CloughTocher2DInterpolator
 import scipy.interpolate._interpnd as interpnd
 import scipy.spatial._qhull as qhull
 
+import math
 import pickle
 import threading
 
@@ -22,33 +27,34 @@ def data_file(basename):
                         'data', basename)
 
 
+@make_xp_test_case(LinearNDInterpolator)
 class TestLinearNDInterpolation:
-    def test_smoketest(self):
+    def test_smoketest(self, xp):
         # Test at single points
-        x = np.array([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
-                     dtype=np.float64)
-        y = np.arange(x.shape[0], dtype=np.float64)
+        x = xp.asarray([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
+                       dtype=xp.float64)
+        y = xp.arange(x.shape[0], dtype=xp.float64)
 
-        yi = interpnd.LinearNDInterpolator(x, y)(x)
+        yi = LinearNDInterpolator(x, y)(x)
         assert_almost_equal(y, yi)
 
-    def test_smoketest_alternate(self):
+    def test_smoketest_alternate(self, xp):
         # Test at single points, alternate calling convention
-        x = np.array([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
-                     dtype=np.float64)
-        y = np.arange(x.shape[0], dtype=np.float64)
+        x = xp.asarray([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
+                       dtype=xp.float64)
+        y = xp.arange(x.shape[0], dtype=xp.float64)
 
-        yi = interpnd.LinearNDInterpolator((x[:,0], x[:,1]), y)(x[:,0], x[:,1])
+        yi = LinearNDInterpolator((x[:,0], x[:,1]), y)(x[:,0], x[:,1])
         assert_almost_equal(y, yi)
 
-    def test_complex_smoketest(self):
+    def test_complex_smoketest(self, xp):
         # Test at single points
-        x = np.array([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
-                     dtype=np.float64)
-        y = np.arange(x.shape[0], dtype=np.float64)
+        x = xp.asarray([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
+                       dtype=xp.float64)
+        y = xp.astype(xp.arange(x.shape[0], dtype=xp.float64), xp.complex128)
         y = y - 3j*y
 
-        yi = interpnd.LinearNDInterpolator(x, y)(x)
+        yi = LinearNDInterpolator(x, y)(x)
         assert_almost_equal(y, yi)
 
     def test_tri_input(self):
@@ -59,12 +65,12 @@ class TestLinearNDInterpolation:
         y = y - 3j*y
 
         tri = qhull.Delaunay(x)
-        interpolator = interpnd.LinearNDInterpolator(tri, y)
+        interpolator = LinearNDInterpolator(tri, y)
         yi = interpolator(x)
         assert_almost_equal(y, yi)
         assert interpolator.tri is tri
 
-    def test_square(self):
+    def test_square(self, xp):
         # Test barycentric interpolation on a square against a manual
         # implementation
 
@@ -105,38 +111,40 @@ class TestLinearNDInterpolation:
         yy = yy.ravel()
 
         xi = np.array([xx, yy]).T.copy()
-        zi = interpnd.LinearNDInterpolator(points, values)(xi)
+        zi = LinearNDInterpolator(xp.asarray(points), xp.asarray(values))(
+            xp.asarray(xi)
+        )
 
-        assert_almost_equal(zi, ip(xx, yy))
+        assert_almost_equal(zi, xp.asarray(ip(xx, yy)))
 
-    def test_smoketest_rescale(self):
+    def test_smoketest_rescale(self, xp):
         # Test at single points
-        x = np.array([(0, 0), (-5, -5), (-5, 5), (5, 5), (2.5, 3)],
-                     dtype=np.float64)
-        y = np.arange(x.shape[0], dtype=np.float64)
+        x = xp.asarray([(0, 0), (-5, -5), (-5, 5), (5, 5), (2.5, 3)],
+                       dtype=xp.float64)
+        y = xp.arange(x.shape[0], dtype=xp.float64)
 
-        yi = interpnd.LinearNDInterpolator(x, y, rescale=True)(x)
+        yi = LinearNDInterpolator(x, y, rescale=True)(x)
         assert_almost_equal(y, yi)
 
-    def test_square_rescale(self):
+    def test_square_rescale(self, xp):
         # Test barycentric interpolation on a rectangle with rescaling
         # agaings the same implementation without rescaling
 
-        points = np.array([(0,0), (0,100), (10,100), (10,0)], dtype=np.float64)
-        values = np.array([1., 2., -3., 5.], dtype=np.float64)
+        points = xp.asarray([(0,0), (0,100), (10,100), (10,0)], dtype=xp.float64)
+        values = xp.asarray([1., 2., -3., 5.], dtype=xp.float64)
 
         xx, yy = np.broadcast_arrays(np.linspace(0, 10, 14)[:,None],
                                      np.linspace(0, 100, 14)[None,:])
         xx = xx.ravel()
         yy = yy.ravel()
-        xi = np.array([xx, yy]).T.copy()
-        zi = interpnd.LinearNDInterpolator(points, values)(xi)
-        zi_rescaled = interpnd.LinearNDInterpolator(points, values,
+        xi = xp.asarray(np.array([xx, yy]).T.copy())
+        zi = LinearNDInterpolator(points, values)(xi)
+        zi_rescaled = LinearNDInterpolator(points, values,
                 rescale=True)(xi)
 
         assert_almost_equal(zi, zi_rescaled)
 
-    def test_tripoints_input_rescale(self):
+    def test_tripoints_input_rescale(self, xp):
         # Test at single points
         x = np.array([(0,0), (-5,-5), (-5,5), (5, 5), (2.5, 3)],
                      dtype=np.float64)
@@ -144,8 +152,9 @@ class TestLinearNDInterpolation:
         y = y - 3j*y
 
         tri = qhull.Delaunay(x)
-        yi = interpnd.LinearNDInterpolator(tri.points, y)(x)
-        yi_rescale = interpnd.LinearNDInterpolator(tri.points, y,
+        points, x, y = xp.asarray(tri.points), xp.asarray(x), xp.asarray(y)
+        yi = LinearNDInterpolator(points, y)(x)
+        yi_rescale = LinearNDInterpolator(points, y,
                 rescale=True)(x)
         assert_almost_equal(yi, yi_rescale)
 
@@ -160,15 +169,16 @@ class TestLinearNDInterpolation:
         match = ("Rescaling is not supported when passing a "
                  "Delaunay triangulation as ``points``.")
         with pytest.raises(ValueError, match=match):
-            interpnd.LinearNDInterpolator(tri, y, rescale=True)(x)
+            LinearNDInterpolator(tri, y, rescale=True)(x)
 
-    def test_pickle(self):
+    @pytest.mark.skip_xp_backends("jax.numpy", reason="JAX devices can't be pickled")
+    def test_pickle(self, xp):
         # Test at single points
-        np.random.seed(1234)
-        x = np.random.rand(30, 2)
-        y = np.random.rand(30) + 1j*np.random.rand(30)
+        rng = np.random.RandomState(1234)
+        x = xp.asarray(rng.rand(30, 2))
+        y = xp.asarray(rng.rand(30) + 1j*rng.rand(30))
 
-        ip = interpnd.LinearNDInterpolator(x, y)
+        ip = LinearNDInterpolator(x, y)
         ip2 = pickle.loads(pickle.dumps(ip))
 
         assert_almost_equal(ip(0.5, 0.5), ip2(0.5, 0.5))
@@ -191,7 +201,7 @@ class TestLinearNDInterpolation:
 
         points = np.vstack((r_grid.ravel(), phi_grid.ravel())).T
         values = (r_grid * phi_grid).ravel()
-        interpolator = interpnd.LinearNDInterpolator(points, values)
+        interpolator = LinearNDInterpolator(points, values)
 
         worker_thread_1 = threading.Thread(
             target=do_interp,
@@ -259,9 +269,10 @@ class TestEstimateGradients2DGlobal:
             interpnd.estimate_gradients_2d_global(tri, values, maxiter=1)
 
 
+@make_xp_test_case(CloughTocher2DInterpolator)
 class TestCloughTocher2DInterpolator:
 
-    def _check_accuracy(self, func, x=None, tol=1e-6, alternate=False,
+    def _check_accuracy(self, func, xp, x=None, tol=1e-6, alternate=False,
                         rescale=False, **kw):
         rng = np.random.RandomState(1234)
         # np.random.seed(1234)
@@ -270,16 +281,17 @@ class TestCloughTocher2DInterpolator:
                           (1, 0), (1, 1), (0.25, 0.75), (0.6, 0.8),
                           (0.5, 0.2)],
                          dtype=float)
+        x = xp.asarray(x)
 
         if not alternate:
-            ip = interpnd.CloughTocher2DInterpolator(x, func(x[:,0], x[:,1]),
+            ip = CloughTocher2DInterpolator(x, func(x[:,0], x[:,1]),
                                                      tol=1e-6, rescale=rescale)
         else:
-            ip = interpnd.CloughTocher2DInterpolator((x[:,0], x[:,1]),
+            ip = CloughTocher2DInterpolator((x[:,0], x[:,1]),
                                                      func(x[:,0], x[:,1]),
                                                      tol=1e-6, rescale=rescale)
 
-        p = rng.rand(50, 2)
+        p = xp.asarray(rng.rand(50, 2))
 
         if not alternate:
             a = ip(p)
@@ -294,7 +306,7 @@ class TestCloughTocher2DInterpolator:
             print("ip.grad:", ip.grad)
             raise
 
-    def test_linear_smoketest(self):
+    def test_linear_smoketest(self, xp):
         # Should be exact for linear functions, independent of triangulation
         funcs = [
             lambda x, y: 0*x + 1,
@@ -305,23 +317,23 @@ class TestCloughTocher2DInterpolator:
 
         for j, func in enumerate(funcs):
             self._check_accuracy(
-                func, tol=1e-13, atol=1e-7, rtol=1e-7, err_msg=f"Function {j}"
+                func, xp, tol=1e-13, atol=1e-7, rtol=1e-7, err_msg=f"Function {j}"
             )
             self._check_accuracy(
-                func, tol=1e-13, atol=1e-7, rtol=1e-7, alternate=True,
+                func, xp, tol=1e-13, atol=1e-7, rtol=1e-7, alternate=True,
                 err_msg=f"Function (alternate) {j}"
             )
             # check rescaling
             self._check_accuracy(
-                func, tol=1e-13, atol=1e-7, rtol=1e-7,
+                func, xp, tol=1e-13, atol=1e-7, rtol=1e-7,
                 err_msg=f"Function (rescaled) {j}", rescale=True
             )
             self._check_accuracy(
-                func, tol=1e-13, atol=1e-7, rtol=1e-7, alternate=True, rescale=True,
+                func, xp, tol=1e-13, atol=1e-7, rtol=1e-7, alternate=True, rescale=True,
                 err_msg=f"Function (alternate, rescaled) {j}"
             )
 
-    def test_quadratic_smoketest(self):
+    def test_quadratic_smoketest(self, xp):
         # Should be reasonably accurate for quadratic functions
         funcs = [
             lambda x, y: x**2,
@@ -332,10 +344,11 @@ class TestCloughTocher2DInterpolator:
 
         for j, func in enumerate(funcs):
             self._check_accuracy(
-                func, tol=1e-9, atol=0.22, rtol=0, err_msg=f"Function {j}"
+                func, xp, tol=1e-9, atol=0.22, rtol=0, err_msg=f"Function {j}"
             )
             self._check_accuracy(
-                func, tol=1e-9, atol=0.22, rtol=0, err_msg=f"Function {j}", rescale=True
+                func, xp, tol=1e-9, atol=0.22, rtol=0, err_msg=f"Function {j}",
+                rescale=True
             )
 
     def test_tri_input(self):
@@ -346,7 +359,7 @@ class TestCloughTocher2DInterpolator:
         y = y - 3j*y
 
         tri = qhull.Delaunay(x)
-        yi = interpnd.CloughTocher2DInterpolator(tri, y)(x)
+        yi = CloughTocher2DInterpolator(tri, y)(x)
         assert_almost_equal(y, yi)
 
     def test_tri_input_rescale(self):
@@ -360,9 +373,9 @@ class TestCloughTocher2DInterpolator:
         match = ("Rescaling is not supported when passing a "
                  "Delaunay triangulation as ``points``.")
         with pytest.raises(ValueError, match=match):
-            interpnd.CloughTocher2DInterpolator(tri, y, rescale=True)(x)
+            CloughTocher2DInterpolator(tri, y, rescale=True)(x)
 
-    def test_tripoints_input_rescale(self):
+    def test_tripoints_input_rescale(self, xp):
         # Test at single points
         x = np.array([(0,0), (-5,-5), (-5,5), (5, 5), (2.5, 3)],
                      dtype=np.float64)
@@ -370,19 +383,20 @@ class TestCloughTocher2DInterpolator:
         y = y - 3j*y
 
         tri = qhull.Delaunay(x)
-        yi = interpnd.CloughTocher2DInterpolator(tri.points, y)(x)
-        yi_rescale = interpnd.CloughTocher2DInterpolator(tri.points, y, rescale=True)(x)
+        points, x, y = xp.asarray(tri.points), xp.asarray(x), xp.asarray(y)
+        yi = CloughTocher2DInterpolator(points, y)(x)
+        yi_rescale = CloughTocher2DInterpolator(points, y, rescale=True)(x)
         assert_almost_equal(yi, yi_rescale)
 
     @pytest.mark.fail_slow(5)
-    def test_dense(self):
+    def test_dense(self, xp):
         # Should be more accurate for dense meshes
         funcs = [
             lambda x, y: x**2,
             lambda x, y: y**2,
             lambda x, y: x**2 - y**2,
             lambda x, y: x*y,
-            lambda x, y: np.cos(2*np.pi*x)*np.sin(2*np.pi*y)
+            lambda x, y: xp.cos(2*math.pi*x)*xp.sin(2*math.pi*y)
         ]
 
         rng = np.random.RandomState(4321)  # use a different seed than the check!
@@ -391,25 +405,27 @@ class TestCloughTocher2DInterpolator:
 
         for j, func in enumerate(funcs):
             self._check_accuracy(
-                func, x=grid, tol=1e-9, atol=5e-3, rtol=1e-2, err_msg=f"Function {j}"
+                func, xp, x=grid, tol=1e-9, atol=5e-3, rtol=1e-2,
+                err_msg=f"Function {j}"
             )
             self._check_accuracy(
-                func, x=grid, tol=1e-9, atol=5e-3, rtol=1e-2,
+                func, xp, x=grid, tol=1e-9, atol=5e-3, rtol=1e-2,
                 err_msg=f"Function {j}", rescale=True
             )
 
-    def test_wrong_ndim(self):
-        x = np.random.randn(30, 3)
-        y = np.random.randn(30)
-        assert_raises(ValueError, interpnd.CloughTocher2DInterpolator, x, y)
+    def test_wrong_ndim(self, xp):
+        x = xp.asarray(np.random.randn(30, 3))
+        y = xp.asarray(np.random.randn(30))
+        assert_raises(ValueError, CloughTocher2DInterpolator, x, y)
 
-    def test_pickle(self):
+    @pytest.mark.skip_xp_backends("jax.numpy", reason="JAX devices can't be pickled")
+    def test_pickle(self, xp):
         # Test at single points
         rng = np.random.RandomState(1234)
-        x = rng.rand(30, 2)
-        y = rng.rand(30) + 1j*rng.rand(30)
+        x = xp.asarray(rng.rand(30, 2))
+        y = xp.asarray(rng.rand(30) + 1j*rng.rand(30))
 
-        ip = interpnd.CloughTocher2DInterpolator(x, y)
+        ip = CloughTocher2DInterpolator(x, y)
         ip2 = pickle.loads(pickle.dumps(ip))
 
         assert_almost_equal(ip(0.5, 0.5), ip2(0.5, 0.5))
@@ -422,7 +438,7 @@ class TestCloughTocher2DInterpolator:
         points = np.array([(0, 0), (1, 0), (0.5, np.sqrt(3)/2)])
         values = np.array([1, 0, 0])
 
-        ip = interpnd.CloughTocher2DInterpolator(points, values)
+        ip = CloughTocher2DInterpolator(points, values)
 
         # Set gradient to zero at vertices
         ip.grad[...] = 0
@@ -445,7 +461,7 @@ class TestCloughTocher2DInterpolator:
         p1 = A.dot(p1) + b
         p2 = A.dot(p2) + b
 
-        ip = interpnd.CloughTocher2DInterpolator(points, values)
+        ip = CloughTocher2DInterpolator(points, values)
         ip.grad[...] = 0
 
         w1 = ip(p1)
@@ -457,23 +473,26 @@ class TestCloughTocher2DInterpolator:
 @pytest.mark.parametrize("simplex_tolerance", [1, 10])
 @pytest.mark.parametrize(
     "interpolation_class",
-    [interpnd.LinearNDInterpolator, interpnd.CloughTocher2DInterpolator]
+    [make_xp_pytest_param(LinearNDInterpolator),
+     make_xp_pytest_param(CloughTocher2DInterpolator)]
 )
-def test_interp_from_boundary(interpolation_class, simplex_tolerance):
+def test_interp_from_boundary(interpolation_class, simplex_tolerance, xp):
     """Test that SciPy can interpolate to a regular grid from the boundary.
 
     Based on gh-21910
     """
+    if is_cupy(xp) and simplex_tolerance != 1:
+        pytest.skip("`simplex_tolerance` is not supported with CuPy")
     coords = np.block(
         [[0, np.arange(400, 500), np.zeros(100), 800],
          [0, np.zeros(100), np.arange(400, 500), 800]]
     )
     values = np.ones(202)
-    interpolator = interpolation_class(coords.T, values)
+    interpolator = interpolation_class(xp.asarray(coords.T), xp.asarray(values))
     results = interpolator(
-        np.mgrid[:500, :500].T, simplex_tolerance=simplex_tolerance
+        xp.asarray(np.mgrid[:500, :500].T), simplex_tolerance=simplex_tolerance
     )
-    num_nans = np.count_nonzero(np.isnan(results))
+    num_nans = int(xp.sum(xp.astype(xp.isnan(results), xp.int64)))
     if simplex_tolerance == 1:
         # The default tolerance doesn't work when filling from a
         # dense boundary
@@ -487,52 +506,58 @@ def test_interp_from_boundary(interpolation_class, simplex_tolerance):
 @pytest.mark.parametrize("simplex_tolerance", [1, 10])
 @pytest.mark.parametrize(
     "interpolator_factory",
-    [interpnd.CloughTocher2DInterpolator, interpnd.LinearNDInterpolator]
+    [make_xp_pytest_param(CloughTocher2DInterpolator),
+     make_xp_pytest_param(LinearNDInterpolator)]
 )
 def test_reproduction_NaN_on_points_linear_combination(
-    simplex_tolerance, interpolator_factory
+    simplex_tolerance, interpolator_factory, xp
 ):
     """Test that SciPy can interpolate to the edge of a triangle.
 
     Based on gh-22831
     """
+    if is_cupy(xp) and simplex_tolerance != 1:
+        pytest.skip("`simplex_tolerance` is not supported with CuPy")
     inputs = np.array([[ 0.       ,  0.       ],
                       [ 0.       ,  0.008016],
                       [ 3.       , -2.       ]])
     values = np.ones(len(inputs))
     # Create the interpolator
-    interpolator = interpolator_factory(inputs, values)
+    interpolator = interpolator_factory(xp.asarray(inputs), xp.asarray(values))
     t1 = 0.6
     p1 = inputs[0]
     p2 = inputs[2]
     point_on_edge = p1 + t1 * (p2 - p1)
     value = interpolator(*point_on_edge, simplex_tolerance=simplex_tolerance)
     if simplex_tolerance == 1:
-        assert np.isnan(value)
+        assert xp.isnan(value)
     else:
-        assert np.isfinite(value)
+        assert xp.isfinite(value)
 
 @pytest.mark.parametrize("simplex_tolerance", [1, 10])
 @pytest.mark.parametrize(
     "interpolator_factory",
-    [interpnd.CloughTocher2DInterpolator, interpnd.LinearNDInterpolator]
+    [make_xp_pytest_param(CloughTocher2DInterpolator),
+     make_xp_pytest_param(LinearNDInterpolator)]
 )
 def test_reproduction_NaN_on_input_points(
-        simplex_tolerance, interpolator_factory
+        simplex_tolerance, interpolator_factory, xp
 ):
     """Test that SciPy can interpolate to the input points.
 
     Based on gh-21279.
     Should probably be generalized to a hypothesis test.
     """
+    if is_cupy(xp) and simplex_tolerance != 1:
+        pytest.skip("`simplex_tolerance` is not supported with CuPy")
     inputs = np.array([[-0.004167550182114899, 0.3422659245670766],
                        [-0.0015600025635140293, 0.2293516674374961],
                        [-0.0014546640482194341, 0.22508674815327132],
                        [-0.0014520968885052055, 0.2212277697065949]])
     values = np.ones_like(inputs[:, 0])
-    interpolator = interpolator_factory(inputs, values)
-    results = interpolator(inputs, simplex_tolerance=simplex_tolerance)
+    interpolator = interpolator_factory(xp.asarray(inputs), xp.asarray(values))
+    results = interpolator(xp.asarray(inputs), simplex_tolerance=simplex_tolerance)
     if simplex_tolerance == 1:
-        assert np.any(np.isnan(results))
+        assert xp.any(xp.isnan(results))
     else:
-        assert np.all(np.isfinite(results))
+        assert xp.all(xp.isfinite(results))

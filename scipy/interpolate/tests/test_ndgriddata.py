@@ -374,3 +374,60 @@ class TestNDInterpolators:
 
         interp = interpolator(xy, z)
         interp(XY)
+
+
+@make_xp_test_case(LinearNDInterpolator, CloughTocher2DInterpolator)
+class TestSimplexInterpolators:
+    # LinearNDInterpolator and CloughTocher2DInterpolator
+    parametrize_simplex_interpolators = pytest.mark.parametrize(
+        "interpolator", [LinearNDInterpolator, CloughTocher2DInterpolator]
+    )
+
+    @parametrize_simplex_interpolators
+    @parametrize_rescale
+    def test_xp_roundtrip(self, interpolator, rescale, xp):
+        # values with trailing dimensions, complex; separate coordinate arguments
+        rng = np.random.default_rng(1234)
+        x = rng.random((20, 2))
+        y = rng.random((20, 2)) + 1j * rng.random((20, 2))
+        xi = 1.2 * rng.random((5, 4, 2)) - 0.1  # some of them are outside the hull
+        expected = interpolator(x, y, rescale=rescale)(xi)
+
+        ip = interpolator(xp.asarray(x), xp.asarray(y), rescale=rescale)
+        xp_assert_close(ip(xp.asarray(xi)), xp.asarray(expected))
+        xp_assert_close(ip(*(xp.asarray(xi[..., j]) for j in range(2))),
+                        xp.asarray(expected))
+
+    @parametrize_simplex_interpolators
+    @parametrize_rescale
+    def test_xp_attributes(self, interpolator, rescale, xp):
+        rng = np.random.default_rng(1234)
+        x, y = rng.random((20, 2)), rng.random((20, 3))
+        ref = interpolator(x, y, rescale=rescale)
+        ip = interpolator(xp.asarray(x), xp.asarray(y), rescale=rescale)
+
+        xp_assert_equal(ip.points, xp.asarray(ref.points))
+        xp_assert_equal(ip.values, xp.asarray(ref.values))
+        assert ip.values_shape == ref.values_shape == (3,)
+        assert not ip.is_complex
+        assert np.isnan(ip.fill_value)
+        assert ip.tri is not None
+        if interpolator is CloughTocher2DInterpolator:
+            xp_assert_close(ip.grad, xp.asarray(ref.grad))
+        if rescale:
+            xp_assert_equal(ip.scale, xp.asarray(ref.scale))
+            xp_assert_equal(ip.offset, xp.asarray(ref.offset))
+        else:
+            assert ip.scale is None
+            assert not hasattr(ip, "offset")
+
+    @parametrize_simplex_interpolators
+    @pytest.mark.skip_xp_backends("jax.numpy",
+                                  reason="JAX devices can't be pickled")
+    def test_xp_pickle(self, interpolator, xp):
+        rng = np.random.default_rng(1234)
+        x, y = xp.asarray(rng.random((20, 2))), xp.asarray(rng.random(20))
+        ip = interpolator(x, y)
+        ip2 = pickle.loads(pickle.dumps(ip))
+        xp_assert_equal(ip2(x), ip(x))
+        xp_assert_equal(ip2.values, ip.values)
