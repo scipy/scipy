@@ -160,18 +160,30 @@ class TestArrayAPI:
         from scipy.sparse.linalg import LinearOperator
 
         x = xp.asarray([1., 2., 3.])
-        namespace = array_namespace(x)
         L = LinearOperator((3, 3), matvec=lambda x: x,
-                           dtype=x.dtype, xp=namespace)
+                           dtype=x.dtype, xp=xp)
 
         accepted = linop_ok is True or (linop_ok == "np_only" and is_numpy(xp))
 
         for args in [(L,), (L, 1, None), (L, L), (L, x), (x, L)]:
             if accepted:
-                assert array_namespace(*args, linop_ok=linop_ok) is namespace
+                assert array_namespace(*args, linop_ok=linop_ok) == xp
             else:
                 with pytest.raises(TypeError):
                     array_namespace(*args, linop_ok=linop_ok)
+
+    def test_linop_raw_namespace(self):
+        from scipy.sparse.linalg import LinearOperator
+
+        x = np.ones(3)
+        L = LinearOperator((3, 3), matvec=lambda x: x,
+                           dtype=x.dtype, xp=np)
+        M = LinearOperator((3, 3), matvec=lambda x: x,
+                           dtype=x.dtype, xp=np_compat)
+
+        assert array_namespace(L, linop_ok=True) is np_compat
+        assert array_namespace(L, x, linop_ok=True) is np_compat
+        assert array_namespace(L, M, linop_ok=True) is np_compat
 
     def test_linop_namespace_mismatch(self, xp):
         from scipy.sparse.linalg import LinearOperator
@@ -182,7 +194,7 @@ class TestArrayAPI:
         x = xp.asarray([1., 2., 3.])
         y = np.ones(3)
         L = LinearOperator((3, 3), matvec=lambda x: x,
-                           dtype=x.dtype, xp=array_namespace(x))
+                           dtype=x.dtype, xp=xp)
         M = LinearOperator((3, 3), matvec=lambda x: x, dtype=y.dtype)
 
         for args in [(L, y), (M, x), (L, M)]:
@@ -602,7 +614,7 @@ class TestEnterNumPySandwich:
 
         converted, namespace, device = func(*args)
 
-        assert namespace is array_namespace(x)
+        assert namespace == xp
         assert device == xp_result_device(x)
 
         for i in (0, 2, 4):
@@ -660,7 +672,7 @@ class TestEnterNumPySandwich:
             x, seq, None, sequence_args=(1,)
         )
 
-        assert namespace is array_namespace(x)
+        assert namespace == xp
         assert device == xp_result_device(x)
 
         assert c is None
@@ -685,7 +697,7 @@ class TestEnterNumPySandwich:
             (x,), sequence_args=(0,)
         )
 
-        assert namespace is array_namespace(x)
+        assert namespace == xp
         assert device == xp_result_device(x)
         assert isinstance(y, np.ndarray)
         np.testing.assert_array_equal(y, x_np, strict=True)
@@ -725,7 +737,7 @@ class TestEnterNumPySandwich:
 
         x = xp.asarray([1., 2., 3.])
         L = LinearOperator((3, 3), matvec=lambda x: x,
-                           dtype=x.dtype, xp=array_namespace(x))
+                           dtype=x.dtype, xp=xp)
 
         if sequence:
             func = enter_numpy_sandwich_with_sequence_args
