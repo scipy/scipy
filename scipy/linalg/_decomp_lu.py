@@ -5,11 +5,16 @@ from warnings import warn
 from numpy import asarray, asarray_chkfinite
 import numpy as np
 
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
+)
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
 
 # Local imports
 from ._misc import _datacopied, LinAlgWarning
-from .lapack import get_lapack_funcs, _normalize_lapack_dtype
+from .lapack import (
+    get_lapack_funcs, _normalize_lapack_dtype, _ensure_aligned_and_native
+)
 from ._batched_linalg import _lu as _linalg_lu
 
 
@@ -22,7 +27,8 @@ def _luf_signature(a, *args, **kwargs):
     return f"(i,j)->(i,j),int({k})"
 
 
-@_apply_over_batch(('a', 2), signature=_luf_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), signature=_luf_signature, as_numpy=True)
 def lu_factor(a, overwrite_a=False, check_finite=True):
     """
     Compute pivoted LU decomposition of a matrix.
@@ -137,6 +143,7 @@ def lu_factor(a, overwrite_a=False, check_finite=True):
     return lu, piv
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def lu_solve(lu_and_piv, b, trans=0, overwrite_b=False, check_finite=True):
     """Solve an equation system, ``a @ x = b``, given the LU factorization of a.
 
@@ -201,7 +208,7 @@ def _lu_solve_signature(piv, lu, b, trans, overwrite_b, check_finite):
 
 
 @_apply_over_batch(('piv', 1), ('lu', 2), ('b', '1|2'), signature=_lu_solve_signature,
-                   ignore_dtypes=1)
+                   ignore_dtypes=1, as_numpy=True)
 def _lu_solve(piv, lu, b, trans, overwrite_b, check_finite):
     if check_finite:
         b1 = asarray_chkfinite(b)
@@ -227,6 +234,7 @@ def _lu_solve(piv, lu, b, trans, overwrite_b, check_finite):
     raise ValueError(f'illegal value in {-info}th argument of internal gesv|posv')
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
        p_indices=False):
     """
@@ -324,6 +332,7 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
     True
 
     """
+    (a,), xp, device = enter_numpy_sandwich(a)
     a1 = np.asarray_chkfinite(a) if check_finite else np.asarray(a)
     _deprecate_dtypes("lu", a1)
     if a1.ndim < 2:
@@ -331,6 +340,7 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
 
     # Also check if dtype is LAPACK compatible
     a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
+    a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
 
     *nd, m, n = a1.shape
     k = min(m, n)
@@ -341,22 +351,24 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
         if permute_l:
             PL = np.empty(shape=[*nd, m, k], dtype=a1.dtype)
             U = np.empty(shape=[*nd, k, n], dtype=a1.dtype)
-            return PL, U
+            return exit_numpy_sandwich((PL, U), xp, device)
         else:
             P = (np.empty([*nd, 0], dtype=np.int32) if p_indices else
                  np.empty([*nd, 0, 0], dtype=real_dchar))
             L = np.empty(shape=[*nd, m, k], dtype=a1.dtype)
             U = np.empty(shape=[*nd, k, n], dtype=a1.dtype)
-            return P, L, U
+            return exit_numpy_sandwich((P, L, U), xp, device)
 
     # Scalar case
     if a1.shape[-2:] == (1, 1):
         if permute_l:
-            return np.ones_like(a1), (a1 if overwrite_a else a1.copy())
+            result = np.ones_like(a1), (a1 if overwrite_a else a1.copy())
+            return exit_numpy_sandwich(result, xp, device)
         else:
             P = (np.zeros(shape=[*nd, m], dtype=int) if p_indices
                  else np.ones_like(a1))
-            return P, np.ones_like(a1), (a1 if overwrite_a else a1.copy())
+            result = P, np.ones_like(a1), (a1 if overwrite_a else a1.copy())
+            return exit_numpy_sandwich(result, xp, device)
 
     P, L, U = _linalg_lu(a1, permute_l, overwrite_a)
 
@@ -374,4 +386,5 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
             Pa[np.arange(m), P] = 1
             P = Pa
 
-    return (L, U) if permute_l else (P, L, U)
+    result = (L, U) if permute_l else (P, L, U)
+    return exit_numpy_sandwich(result, xp, device)

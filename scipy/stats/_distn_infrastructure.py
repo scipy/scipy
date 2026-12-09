@@ -1089,8 +1089,7 @@ class rv_generic:
             Scale parameter (default=1).
         size : int or tuple of ints, optional
             Defining number of random variates (default is 1).
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `random_state` is None (or `np.random`), the
             `numpy.random.RandomState` singleton is used.
@@ -1104,7 +1103,7 @@ class rv_generic:
         rvs : ndarray or scalar
             Random variates of given `size`.
 
-        """
+        """  # noqa: E501
         discrete = kwds.pop('discrete', None)
         rndm = kwds.pop('random_state', None)
         args, loc, scale, size = self._parse_args_rvs(*args, **kwds)
@@ -3482,8 +3481,7 @@ class rv_discrete(rv_generic):
         size : int or tuple of ints, optional
             Defining number of random variates (Default is 1). Note that `size`
             has to be given as keyword, not as positional argument.
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `random_state` is None (or `np.random`), the
             `numpy.random.RandomState` singleton is used.
@@ -3497,7 +3495,7 @@ class rv_discrete(rv_generic):
         rvs : ndarray or scalar
             Random variates of given `size`.
 
-        """
+        """  # noqa: E501
         kwargs['discrete'] = True
         return super().rvs(*args, **kwargs)
 

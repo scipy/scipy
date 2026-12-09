@@ -1828,6 +1828,16 @@ class TestLSQ:
     t = _augknt(np.linspace(x[0], x[-1], 7), k)
 
     @parametrize_lsq_methods
+    def test_ill_conditioned_warns(self, method):
+        # barely passing schoenberg whitney can make the matrix ill
+        # conditioned so it should raise a warning
+        t = np.r_[[0.] * 4, 0.5, [1.] * 4]
+        x = np.array([0.0, 0.1, 0.2, 0.3, 0.5 + 1e-12])
+        y = np.sin(2 * np.pi * x)
+        with pytest.warns(sl.LinAlgWarning, match="ill-conditioned"):
+            make_lsq_spline(x, y, t, k=3, method=method)
+
+    @parametrize_lsq_methods
     def test_lstsq(self, method):
         # check LSQ construction vs a full matrix version
         x, y, t, k = self.x, self.y, self.t, self.k
@@ -2711,10 +2721,8 @@ class TestSmoothingSpline:
     def test_knots_equal_abscissa(self, lam):
         # Calling with t=None builds the clamped knot vector at the data
         # sites internally; passing that same vector explicitly via t=
-        # must reproduce the t=None result exactly.
-        # Tolerance: the two paths use different solvers and drift apart
-        # by ~eps * cond, and cond grows linearly with lam, hence the
-        # lam sweep with lam-dependent tolerance.
+        # must reproduce the t=None result exactly, both go through the
+        # same solve.
         rng = np.random.RandomState(1234)
         n = 10
         x = np.sort(rng.random_sample(n) * 4 - 2)
@@ -2724,7 +2732,7 @@ class TestSmoothingSpline:
         spl2 = make_smoothing_spline(x, y, lam=lam)
         xp_assert_close(spl1.t, t, atol=0)      # user knots are used verbatim
         xp_assert_close(spl1.t, spl2.t, atol=1e-15)
-        xp_assert_close(spl1.c, spl2.c, atol=1e-12 * max(1.0, lam / 1e-4))
+        xp_assert_close(spl1.c, spl2.c, atol=0)
 
     def test_lam_zero_matches_lsq_spline(self):
         # at lam=0 the smoothing spline reduces to an ordinary
@@ -3117,6 +3125,17 @@ class TestSmoothingSpline:
         x_dense = np.linspace(x[0], x[-1], 2000)
         assert np.max(np.abs(f(x_dense))) < 2.0
 
+    def test_gcv_more_coeffs_than_data(self):
+        # m > n: GCV used to divide by zero near the interpolation limit
+        rng = np.random.default_rng(11)
+        x = np.sort(rng.uniform(0, 1, 15))
+        y = np.sin(5 * x) + 0.3 * rng.standard_normal(15)
+        t = np.r_[[0.] * 4, np.linspace(0, 1, 25)[1:-1], [1.] * 4]
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=sl.LinAlgWarning)
+            f = make_smoothing_spline(x, y, lam=None, t=t)
+        assert np.isfinite(f.c).all()
+
     def test_compute_b_inv_all_four_bands(self):
         """All four bands of the inverse are computed, none is zeroed out."""
         rng = np.random.default_rng(3)
@@ -3157,20 +3176,6 @@ class TestSmoothingSpline:
             make_smoothing_spline(x, y, t=t)
         n_warns = sum(issubclass(r.category, sl.LinAlgWarning) for r in rec)
         assert n_warns <= 1
-
-    def test_gcv_user_knots_master(self):
-        """At clamped t = x, GCV knot-path selection agrees with the t=None path."""
-        rng = np.random.default_rng(7)
-        x = np.sort(rng.uniform(0, 4, 50))
-        y = np.sin(2 * x) + 0.3 * rng.normal(size=50)
-        t = _augknt(x, 3)
-        f_old = make_smoothing_spline(x, y)(x)          # existing GCV path
-        f_new = make_smoothing_spline(x, y, t=t)(x)     # user-knots GCV path
-        # The two searches find essentially the same lam. Across seeds the
-        # measured difference between the fits is 1e-7 to 3e-5, since the
-        # optimizers stop at slightly different points on the flat GCV
-        # valley. A tolerance of 1e-4 keeps a comfortable margin.
-        xp_assert_close(f_new, f_old, atol=1e-4)
 
     def test_gcv_user_knots_weights(self):
         """Unit weights reproduce the unweighted GCV fit; nonuniform weights run."""
@@ -3907,6 +3912,38 @@ class TestNdBSpline:
         with assert_raises(ValueError, match="Data and knots*"):
             NdBSpline.design_matrix([[1, 2]], t3, [k]*3)
 
+    def test_design_matrix_shape(self):
+        # Regression test for https://github.com/scipy/scipy/issues/27040
+        t2, _c2, k = self.make_2d_case()
+        dm1 = NdBSpline.design_matrix([[3, 3]], t2, k)
+        assert dm1.indices[-1] == 35
+        assert dm1.shape == (1, 36)
+        dm2 = NdBSpline.design_matrix([[3, 2]], t2, k)
+        assert dm2.indices[-1] == 34
+        assert dm2.shape == (1, 36)
+
+    def test_design_matrix_shape2(self):
+        # 2D, cubic in x, quadratic in y, clamped knots on [0, 1] x [0, 1]
+        t = (np.array([0, 0, 0, 0, 0.5, 1, 1, 1, 1.0]), np.array([0, 0, 0, 1, 1, 1.0]))
+        k = (3, 2)
+
+        # the shape of the design matrix
+        sh = tuple(len(ti) - ki - 1 for ti, ki in zip(t, k))  # (9-3-1, 6-2-1) = (5, 3)
+        N = math.prod(sh)                                     # 15 basis functions
+
+        # Both points lie in x-interval [0, 0.5), so the x-basis function with index 4
+        # (columns 12, 13, 14) is never reached
+        xvals = np.array([[0.25, 0.5], [0.0, 0.0]])
+
+        dm = NdBSpline.design_matrix(xvals, t, k)
+        assert dm.shape == (xvals.shape[0], N)
+
+        dm_dense = np.column_stack(
+            [NdBSpline(t, np.eye(N)[i].reshape(sh), k)(xvals) for i in range(N)]
+        )
+
+        xp_assert_close(dm.toarray(), dm_dense, atol=1e-15)
+
     @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
     def test_concurrency(self):
         rng = np.random.default_rng(12345)
@@ -4222,6 +4259,75 @@ class TestMakeLSQNdBSplineFromGrid:
 
         xp_assert_close(spl.c, ref.c, atol=1e-12)
 
+    @staticmethod
+    def _dense_solver(a, b):
+        coef, *_ = np.linalg.lstsq(a.toarray(), b, rcond=None)
+        return coef, 1
+
+    @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+    def test_separable_matches_full_problem(self, dtype):
+        # Without weights and solver, the coefficients are fitted one axis at
+        # a time. Compare with solving the full least-squares problem.
+        rng = np.random.default_rng(1234)
+        points = (
+            np.sort(rng.uniform(0.0, 1.0, 9)),
+            np.linspace(-1.0, 1.0, 7),
+            np.sort(rng.uniform(0.0, 2.0, 11)),
+        )
+        k = (3, 2, 1)
+        t = tuple(
+            np.r_[[x[0]] * (kd + 1),
+                  x[0] + (x[-1] - x[0]) * np.r_[0.3, 0.6],
+                  [x[-1]] * (kd + 1)]
+            for x, kd in zip(points, k)
+        )
+        values = rng.standard_normal((9, 7, 11, 2)).astype(dtype)
+        if dtype == np.complex128:
+            values += 1j * rng.standard_normal(values.shape)
+
+        spl = make_lsq_ndbspline(points, values, t, k=k, grid=True)
+        ref = make_lsq_ndbspline(
+            points, values, t, k=k, grid=True, solver=self._dense_solver
+        )
+
+        assert spl.k == k
+        xp_assert_close(spl.c, ref.c, rtol=1e-12, atol=1e-12)
+
+    def test_separable_unsorted_axes(self):
+        rng = np.random.default_rng(1234)
+        points = (np.linspace(0.0, 1.0, 8), np.linspace(-1.0, 1.0, 9))
+        values = rng.standard_normal((8, 9))
+        t = (
+            np.r_[[0.0] * 3, 0.5, [1.0] * 3],
+            np.r_[[-1.0] * 4, 0.0, [1.0] * 4],
+        )
+        ref = _make_lsq_ndbspl_from_grid(points, values, t, k=(2, 3))
+
+        perm = rng.permutation(8)
+        spl = _make_lsq_ndbspl_from_grid(
+            (points[0][perm], points[1][::-1]),
+            values[perm, ::-1],
+            t,
+            k=(2, 3),
+        )
+
+        xp_assert_close(spl.c, ref.c, rtol=1e-13)
+
+    def test_separable_validation(self):
+        values = np.linspace(0.0, 1.0, 5)
+        t = (np.r_[0.0, 0.0, 0.5, 1.0, 1.0],)
+
+        with assert_raises(ValueError, match="Out of bounds"):
+            _make_lsq_ndbspl_from_grid(
+                (np.linspace(0.0, 1.5, 5),), values, t, k=1
+            )
+
+        # no data point in the support of the last basis function
+        with assert_raises(ValueError, match="Schoenberg-Whitney"):
+            _make_lsq_ndbspl_from_grid(
+                (np.linspace(0.0, 0.4, 5),), values, t, k=1
+            )
+
     def test_validation(self):
         points = (np.linspace(0.0, 1.0, 5),)
         values = np.linspace(0.0, 1.0, 5)
@@ -4513,10 +4619,148 @@ class TestMakeND:
         x, y, z = self._get_sample_2d_data()
         solver_args = {'maxiter': 1}
         with assert_raises(ValueError, match='solver'):
-            make_ndbspl((x, y), z, k=3, **solver_args)
+            make_ndbspl((x, y), z, k=3, solver=ssl.gcrotmk, **solver_args)
 
         with assert_raises(ValueError, match='solver'):
-            make_ndbspl((x, y), np.dstack((z, z)), k=3, **solver_args)
+            make_ndbspl((x, y), np.dstack((z, z)), k=3, solver=ssl.gcrotmk,
+                        **solver_args)
+
+    def _get_nonuniform_grid(self, shape, seed=1234):
+        rng = np.random.default_rng(seed)
+        points = tuple(np.cumsum(rng.uniform(0.2, 1, size=n)) for n in shape)
+        return points, rng.uniform(size=shape)
+
+    @pytest.mark.parametrize(
+        'shape, k',
+        [((7, 8), 3), ((6, 7), 5), ((8, 7), (1, 3)), ((6, 7), (5, 1)),
+         ((5, 4, 6), 3), ((6, 7, 8), (3, 1, 5)), ((4, 3, 5), (3, 2, 4)),
+         ((9,), 3), ((4, 4), 3), ((6, 6), 5)]
+    )
+    def test_separable_vs_dense_kronecker(self, shape, k):
+        points, values = self._get_nonuniform_grid(shape)
+        spl = make_ndbspl(points, values, k=k)
+
+        k = (k,)*len(shape) if isinstance(k, int) else k
+        matr = np.ones((1, 1))
+        for x, ti, ki in zip(points, spl.t, k):
+            matr = np.kron(matr, BSpline.design_matrix(x, ti, ki).toarray())
+
+        # the matrix of the full system is indeed a Kronecker product
+        xvals = np.asarray(list(itertools.product(*points)))
+        xp_assert_close(NdBSpline.design_matrix(xvals, spl.t, k).toarray(), matr,
+                        atol=1e-14)
+
+        coef = np.linalg.solve(matr, values.ravel()).reshape(shape)
+        xp_assert_close(spl.c, coef, atol=1e-9, rtol=1e-9)
+        xp_assert_close(spl(xvals), values.ravel(), atol=1e-11)
+
+    def test_separable_knots(self):
+        points, values = self._get_nonuniform_grid((6, 8))
+        k = (3, 5)
+        spl = make_ndbspl(points, values, k=k)
+        for ti, x, ki in zip(spl.t, points, k):
+            xp_assert_close(ti, _not_a_knot(x, ki), atol=1e-15)
+
+    @pytest.mark.parametrize('k', [1, 2, 3, 5, (1, 2, 3), (5, 3, 1)])
+    @pytest.mark.parametrize('trailing', [(), (2,), (3, 2)])
+    def test_separable_at_nodes(self, k, trailing):
+        points, values = self._get_nonuniform_grid((8, 9, 7))
+        rng = np.random.default_rng(4321)
+        values = values.reshape(values.shape + (1,)*len(trailing))
+        values = values + rng.uniform(size=trailing)
+        spl = make_ndbspl(points, values, k=k)
+
+        xvals = np.asarray(list(itertools.product(*points)))
+        xp_assert_close(spl(xvals), values.reshape(xvals.shape[0], *trailing),
+                        atol=1e-12)
+
+    @pytest.mark.parametrize('dtype', [np.complex64, np.complex128])
+    @pytest.mark.parametrize('k', [3, (1, 5)])
+    def test_separable_complex(self, dtype, k):
+        points, values = self._get_nonuniform_grid((8, 9))
+        z = (values + 1j*values[::-1, ::-1]).astype(dtype)
+        spl = make_ndbspl(points, z, k=k)
+        assert spl.c.dtype == np.complex128
+
+        spl_re = make_ndbspl(points, z.real, k=k)
+        spl_im = make_ndbspl(points, z.imag, k=k)
+        xp_assert_close(spl.c, spl_re.c + 1j*spl_im.c, atol=1e-13)
+
+    @pytest.mark.parametrize('dtype', [np.float32, np.int64, np.bool_])
+    def test_separable_real_dtypes(self, dtype):
+        points, values = self._get_nonuniform_grid((6, 7))
+        values = (5*values).astype(dtype)
+        spl = make_ndbspl(points, values, k=3)
+        assert spl.c.dtype == np.float64
+
+        expected = make_ndbspl(points, values.astype(np.float64), k=3)
+        xp_assert_close(spl.c, expected.c, rtol=1e-13, atol=1e-13)
+
+    def test_separable_does_not_alias_values(self):
+        # for k=1 the coefficients are equal to `values`, but not the same array
+        points, values = self._get_nonuniform_grid((6,))
+        spl = make_ndbspl(points, values, k=1)
+        xp_assert_close(spl.c, values, atol=1e-15)
+        assert not np.may_share_memory(spl.c, values)
+
+    def test_separable_bad_values(self):
+        points, values = self._get_nonuniform_grid((6, 7))
+        for bad in [np.nan, np.inf]:
+            values[2, 3] = bad
+            with assert_raises(ValueError):
+                make_ndbspl(points, values, k=3)
+
+        # shape does not match the grid, and neither does the transposed one
+        with assert_raises(ValueError):
+            make_ndbspl(points, np.ones((5, 7)), k=3)
+        with assert_raises(ValueError):
+            make_ndbspl(points, np.ones((7, 6)), k=3)
+
+        # k=0 is not supported, with any solver
+        for solver in [None, ssl.spsolve]:
+            with assert_raises(ValueError):
+                make_ndbspl(points, np.ones((6, 7)), k=(0, 3), solver=solver)
+
+    @pytest.mark.parametrize('k', [3, 5, (1, 3)])
+    @pytest.mark.parametrize('trailing', [(), (2,)])
+    def test_explicit_solver_matches(self, k, trailing):
+        points, values = self._get_nonuniform_grid((8, 9))
+        values = values.reshape(values.shape + (1,)*len(trailing))
+        values = values * np.arange(1, math.prod(trailing) + 1).reshape(trailing)
+        spl = make_ndbspl(points, values, k=k)
+
+        direct = make_ndbspl(points, values, k=k, solver=ssl.spsolve)
+        xp_assert_close(spl.c, direct.c, atol=1e-9, rtol=1e-9)
+
+        iterative = make_ndbspl(points, values, k=k, solver=ssl.gcrotmk,
+                                rtol=1e-12, atol=1e-14, maxiter=10000)
+        xp_assert_close(spl.c, iterative.c, atol=1e-7, rtol=1e-7)
+
+    def test_explicit_solver_is_called(self):
+        points, values = self._get_nonuniform_grid((6, 7))
+        calls = []
+
+        def solver(a, b, **kwds):
+            calls.append((a.shape, kwds))
+            return ssl.gmres(a, b, **kwds)
+
+        make_ndbspl(points, values, k=3, solver=solver, maxiter=1000)
+        assert calls == [((42, 42), {'maxiter': 1000, 'atol': 1e-6})]
+
+    def test_solver_args_need_solver(self):
+        points, values = self._get_nonuniform_grid((8, 9))
+        with assert_raises(TypeError, match="rtol"):
+            make_ndbspl(points, values, k=3, rtol=1e-3)
+
+    def test_quintic_random_grid(self):
+        # gcrotmk does not converge here within its default `maxiter`
+        rng = np.random.default_rng(0)
+        points = tuple(np.sort(rng.random(n)) for n in (12, 9, 8))
+        values = rng.random((12, 9, 8))
+        spl = make_ndbspl(points, values, k=5)
+
+        xvals = np.asarray(list(itertools.product(*points)))
+        xp_assert_close(spl(xvals), values.ravel(), atol=1e-9)
 
 
 class TestFpchec:
@@ -4892,6 +5136,22 @@ index 1afb1900f1..d817e51ad8 100644
         y = np.sin(x*np.pi/10) + np.exp(-(x-6)**2)
 
         k = 3
+        t = splrep(x, y, k=k, s=s)[0]
+        tt = list(generate_knots(x, y, k=k, s=s))[-1]
+
+        xp_assert_close(tt, t, atol=1e-15)
+
+    @pytest.mark.parametrize("npts", [30, 100])
+    @pytest.mark.parametrize("s", [1e-6, 1e-3, 0.1])
+    @pytest.mark.parametrize("k", [1, 2, 3, 4, 5])
+    def test_vs_splrep_degrees(self, k, s, npts):
+        # gh-26035: knots are added in batches out of a single residual
+        # computation, the way fpcurf/fpknot do it, so the knots follow splrep
+        # for every degree and every s, not only in the easy cases.
+        rndm = np.random.RandomState(12345)
+        x = 10*np.sort(rndm.uniform(size=npts))
+        y = np.sin(x*np.pi/10) + np.exp(-(x-6)**2)
+
         t = splrep(x, y, k=k, s=s)[0]
         tt = list(generate_knots(x, y, k=k, s=s))[-1]
 

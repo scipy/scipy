@@ -661,6 +661,13 @@ class _spbase(SparseABC):
             - If `other` is a scalar, the result is a sparse array/matrix.
             - If `other` is an ndarray, the result is an ndarray.
 
+        Notes
+        -----
+        Sparse results are not guaranteed to have sorted indices, even when
+        both inputs have sorted indices. For CSR and CSC results, use
+        `has_sorted_indices` to check the ordering and `sort_indices` to
+        sort the indices in place when needed.
+
         Examples
         --------
         >>> import numpy as np
@@ -757,10 +764,17 @@ class _spbase(SparseABC):
         elif issparse(other):
             # TODO sparse broadcasting
             if self.shape != other.shape:
-                # eq and ne return True or False instead of an array when the shapes
-                # don't match. Numpy doesn't do this. Is this what we want?
-                if op in (operator.eq, operator.ne):
-                    return op is operator.ne
+                # TODO: in v2.2 remove these if clauses so eq/ne msg same as ge/gt/le/lt
+                if op is operator.eq:
+                    raise ValueError(
+                        "inconsistent shape. Use self.shape == other.shape\n"
+                        "Before v2.0 this returned False."
+                    )
+                if op is operator.ne:
+                    raise ValueError(
+                        "inconsistent shape. Use self.shape != other.shape\n"
+                        "Before v2.0 this returned True."
+                    )
                 raise ValueError("inconsistent shape")
 
             if self.ndim < 3:

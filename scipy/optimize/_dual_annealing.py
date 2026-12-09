@@ -228,8 +228,7 @@ class StrategyChain:
         Instance of `ObjectiveFunWrapper` class.
     minimizer_wrapper: LocalSearchWrapper
         Instance of `LocalSearchWrapper` class.
-    rand_gen : {None, int, `numpy.random.Generator`,
-                `numpy.random.RandomState`}, optional
+    rand_gen : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         If `seed` is None (or `np.random`), the `numpy.random.RandomState`
         singleton is used.
@@ -240,7 +239,7 @@ class StrategyChain:
     energy_state: EnergyState
         Instance of `EnergyState` class.
 
-    """
+    """  # noqa: E501
 
     def __init__(self, acceptance_param, visit_dist, func_wrapper,
                  minimizer_wrapper, rand_gen, energy_state):

@@ -796,10 +796,17 @@ from ._sf_error import SpecialFunctionWarning, SpecialFunctionError
 
 # Contains dynamically generated wrappers which enable alternative
 # backend support.
+from . import _support_alternative_backends
 from ._support_alternative_backends import *
 
 from . import _ufuncs
 from ._ufuncs import geterr, seterr, errstate
+
+from scipy._lib._array_api import xp_capabilities
+
+for _name in ("geterr", "seterr", "errstate"):
+    xp_capabilities(out_of_scope=True)(globals()[_name])
+del _name, xp_capabilities
 
 from . import _basic
 from ._basic import *
