@@ -249,15 +249,14 @@ class TestInterpolativeDecomposition:
         res = func(*(csr_array(a) for a in args), rng=12345)
         assert_allclose(res, ref)
 
-    def test_estimate_spectral_norm_diff_sparse(self):
+    def test_reconstruct_skel_matrix_sparse(self):
         A = hilbert(8)
-        B = A.copy()
-        B[:, 0] *= 1.2
-        ref = pymatrixid.estimate_spectral_norm_diff(A, B, rng=12345)
-        res = pymatrixid.estimate_spectral_norm_diff(
-            csr_array(A), csr_array(B), rng=12345
-        )
-        assert_allclose(res, ref)
+        idx = np.array([2, 0, 1])
+
+        res = pymatrixid.reconstruct_skel_matrix(csr_array(A), 2, idx)
+
+        assert isinstance(res, csr_array)
+        assert_array_equal(res.toarray(), A[:, idx[:2]])
 
 
 class TestAlternativeBackends:
