@@ -1,6 +1,6 @@
 import pytest
 import numpy as np
-from numpy import array, eye, sqrt
+from numpy import array, eye
 from numpy.testing import (assert_equal, assert_array_equal,
                            assert_array_almost_equal, assert_allclose)
 from pytest import raises as assert_raises
@@ -326,18 +326,17 @@ class TestHelmert:
                 xp_assert_close(U.T @ U, xp.eye(n-1), atol=atol)
 
 
+@make_xp_test_case(hilbert)
 class TestHilbert:
+    def test_basic(self, xp):
+        h3 = xp.asarray([[1.0, 1/2., 1/3.],
+                         [1/2., 1/3., 1/4.],
+                         [1/3., 1/4., 1/5.]])
+        xp_assert_close(hilbert(3, xp=xp), h3, atol=1e-14)
 
-    def test_basic(self):
-        h3 = array([[1.0, 1/2., 1/3.],
-                    [1/2., 1/3., 1/4.],
-                    [1/3., 1/4., 1/5.]])
-        assert_array_almost_equal(hilbert(3), h3)
+        xp_assert_close(hilbert(1, xp=xp), xp.asarray([[1.0]]), atol=1e-14)
 
-        assert_array_equal(hilbert(1), [[1.0]])
-
-        h0 = hilbert(0)
-        assert_equal(h0.shape, (0, 0))
+        xp_assert_equal(hilbert(0, xp=xp), xp.empty((0, 0)))
 
 
 class TestInvHilbert:
@@ -587,20 +586,20 @@ def test_invpascal():
             check_invpascal(n, kind, True)
 
 
-def test_dft():
-    m = dft(2)
-    expected = array([[1.0, 1.0], [1.0, -1.0]])
-    assert_array_almost_equal(m, expected)
-    m = dft(2, scale='n')
-    assert_array_almost_equal(m, expected/2.0)
-    m = dft(2, scale='sqrtn')
-    assert_array_almost_equal(m, expected/sqrt(2.0))
+@make_xp_test_case(dft)
+class TestDft:
+    @pytest.mark.parametrize("scale, norm", [(None, "backward"), ("n", "forward"),
+                                            ("sqrtn", "ortho")])
+    def test_basic(self, xp, scale, norm):
+        n = 8
+        dtype = xpx.default_dtype(xp, "complex floating")
+        expected = xp.asarray(fft(eye(n), axis=0, norm=norm), dtype=dtype)
+        m = dft(n, scale, xp=xp)
+        xp_assert_close(m, expected, atol=1e-14)
 
-    x = array([0, 1, 2, 3, 4, 5, 0, 1])
-    m = dft(8)
-    mx = m.dot(x)
-    fx = fft(x)
-    assert_array_almost_equal(mx, fx)
+    def test_empty(self, xp):
+        dtype = xpx.default_dtype(xp, "complex floating")
+        xp_assert_equal(dft(0, xp=xp), xp.empty((0, 0), dtype=dtype))
 
 
 @make_xp_test_case(fiedler)
