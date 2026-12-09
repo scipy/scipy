@@ -48,9 +48,6 @@ New features
 - `scipy.io.loadmat` now has better performance when reading in data structures
   with a large number of fields.
 
-``scipy.cluster`` improvements
-==============================
-
 
 ``scipy.integrate`` improvements
 ================================
@@ -111,10 +108,6 @@ New features
   ``lapack_driver`` options.
 
 
-``scipy.ndimage`` improvements
-==============================
-
-
 ``scipy.optimize`` improvements
 ===============================
 - A new global optimizer, `scipy.optimize.biteopt` (BITmask Evolution OPTimization)
@@ -123,15 +116,10 @@ New features
 - `scipy.optimize.elementwise` has gained a new ``preserve_shape`` option.
 
 
-``scipy.signal`` improvements
-=============================
-
-
 ``scipy.sparse`` improvements
 =============================
 - The performance of `scipy.sparse.linalg.LaplacianNd.eigenvectors` has been improved
   by vectorization.
-
 
 
 ``scipy.spatial`` improvements
@@ -308,7 +296,6 @@ Other changes
 - Memory allocation in SciPy code used with Python 3.15 onward should have less
   overhead and less contention in multi-threaded workflows.
 - The version of ``boost`` we depend on has been increased to ``1.92.0``.
-
 - `scipy.interpolate.make_smoothing_spline` now uses a single code path for
   default and user-provided knots. Results may differ from previous versions
   within numerical noise (PR #26739).
