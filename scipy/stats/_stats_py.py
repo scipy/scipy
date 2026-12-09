@@ -3515,6 +3515,9 @@ def trimboth(a, proportiontocut, axis=0):
     xp = array_namespace(a)
     a = xp.asarray(a)
 
+    if proportiontocut < 0:
+        raise ValueError("`proportiontocut` must be non-negative.")
+
     if xp_size(a) == 0:
         return a
 
@@ -3600,6 +3603,10 @@ def trim1(a, proportiontocut, tail='right', axis=0):
     """
     xp = array_namespace(a)
     a = xp.asarray(a)
+
+    if proportiontocut < 0:
+        raise ValueError("`proportiontocut` must be non-negative.")
+
     if axis is None:
         a = xp_ravel(a)
         axis = 0
@@ -3608,7 +3615,7 @@ def trim1(a, proportiontocut, tail='right', axis=0):
 
     # avoid possible corner case
     if proportiontocut >= 1:
-        return xp.asarray([], device=xp_device(a))
+        return xp.asarray([], dtype=a.dtype, device=xp_device(a))
 
     if tail.lower() == 'right':
         lowercut = 0

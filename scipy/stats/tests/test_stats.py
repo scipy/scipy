@@ -37,7 +37,7 @@ from scipy.stats._stats_py import (_chk_asarray, _moment,
                                    LinregressResult, _xp_mean, _xp_var, _SimpleChi2)
 from scipy._lib._util import AxisError
 from scipy._lib._array_api import (array_namespace, eager_warns, is_lazy_array,
-                                   is_numpy, is_torch, xp_size,
+                                   is_numpy, is_torch, xp_size, xp_device,
                                    make_xp_test_case, xp_ravel,
                                    xp_swapaxes, xp_result_type, is_jax, is_cupy,
                                    xp_copy, xp_promote, make_xp_pytest_param,
@@ -7399,7 +7399,7 @@ class TestTrim:
     @make_xp_test_case(stats.trim1)
     def test_trim1(self, xp):
         a = xp.arange(11)
-        empty = xp.asarray([])
+        empty = xp.asarray([], dtype=a.dtype, device=xp_device(a))
         xp_assert_equal(xp.sort(stats.trim1(a, 0.1)), xp.arange(10))
         xp_assert_equal(xp.sort(stats.trim1(a, 0.2)), xp.arange(9))
         xp_assert_equal(xp.sort(stats.trim1(a, 0.2, tail='left')),
@@ -7413,6 +7413,10 @@ class TestTrim:
         assert stats.trim1(empty, 0.1).shape == (0,)
         assert stats.trim1(empty, 3/11., tail='left').shape == (0,)
         assert stats.trim1(empty, 4/6.).shape == (0,)
+
+        # negative proportion
+        with pytest.raises(ValueError, match="non-negative"):
+            stats.trim1(a, -0.1)
 
         # test axis
         a = xp.reshape(xp.arange(24), (6, 4))
@@ -7446,6 +7450,10 @@ class TestTrim:
         assert stats.trimboth(empty, 0.1).shape == (0,)
         assert stats.trimboth(empty, 3/11.).shape == (0,)
         assert stats.trimboth(empty, 4/6.).shape == (0,)
+
+        # negative proportion
+        with pytest.raises(ValueError, match="non-negative"):
+            stats.trimboth(a, -0.1)
 
 
 @make_xp_test_case(stats.trim_mean)
