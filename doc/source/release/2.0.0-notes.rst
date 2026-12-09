@@ -308,13 +308,10 @@ Authors
 * h-vetinari (1)
 * Kumar Aditya (1) +
 * Khushi Agrawal (1) +
-* Devin AI (1) +
 * Wasim Akram (6) +
-* alvaroborras (2) +
 * Jash Ambaliya (3) +
-* amir (2) +
+* Amir (2) +
 * William Andrea (1) +
-* anuanas2007 (2) +
 * Florian Aymanns (2) +
 * Azhar (1) +
 * Kadir Barut (3) +
@@ -336,16 +333,17 @@ Authors
 * Yi-Han Chen (1) +
 * Aadya Chinubhai (50)
 * Lucas Colley (259)
+* Tiago Cruz (1) +
 * Arthur Araujo da Silva (2) +
+* Boyi Dai (1) +
 * Daniel Sánchez Pagán (1) +
 * William Davies (1) +
 * Monika Dvorackova (1) +
 * eeshsaxena (1) +
 * Sylvanus Chinedu Egbosiuba (1) +
 * Tekin Ertekin (4) +
-* evfrpol (1) +
 * Scott Ferguson (1) +
-* William Flores (2) +
+* William Flores (5) +
 * Travis Fortney (1) +
 * Michael Fowler (1) +
 * Fuyugithub (4) +
@@ -353,18 +351,14 @@ Authors
 * Deshan Gautam (1) +
 * Gabriel Gerlero (1)
 * Abhirav Gholba (4) +
-* GiulioDER (2) +
-* GokulP (1) +
+* Giulio D'Erme (2) +
 * Ralf Gommers (153)
 * Max Gorbuk (1) +
 * Rohit Goswami (1)
-* Mohith GR (1) +
-* gr-0x076 (2) +
+* Mohith GR (3) +
 * Ilia Gradina (1) +
-* gspr (1) +
 * Kaushik Gunasekaren (2) +
 * Matt Haberland (64)
-* Claude Haiku (1) +
 * Asem Hamid (1) +
 * Joren Hammudoglu (17)
 * Tristan Hearn (1)
@@ -374,7 +368,7 @@ Authors
 * Alexander V. Hopp (1) +
 * Héctor Jiménez (4) +
 * Huzaifa Iftikhar (1) +
-* Ivan Ilyin (1) +
+* Ivan Ilyin (2) +
 * Graham Inggs (3) +
 * Gert-Ludwig Ingold (9)
 * David Ivanov (1) +
@@ -392,12 +386,10 @@ Authors
 * Zuhal Karadavut (1) +
 * Atishay Kasliwal (2) +
 * Jeffrey Kent (1) +
-* KenX049 (1) +
 * Mohd Maaz Khan (2) +
 * Agriya Khetarpal (14)
 * Ijtihed Kilani (3) +
 * Yeonho Kim (7) +
-* Kiril1Shevtsov (1) +
 * Jakub Krasuski (2) +
 * Amit Kumar (1) +
 * Sagar Kurada (2) +
@@ -414,8 +406,9 @@ Authors
 * Jesse Livezey (2)
 * Enrico Lockner (10) +
 * Christian Lorentzen (3)
-* Anugraha Mahesh (1) +
+* Anugraha Mahesh (3) +
 * Shane Maloney (1) +
+* Manas (1) +
 * Christopher J. Markiewicz (4) +
 * Cory McLean (1) +
 * Alex Mitre (1) +
@@ -427,19 +420,18 @@ Authors
 * Michael Newman (3) +
 * nightcityblade (4) +
 * Michael Niklas (6) +
-* nikolasvalsamidis97 (1) +
-* nileshpatil6 (2) +
 * Chris Ninham (2) +
 * Nick ODell (6)
-* Claude Opus (12)
 * Dimitri Papadopoulos Orfanos (2)
+* Gokul P (1) +
 * MUHAMMED IRFAN P (1) +
 * Jaesung Park (1) +
 * RYAN AKMAL PASYA (1) +
-* Nilesh Patil (1) +
+* Pratham Patidar (1) +
+* Nilesh Patil (3) +
 * Matti Picus (6)
 * Ilhan Polat (33)
-* Pratham (1) +
+* Swayam Prajapati (1) +
 * Jaideep Pyne (1) +
 * Yash Raghubanshi (4) +
 * Tom Ragonneau (1) +
@@ -455,7 +447,7 @@ Authors
 * Pamphile Roy (1)
 * Himesh Rupchandani (1) +
 * SamTonetto (1) +
-* Sanjay (1) +
+* sanjyay (1) +
 * Vladimir Saraikin (22) +
 * Thomas Schmelzer (3)
 * Daniel Schmitz (19)
@@ -465,25 +457,22 @@ Authors
 * Wanja Schulze (5) +
 * Senanur Çetin (1) +
 * serge-sans-paille (2)
+* Kirill Shevtsov (1) +
 * Shivam Shrivastava (4) +
 * Michael Simacek (1) +
 * sleshaaineni (1) +
-* SpookyJumpyBeans (1) +
+* Gard Spreemann (1) +
 * Sangeetha Grama Srinivasan (1) +
-* Albert Steppi (40)
-* Albert Joseph Steppi (1) +
+* Albert Steppi (41)
 * Harmen Stoppels (4) +
 * subotac (1) +
-* Veerendra Sunkavalli (1) +
-* Veerendra Kumar Sunkavalli (10) +
-* Swayam-27 (1) +
-* Tatvagna (1) +
+* Veerendra Kumar Sunkavalli (11) +
+* Tatvagna Tandel (1) +
 * Julia Tatz (1)
-* tecruz (1) +
 * Faris Basha TM (1) +
 * Charlie Tonneslan (1) +
 * Tryndaron (2) +
-* Nikolas Valsamidis (14) +
+* Nikolas Valsamidis (15) +
 * Jules Vanaret (1) +
 * Jacob Vanderplas (4)
 * Siteshwar Vashisht (2) +
@@ -491,7 +480,6 @@ Authors
 * Martin Waser (1) +
 * Warren Weckesser (19)
 * whn (3) +
-* Will (3) +
 * Michael Wittland (2) +
 * Benoît Wygas (4)
 * Ayush Yadav (9) +
@@ -500,10 +488,11 @@ Authors
 * Ruizhi Yu (1) +
 * Yichao Yu (1) +
 * Eugenio "Jay" Zuccarelli (1) +
+* Álvaro Borrás (2) +
 * ਗਗਨਦੀਪ ਸਿੰਘ (Gagandeep Singh) (2)
 * 陈志谦 (2) +
 
-    A total of 197 people contributed to this release.
+    A total of 186 people contributed to this release.
     People with a "+" by their names contributed a patch for the first time.
     This list of names is automatically generated, and may not be fully complete.
 
