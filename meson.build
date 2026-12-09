@@ -2,7 +2,8 @@ project(
   'scipy',
   'c', 'cpp', 'cython',
   version: run_command(['tools/building/gitversion.py'], check: true).stdout().strip(),
-  license: 'BSD-3',
+  license: 'BSD-3-Clause',
+  license_files: ['LICENSE.txt'],
   meson_version: '>= 1.5.0',
   default_options: [
     'buildtype=debugoptimized',
@@ -151,7 +152,6 @@ if cc.get_id() != 'clang-cl'
   endif
 endif
 
-generate_f2pymod = find_program('tools/building/generate_f2pymod.py')
 tempita = find_program('tools/building/tempita.py')
 
 use_pythran = get_option('use-pythran')
@@ -165,9 +165,6 @@ if not fs.exists('subprojects/array_api_compat/README.md')
 endif
 if not fs.exists('subprojects/array_api_extra/README.md')
   error('Missing the `array_api_extra` submodule! Run `git submodule update --init` to fix this.')
-endif
-if not fs.exists('subprojects/cobyqa/README.rst')
-  error('Missing the `cobyqa` submodule! Run `git submodule update --init` to fix this.')
 endif
 if not fs.exists('subprojects/unuran/README.md')
   error('Missing the `unuran` submodule! Run `git submodule update --init` to fix this.')
@@ -210,6 +207,9 @@ unuran = subproject('unuran')
 xsf = subproject('xsf')
 xsf_dep = xsf.get_variable('xsf_dep')
 
+biteopt = subproject('biteopt')
+biteopt_dep = biteopt.get_variable('biteopt_dep')
+
 # System libraries / subprojects
 
 use_system_libraries = get_option('use-system-libraries')
@@ -224,7 +224,7 @@ elif use_system_libraries.contains('auto')
   auto_system_libraries = true
 endif
 
-boost_version = '1.91.0'
+boost_version = '1.92.0'
 if all_system_libraries or use_system_libraries.contains('boost.math')
   boost_math_dep = dependency('boost', version : boost_version)
 elif auto_system_libraries
@@ -237,6 +237,13 @@ else
   boost_math_dep = boost_math.get_variable('boost_math_dep')
 endif
 
+# this is required until we bump to a version which includes
+# https://github.com/boostorg/math/commit/03b38dbbadffeb6d412422e3f06bc0be7513a523
+boost_math_dep = declare_dependency(
+  dependencies: boost_math_dep,
+  compile_args: cpp.get_supported_arguments('-Wno-unused-template'),
+)
+
 if all_system_libraries or use_system_libraries.contains('qhull')
   qhull_r_dep = dependency('qhull_r', version : '8.0.2')
 elif auto_system_libraries
@@ -248,5 +255,6 @@ else
   qhull_r = subproject('qhull_r', version : '8.0.2')
   qhull_r_dep = qhull_r.get_variable('qhull_r_dep')
 endif
+
 
 subdir('scipy')

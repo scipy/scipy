@@ -1,12 +1,13 @@
+import os
 import re
 
 import numpy as np
 import pytest
 
 from scipy._lib._array_api import (
-    SCIPY_ARRAY_API, array_namespace, _asarray, xp_copy, xp_assert_equal, is_numpy,
+    array_namespace, _asarray, xp_copy, xp_assert_equal, is_numpy,
     np_compat, xp_device, xp_promote, xp_result_device,
-    xp_result_type, is_torch, _xp_copy_to_numpy
+    xp_result_type, is_jax, is_dask, is_torch, xp_copy_to_numpy, xp_take
 )
 from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api_no_0d import xp_assert_equal as xp_assert_equal_no_0d
@@ -18,11 +19,10 @@ pytestmark = pytest.mark.array_api_backends
 
 lazy_xp_function(_asarray)
 lazy_xp_function(xp_copy)
+lazy_xp_function(xp_take)
 
 
 @pytest.mark.uses_xp_capabilities(False, reason="not applicable")
-@pytest.mark.skipif(not SCIPY_ARRAY_API,
-        reason="Array API test; set environment variable SCIPY_ARRAY_API=1 to run it")
 class TestArrayAPI:
 
     def test_array_namespace(self):
@@ -72,6 +72,9 @@ class TestArrayAPI:
         assert array_namespace(np.asarray([1, 2]), [3, 4]) is xp
         assert array_namespace(np.int64(1), [3, 4]) is xp
 
+    @pytest.mark.skip_xp_backends(
+        skip_meta=True,
+        reason='meta-mode `xp` fixture is a cpu-pinning proxy (identity assertion)')
     def test_array_and_array_likes_mix(self, xp):
         """Test that if there is at least one Array API object among
         the parameters of array_namespace, and all other parameters
@@ -153,7 +156,7 @@ class TestArrayAPI:
         xp_dtype = getattr(xp, dtype)
         np_dtype = getattr(np, dtype)
         x = xp.asarray(data, dtype=xp_dtype)
-        y = _xp_copy_to_numpy(x)
+        y = xp_copy_to_numpy(x)
         assert isinstance(y, np.ndarray)
         assert y.dtype == np_dtype
         assert x.shape == y.shape
@@ -169,11 +172,11 @@ class TestArrayAPI:
         # Check that `_strict_check` behaves as expected
         dtype = getattr(xp, dtype)
         x = xp.broadcast_to(xp.asarray(1, dtype=dtype), shape)
-        x = x if shape else x[()]
-        y = np_compat.asarray(1)[()]
+        x = x if shape else x[()] # either a 0d-array or a scalar, depending on `shape`
+        y = np_compat.asarray(1)[()] # a numpy scalar
 
-        kwarg_names = ["check_namespace", "check_dtype", "check_shape", "check_0d"]
-        options = dict(zip(kwarg_names, [True, False, False, False]))
+        kwarg_names = ["check_dtype", "check_shape", "check_0d"]
+        options = dict(zip(kwarg_names, [False, False, False]))
         if is_numpy(xp):
             xp_assert_equal(x, y, **options)
         else:
@@ -181,32 +184,35 @@ class TestArrayAPI:
             # as long as `actual` matches the expectation set by `default_xp`
             xp_assert_equal(x, y, **options)
             with pytest.raises(
-                AssertionError,
-                match="Input does not have the desired array namespace",
+                match="Namespace of actual array does not match the `xp` argument",
             ):
                 xp_assert_equal(y, x, **options)
 
-        options = dict(zip(kwarg_names, [False, True, False, False]))
-        if y.dtype.name in str(x.dtype):
+        y = xp.full(shape, 1, dtype=dtype)
+        y = y if shape else y[()]
+        options = dict(zip(kwarg_names, [True, False, False]))
+        if y.dtype == x.dtype:
             xp_assert_equal(x, y, **options)
         else:
-            with pytest.raises(AssertionError, match="dtypes do not match."):
+            with pytest.raises(AssertionError, match="dtypes do not match:*"):
                 xp_assert_equal(x, y, **options)
 
-        options = dict(zip(kwarg_names, [False, False, True, False]))
+        options = dict(zip(kwarg_names, [False, True, False]))
         if x.shape == y.shape:
             xp_assert_equal(x, y, **options)
         else:
-            with pytest.raises(AssertionError, match="Shapes do not match."):
+            with pytest.raises(AssertionError, match="shapes do not match:*"):
                 xp_assert_equal(x, xp.asarray(y), **options)
 
-        options = dict(zip(kwarg_names, [False, False, False, True]))
+        options = dict(zip(kwarg_names, [False, False, True]))
         if is_numpy(xp) and x.shape == y.shape:
             xp_assert_equal(x, y, **options)
         elif is_numpy(xp):
-            with pytest.raises(AssertionError, match="Array-ness does not match."):
+            with pytest.raises(AssertionError, match="array-ness does not match:*"):
                 xp_assert_equal(x, y, **options)
 
+    @pytest.mark.skipif(int(os.environ.get("PYTHONOPTIMIZE", 0)) >= 1,
+                        reason="Removes `assert`s; see data-apis/array-api-extra#1068")
     @pytest.mark.skip_xp_backends(np_only=True, reason="Scalars only exist in NumPy")
     def test_check_scalar(self, xp):
         # identity always passes
@@ -216,7 +222,7 @@ class TestArrayAPI:
         xp_assert_equal(xp.asarray(0.), xp.asarray(0.), check_0d=False)
 
         # Check default convention: 0d-arrays are distinguished from scalars
-        message = "Array-ness does not match:.*"
+        message = "array-ness does not match:*"
         with pytest.raises(AssertionError, match=message):
             xp_assert_equal(xp.asarray(0.), xp.float64(0))
         with pytest.raises(AssertionError, match=message):
@@ -238,6 +244,8 @@ class TestArrayAPI:
         # as an alternative to `check_0d=False`, explicitly expect scalar
         xp_assert_equal(xp.float64(0), xp.asarray(0.)[()])
 
+    @pytest.mark.skipif(int(os.environ.get("PYTHONOPTIMIZE", 0)) >= 1,
+                        reason="Removes `assert`s; see data-apis/array-api-extra#1068")
     @pytest.mark.skip_xp_backends(np_only=True, reason="Scalars only exist in NumPy")
     def test_check_scalar_no_0d(self, xp):
         # identity passes, if first argument is not 0d (or check_0d=True)
@@ -256,18 +264,20 @@ class TestArrayAPI:
 
         # Check default convention: 0d-arrays are NOT distinguished from scalars
         xp_assert_equal_no_0d(xp.float64(0), xp.asarray(0.))
-        xp_assert_equal_no_0d(xp.int64(42), xp.asarray(42))
+        xp_assert_equal_no_0d(xp.int64(42), xp.asarray(42, dtype=xp.int64))
 
         # opt in to 0d-check remains possible
-        message = "Array-ness does not match:.*"
+        message = "array-ness does not match:*"
         with pytest.raises(AssertionError, match=message):
             xp_assert_equal_no_0d(xp.asarray(0.), xp.float64(0), check_0d=True)
         with pytest.raises(AssertionError, match=message):
             xp_assert_equal_no_0d(xp.float64(0), xp.asarray(0.), check_0d=True)
         with pytest.raises(AssertionError, match=message):
-            xp_assert_equal_no_0d(xp.asarray(42), xp.int64(0), check_0d=True)
+            xp_assert_equal_no_0d(xp.asarray(42, dtype=xp.int64), xp.int64(0),
+                                  check_0d=True)
         with pytest.raises(AssertionError, match=message):
-            xp_assert_equal_no_0d(xp.int64(0), xp.asarray(42), check_0d=True)
+            xp_assert_equal_no_0d(xp.int64(0), xp.asarray(42, dtype=xp.int64),
+                                  check_0d=True)
 
         # scalars-vs-0d passes (if values match) also with regular python objects
         xp_assert_equal_no_0d(0., xp.asarray(0.))
@@ -445,3 +455,68 @@ def test_xp_result_device(xp, devices):
     assert xp_result_device() is None
     assert xp_result_device(1.5, None) is None
     assert xp_result_device(np.asarray([1.0])) is None
+
+
+@pytest.mark.uses_xp_capabilities(False, reason="tests conftest machinery")
+def test_cpu_pinning_namespace():
+    # The test-facing namespace wrapper of the torch meta leak-check mode
+    # (`pixi run test-torch-meta`): creation is pinned to cpu unless an
+    # explicit device is passed; everything else delegates. See gh-22680.
+    torch = pytest.importorskip("torch")
+    from scipy.conftest import _CpuPinningNamespace
+
+    real = array_namespace(torch.empty(0))
+    xp = _CpuPinningNamespace(real)
+    cpu = torch.device("cpu")
+
+    # equality with the wrapped namespace (both directions), as relied upon
+    # by `_assert_matching_namespace`
+    assert xp == real
+    assert real == xp
+    assert array_namespace(xp.asarray([1.0])) == xp
+
+    with torch.device("meta"):
+        # sanity: the raw namespace really creates on the context device
+        assert real.zeros(3).device.type == "meta"
+        # pinned creation lands on cpu, with data
+        assert xp.asarray([1.0, 2.0]).device == cpu
+        assert xp.zeros(3).device == cpu
+        assert xp.arange(4).device == cpu
+        assert xp.logspace(0.0, 1.0, 4).device == cpu
+        assert xp.fft.fftfreq(4).device == cpu
+        # fft functions delegate unwrapped (gh regression: the nested
+        # attribute `fft.fft` must stay callable)
+        assert xp.fft.fft(xp.asarray([1.0, 2.0])).device == cpu
+        # an explicit device is honored
+        assert xp.zeros(3, device="meta").device.type == "meta"
+        # non-creation attributes delegate
+        assert float(xp.sum(xp.asarray([1.0, 2.0]))) == 3.0
+
+
+@pytest.mark.uses_xp_capabilities(False, reason="not applicable")
+@pytest.mark.parametrize("axis", [None, 0, 1, -1, -2])
+@pytest.mark.parametrize("mode", ["raise", "clip", "wrap"])
+@pytest.mark.parametrize("indices", [
+    [],
+    [-2, -1, 0, 1],
+    [-7, -3, 2, 7],
+])
+@pytest.mark.parametrize("shape", [(2, 3), (2, 0)])
+def test_xp_take(xp, axis, mode, indices, shape):
+    if (is_jax(xp) or is_dask(xp)) and mode == "raise":
+        pytest.skip("mode == 'raise' not supported for lazy backends.")
+
+    x = np.arange(np.prod(shape)).reshape(shape)
+    indices = np.asarray(indices, dtype=np.intp)
+    x_xp = xp.asarray(x)
+    indices_xp = xp.asarray(indices)
+
+    try:
+        expected = np.take(x, indices, axis=axis, mode=mode)
+    except IndexError:
+        with pytest.raises(IndexError):
+            xp_take(x_xp, indices_xp, axis=axis, mode=mode, xp=xp)
+        return
+
+    result = xp_take(x_xp, indices_xp, axis=axis, mode=mode, xp=xp)
+    xp_assert_equal(result, xp.asarray(expected))

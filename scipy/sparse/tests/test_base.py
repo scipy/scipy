@@ -148,6 +148,7 @@ def with_64bit_maxval_limit(maxval_limit=None, random=False, fixed_dtype=None,
                    scipy.sparse._lil, scipy.sparse._sputils,
                    scipy.sparse._compressed, scipy.sparse._construct]
 
+        @pytest.mark.thread_unsafe
         @functools.wraps(func)
         def wrapper(*a, **kw):
             try:
@@ -167,6 +168,8 @@ def with_64bit_maxval_limit(maxval_limit=None, random=False, fixed_dtype=None,
                         ))
                         setattr(mod, 'downcast_intp_index', new_downcast_intp_index)
 
+                # set self.maxval_limit so tests can use that value
+                a[0].maxval_limit = maxval_limit
                 return func(*a, **kw)
             finally:
                 for mod, name, oldfunc in backup:
@@ -440,11 +443,10 @@ class _TestCommon:
             check(dtype)
 
     def test_eq_ne_different_shapes(self):
-        if self.datsp.format not in ['bsr', 'csc', 'csr']:
-            pytest.skip("Bool comparisons only implemented for BSR, CSC, and CSR.")
-        # Is this what we want? numpy raises when shape differs. we return False.
-        assert (self.datsp == self.datsp.T) is False
-        assert (self.datsp != self.datsp.T) is True
+        with pytest.raises(ValueError, match="inconsistent shape"):
+            self.datsp == self.datsp.T
+        with pytest.raises(ValueError, match="inconsistent shape"):
+            self.datsp != self.datsp.T
 
     def test_lt(self):
         def check(dtype):
@@ -1101,13 +1103,9 @@ class _TestCommon:
                     dat = np.matrix(dat)
 
             for output_dtype in self.checked_dtypes:
-                # Skip problematic dtype combinations (complex to real, etc.)
-                # by catching exceptions when numpy itself fails
-                try:
-                    with np.errstate(all='raise'):
-                        _ = dat.sum(dtype=output_dtype)
-                except Exception:
-                    # Skip this combination if NumPy can't handle it
+                input_is_complex = np.isdtype(input_dtype, "complex floating")
+                output_is_complex = np.isdtype(output_dtype, "complex floating")
+                if input_is_complex and not output_is_complex:
                     continue
 
                 # Check axis=None
@@ -1162,6 +1160,19 @@ class _TestCommon:
         dat.sum(axis=1, out=dat_out, keepdims=keep)
         datsp.sum(axis=1, out=datsp_out)
         assert_array_almost_equal(dat_out, datsp_out)
+
+        # check when out and dtype do not agree. See gh-26149
+        # convert to dtype before summing, then put into out
+        for ax in (1, 0):
+            out_shape = (3,) if self.is_array_test else (3, 1) if ax else (1, 3)
+            dat_out = np.zeros(out_shape)
+            datsp_out = np.zeros(out_shape) if not keep else matrix(np.zeros(out_shape))
+            for dtype in (np.int32, np.float32):
+                ret = (dat * 0.1).sum(axis=ax, dtype=dtype, out=dat_out, keepdims=keep)
+                retsp = (datsp * 0.1).sum(axis=ax, dtype=dtype, out=datsp_out)
+                assert ret is dat_out
+                assert retsp is datsp_out
+                assert_array_almost_equal(dat_out, datsp_out)
 
         # check that wrong shape out parameter raises
         with assert_raises(ValueError, match="output parameter"):
@@ -3175,6 +3186,58 @@ class _TestSlicingAssign:
         A[1, :] = x
         assert_array_equal(A.toarray(), [[0, 1, 1], [0, 0, 0], [0, 1, 1]])
 
+    def test_slice_sparse_assignment(self):
+        rng = np.random.default_rng(42)
+        base_dense = rng.choice([0.0, 1.0, 2.0, 3.0], size=(6, 8),
+                                p=[0.6, 0.2, 0.1, 0.1])
+
+        cases = [
+            # _set_intXslice_sparse
+            ((2, slice(1, 7)), (1, 6)),
+            ((-1, slice(6, 0, -2)), (1, 3)),
+            # _set_sliceXint_sparse
+            ((slice(1, 5), 3), (4, 1)),
+            ((slice(4, 0, -2), -2), (2, 1)),
+            # _set_sliceXslice_sparse (full)
+            ((slice(None), slice(None)), (6, 8)),
+            # _set_sliceXslice_sparse (contiguous)
+            ((slice(1, 5), slice(2, 7)), (4, 5)),
+            # _set_sliceXslice_sparse (strided)
+            ((slice(0, 6, 2), slice(1, 8, 3)), (3, 3)),
+            # _set_sliceXslice_sparse (reverse contiguous)
+            ((slice(4, 1, -1), slice(6, 1, -1)), (3, 5)),
+            # _set_sliceXslice_sparse (reverse strided)
+            ((slice(5, 0, -2), slice(7, 0, -3)), (3, 3)),
+            # Broadcasting
+            ((slice(1, 4), slice(2, 6)), (1, 4)),
+            ((slice(1, 4), slice(2, 6)), (3, 1)),
+            ((slice(1, 4), slice(2, 5)), (1, 1)),
+        ]
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", WMSG, SparseEfficiencyWarning)
+            for key, rhs_shape in cases:
+                ravel_dense = rhs_shape[1] == 1 and not isinstance(key[1], slice)
+                rhs_dense = rng.choice([0.0, 5.0, 9.0], size=rhs_shape,
+                                       p=[0.5, 0.25, 0.25])
+                rhs_sp = self.csr_container(rhs_dense)
+
+                B = base_dense.copy()
+                A = self.spcreator(B)
+                A[key] = rhs_sp
+                B[key] = rhs_dense.ravel() if ravel_dense else rhs_dense
+                assert_array_equal(A.toarray(), B,
+                                   err_msg=f"key={key}, rhs_shape={rhs_shape}")
+
+    def test_slice_sparse_assignment_empty_rhs(self):
+        A = self.spcreator(np.ones((4, 5)))
+        B = np.ones((4, 5))
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", WMSG, SparseEfficiencyWarning)
+            A[1:3, 1:4] = self.csr_container((2, 3))
+        B[1:3, 1:4] = 0
+        assert_array_equal(A.toarray(), B)
+
 
 class _TestFancyIndexing:
     """Tests fancy indexing features.  The tests for any matrix formats
@@ -3387,6 +3450,24 @@ class _TestFancyIndexing:
         B = self.asdense(arange(50).reshape(5,10))
         A = self.spcreator(B)
 
+        class BoolLikeNoNonzero:
+            def __init__(self, data):
+                self._data = np.asarray(data, dtype=bool)
+                self.dtype = self._data.dtype
+                self.shape = self._data.shape
+                self.ndim = self._data.ndim
+
+            def __array__(self, dtype=None, copy=None):
+                return np.asarray(self._data, dtype=dtype, copy=copy)
+
+        class BoolLikeObjectArrayNoNonzero(BoolLikeNoNonzero):
+            def __array__(self, dtype=None, copy=None):
+                if dtype is None:
+                    arr = np.asarray(self._data, dtype=object, copy=copy)
+                else:
+                    arr = np.asarray(self._data, dtype=dtype, copy=copy)
+                return arr
+
         I = np.array(np.random.randint(0, 2, size=5), dtype=bool)
         J = np.array(np.random.randint(0, 2, size=10), dtype=bool)
         X = np.array(np.random.randint(0, 2, size=(5, 10)), dtype=bool)
@@ -3395,6 +3476,17 @@ class _TestFancyIndexing:
         assert_equal(toarray(A[:, J]), B[:, J])
         assert_equal(toarray(A[X]), B[X])
         assert_equal(toarray(A[B > 9]), B[B > 9])
+
+        row_mask = BoolLikeNoNonzero([True, False, True, False, True])
+        col_mask = BoolLikeNoNonzero([True, False, True, False, True] * 2)
+        row_mask_object = BoolLikeObjectArrayNoNonzero(
+            [True, False, True, False, True]
+        )
+
+        assert_equal(toarray(A[row_mask]), B[row_mask])
+        assert_equal(toarray(A[:, col_mask]), B[:, col_mask])
+        with pytest.raises(IndexError, match='non-boolean dtype'):
+            _ = A[row_mask_object]
 
         I = np.array([True, False, True, True, False])
         J = np.array([False, True, True, False, True,
@@ -3594,6 +3686,45 @@ class _TestFancyIndexingAssign:
         A[J,K] = 42
         assert_equal(toarray(A), B)
 
+    def test_fancy_sparse_assignment(self):
+        rng = np.random.default_rng(43)
+        base_dense = rng.choice([0.0, 1.0, 2.0, 3.0], size=(6, 8),
+                                p=[0.6, 0.2, 0.1, 0.1])
+
+        cases = [
+            # _set_intXarray_sparse
+            ((2, np.array([1, 4, 6, -1])), (1, 4)),
+            # _set_arrayXint_sparse
+            ((np.array([0, 2, -1]), 3), (1, 3)),
+            # _set_arrayXslice_sparse (contiguous, strided, broadcasted RHS)
+            ((np.array([1, 3, -1]), slice(2, 7)), (3, 5)),
+            ((np.array([0, 4, 2]), slice(6, 0, -2)), (3, 3)),
+            ((np.array([1, 3, 4]), slice(2, 6)), (1, 4)),
+            ((np.array([1, 3, 4]), slice(2, 6)), (3, 1)),
+            # _set_sliceXarray_sparse (contiguous, strided, broadcasted RHS)
+            ((slice(1, 5), np.array([0, 3, 6, -1])), (4, 4)),
+            ((slice(5, 1, -2), np.array([5, 1, 7])), (2, 3)),
+            ((slice(1, 4), np.array([1, 4, 6, 7])), (1, 4)),
+            ((slice(1, 4), np.array([1, 4, 6, 7])), (3, 1)),
+            # _set_arrayXarray_sparse (1D inner indexing)
+            ((np.array([0, 2, 4, -1]), np.array([1, 5, 2, -2])), (1, 4)),
+        ]
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", WMSG, SparseEfficiencyWarning)
+            for key, rhs_shape in cases:
+                rhs_dense = rng.choice([0.0, 6.0, 8.0], size=rhs_shape,
+                                       p=[0.5, 0.25, 0.25])
+                rhs_sp = self.csr_container(rhs_dense)
+
+                B = base_dense.copy()
+                A = self.spcreator(B)
+                ravel_dense = B[key].ndim == 1
+                A[key] = rhs_sp
+                B[key] = rhs_dense.ravel() if ravel_dense else rhs_dense
+                assert_array_equal(A.toarray(), B,
+                                   err_msg=f"key={key}, rhs_shape={rhs_shape}")
+
 
 class _TestFancyMultidim:
     def test_fancy_indexing_ndarray(self):
@@ -3731,6 +3862,41 @@ class _TestFancyMultidimAssign:
         C2 = np.arange(5)[:, None]
         assert_raises(IndexError, S.__setitem__, (I_bad, slice(None)), C1)
         assert_raises(IndexError, S.__setitem__, (slice(None), J_bad), C2)
+
+    def test_fancy_assign_sparse(self):
+        rng = np.random.default_rng(44)
+        base_dense = rng.choice([0.0, 1.0, 2.0, 3.0], size=(6, 8),
+                                p=[0.6, 0.2, 0.1, 0.1])
+
+        cases = [
+            # _set_columnXarray_sparse (outer indexing)
+            ((np.array([[0], [3], [-1]]), np.array([1, 4, 6, -1])), (3, 4)),
+            ((np.array([[1], [4], [2]]), np.array([[5, 0, 3, 7]])), (3, 4)),
+            ((np.array([[0], [3], [-1]]), np.array([[1, 4, 6, -1]])), (1, 4)),
+            ((np.array([[0], [3], [-1]]), np.array([[1, 4, 6, -1]])), (3, 1)),
+            # _set_arrayXarray_sparse (2D inner & broadcasted indexing)
+            ((np.array([[1, 2, 3], [4, 0, 5]]), np.array([[5, 6, 3], [2, 3, 1]])),
+             (2, 3)),
+            ((np.array([[1, 2, 3]]), np.array([[3], [4]])), (2, 3)),
+            ((np.array([[1, 2, 3], [4, 0, 5]]), np.array([[5, 6, 3], [2, 3, 1]])),
+             (1, 3)),
+            ((np.array([[1, 2, 3], [4, 0, 5]]), np.array([[5, 6, 3], [2, 3, 1]])),
+             (2, 1)),
+        ]
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", WMSG, SparseEfficiencyWarning)
+            for key, rhs_shape in cases:
+                rhs_dense = rng.choice([0.0, 7.0, 9.0], size=rhs_shape,
+                                       p=[0.5, 0.25, 0.25])
+                rhs_sp = self.csr_container(rhs_dense)
+
+                B = base_dense.copy()
+                A = self.spcreator(B)
+                A[key] = rhs_sp
+                B[key] = rhs_dense
+                assert_array_equal(A.toarray(), B,
+                                   err_msg=f"key={key}, rhs_shape={rhs_shape}")
 
 
 class _TestArithmetic:
@@ -4319,6 +4485,60 @@ class _CompressedMixin:
         A.indices = A.indices.astype(np.int32)
         with pytest.raises(ValueError, match=r'must have the same dtype'):
             A.check_format()
+
+    @with_64bit_maxval_limit(300)
+    def test_large_assignments(self):
+        # Here maxval_limit is our proxy for switching int32 to int64
+        # The decorator sets self.maxval_limit for us to use here.
+
+        # When nnz grows bigger than int32 can hold, shift to int64 index arrays
+        def check(A, index, rhs):
+            # check that we start small
+            assert A.indices.dtype == np.int32
+            assert A.nnz < self.maxval_limit
+            # do the assignment
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", warn_msg,
+                                        sparse.SparseEfficiencyWarning)
+                A[index[:, None], index] = rhs
+            # check that we end large
+            assert A.indptr.dtype == np.int64
+            assert A.indices.dtype == np.int64
+            assert A.nnz > self.maxval_limit
+
+        # select N, NN with:
+        #   2*(N**2+1) < maxval_limit: so noncanonical A.nnz < maxval_limit preupdate
+        #   NN**2 < maxval_limit: so rhs.nnz < maxval_limit
+        #   maxval_limit <= (2*N)**2: so A.nnz > maxval_limit postupdate (case 1)
+        #   N**2 + NN**2 > maxval_limit: so A.nnz > maxval_limit postupdate (case 2-4)
+        N = 12
+        NN = 14
+        d = 38  # need d >= 2*N+NN
+        warn_msg = "Changing the sparsity structure"
+
+        big_data = np.ones((N, N), dtype=np.float32)
+        big_coords = tuple(co.astype(np.int32) for co in big_data.nonzero())
+        big_data = big_data.reshape(-1)
+        big_info = (big_data, big_coords)
+
+        # Use 2*N because noncanonical tests duplicate the entries
+        index_N = np.arange(2 * N, dtype=np.int32)
+        index_NN = np.arange(2 * N, 2 * N + NN, dtype=np.int32)
+
+        rhs_NN_dense = np.arange(NN * NN, dtype=np.float32).reshape((NN, NN))
+        rhs_NN_sparse = csr_array(rhs_NN_dense)
+
+        # 1: see gh-24915: From empty array, assign 1 to N2xN2 region
+        check(self.spcreator((d, d), dtype=np.int8), index_N, 1)
+
+        # 2: From NxN region filled, assign 1 to new NNxNN region
+        check(self.spcreator(big_info, shape=(d, d)), index_NN, 1)
+
+        # 3: From NxN region filled, assign np.array to new NNxNN region
+        check(self.spcreator(big_info, shape=(d, d)), index_NN, rhs_NN_dense)
+
+        # 4: From NxN region filled, assign sparse to new NNxNN region
+        check(self.spcreator(big_info, shape=(d, d)), index_NN, rhs_NN_sparse)
 
 
 class TestCSR(_CompressedMixin, sparse_test_class()):
@@ -5460,6 +5680,32 @@ class TestDIA(sparse_test_class(getset=False, slicing=False, slicing_assign=Fals
         assert_array_equal(Csp.offsets, array([-3, 0]))
         assert_array_equal(Csp.data, [[24., 0., 0.],
                                       [27., 6., 14.]])
+
+    def test_dia_add_sub_mixed_dtype(self):
+        # gh-26567: check addition and subtraction of dia containers with mixed dtypes
+        # (e.g. integer and float) for both fast paths.
+        A_int = self.dia_container(
+            ([[1, 1, 0], [2, 2, 2], [0, 1, 1]], [-1, 0, 1]), shape=(3, 3), dtype=int
+        )
+        B_float = self.dia_container(
+            ([[1.0, 1.0, 1.0]], [0]), shape=(3, 3), dtype=float
+        )
+        A_int_dense = A_int.toarray()
+        B_float_dense = B_float.toarray()
+
+        for a, b, a_d, b_d in [
+            (A_int, B_float, A_int_dense, B_float_dense),
+            (B_float, A_int, B_float_dense, A_int_dense),
+        ]:
+            res_add = a + b
+            assert isinstance(res_add, self.dia_container)
+            assert res_add.dtype == np.result_type(a.dtype, b.dtype)
+            assert_array_equal(res_add.toarray(), a_d + b_d)
+
+            res_sub = a - b
+            assert isinstance(res_sub, self.dia_container)
+            assert res_sub.dtype == np.result_type(a.dtype, b.dtype)
+            assert_array_equal(res_sub.toarray(), a_d - b_d)
 
 
 @pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")

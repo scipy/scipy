@@ -374,7 +374,7 @@ ode_jacobian_thunk(int *n, double *t, double *y, int *ml, int *mu, double *pd, i
     if ((current_odepack_callback->jac_type == 1) && !current_odepack_callback->jac_transpose) {
         // Full Jacobian (jt=1 user supplied), no transpose needed, use memcpy
         double *src_data = (double*)PyArray_DATA(result_array);
-        memcpy(pd, src_data, (*n) * (*nrowpd) * sizeof(double));
+        memcpy(pd, src_data, (size_t)(*n) * (*nrowpd) * sizeof(double));
     } else {
         // Need to copy with proper Fortran layout
         npy_intp m;
@@ -709,7 +709,7 @@ odepack_odeint(PyObject *dummy, PyObject *args, PyObject *kwdict)
         goto fail;
     }
 
-    if ((wa = (double *)calloc(lrw*sizeof(double) + liw*sizeof(CBLAS_INT), 1))==NULL) {
+    if ((wa = (double *)PyMem_RawCalloc(lrw*sizeof(double) + liw*sizeof(CBLAS_INT), 1))==NULL) {
         PyErr_NoMemory();
         goto fail;
     }
@@ -737,7 +737,8 @@ odepack_odeint(PyObject *dummy, PyObject *args, PyObject *kwdict)
 
     /* If full output make some useful output arrays */
     if (full_output) {
-        out_sz = ntimes-1;
+        // One entry per step between output times; none if t is empty.
+        out_sz = (ntimes > 0) ? ntimes - 1 : 0;
         ap_hu = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
         ap_tcur = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
         ap_tolsf = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
@@ -823,7 +824,7 @@ odepack_odeint(PyObject *dummy, PyObject *args, PyObject *kwdict)
     Py_XDECREF(ap_tcrit);
     Py_DECREF(ap_y);
     Py_DECREF(ap_tout);
-    free(wa);
+    PyMem_RawFree(wa);
 
     // Full output
     if (full_output)
@@ -859,7 +860,7 @@ fail:
     Py_XDECREF(ap_tcrit);
     Py_XDECREF(ap_tout);
     Py_XDECREF(ap_yout);
-    if (allocated) { free(wa); }
+    if (allocated) { PyMem_RawFree(wa); }
 
     if (full_output)
     {
@@ -972,8 +973,11 @@ odepack_lsoda_step(PyObject *dummy, PyObject *args, PyObject *kwdict)
         goto fail;
     }
 
-    // Get y0 array
-    ap_y = (PyArrayObject *) PyArray_ContiguousFromObject(y0, NPY_DOUBLE, 0, 0);
+    // Get y0 array. LSODA writes the solution into it and it is returned, so
+    // always copy: `ode.integrate` passes the array returned by the previous
+    // call as y0, and that array must not change (gh-26794).
+    ap_y = (PyArrayObject *) PyArray_FROMANY(y0, NPY_DOUBLE, 0, 0,
+                                             NPY_ARRAY_ENSURECOPY | NPY_ARRAY_CARRAY);
     if (ap_y == NULL) {
         goto fail;
     }
@@ -1097,6 +1101,8 @@ odepack_lsoda_step(PyObject *dummy, PyObject *args, PyObject *kwdict)
     Py_DECREF(jac_extra_args);
     Py_DECREF(ap_rtol);
     Py_DECREF(ap_atol);
+    Py_DECREF(ap_rwork);
+    Py_DECREF(ap_iwork);
     Py_XDECREF(ap_state_doubles);
     Py_XDECREF(ap_state_ints);
 

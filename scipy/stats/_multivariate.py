@@ -9,6 +9,7 @@ import scipy.linalg
 from scipy._lib import doccer
 from scipy.special import (gammaln, psi, multigammaln, xlogy, entr, betaln,
                            ive, loggamma)
+from scipy.special._ufuncs import _iv_ratioinv
 from scipy import special
 import scipy._external.array_api_extra as xpx
 from scipy._lib._util import check_random_state
@@ -17,8 +18,7 @@ from ._continuous_distns import norm, invgamma
 from ._discrete_distns import binom
 from . import _covariance, _rcont
 from ._qmvnt import _qmvt, _qmvn, _qauto
-from ._morestats import directional_stats
-from scipy.optimize import root_scalar
+from ._circstats import directional_stats
 
 __all__ = ['multivariate_normal',
            'matrix_normal',
@@ -869,7 +869,7 @@ class multivariate_normal_gen(multi_rv_generic):
             determines the dimensionality of the fitted distribution.
         fix_mean : ndarray(n, )
             Fixed mean vector. Must have length `n`.
-        fix_cov: ndarray (n, n)
+        fix_cov : ndarray (n, n)
             Fixed covariance matrix. Must have shape ``(n, n)``.
 
         Returns
@@ -1086,7 +1086,7 @@ The dimensions of this matrix are inferred from the shape of `rowcov` and
 
 `rowcov` and `colcov` can be two-dimensional array_likes specifying the
 covariance matrices directly. Alternatively, a one-dimensional array will
-be be interpreted as the entries of a diagonal matrix, and a scalar or
+be interpreted as the entries of a diagonal matrix, and a scalar or
 zero-dimensional array will be interpreted as this value times the
 identity matrix.
 """
@@ -1557,7 +1557,7 @@ The dimensions of this matrix are inferred from the shape of `row_spread` and
 
 `row_spread` and `col_spread` can be two-dimensional array_likes specifying the
 spread matrices directly. Alternatively, a one-dimensional array will
-be be interpreted as the entries of a diagonal matrix, and a scalar or
+be interpreted as the entries of a diagonal matrix, and a scalar or
 zero-dimensional array will be interpreted as this value times the
 identity matrix.
 """
@@ -3035,8 +3035,7 @@ class wishart_gen(multi_rv_generic):
             Dimension of the scale matrix
         df : int
             Degrees of freedom
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `seed` is None (or `np.random`), the `numpy.random.RandomState`
             singleton is used.
@@ -3050,7 +3049,7 @@ class wishart_gen(multi_rv_generic):
         As this function does no argument checking, it should not be
         called directly; use 'rvs' instead.
 
-        """
+        """  # noqa: E501
         # Random normal variates for off-diagonal elements
         n_tril = dim * (dim-1) // 2
         covariances = random_state.normal(
@@ -3646,8 +3645,7 @@ class invwishart_gen(wishart_gen):
             Dimension of the scale matrix
         df : int
             Degrees of freedom
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `seed` is None (or `np.random`), the `numpy.random.RandomState`
             singleton is used.
@@ -3669,7 +3667,7 @@ class invwishart_gen(wishart_gen):
         As this function does no argument checking, it should not be
         called directly; use 'rvs' instead.
 
-        """
+        """  # noqa: E501
         A = np.zeros(shape + (dim, dim))
 
         # Random normal variates for off-diagonal elements
@@ -4228,7 +4226,7 @@ class multinomial_frozen(multi_rv_frozen):
     ----------
     n : int
         number of trials
-    p: array_like
+    p : array_like
         probability of a trial falling into each category; should sum to 1
     seed : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
         If `seed` is None (or `np.random`), the `numpy.random.RandomState`
@@ -6549,8 +6547,7 @@ class uniform_direction_gen(multi_rv_generic):
     ----------
     dim : scalar
         Dimension of directions.
-    seed : {None, int, `numpy.random.Generator`,
-            `numpy.random.RandomState`}, optional
+    seed : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         Used for drawing random variates.
         If `seed` is `None`, the `~np.random.RandomState` singleton is used.
@@ -6637,8 +6634,7 @@ class uniform_direction_gen(multi_rv_generic):
             Because each sample is N-dimensional, the output shape
             is (m,n,k,N). If no shape is specified, a single (N-D)
             sample is returned.
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             Pseudorandom number generator state used to generate resamples.
 
@@ -6654,7 +6650,7 @@ class uniform_direction_gen(multi_rv_generic):
         rvs : ndarray
             Random direction vectors
 
-        """
+        """  # noqa: E501
         random_state = self._get_random_state(random_state)
         if size is None:
             size = np.array([], dtype=int)
@@ -6677,8 +6673,7 @@ class uniform_direction_frozen(multi_rv_frozen):
         ----------
         dim : int
             Dimension of matrices
-        seed : {None, int, `numpy.random.Generator`,
-                `numpy.random.RandomState`}, optional
+        seed : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `seed` is None (or `np.random`), the `numpy.random.RandomState`
             singleton is used.
@@ -6693,7 +6688,7 @@ class uniform_direction_frozen(multi_rv_frozen):
         >>> x = uniform_direction(3)
         >>> x.rvs()
 
-        """
+        """  # noqa: E501
         self._dist = uniform_direction_gen(seed)
         self.dim = self._dist._process_parameters(dim)
 
@@ -6891,7 +6886,7 @@ class dirichlet_multinomial_gen(multi_rv_generic):
 
         Parameters
         ----------
-        x: ndarray
+        x : ndarray
             Category counts (non-negative integers). Must be broadcastable
             with shape parameter ``alpha``. If multidimensional, the last axis
             must correspond with the categories.
@@ -6916,7 +6911,7 @@ class dirichlet_multinomial_gen(multi_rv_generic):
 
         Parameters
         ----------
-        x: ndarray
+        x : ndarray
             Category counts (non-negative integers). Must be broadcastable
             with shape parameter ``alpha``. If multidimensional, the last axis
             must correspond with the categories.
@@ -7529,8 +7524,7 @@ class vonmises_fisher_gen(multi_rv_generic):
             Because each sample is N-dimensional, the output shape
             is (m,n,k,N). If no shape is specified, a single (N-D)
             sample is returned.
-        random_state : {None, int, np.random.RandomState, np.random.Generator},
-                        optional
+        random_state : {None, int, `numpy.random.RandomState`, `numpy.random.Generator`}, optional
             Used for drawing random variates.
             If `seed` is `None`, the `~np.random.RandomState` singleton is used.
             If `seed` is an int, a new ``RandomState`` instance is used, seeded
@@ -7545,7 +7539,7 @@ class vonmises_fisher_gen(multi_rv_generic):
             Random variates of shape (`size`, `N`), where `N` is the
             dimension of the distribution.
 
-        """
+        """  # noqa: E501
         dim, mu, kappa = self._process_parameters(mu, kappa)
         random_state = self._get_random_state(random_state)
         samples = self._rvs(dim, mu, kappa, size, random_state)
@@ -7610,20 +7604,8 @@ class vonmises_fisher_gen(multi_rv_generic):
         mu = dirstats.mean_direction
         r = dirstats.mean_resultant_length
 
-        # kappa is the solution to the equation:
-        # r = I[dim/2](kappa) / I[dim/2 -1](kappa)
-        #   = I[dim/2](kappa) * exp(-kappa) / I[dim/2 -1](kappa) * exp(-kappa)
-        #   = ive(dim/2, kappa) / ive(dim/2 -1, kappa)
-
         halfdim = 0.5 * dim
-
-        def solve_for_kappa(kappa):
-            bessel_vals = ive([halfdim, halfdim - 1], kappa)
-            return bessel_vals[0]/bessel_vals[1] - r
-
-        root_res = root_scalar(solve_for_kappa, method="brentq",
-                               bracket=(1e-8, 1e9))
-        kappa = root_res.root
+        kappa = _iv_ratioinv(halfdim, r)
         return mu, kappa
 
 
@@ -7640,8 +7622,7 @@ class vonmises_fisher_frozen(multi_rv_frozen):
             Mean direction of the distribution.
         kappa : float, default: 1
             Concentration parameter. Must be positive.
-        seed : {None, int, `numpy.random.Generator`,
-                `numpy.random.RandomState`}, optional
+        seed : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
             If `seed` is None (or `np.random`), the `numpy.random.RandomState`
             singleton is used.
             If `seed` is an int, a new ``RandomState`` instance is used,
@@ -7649,7 +7630,7 @@ class vonmises_fisher_frozen(multi_rv_frozen):
             If `seed` is already a ``Generator`` or ``RandomState`` instance
             then that instance is used.
 
-        """
+        """  # noqa: E501
         self._dist = vonmises_fisher_gen(seed)
         self.dim, self.mu, self.kappa = (
             self._dist._process_parameters(mu, kappa)
@@ -7700,8 +7681,7 @@ class vonmises_fisher_frozen(multi_rv_frozen):
             Because each sample is N-dimensional, the output shape
             is (m,n,k,N). If no shape is specified, a single (N-D)
             sample is returned.
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
             If `seed` is None (or `np.random`), the `numpy.random.RandomState`
             singleton is used.
             If `seed` is an int, a new ``RandomState`` instance is used,
@@ -7715,7 +7695,7 @@ class vonmises_fisher_frozen(multi_rv_frozen):
             Random variates of size (`size`, `N`), where `N` is the
             dimension of the distribution.
 
-        """
+        """  # noqa: E501
         random_state = self._dist._get_random_state(random_state)
         return self._dist._rvs(self.dim, self.mu, self.kappa, size,
                                random_state)

@@ -101,6 +101,15 @@ def test_hyp0f1_gh_1609():
 # ------------------------------------------------------------------------------
 # hyperu
 # ------------------------------------------------------------------------------
+def _hyperu_at_0(a, b):
+    # mpmath.hyperu(a, b, 0) returns +inf for every b > 1
+    if b <= 1:
+        return float(mpmath.hyperu(a, b, 0))
+    if a <= 0 and a == int(a):  # DLMF 13.2.7
+        m = int(-a)
+        return float((-1)**m * mpmath.rf(b, m))
+    return float(mpmath.sign(mpmath.rgamma(a)) * mpmath.inf)  # DLMF 13.2.16-18
+
 
 @check_version(mpmath, '1.1.0')
 def test_hyperu_around_0():
@@ -109,13 +118,13 @@ def test_hyperu_around_0():
     for n in np.arange(-5, 5):
         for b in np.linspace(-5, 5, 20):
             a = -n
-            dataset.append((a, b, 0, float(mpmath.hyperu(a, b, 0))))
+            dataset.append((a, b, 0, float(_hyperu_at_0(a, b))))
             a = -n + b - 1
-            dataset.append((a, b, 0, float(mpmath.hyperu(a, b, 0))))
+            dataset.append((a, b, 0, float(_hyperu_at_0(a, b))))
     # DLMF 13.2.16-22 test points.
     for a in [-10.5, -1.5, -0.5, 0, 0.5, 1, 10]:
         for b in [-1.0, -0.5, 0, 0.5, 1, 1.5, 2, 2.5]:
-            dataset.append((a, b, 0, float(mpmath.hyperu(a, b, 0))))
+            dataset.append((a, b, 0, float(_hyperu_at_0(a, b))))
     dataset = np.array(dataset)
 
     FuncData(sc.hyperu, dataset, (0, 1, 2), 3, rtol=1e-15, atol=5e-13).check()
@@ -756,12 +765,6 @@ class TestSystematic:
         assert_mpmath_equal(sc.ber,
                             exception_to_nan(lambda z: mpmath.ber(0, z, **HYPERKW)),
                             [Arg(-1e3, 1e3)])
-
-    def test_bernoulli(self):
-        assert_mpmath_equal(lambda n: sc.bernoulli(int(n))[int(n)],
-                            lambda n: float(mpmath.bernoulli(int(n))),
-                            [IntArg(0, 13000)],
-                            rtol=1e-9, n=13000)
 
     def test_besseli(self):
         assert_mpmath_equal(

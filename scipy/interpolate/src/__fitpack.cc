@@ -22,9 +22,12 @@ _deBoor_D(const double *t, double x, int k, int ell, int m, double *result) {
      * Implements a recursive algorithm similar to the original algorithm of
      * deBoor.
      */
-    double *hh = result + k + 1;
+    /*
+     * The recursion is done in place: `saved` holds the term of the previous
+     * basis function, so h never needs to be copied.
+     */
     double *h = result;
-    double xb, xa, w;
+    double xb, xa, w, saved;
     int ind, j, n;
 
     /*
@@ -34,20 +37,21 @@ _deBoor_D(const double *t, double x, int k, int ell, int m, double *result) {
      */
     result[0] = 1.0;
     for (j = 1; j <= k - m; j++) {
-        memcpy(hh, h, j*sizeof(double));
-        h[0] = 0.0;
+        saved = 0.0;
         for (n = 1; n <= j; n++) {
             ind = ell + n;
             xb = t[ind];
             xa = t[ind - j];
             if (xb == xa) {
-                h[n] = 0.0;
+                h[n - 1] = saved;
+                saved = 0.0;
                 continue;
             }
-            w = hh[n - 1]/(xb - xa);
-            h[n - 1] += w*(xb - x);
-            h[n] = w*(x - xa);
+            w = h[n - 1]/(xb - xa);
+            h[n - 1] = saved + w*(xb - x);
+            saved = w*(x - xa);
         }
+        h[j] = saved;
     }
 
     /*
@@ -55,20 +59,21 @@ _deBoor_D(const double *t, double x, int k, int ell, int m, double *result) {
      * to convert the values of beta into the mth derivative
      */
     for (j = k - m + 1; j <= k; j++) {
-        memcpy(hh, h, j*sizeof(double));
-        h[0] = 0.0;
+        saved = 0.0;
         for (n = 1; n <= j; n++) {
             ind = ell + n;
             xb = t[ind];
             xa = t[ind - j];
             if (xb == xa) {
-                h[n] = 0.0;
+                h[n - 1] = saved;
+                saved = 0.0;
                 continue;
             }
-            w = j*hh[n - 1]/(xb - xa);
-            h[n - 1] -= w;
-            h[n] = w;
+            w = j*h[n - 1]/(xb - xa);
+            h[n - 1] = saved - w;
+            saved = w;
         }
+        h[j] = saved;
     }
 }
 
@@ -1154,7 +1159,7 @@ fpbacp( /* inputs*/
  *
  */
 pair_t
-_split(ConstRealArray1D x, ConstRealArray1D t, int k, ConstRealArray1D residuals)
+_split(ConstRealArray1D x, ConstRealArray1D t, int k, ConstRealArray1D residuals, bool periodic)
 {
     /*
      * c  search for knot interval t(number+k) <= x <= t(number+k+1) where
@@ -1169,8 +1174,17 @@ _split(ConstRealArray1D x, ConstRealArray1D t, int k, ConstRealArray1D residuals
 
     std::vector<double> fparts;
     double fpart = 0.0;
+    int64_t m = x.nelem;
+    // FITPACK performs the split using only the first m-1 elements of x
+    // Refer:
+    // https://github.com/scipy/scipy/blob/maintenance/1.16.x/scipy/interpolate/fitpack/fpperi.f#L546
+    // and,
+    // https://github.com/scipy/scipy/blob/maintenance/1.16.x/scipy/interpolate/fitpack/fpperi.f#L348
+    if (periodic) {
+        m--;
+    }
 
-    for(int64_t i=0; i < x.nelem; i++) {
+    for(int64_t i=0; i < m; i++) {
         double xv = x(i);
         double rv = residuals(i);
         fpart += rv;
@@ -1218,7 +1232,8 @@ double
 fpknot(const double *x_ptr, int64_t m,
        const double *t_ptr, int64_t len_t,
        int k,
-       const double *residuals_ptr)
+       const double *residuals_ptr,
+       bool periodic)
 {
     auto x = ConstRealArray1D(x_ptr, m);
     auto t = ConstRealArray1D(t_ptr, len_t);
@@ -1226,7 +1241,7 @@ fpknot(const double *x_ptr, int64_t m,
 
     std::vector<double> fparts;
     std::vector<int64_t> ix;
-    std::tie(fparts, ix) = _split(x, t, k, residuals);
+    std::tie(fparts, ix) = _split(x, t, k, residuals, periodic);
 
     int64_t idx_max = -101;
     double fpart_max = -1e100;
@@ -1377,7 +1392,7 @@ norm_eq_lsq(const double *xptr, int64_t m,            // x, shape (m,)
         double wval = w(j) * w(j);
 
         // where in t is xval
-        left = _find_interval(t.data, len_t, k, xval, k, 0);
+        left = _find_interval(t.data, len_t, k, xval, left, 0);
 
         // non-zero b-splines at xval
         _deBoor_D(t.data, xval, k, left, 0, wrk);

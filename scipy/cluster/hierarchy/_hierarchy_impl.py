@@ -36,7 +36,6 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import warnings
-import bisect
 from collections import deque
 
 import numpy as np
@@ -44,7 +43,7 @@ from . import _hierarchy, _optimal_leaf_ordering  # type:ignore[attr-defined]
 import scipy.spatial.distance as distance
 from scipy._lib._array_api import (_asarray, array_namespace, is_dask,
                                    is_lazy_array, xp_capabilities, xp_copy,
-                                   xp_device, xp_result_device)
+                                   xp_device, xp_result_device, xp_isscalar)
 from scipy._lib._disjoint_set import DisjointSet
 import scipy._external.array_api_extra as xpx
 
@@ -978,6 +977,7 @@ def linkage(y, method='single', metric='euclidean', optimal_ordering=False):
         return result
 
 
+@xp_capabilities(out_of_scope=True)
 class ClusterNode:
     """
     A tree node class for representing a cluster.
@@ -1187,6 +1187,9 @@ def _order_cluster_tree(Z):
     """
     Return clustering nodes in bottom-up order by distance.
 
+    Nodes are ordered by their monotonized height (see `maxdists`), so that
+    every node comes after its children even when the linkage has inversions.
+
     Parameters
     ----------
     Z : scipy.cluster.linkage array
@@ -1205,13 +1208,25 @@ def _order_cluster_tree(Z):
     while q:
         node = q.popleft()
         if not node.is_leaf():
-            bisect.insort_left(nodes, node)
+            nodes.append(node)
             q.append(node.get_right())
             q.append(node.get_left())
-    return nodes
+
+    # Sorting the reversed list stably keeps tied nodes in the order an
+    # insertion with `bisect.insort_left` would give them.
+    nobs = num_obs_linkage(Z)
+    heights = maxdists(Z)
+    return sorted(reversed(nodes), key=lambda node: heights[node.id - nobs])
 
 
-@xp_capabilities(np_only=True, reason="non-standard indexing")
+@xp_capabilities(
+    cpu_only=True,
+    skip_backends=[
+        ("jax.numpy", "immutable arrays"),
+        ("array_api_strict", "fancy indexing setitem"),
+        ("dask.array", "unknown shapes"),
+    ],
+)
 def cut_tree(Z, n_clusters=None, height=None):
     """
     Given a linkage matrix Z, return the cut tree.
@@ -1223,8 +1238,11 @@ def cut_tree(Z, n_clusters=None, height=None):
     n_clusters : array_like, optional
         Number of clusters in the tree at the cut point.
     height : array_like, optional
-        The height at which to cut the tree. Only possible for ultrametric
-        trees.
+        The height at which to cut the tree. Only merges at heights strictly
+        below `height` are applied, whereas ``fcluster(Z, height,
+        criterion='distance')`` also applies merges at `height`, so the two
+        agree unless `height` equals a merge height. For non-monotonic
+        linkages, see Notes.
 
     Returns
     -------
@@ -1235,6 +1253,15 @@ def cut_tree(Z, n_clusters=None, height=None):
         singleton and non-singleton clusters are in one group. If `n_clusters`
         or `height` are given, the columns correspond to the columns of
         `n_clusters` or `height`.
+
+    Notes
+    -----
+    Linkages from the ``'centroid'`` and ``'median'`` methods can be
+    non-monotonic: a cluster can be formed at a lower distance than one of
+    its children (see `is_monotonic`). In that case the merges are ordered,
+    and `height` is compared, using the monotonized heights returned by
+    `maxdists`, the same heights `fcluster` uses. A merge is then never
+    processed before the merges that formed its children.
 
     Examples
     --------
@@ -1258,7 +1285,7 @@ def cut_tree(Z, n_clusters=None, height=None):
            [4, 7]])  # random
 
     """
-    xp = array_namespace(Z)
+    xp = array_namespace(Z, n_clusters, height)
     nobs = num_obs_linkage(Z)
     nodes = _order_cluster_tree(Z)
 
@@ -1268,24 +1295,25 @@ def cut_tree(Z, n_clusters=None, height=None):
     elif height is None and n_clusters is None:  # return the full cut tree
         cols_idx = xp.arange(nobs, device=xp_device(Z))
     elif height is not None:
-        height = xp.asarray(height)
-        heights = xp.asarray([x.dist for x in nodes])
+        height = xp.asarray(height, device=xp_device(Z))
+        heights = xp.sort(maxdists(Z))
         cols_idx = xp.searchsorted(heights, height)
     else:
-        n_clusters = xp.asarray(n_clusters)
+        n_clusters = xp.asarray(n_clusters, device=xp_device(Z))
         cols_idx = nobs - xp.searchsorted(
             xp.arange(nobs, device=xp_device(Z)), n_clusters)
 
-    try:
-        n_cols = len(cols_idx)
-    except TypeError:  # scalar
+    if xp_isscalar(cols_idx):
         n_cols = 1
-        cols_idx = xp.asarray([cols_idx], device=xp_device(Z))
+        cols_idx = xp.asarray(cols_idx, device=xp_device(Z))[None, ...]
+    else:
+        n_cols = cols_idx.shape[0]
+
 
     groups = xp.zeros((n_cols, nobs), dtype=xp.int64, device=xp_device(Z))
     last_group = xp.arange(nobs, device=xp_device(Z))
     if 0 in cols_idx:
-        groups[0] = last_group
+        groups[xp.nonzero(0 == cols_idx)[0]] = last_group
 
     for i, node in enumerate(nodes):
         idx = node.pre_order()
@@ -1294,7 +1322,7 @@ def cut_tree(Z, n_clusters=None, height=None):
         this_group[idx] = xp.min(last_group[idx])
         this_group[this_group > xp.max(last_group[idx])] -= 1
         if i + 1 in cols_idx:
-            groups[np.nonzero(i + 1 == cols_idx)[0]] = this_group
+            groups[xp.nonzero(i + 1 == cols_idx)[0]] = this_group
         last_group = this_group
 
     return groups.T
@@ -1709,12 +1737,12 @@ def from_mlab_linkage(Z):
 
     The conversion does two things:
 
-     * the indices are converted from ``1..N`` to ``0..(N-1)`` form,
-       and
+    * the indices are converted from ``1..N`` to ``0..(N-1)`` form,
+      and
 
-     * a fourth column ``Z[:,3]`` is added where ``Z[i,3]`` represents the
-       number of original observations (leaves) in the non-singleton
-       cluster ``i``.
+    * a fourth column ``Z[:,3]`` is added where ``Z[i,3]`` represents the
+      number of original observations (leaves) in the non-singleton
+      cluster ``i``.
 
     This function is useful when loading in linkages from legacy data
     files generated by MATLAB.
@@ -2577,6 +2605,10 @@ def fcluster(Z, t, criterion='inconsistent', depth=2, R=None, monocrit=None):
 
     n = Z.shape[0] + 1
     T = np.zeros((n,), dtype='i')
+
+    if criterion in ('maxclust', 'maxclust_monocrit') and t < 1:
+        raise ValueError(f"'{criterion}' needs 't', the maximum number of "
+                         f"clusters, to be at least 1; got {t}.")
 
     if monocrit is not None:
         monocrit = np.asarray(monocrit, order='C', dtype=np.float64)

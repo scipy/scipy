@@ -5,7 +5,6 @@ _ufuncs_pxi_pxd_sources = [
   fs.copyfile('_ellip_harm.pxd'),
   fs.copyfile('_ellip_harm_2.pxd'),
   fs.copyfile('_legacy.pxd'),
-  fs.copyfile('orthogonal_eval.pxd'),
   fs.copyfile('sf_error.pxd'),
   fs.copyfile('_ufuncs_extra_code.pxi'),
   fs.copyfile('_ufuncs_extra_code_common.pxi'),
@@ -18,7 +17,6 @@ ufuncs_sources = [
 ]
 
 ufuncs_cxx_sources = [
-  'ellint_carlson_wrap.cxx',
   'sf_error.cc',
 ]
 
@@ -33,7 +31,7 @@ ufuncs_cpp_args = ['-DSP_SPECFUN_ERROR']
 py3.extension_module('_special_ufuncs',
   ['_special_ufuncs.cpp', '_special_ufuncs_docs.cpp', 'sf_error.cc'],
   include_directories: ['..', '../_lib', '../_build_utils/src'],
-  dependencies: [boost_math_dep, xsf_dep, np_dep],
+  dependencies: [boost_math_dep, xsf_dep, np_dep, lapack_dep],
   link_args: version_link_args,
   cpp_args: ['-DBOOST_MATH_STANDALONE=1'] + ufuncs_cpp_args,
   install: true,
@@ -100,29 +98,13 @@ py3.extension_module('_ufuncs',
     boost_math_dep,
     xsf_dep,
     np_dep,
+    lapack_dep
   ],
   link_args: version_link_args,
   link_with: cdflib_lib,
   install: true,
   subdir: 'scipy/special',
 )
-
-ellint_files = [
-  'ellint_carlson_wrap.hh',
-  'ellint_carlson_cpp_lite/_rc.hh',
-  'ellint_carlson_cpp_lite/_rd.hh',
-  'ellint_carlson_cpp_lite/_rf.hh',
-  'ellint_carlson_cpp_lite/_rg.hh',
-  'ellint_carlson_cpp_lite/_rj.hh',
-  'ellint_carlson_cpp_lite/ellint_argcheck.hh',
-  'ellint_carlson_cpp_lite/ellint_arith_aux.hh',
-  'ellint_carlson_cpp_lite/ellint_arithmetic.hh',
-  'ellint_carlson_cpp_lite/ellint_carlson.hh',
-  'ellint_carlson_cpp_lite/ellint_common.hh',
-  'ellint_carlson_cpp_lite/ellint_typing.hh',
-]
-
-ellint_dep = declare_dependency(sources: ellint_files)
 
 ufuncs_cxx_cpp_args = [
   cython_cpp_args,
@@ -138,7 +120,7 @@ py3.extension_module('_ufuncs_cxx',
   cpp_args: ufuncs_cxx_cpp_args,
   include_directories: ['..', '../_lib', '../_build_utils/src'],
   link_args: version_link_args,
-  dependencies: [boost_math_dep, xsf_dep, np_dep, ellint_dep],
+  dependencies: [boost_math_dep, xsf_dep, np_dep],
   install: true,
   subdir: 'scipy/special',
 )
@@ -164,7 +146,7 @@ py3.extension_module('cython_special',
   cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR'],
   include_directories: ['..', '../_lib', '../_build_utils/src'],
   link_args: version_link_args,
-  dependencies: [boost_math_dep, xsf_dep, np_dep],
+  dependencies: [boost_math_dep, xsf_dep, np_dep, lapack_dep],
   link_with: cdflib_lib,
   install: true,
   subdir: 'scipy/special',
@@ -212,6 +194,7 @@ python_sources = [
   '_add_newdocs.py',
   '_basic.py',
   '_ellip_harm.py',
+  '_fastgl.py',
   '_input_validation.py',
   '_lambertw.py',
   '_logsumexp.py',
@@ -222,17 +205,14 @@ python_sources = [
   '_spfun_stats.py',
   '_spherical_bessel.py',
   '_support_alternative_backends.py',
+  '_support_alternative_backends.pyi',
   '_testutils.py',
   '_ufuncs.pyi',
-  'add_newdocs.py',
-  'basic.py',
   'cython_special.pxd',
   'cython_special.pyi',
-  'orthogonal.py',
-  'sf_error.py',
-  'specfun.py',
-  'spfun_stats.py',
-  '_ufunc_tools.py'
+  '_ufunc_tools.py',
+  '_mathieu.py',
+  '_polygamma.py'
 ]
 
 py3.install_sources(
