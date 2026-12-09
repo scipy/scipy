@@ -599,17 +599,16 @@ class TestCdist:
             cdist(x1, x2, metric='mahalanobis', VI=1.0)
 
     def test_cdist_custom_notdouble(self):
-        class myclass:
-            pass
 
         def _my_metric(x, y):
-            if not isinstance(x[0], myclass) or not isinstance(y[0], myclass):
+            if not isinstance(x[0], np.float32) or not isinstance(y[0], np.float32):
                 raise ValueError("Type has been changed")
             return 1.123
-        data = np.array([[myclass()]], dtype=object)
+
+        data = np.zeros((1, 2), dtype=np.float32)
         cdist_y = cdist(data, data, metric=_my_metric)
-        right_y = 1.123
-        xp_assert_equal(cdist_y, np.asarray([[right_y]]))
+        right_y = np.asarray([[1.123]])
+        xp_assert_equal(cdist_y, right_y)
 
     def _check_calling_conventions(self, X1, X2, metric, eps=1e-07, **kwargs):
         # helper function for test_cdist_calling_conventions
