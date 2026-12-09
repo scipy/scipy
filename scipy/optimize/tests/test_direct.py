@@ -6,8 +6,8 @@ from numpy.testing import (assert_allclose,
                            assert_array_less)
 import pytest
 import numpy as np
-from scipy.optimize import direct, Bounds
-import threading
+from scipy.optimize import direct, Bounds, OptimizeResult
+from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
 
 
 def _styblinski_tang(pos):
@@ -21,7 +21,7 @@ class TestBasic:
     """Accuracy and stopping tests."""
 
     def setup_method(self):
-        self.fun_calls = threading.local()
+        self.fun_calls = 0
         self.bounds_sphere = 4*[(-2, 3)]
         self.optimum_sphere_pos = np.zeros((4, ))
         self.optimum_sphere = 0.0
@@ -30,9 +30,7 @@ class TestBasic:
 
     # test functions
     def sphere(self, x):
-        if not hasattr(self.fun_calls, 'c'):
-            self.fun_calls.c = 0
-        self.fun_calls.c += 1
+        self.fun_calls += 1
         return np.square(x).sum()
 
     def inv(self, x):
@@ -71,7 +69,7 @@ class TestBasic:
 
         assert res.nfev <= 1000 * len(self.bounds_sphere)
         # test that number of function evaluations is correct
-        assert res.nfev == self.fun_calls.c > 0
+        assert res.nfev == self.fun_calls > 0
 
         # test that number of iterations is below supplied maximum
         assert res.nit <= self.maxiter
@@ -459,3 +457,27 @@ class TestInputValidation:
 
         with pytest.raises(ValueError, match="maxfun is too large"):
             direct(fun, [(0., 1.)], maxfun=maximum + 1)
+
+
+class TestThreadSafety:
+    default_bounds = Bounds(lb=[-4.0, -4.0], ub=[4.0, 4.0])
+
+    @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    @pytest.mark.parametrize("locally_biased", [True, False])
+    def test_concurrent_runs(self, dtype, locally_biased):
+        def worker(i):
+            return direct(
+                _styblinski_tang, self.default_bounds, maxfun=200,
+                dtype=dtype, locally_biased=locally_biased,
+            )
+
+        expected = worker(0)
+        results = _run_concurrent_barrier(4, worker)
+        for res in results:
+            assert isinstance(res, OptimizeResult)
+            assert np.all(np.isfinite(res.x))
+            assert np.isfinite(res.fun)
+            assert_array_equal(res.x, expected.x)
+            assert res.fun == expected.fun
+            assert res.nfev == expected.nfev
