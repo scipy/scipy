@@ -27,7 +27,7 @@ requires = [
 
 [project]
 name = "scipy"
-version = "2.0.0.dev0"
+version = "2.1.0.dev0"
 # SciPy itself is BSD-3-Clause. This expression also covers the code included
 # in a wheel built from these sources. Release wheels may bundle additional
 # libraries; release tooling must add their notices and amend license metadata.
