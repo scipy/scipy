@@ -155,17 +155,18 @@ def direct(
         ``xk`` is the last evaluated point, not necessarily the best point.
     dtype : {numpy.float32, numpy.float64}, optional
         Arithmetic precision of the solver, objective and callback input
-        arrays, and the returned ``x``. Default is `numpy.float64`, regardless
-        of the bounds' dtype. Single precision requires explicitly selecting
-        `numpy.float32`. Finite objective values, bounds and options must be
-        representable in the selected precision. An out-of-range finite
-        objective value raises `OverflowError`.
+        arrays, and the returned ``x`` and ``fun``. Default is `numpy.float64`,
+        regardless of the bounds' dtype. Single precision requires explicitly
+        selecting `numpy.float32`. Finite objective values, bounds and options
+        must be representable in the selected precision. An out-of-range
+        finite objective value raises `OverflowError`.
 
     Returns
     -------
     res : OptimizeResult
         The optimization result represented as a ``OptimizeResult`` object.
-        Important attributes are: ``x`` the solution array, ``success`` a
+        Important attributes are: ``x`` the solution array, ``fun`` the
+        objective value as a scalar of the selected dtype, ``success`` a
         Boolean flag indicating if the optimizer exited successfully and
         ``message`` which describes the cause of the termination. See
         `OptimizeResult` for a description of other attributes. If no
@@ -251,7 +252,7 @@ def direct(
     ...     return 0.5 * (x**4 - 16*x**2 + 5*x + y**4 - 16*y**2 + 5*y)
     >>> bounds = Bounds([-4., -4.], [4., 4.])
     >>> result = direct(styblinski_tang, bounds)
-    >>> result.x, result.fun, result.nfev
+    >>> result.x, float(result.fun), result.nfev
     (array([-2.90321597, -2.90321597]), -78.3323279095383, 2000)
 
     The correct global minimum was found but with a large number of function
@@ -259,7 +260,7 @@ def direct(
     `len_tol` can be used to stop DIRECT earlier.
 
     >>> result = direct(styblinski_tang, bounds, len_tol=1e-3)
-    >>> result.x, result.fun, result.nfev
+    >>> result.x, float(result.fun), result.nfev
     (array([-2.9044353, -2.9044353]), -78.33230330754142, 173)
 
     """

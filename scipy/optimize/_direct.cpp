@@ -704,7 +704,7 @@ py::dict minimize(
             status, maxfun, maxiter, f_min_rtol, vol_tol, len_tol);
         py::dict result;
         result["x"] = owned_array(best_point);
-        result["fun"] = best_value;
+        result["fun"] = context.scalar_type(best_value);
         result["status"] = static_cast<int>(status);
         result["success"] = status == Termination::target_reached
             || status == Termination::volume_tolerance
