@@ -5,6 +5,19 @@
 
 namespace sp_linalg {
 
+// Eigh driver tags; python side maps driver strings to these values
+enum class Eigh_driver : Py_ssize_t
+{
+    EV = 1,
+    EVD = 2,
+    EVR = 3,
+    EVX = 4,
+    GV = 10,
+    GVD = 11,
+    GVX = 12
+};
+
+
 /**
  * @brief Expand the eigenvectors of a real ?geev/?ggev call into complex ones.
  *
@@ -15,14 +28,15 @@ namespace sp_linalg {
  * @param[in]  v    F-ordered real eigenvectors with leading dimension @p ldv.
  * @param[in]  ldv  Leading dimension of @p v.
  * @param[in]  n    Matrix dimension.
- * @param[in]  wi   Imaginary parts of the eigenvalues; zero marks a real eigenvalue.
+ * @param[in]  wi   Imaginary parts of the eigenvalues; zero marks a real eigenvalue. A nonzero
+ *                  value in the last position has no partner and gives a real column.
  */
 template<typename real_type>
 void
 transform_eigvecs(complex_of_t<real_type> *dst, const real_type *v, const npy_intp ldv, const npy_intp n, const real_type *wi) {
     using cmplx_type = complex_of_t<real_type>;
     for (npy_intp j = 0; j < n; ) {
-        if (wi[j] == real_type(0)) {
+        if (wi[j] == real_type(0) || j + 1 == n) {
             for (npy_intp i = 0; i < n; i++) {
                 dst[i*n + j] = cmplx_type(v[i + j*ldv], real_type(0));
             }
@@ -254,7 +268,7 @@ template<typename T>
 BatchStatus
 _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayObject *ap_Z, npy_intp *m_found,
       const bool overwrite_a, const bool overwrite_b, const int itype, const char jobz, const char range, const char uplo,
-      const f64 vl, const f64 vu, const int il, const int iu, const Eigh_driver driver, SliceStatusVec& vec_status)
+      const f64 vl, const f64 vu, const npy_intp il, const npy_intp iu, const Eigh_driver driver, SliceStatusVec& vec_status)
 {
     using real_type = real_of_t<T>;
     SliceStatus slice_status;
@@ -284,7 +298,7 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
     if (!checked_narrow<CBLAS_INT>(n, &intn) || !checked_narrow<CBLAS_INT>(m, &intm)) {
         return {BatchCode::too_large, nullptr, std::max(n, m)};
     }
-    const CBLAS_INT int_itype = itype, int_il = il + 1, int_iu = iu + 1;   // LAPACK indices are 1-based
+    const CBLAS_INT int_itype = itype, int_il = (CBLAS_INT)(il + 1), int_iu = (CBLAS_INT)(iu + 1);   // 1-based; il <= iu < n, so they fit
     const real_type r_vl = (real_type)vl, r_vu = (real_type)vu, abstol = 0;
 
     const char *routine = nullptr;

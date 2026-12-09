@@ -53,7 +53,7 @@ import scipy._external.array_api_extra.testing as xpt
 __all__ = [
     '_asarray', 'array_namespace', 'assert_almost_equal', 'assert_array_almost_equal',
     'default_xp', 'eager_warns', 'is_lazy_array', 'is_marray', 'is_pydata_sparse_array',
-    'is_array_api_strict', 'is_complex',
+    'is_array_api_strict', 'is_complex', 'is_numeric_scalar_or_ndarray',
     'is_cupy', 'is_dask', 'is_jax', 'is_numpy', 'is_torch',
     'np_compat', 'get_native_namespace_name',
     'SCIPY_ARRAY_API', 'SCIPY_DEVICE', 'scipy_namespace_for',
@@ -63,6 +63,8 @@ __all__ = [
     'xp_unsupported_param_msg', 'xp_vector_norm', 'xp_capabilities',
     'xp_result_type', 'xp_result_device', 'xp_promote',
     'make_xp_test_case', 'make_xp_pytest_marks', 'make_xp_pytest_param',
+    'xp_take', 'enter_numpy_sandwich', 'enter_numpy_sandwich_with_sequence_args',
+    'exit_numpy_sandwich', 'tuple_aware_to_xp', 'tuple_aware_xp_assert_close',
 ]
 
 
@@ -596,7 +598,10 @@ def xp_compat_namespace(xp: ModuleType | None) -> ModuleType:
         return np_compat
     # the probe array is a throwaway used only to resolve the namespace;
     # its device is irrelevant
-    return array_namespace(xp.empty(0))  # skip device check
+    xp_compat = array_namespace(xp.empty(0))  # skip device check
+    # Return ``xp`` itself if it is already compatible. This preserves
+    # test-facing namespace wrappers like ``_CpuPinningNamespace``.
+    return xp if xp.__name__ == xp_compat.__name__ else xp_compat
 
 
 def xp_result_device(*args):
@@ -862,7 +867,7 @@ def _make_capabilities_note(fun_name, capabilities, extra_note=None):
     {textwrap.indent(mparray_note or "", ' '*4)}
     {textwrap.indent(extra_note or "",  ' '*4)}
 
-        See :ref:`array-api-coverage` for more information.
+        See :ref:`array-api` for more information.
 
     """
 
@@ -885,6 +890,11 @@ def xp_capabilities(
     # xpx.testing.lazy_xp_function kwargs.
     # Refer to array-api-extra documentation.
     allow_dask_compute=False, jax_jit=True,
+    # Whether to update the docstring. For instance, scipy.fftpack.fftshift is
+    # an alias for numpy.fft.fftshift. We would like to be able to
+    # record an xp_capabilities entry for it but do not want to overwrite
+    # the docstring of a NumPy function.
+    update_docstring=True,
     # Extra note to inject into the docstring
     extra_note=None,
     # Dictionary mapping method names to dictionaries of method
@@ -905,7 +915,10 @@ def xp_capabilities(
        SKIP/XFAIL markers and perform additional backend-specific
        testing, such as extra validation for Dask and JAX;
     2. It automatically adds a note to the function's docstring, containing
-       a table matching what has been tested.
+       a table matching what has been tested (except in cases where
+       ``update_docstring=False, or when the decorator is applied to
+       things (like some builtins) whose docstrings cannot be modified.)
+
 
     See Also
     --------
@@ -968,6 +981,8 @@ def xp_capabilities(
         # Don't use a wrapper, as in some cases @xp_capabilities is
         # applied to a ufunc
         capabilities_table[f] = capabilities
+        if not update_docstring:
+            return f
         doc = FunctionDoc(f)
         if not np_only or out_of_scope:
             note = _make_capabilities_note(f.__name__, sphinx_capabilities, extra_note)
@@ -1284,3 +1299,189 @@ def xp_spacing(x, xp=None):
         return xp.spacing(x)
 
     return xp.nextafter(x, xp.copysign(xp.inf, x)) - x
+
+
+def xp_take(data, indices, axis=None, mode='raise', *, xp):
+    # like xp.take, except supports the ``mode`` kwarg.
+    if is_numpy(xp):
+        return np.take(data, indices, axis=axis, mode=mode)
+
+    if axis is None:
+        data = xp.reshape(data, (-1,))
+        axis = 0
+
+    if mode not in ('raise', 'clip', 'wrap'):
+        raise ValueError(f"Unsupported mode: {mode!r}")
+
+    n = data.shape[axis]
+    if n == 0:
+        if indices.shape[0] != 0:
+            raise IndexError("cannot take from an empty axis")
+        return xp.take(data, indices, axis=axis)
+
+    if mode == 'clip':
+        indices = xp.clip(indices, 0, n - 1)
+    elif mode == 'wrap':
+        indices = indices % n
+    elif xp.any((indices < -n) | (indices >= n)):
+        # mode == 'raise', this will lead to a tracer failure
+        # under the JAX JIT and so shouldn't be used in functions
+        # where we aim to provide JAX support.
+        raise IndexError("index out of bounds")
+
+    return xp.take(data, indices, axis=axis)
+
+
+def is_numeric_scalar_or_ndarray(x):
+    """Return True if x is None, a numerical scalar, or a numerical ndarray.
+
+    These inputs can bypass array_namespace validation when all inputs
+    satisfy this predicate.
+    """
+    if x is None or type(x) in (bool, int, float, complex):
+        return True
+    if type(x) is np.ndarray or isinstance(x, np.generic):
+        return x.dtype.kind in 'iufcb'
+    return False
+
+
+def enter_numpy_sandwich(*args):
+    """Returns args converted to NumPy along with target xp backend and device.
+
+    Helper for the NumPy sandwich pattern for baseline ``xp``
+    support. The sandwich converts inputs to NumPy arrays, keeps track
+    of the desired output backend and device, and converts back after
+    calculation is finished. Python scalars and non-array objects are
+    left unconverted in order to ensure proper NEP-50 support.
+
+    Parameters
+    ----------
+    *args : tuple, optional
+
+    Returns
+    -------
+    converted_args : tuple
+    xp : ModuleType
+    device : object
+
+    """
+    if all(is_numeric_scalar_or_ndarray(arg) for arg in args):
+        return args, np_compat, None
+
+    xp = array_namespace(*args)
+    if is_numpy(xp):
+        return args, xp, None
+
+    device = xp_result_device(*args)
+
+    converted = tuple(
+        np.asarray(arg) if is_array_api_obj(arg) else arg for arg in args
+    )
+
+    return converted, xp, device
+
+
+def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
+    """Like enter_numpy_sandwich but args that take sequences of arrays.
+
+    Parameters
+    ----------
+    *args : tuple, optional
+    sequence_args : tuple of int, optional
+        Indices for args which contain a sequence of arrays whose array
+        members must participate individually in ``array_namespace`` and
+        ``xp_result_device`` and which should be converted to NumPy arrays
+        if needed.
+
+    Returns
+    -------
+    converted_args : tuple
+        Input args with arrays and array members of sequences corresponding
+        to ``sequence_args`` converted to NumPy ``ndarray``.
+    xp : ModuleType
+    device : object
+
+    Examples
+    --------
+    >>> import jax.numpy as jnp
+    >>> from scipy._lib._array_api import enter_numpy_sandwich_with_sequence_args
+    >>> x = jnp.ones(3, dtype=jnp.float32)
+
+    With `sequence_args`, `(1, 2)` is treated as a sequence of two scalars.
+
+    >>> enter_numpy_sandwich_with_sequence_args(x, (1, 2), sequence_args=(1,))[0]
+    (array([1., 1., 1.], dtype=float32), (1, 2))
+
+    """
+    array_inputs = []
+    for i, arg in enumerate(args):
+        if arg is None:
+            continue
+        if i in sequence_args:
+            array_inputs.extend(arg)
+        else:
+            array_inputs.append(arg)
+
+    xp = array_namespace(*array_inputs)
+    if is_numpy(xp):
+        return args, xp, None
+    device = xp_result_device(*array_inputs)
+
+    converted = list(args)
+    for i, arg in enumerate(args):
+        if arg is None:
+            continue
+        if i in sequence_args:
+            converted[i] = tuple(
+                np.asarray(x) if is_array_api_obj(x) else x for x in arg
+            )
+        elif is_array_api_obj(arg):
+            converted[i] = np.asarray(arg)
+
+    return tuple(converted), xp, device
+
+
+def exit_numpy_sandwich(res, xp, device):
+    """Convert results of a NumPy computation to the original namespace.
+
+    If the namespace is NumPy, return the result unchanged, preserving
+    scalar return types.
+    """
+    if is_numpy(xp):
+        return res
+    return tuple_aware_to_xp(res, xp, device=device)
+
+
+def tuple_aware_to_xp(x, xp, *, device=None):
+    """Convert array x to xp array and tuple of arrays to tuple of xp arrays."""
+    if isinstance(x, tuple):
+        return tuple(xp.asarray(x_i, device=device) for x_i in x)
+    return xp.asarray(x, device=device)
+
+
+def tuple_aware_xp_assert_close(actual, desired, **kwargs):
+    # like xp_assert_close, but can handle tuples of arrays.
+    assert isinstance(actual, tuple) == isinstance(desired, tuple)
+
+    if not isinstance(desired, tuple):
+        actual, desired = (actual,), (desired,)
+    for actual_i, desired_i in zip(actual, desired):
+        xp_assert_close(actual_i, desired_i, **kwargs)
+
+def xp_arange(start, /, stop=None, step=1, *, dtype=None, device=None, xp):
+    """
+    Array API arange with explicit device support for CuPy.
+    https://github.com/cupy/cupy/issues/9848
+    """
+    if device is None:
+        return xp.arange(start, stop, step, dtype=dtype)  # skip device check
+
+    if is_cupy(xp):
+        # Work around https://github.com/cupy/cupy/issues/9848.
+        if int(device) == xp.cuda.runtime.getDevice():
+            return xp.arange(start, stop, step, dtype=dtype)  # skip device check
+
+        with xp.cuda.Device(device):
+            return xp.arange(start, stop, step, dtype=dtype)  # skip device check
+
+    return xp.arange(start, stop, step, dtype=dtype, device=device)

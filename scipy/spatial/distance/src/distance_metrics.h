@@ -403,8 +403,8 @@ struct DiceDistance {
     void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y) const {
         transform_reduce_2d_<2>(out, x, y, [](T x, T y) INLINE_LAMBDA {
             Acc<T> acc;
-            acc.nonmatches = x * (1.0 - y) + y * (1.0 - x);
-            acc.tt_matches = x * y;
+            acc.nonmatches = (std::isnan(x) || std::isnan(y)) ? NAN : ((x != 0) != (y != 0));
+            acc.tt_matches = (x != 0) & (y != 0);
             return acc;
         },
         [](const Acc<T>& acc) INLINE_LAMBDA {
@@ -422,7 +422,7 @@ struct DiceDistance {
     void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, StridedView2D<const T> w) const {
         transform_reduce_2d_(out, x, y, w, [](T x, T y, T w) INLINE_LAMBDA {
             Acc<T> acc;
-            acc.nonmatches = w * (x != y);
+            acc.nonmatches = w * ((std::isnan(x) || std::isnan(y)) ? NAN : ((x != 0) != (y != 0)));
             acc.tt_matches = w * ((x != 0) & (y != 0));
             return acc;
         },

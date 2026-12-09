@@ -7,6 +7,7 @@ import warnings
 from functools import partial
 
 import numpy as np
+from numpy.exceptions import AxisError
 from numpy.random import RandomState
 from numpy.testing import (assert_almost_equal,
                            assert_array_almost_equal, assert_array_less,
@@ -1300,10 +1301,6 @@ class TestBinomTest:
         xp_assert_equal(res.low, ref.low)
         xp_assert_equal(res.high, ref.high)
 
-    @pytest.mark.xfail_xp_backends(
-        "array_api_strict",
-        reason="https://github.com/data-apis/array-api-strict/pull/223",
-    )
     @pytest.mark.parametrize("dtype", [None, 'float32', 'float64'])
     @pytest.mark.parametrize("alternative", ['less', 'greater', 'two-sided'])
     @pytest.mark.parametrize("method", ['exact', 'wilson', 'wilsoncc'])
@@ -2292,7 +2289,6 @@ class TestWilcoxon:
         with pytest.raises(ValueError, match=message):
             stats.wilcoxon(x, y[:-1], _no_deco=True)
 
-        AxisError = getattr(np, 'AxisError', None) or np.exceptions.AxisError
         message = "source: axis 3 is out of bounds for array of dimension 1"
         with pytest.raises(AxisError, match=message):
             stats.wilcoxon(x, y, axis=3)

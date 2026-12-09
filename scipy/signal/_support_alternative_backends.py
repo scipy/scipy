@@ -76,9 +76,6 @@ def delegate_xp(delegator, module_name):
 # there are no alternative backend tests for any of them in the current
 # test suite. Each will be documented as np_only until tests are added.
 untested = {
-    "argrelextrema",
-    "argrelmax",
-    "argrelmin",
     "band_stop_obj",
     "bode",
     "check_NOLA",
@@ -90,16 +87,10 @@ untested = {
     "dfreqresp",
     "dlsim",
     "dstep",
-    "find_peaks",
-    "find_peaks_cwt",
     "freqresp",
-    "iirdesign", # There's no reason this shouldn't work. It just needs tests.
     "istft",
-    "lombscargle",
     "lsim",
     "max_len_seq",
-    "peak_prominences",
-    "peak_widths",
     "periodogram",
     "place_poles",
     "sepfir2d",
@@ -171,6 +162,12 @@ chirp_extra_note = \
 
     """
 
+lombscargle_extra_note = \
+    """CuPy delegates to ``cupyx.scipy.signal.lombscargle``, which supports only
+    boolean `normalize` values and does not accept `weights` or `floating_mean`.
+
+    """
+
 welch_extra_note = \
     """Support for CuPy and JAX is provided by delegation to
     ``cupyx.scipy.signal.welch`` and ``jax.scipy.signal.welch``.
@@ -180,8 +177,22 @@ welch_extra_note = \
     ``float64``.
     """
 
+argrelextrema_extra_note = (
+    """`comparator` must be able to operate on arrays from the input backend.
+    When ``data`` is a CuPy array with fewer than 3 dimensions, ``comparator``
+    must be one of ``cupy.less``, ``cupy.greater``, ``cupy.less_equal``,
+    ``cupy.greater_equal``, ``cupy.equal``, or ``cupy.not_equal``.
+
+    """
+)
+
 capabilities_overrides = {
     "abcd_normalize": xp_capabilities(extra_note=abcd_normalize_extra_note),
+    "argrelmin": xp_capabilities(jax_jit=False, allow_dask_compute=True),
+    "argrelmax": xp_capabilities(jax_jit=False, allow_dask_compute=True),
+    "argrelextrema": xp_capabilities(
+        jax_jit=False, allow_dask_compute=True, extra_note=argrelextrema_extra_note
+    ),
     "bessel": xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True),
     "bilinear": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                 jax_jit=False, allow_dask_compute=True,
@@ -244,6 +255,12 @@ capabilities_overrides = {
                                 allow_dask_compute=True, jax_jit=False),
     "findfreqs": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                                  jax_jit=False, allow_dask_compute=True),
+    "find_peaks": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "find_peaks_cwt": xp_capabilities(
+        cpu_only=True, jax_jit=False, allow_dask_compute=True
+    ),
     "firls": xp_capabilities(cpu_only=True, allow_dask_compute=True, jax_jit=False,
                              reason="lstsq"),
     "firwin": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
@@ -265,6 +282,8 @@ capabilities_overrides = {
     "invresz": xp_capabilities(np_only=True, exceptions=["cupy"]),
     "iirfilter": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                                  jax_jit=False, allow_dask_compute=True),
+    "iirdesign": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                 jax_jit=False, allow_dask_compute=True),
     "kaiser_atten": xp_capabilities(
         out_of_scope=True, reason="scalars in, scalars out"
     ),
@@ -276,6 +295,8 @@ capabilities_overrides = {
                                   jax_jit=False),
     "lfiltic": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                allow_dask_compute=True, jax_jit=False),
+    "lombscargle": xp_capabilities(allow_dask_compute=True, jax_jit=False,
+                                   extra_note=lombscargle_extra_note),
     "lp2bp": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                              allow_dask_compute=True, jax_jit=False),
     "lp2bp_zpk": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
@@ -311,6 +332,12 @@ capabilities_overrides = {
     "order_filter": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                     allow_dask_compute=True, jax_jit=False,
                                     reason="uses scipy.ndimage.rank_filter"),
+    "peak_prominences": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "peak_widths": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
     "qspline1d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
     "qspline1d_eval": xp_capabilities(cpu_only=True, exceptions=["cupy"],

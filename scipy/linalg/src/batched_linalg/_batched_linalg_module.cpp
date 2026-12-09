@@ -123,11 +123,15 @@ set_batch_error(const BatchStatus status, const char *func, const int typenum) {
                 "scipy.linalg.%s: a LAPACK routine rejected one of its arguments.", func);
         case BatchCode::bad_dtype:
             return PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: unsupported array dtype.", func);
+        case BatchCode::unexpected_exception:
+            return PyErr_Format(PyExc_RuntimeError,
+                "scipy.linalg.%s: internal error, an unexpected C++ exception was thrown.", func);
         case BatchCode::ok:
             break;
         // no default label, so that the compiler warns about a missing code; see BatchCode
     }
-    return PyErr_Format(PyExc_SystemError, "scipy.linalg.%s: no error to report.", func);
+    return PyErr_Format(PyExc_SystemError,
+        "scipy.linalg.%s: internal error, a failure was signalled without an error code.", func);
 }
 
 
@@ -158,6 +162,7 @@ _linalg_inv(PyObject* Py_UNUSED(dummy), PyObject* args) {
         PyErr_SetString(PyExc_ValueError, "Last two dimensions of the input must be the same.");
         return NULL;
     }
+    overwrite_a = overwrite_a && usable_in_place(ap_Am);
 
     // The output: a new array, or the input array itself when overwriting it
     OwnedArray ap_Ainv;
@@ -174,7 +179,7 @@ _linalg_inv(PyObject* Py_UNUSED(dummy), PyObject* args) {
     Py_BEGIN_ALLOW_THREADS
     status = dispatch_dtype(typenum, [&](auto tag) {
         using T = decltype(tag);
-        return _inverse<T>(ap_Am, static_cast<T *>(PyArray_DATA(ap_Ainv.get())), structure, lower, overwrite_a, vec_status);
+        return _inverse<T>(ap_Am, ap_Ainv.get(), structure, lower, overwrite_a, vec_status);
     });
     Py_END_ALLOW_THREADS
     if (status.code != BatchCode::ok) { return set_batch_error(status, "inv", typenum); }
@@ -240,6 +245,8 @@ _linalg_solve(PyObject* Py_UNUSED(dummy), PyObject* args) {
         PyErr_SetString(PyExc_ValueError, "`a` and `b` shape mismatch.");
         return NULL;
     }
+    overwrite_a = overwrite_a && usable_in_place(ap_Am);
+    overwrite_b = overwrite_b && usable_in_place(ap_b);
 
     // The output: a new array, or the input array `b` itself when overwriting it
     OwnedArray ap_x;
@@ -256,7 +263,7 @@ _linalg_solve(PyObject* Py_UNUSED(dummy), PyObject* args) {
     Py_BEGIN_ALLOW_THREADS
     status = dispatch_dtype(typenum, [&](auto tag) {
         using T = decltype(tag);
-        return _solve<T>(ap_Am, ap_b, static_cast<T *>(PyArray_DATA(ap_x.get())), structure, lower, transposed, overwrite_a, overwrite_b, vec_status);
+        return _solve<T>(ap_Am, ap_b, ap_x.get(), structure, lower, transposed, overwrite_a, overwrite_b, vec_status);
     });
     Py_END_ALLOW_THREADS
     if (status.code != BatchCode::ok) { return set_batch_error(status, "solve", typenum); }
@@ -290,6 +297,7 @@ _linalg_qr(PyObject* Py_UNUSED(dummy), PyObject* args) {
     int typenum = PyArray_TYPE(ap_A);
     int ndim = PyArray_NDIM(ap_A);
     npy_intp* shape = PyArray_SHAPE(ap_A);
+    overwrite_a = overwrite_a && usable_in_place(ap_A);
 
     // -------------------------------------------------------------------
     // Conditionally allocate return objects
@@ -459,6 +467,7 @@ _linalg_svd(PyObject* Py_UNUSED(dummy), PyObject* args) {
     npy_intp m = shape[ndim - 2];
     npy_intp n = shape[ndim - 1];
     npy_intp k = m < n ? m : n;
+    overwrite_a = overwrite_a && usable_in_place(ap_Am);
 
     // Allocate the output(s)
 
@@ -474,14 +483,14 @@ _linalg_svd(PyObject* Py_UNUSED(dummy), PyObject* args) {
     OwnedArray ap_S((PyArrayObject *)PyArray_SimpleNew(ndim-1, shape_1, typenum_S));
     if (!ap_S) { return NULL; }
 
-    char jobz = compute_uv ? (full_matrices ? 'A' : 'S') : 'N';
+    const SvdJob job = compute_uv ? (full_matrices ? SvdJob::full : SvdJob::economic) : SvdJob::none;
 
-    // U.shape = (..., m, m) or (..., m, k) or not referenced (for jobz='N')
-    // Vh.shape = (..., n, n) or (..., k, n) or not referenced (for jobz='N')
+    // U.shape = (..., m, m) or (..., m, k) or not referenced (for SvdJob::none)
+    // Vh.shape = (..., n, n) or (..., k, n) or not referenced (for SvdJob::none)
     OwnedArray ap_U, ap_Vh;
-    if (jobz != 'N') {
+    if (job != SvdJob::none) {
         npy_intp u_shape0, u_shape1, vh_shape0, vh_shape1;
-        u_vh_shapes(m, n, jobz, &u_shape0, &u_shape1, &vh_shape0, &vh_shape1);
+        u_vh_shapes(m, n, job, &u_shape0, &u_shape1, &vh_shape0, &vh_shape1);
 
         shape_1[ndim-2] = u_shape0;
         shape_1[ndim-1] = u_shape1;
@@ -498,7 +507,7 @@ _linalg_svd(PyObject* Py_UNUSED(dummy), PyObject* args) {
     Py_BEGIN_ALLOW_THREADS
     status = dispatch_dtype(typenum, [&](auto tag) {
         using T = decltype(tag);
-        return _svd<T>(ap_Am, ap_U.get(), ap_S.get(), ap_Vh.get(), jobz, use_gesdd, overwrite_a, vec_status);
+        return _svd<T>(ap_Am, ap_U.get(), ap_S.get(), ap_Vh.get(), job, use_gesdd, overwrite_a, vec_status);
     });
     Py_END_ALLOW_THREADS
     if (status.code != BatchCode::ok) { return set_batch_error(status, "svd", typenum); }
@@ -565,6 +574,9 @@ _linalg_lstsq(PyObject* Py_UNUSED(dummy), PyObject* args) {
     std::copy(shape, shape + ndim, shape_1);
     shape_1[ndim - 2] = max_mn > 1 ? max_mn : 1;
     shape_1[ndim - 1] = nrhs;
+    overwrite_a = overwrite_a && usable_in_place(ap_Am);
+    // b can receive x in place only if it has the rows of x
+    overwrite_b = overwrite_b && usable_in_place(ap_b) && (m == shape_1[ndim - 2]);
     OwnedArray ap_x;
     if (overwrite_b) {
         // b is 2-D, F-contiguous with m >= n: the solution is computed in place
@@ -572,6 +584,7 @@ _linalg_lstsq(PyObject* Py_UNUSED(dummy), PyObject* args) {
         ap_x.reset(ap_b);
     } else {
         ap_x.reset((PyArrayObject *)PyArray_SimpleNew(ndim, shape_1, typenum));
+        if (!ap_x) { return NULL; }
     }
 
     // S is real and (..., min(m, n)); gelsy computes no singular values
@@ -585,7 +598,7 @@ _linalg_lstsq(PyObject* Py_UNUSED(dummy), PyObject* args) {
 
     // rank has the batch shape
     OwnedArray ap_rank((PyArrayObject *)PyArray_SimpleNew(ndim - 2, shape_1, NPY_INT64));
-    if (!ap_x || !ap_rank) { return NULL; }
+    if (!ap_rank) { return NULL; }
 
     BatchStatus status;
     Py_BEGIN_ALLOW_THREADS
@@ -639,16 +652,27 @@ _linalg_eig(PyObject* Py_UNUSED(dummy), PyObject* args) {
         PyErr_SetString(PyExc_ValueError, "`a` and `b` must have the same shape and dtype.");
         return NULL;
     }
+    overwrite_a = overwrite_a && usable_in_place(ap_Am);
+    overwrite_b = overwrite_b && ap_Bm && usable_in_place(ap_Bm);
 
     // Eigenvalues and eigenvectors are complex even for real input; the Python wrapper casts
     // them back to real when every eigenvalue is real. w and beta are (..., n), vl and vr (..., n, n).
     int w_typenum = (typenum == NPY_FLOAT32) ? NPY_COMPLEX64 : (typenum == NPY_FLOAT64) ? NPY_COMPLEX128 : typenum;
     OwnedArray ap_w((PyArrayObject *)PyArray_SimpleNew(ndim - 1, shape, w_typenum));
+    if (!ap_w) { return NULL; }
     OwnedArray ap_beta, ap_vl, ap_vr;
-    if (ap_Bm) { ap_beta.reset((PyArrayObject *)PyArray_SimpleNew(ndim - 1, shape, typenum)); }
-    if (compute_vl) { ap_vl.reset((PyArrayObject *)PyArray_SimpleNew(ndim, shape, w_typenum)); }
-    if (compute_vr) { ap_vr.reset((PyArrayObject *)PyArray_SimpleNew(ndim, shape, w_typenum)); }
-    if (!ap_w || (ap_Bm && !ap_beta) || (compute_vl && !ap_vl) || (compute_vr && !ap_vr)) { return NULL; }
+    if (ap_Bm) {
+        ap_beta.reset((PyArrayObject *)PyArray_SimpleNew(ndim - 1, shape, typenum));
+        if (!ap_beta) { return NULL; }
+    }
+    if (compute_vl) {
+        ap_vl.reset((PyArrayObject *)PyArray_SimpleNew(ndim, shape, w_typenum));
+        if (!ap_vl) { return NULL; }
+    }
+    if (compute_vr) {
+        ap_vr.reset((PyArrayObject *)PyArray_SimpleNew(ndim, shape, w_typenum));
+        if (!ap_vr) { return NULL; }
+    }
 
     BatchStatus status;
     Py_BEGIN_ALLOW_THREADS
@@ -680,13 +704,13 @@ _linalg_eigh(PyObject* Py_UNUSED(dummy), PyObject* args) {
     int vals_range = 0;
     double vl = -std::numeric_limits<double>::infinity();
     double vu = std::numeric_limits<double>::infinity();
-    int il = -1;
-    int iu = -1;
+    Py_ssize_t il = -1;
+    Py_ssize_t iu = -1;
     Py_ssize_t driver_index = 0;
     int itype = 1;
     SliceStatusVec vec_status;
 
-    if (!PyArg_ParseTuple(args, "O!ppipddiin|O!pi",
+    if (!PyArg_ParseTuple(args, "O!ppipddnnn|O!pi",
         &PyArray_Type, (PyObject **)&ap_Am, &overwrite_a,
         &eigvals_only, &vals_range, &lower,
         &vl, &vu, &il, &iu, &driver_index,
@@ -740,16 +764,34 @@ _linalg_eigh(PyObject* Py_UNUSED(dummy), PyObject* args) {
         PyErr_SetString(PyExc_ValueError, "`a` and `b` must have the same shape and dtype.");
         return NULL;
     }
+    // the output shapes below depend on the range arguments
+    if (range != 'A' && driver != Eigh_driver::EVR && driver != Eigh_driver::EVX && driver != Eigh_driver::GVX) {
+        PyErr_SetString(PyExc_ValueError, "scipy.linalg.eigh: the ev, evd, gv and gvd drivers compute all eigenvalues.");
+        return NULL;
+    }
+    if (range == 'I' && !(0 <= il && il <= iu && iu < n)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.eigh: eigenvalue indices %zd to %zd are not in [0, %zd].",
+                     il, iu, (Py_ssize_t)(n - 1));
+        return NULL;
+    }
+    if (range == 'V' && ndim > 2) {
+        // the number of eigenvalues found differs per slice
+        PyErr_SetString(PyExc_ValueError, "scipy.linalg.eigh: a value range needs a single matrix.");
+        return NULL;
+    }
+    overwrite_a = overwrite_a && usable_in_place(ap_Am);
+    overwrite_b = overwrite_b && ap_Bm && usable_in_place(ap_Bm);
 
     // w is real and (..., m); Z is (..., n, m), or the F-contiguous input itself when overwriting
     int w_typenum = real_typenum(typenum);
     // eigenvalues per slice: iu - il + 1 for range 'I', otherwise n, which for range 'V' is only
     // the room reserved
-    npy_intp m = (range == 'I') ? iu + 1 - il : n;
+    npy_intp m = (range == 'I') ? iu - il + 1 : n;
     npy_intp shape_1[NPY_MAXDIMS];
     std::copy(shape, shape + ndim, shape_1);
     shape_1[ndim - 2] = m;
     OwnedArray ap_w((PyArrayObject *)PyArray_SimpleNew(ndim - 1, shape_1, w_typenum));
+    if (!ap_w) { return NULL; }
     OwnedArray ap_Z;
     if (jobz != 'N') {
         if (overwrite_a) {
@@ -759,9 +801,9 @@ _linalg_eigh(PyObject* Py_UNUSED(dummy), PyObject* args) {
             shape_1[ndim - 2] = n;
             shape_1[ndim - 1] = m;
             ap_Z.reset((PyArrayObject *)PyArray_SimpleNew(ndim, shape_1, typenum));
+            if (!ap_Z) { return NULL; }
         }
     }
-    if (!ap_w || (jobz != 'N' && !ap_Z)) { return NULL; }
 
     // the number of eigenvalues found, which the driver sets; less than m only for range 'V'
     npy_intp m_found = m;
@@ -807,6 +849,8 @@ _linalg_cholesky(PyObject* Py_UNUSED(dummy), PyObject* args) {
         PyErr_SetString(PyExc_ValueError, "Expected a square matrix");
         return NULL;
     }
+    // potrf works on either order, with the triangle swapped for C order
+    overwrite_a = overwrite_a && usable_in_place(ap_Am, true);
 
     // The output: a new zero-filled C-ordered array, or the input array itself when overwriting it
     OwnedArray ap_Cm;
@@ -882,24 +926,25 @@ _linalg_lu(PyObject* Py_UNUSED(dummy), PyObject* args) {
 
     // perm (..., m); L (..., m, minmn); U (..., minmn, n)
     OwnedArray ap_perm((PyArrayObject *)PyArray_SimpleNew(ndim - 1, shape, (sizeof(CBLAS_INT) == 8) ? NPY_INT64 : NPY_INT32));
+    if (!ap_perm) { return NULL; }
     npy_intp l_shape[NPY_MAXDIMS], u_shape[NPY_MAXDIMS];
     std::copy(shape, shape + ndim, l_shape);
     std::copy(shape, shape + ndim, u_shape);
     l_shape[ndim - 1] = minmn;
     u_shape[ndim - 2] = minmn;
     OwnedArray ap_l((PyArrayObject *)PyArray_ZEROS(ndim, l_shape, typenum, 0));
+    if (!ap_l) { return NULL; }
     OwnedArray ap_u((PyArrayObject *)PyArray_ZEROS(ndim, u_shape, typenum, 0));
-    if (!ap_perm || !ap_l || !ap_u) { return NULL; }
+    if (!ap_u) { return NULL; }
 
     // A 2-D F-contiguous writeable input is the getrf workspace itself: no copy is made.
-    overwrite_a = overwrite_a && (ndim == 2) && PyArray_ISFARRAY_RO(ap_a) && PyArray_ISWRITEABLE(ap_a);
+    overwrite_a = overwrite_a && usable_in_place(ap_a);
 
     BatchStatus status;
     Py_BEGIN_ALLOW_THREADS
     status = dispatch_dtype(typenum, [&](auto tag) {
         using T = decltype(tag);
-        return _lu<T>(ap_a, static_cast<T *>(PyArray_DATA(ap_l.get())), static_cast<T *>(PyArray_DATA(ap_u.get())),
-                      static_cast<CBLAS_INT *>(PyArray_DATA(ap_perm.get())), (bool)permute_l, (bool)overwrite_a);
+        return _lu<T>(ap_a, ap_l.get(), ap_u.get(), ap_perm.get(), permute_l, overwrite_a);
     });
     Py_END_ALLOW_THREADS
     if (status.code != BatchCode::ok) { return set_batch_error(status, "lu", typenum); }
@@ -946,14 +991,13 @@ _linalg_det(PyObject* Py_UNUSED(dummy), PyObject* args) {
 
     // A 2-D contiguous writeable input is the getrf workspace itself; det(A^T) = det(A), so
     // either order works.
-    overwrite_a = overwrite_a && (ndim == 2) && PyArray_ISWRITEABLE(ap_a)
-                  && (PyArray_ISFARRAY_RO(ap_a) || PyArray_ISCARRAY_RO(ap_a));
+    overwrite_a = overwrite_a && usable_in_place(ap_a, true);
 
     BatchStatus status;
     Py_BEGIN_ALLOW_THREADS
     status = dispatch_dtype(typenum, [&](auto tag) {
         using T = decltype(tag);
-        return _det<T>(ap_a, static_cast<det_type_t<T> *>(PyArray_DATA(ap_det.get())), (bool)overwrite_a);
+        return _det<T>(ap_a, ap_det.get(), overwrite_a);
     });
     Py_END_ALLOW_THREADS
     if (status.code != BatchCode::ok) { return set_batch_error(status, "det", typenum); }
@@ -1072,7 +1116,7 @@ static char doc_det[] = (
     "Returns\n"
     "-------\n"
     "det : (...) ndarray\n"
-    "    Determinant values with the same dtype as the input.\n"
+    "    Determinant values, in double precision also for single precision input.\n"
 );
 
 static char doc_lu[] = (

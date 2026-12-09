@@ -20,6 +20,9 @@ import numpy as np
 from numpy import (array, isfinite, inexact, nonzero, asarray, argsort, empty,
                     iscomplex, zeros, einsum, eye, inf)
 # Local imports
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
+)
 from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
 from ._misc import LinAlgError, _datacopied
 from scipy.linalg._misc import norm   # noqa: F401  (backwards compat)
@@ -65,6 +68,7 @@ def _check_format_errors_warnings(routine_name, err_lst):
     raise LinAlgError(mesg)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def eig(a, b=None, left=False, right=True, overwrite_a=False,
         overwrite_b=False, check_finite=True, homogeneous_eigvals=False):
     r"""
@@ -210,6 +214,7 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
     array([[1. + 0.j, 1. + 0.j],
            [0. - 1.j, 0. + 1.j]])
     """
+    (a, b), xp, device = enter_numpy_sandwich(a, b)
     # basic sanity checks of the input matrix
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("eig", a1)
@@ -257,12 +262,12 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
         vl = np.empty(batch_shape + (0, 0), dtype=vr_n.dtype)
         vr = np.empty(batch_shape + (0, 0), dtype=vr_n.dtype)
         if not (left or right):
-            return w
+            return exit_numpy_sandwich(w, xp, device)
         if left:
             if right:
-                return w, vl, vr
-            return w, vl
-        return w, vr
+                return exit_numpy_sandwich((w, vl, vr), xp, device)
+            return exit_numpy_sandwich((w, vl), xp, device)
+        return exit_numpy_sandwich((w, vr), xp, device)
 
     if b is None:
         # regular eigenvalue problem
@@ -291,14 +296,15 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
     w = _make_eigvals(w, beta, homogeneous_eigvals)
 
     if not (left or right):
-        return w
+        return exit_numpy_sandwich(w, xp, device)
     if left:
         if right:
-            return w, vl, vr
-        return w, vl
-    return w, vr
+            return exit_numpy_sandwich((w, vl, vr), xp, device)
+        return exit_numpy_sandwich((w, vl), xp, device)
+    return exit_numpy_sandwich((w, vr), xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
          overwrite_b=False, type=1, check_finite=True, subset_by_index=None,
          subset_by_value=None, driver=None):
@@ -466,6 +472,7 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
     (5, 1)
 
     """
+    (a, b), xp, device = enter_numpy_sandwich(a, b)
     # keep in sync with C
     driver_map = {
         "ev": 1,
@@ -523,10 +530,10 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
     if a1.size == 0:
         w = np.empty(a1.shape[:-1], dtype=np.finfo(a1.dtype).dtype)
         if eigvals_only:
-            return w
+            return exit_numpy_sandwich(w, xp, device)
         else:
             v = np.empty(a1.shape, dtype=a1.dtype)
-            return w, v
+            return exit_numpy_sandwich((w, v), xp, device)
 
     ## Check subset arguments
     vals_range = 0 # Maps to `range` on LAPACK side, 0 -> `A`, 1 -> `V`, 2 -> `I`
@@ -587,10 +594,10 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
     # Slice arrays into correct shape as size not known beforehand for `subset_by_index`
     w = w[..., :m]
     if eigvals_only:
-        return w
+        return exit_numpy_sandwich(w, xp, device)
     else:
         Z = Z[..., :, :m]
-        return w, Z
+        return exit_numpy_sandwich((w, Z), xp, device)
 
 
 _conv_dict = {0: 0, 1: 1, 2: 2,
@@ -637,7 +644,8 @@ def _eig_banded_signature(a_band, lower=False, eigvals_only=False,
     return "(i,j)->float(j,)" if eigvals_only else "(i,j)->float(j,),(j,j)"
 
 
-@_apply_over_batch(('a_band', 2), signature=_eig_banded_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a_band', 2), signature=_eig_banded_signature, as_numpy=True)
 def eig_banded(a_band, lower=False, eigvals_only=False, overwrite_a_band=False,
                select='a', select_range=None, max_ev=0, check_finite=True):
     """
@@ -818,6 +826,7 @@ def eig_banded(a_band, lower=False, eigvals_only=False, overwrite_a_band=False,
     return w, v
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def eigvals(a, b=None, overwrite_a=False, overwrite_b=False,
             check_finite=True, homogeneous_eigvals=False):
     r"""
@@ -919,6 +928,7 @@ def eigvals(a, b=None, overwrite_a=False, overwrite_b=False,
                 homogeneous_eigvals=homogeneous_eigvals)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def eigvalsh(a, b=None, *, lower=True, overwrite_a=False,
              overwrite_b=False, type=1, check_finite=True, subset_by_index=None,
              subset_by_value=None, driver=None):
@@ -1040,7 +1050,8 @@ def eigvalsh(a, b=None, *, lower=True, overwrite_a=False,
                 driver=driver)
 
 
-@_apply_over_batch(('a_band', 2), signature='(i,j)->float(j,)')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a_band', 2), signature='(i,j)->float(j,)', as_numpy=True)
 def eigvals_banded(a_band, lower=False, overwrite_a_band=False,
                    select='a', select_range=None, check_finite=True):
     """
@@ -1135,7 +1146,9 @@ def eigvals_banded(a_band, lower=False, overwrite_a_band=False,
                       select_range=select_range, check_finite=check_finite)
 
 
-@_apply_over_batch(('d', 1), ('e', 1), signature='(i),(j)->(i)', zero_size_fill=None)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('d', 1), ('e', 1), signature='(i),(j)->(i)',
+                   zero_size_fill=None, as_numpy=True)
 def eigvalsh_tridiagonal(d, e, select='a', select_range=None,
                          check_finite=True, tol=0., lapack_driver='auto'):
     """
@@ -1223,8 +1236,9 @@ def eigh_tridiagonal_signature(d, e, eigvals_only=False, select='a',
     return "(i,),(j,)->(i,)" if eigvals_only else "(i,),(j,)->(i,),(i,i)"
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 @_apply_over_batch(('d', 1), ('e', 1), signature=eigh_tridiagonal_signature,
-                   zero_size_fill=None)
+                   zero_size_fill=None, as_numpy=True)
 def eigh_tridiagonal(d, e, eigvals_only=False, select='a', select_range=None,
                      check_finite=True, tol=0., lapack_driver='auto'):
     """
@@ -1421,7 +1435,8 @@ def _hessenberg_signature(a, calc_q=False, overwrite_a=False, check_finite=True)
     return "(i,i)->(i,i),(i,i)" if calc_q else "(i,i)->(i,i)"
 
 
-@_apply_over_batch(('a', 2), signature=_hessenberg_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), signature=_hessenberg_signature, as_numpy=True)
 def hessenberg(a, calc_q=False, overwrite_a=False, check_finite=True):
     """
     Compute Hessenberg form of a matrix.
@@ -1514,6 +1529,7 @@ def hessenberg(a, calc_q=False, overwrite_a=False, check_finite=True):
     return h, q
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def cdf2rdf(w, v):
     """
     Complex diagonal form to real diagonal block form.
@@ -1603,6 +1619,7 @@ def cdf2rdf(w, v):
            [ 0.     ,  2.59153,  3.23942],
            [ 0.     , -3.23942,  2.59153]])
     """
+    (w, v), xp, device = enter_numpy_sandwich(w, v)
     w, v = _asarray_validated(w), _asarray_validated(v)
     _deprecate_dtypes("cdf2rdf", w, v)
 
@@ -1668,4 +1685,4 @@ def cdf2rdf(w, v):
     # multiply matrices v and u (equivalent to v @ u)
     vr = einsum('...ij,...jk->...ik', v, u).real
 
-    return wr, vr
+    return exit_numpy_sandwich((wr, vr), xp, device)
