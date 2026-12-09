@@ -727,8 +727,9 @@ def estimate_spectral_norm(A, its=20, rng=None):
     the diagonal.  This makes a small example easy to check:
 
     >>> import numpy as np
+    >>> from scipy.sparse.linalg import aslinearoperator
     >>> from scipy.linalg.interpolative import estimate_spectral_norm
-    >>> A = np.diag([10.0, 2.0, 1.0])
+    >>> A = aslinearoperator(np.diag([10.0, 2.0, 1.0]))
     >>> snorm = estimate_spectral_norm(A, rng=0)
     >>> np.testing.assert_allclose(snorm, 10.0)
 
