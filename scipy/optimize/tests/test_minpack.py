@@ -1194,7 +1194,7 @@ class TestFixedPoint:
         def func(x):
             return xp.exp(-2.0*x)/2.0
 
-        x0 = xp.asarray(1.0)
+        x0 = xp.asarray(1.0, dtype=xp.float64)
         x = fixed_point(func, x0, xtol=1e-12)
         xp_assert_close(x, xp.asarray(func(x)))
         xp_assert_close(x, xp.asarray(lambertw(1).real/2, dtype=x0.dtype))
