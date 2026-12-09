@@ -349,5 +349,3 @@ class TestAlternativeBackends:
         )
 
         xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
-
-
