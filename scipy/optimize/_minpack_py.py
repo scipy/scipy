@@ -7,7 +7,8 @@ from numpy import (atleast_1d, triu, shape, transpose, zeros, prod, greater,
                    finfo, inexact, issubdtype, dtype)
 from scipy import linalg
 from scipy.linalg import svd, cholesky, solve_triangular, LinAlgError
-from scipy._lib._array_api import xp_capabilities, array_namespace, xp_promote
+from scipy._lib._array_api import (xp_capabilities, array_namespace, xp_promote,
+                                   _asarray)
 from scipy._lib._util import _contains_nan
 from scipy._lib._util import getfullargspec_no_self as _getfullargspec
 import scipy._external.array_api_extra as xpx
@@ -1187,5 +1188,5 @@ def fixed_point(func, x0, args=(), xtol=1e-8, maxiter=500, method='del2'):
     """
     xp = array_namespace(x0)
     use_accel = {'del2': True, 'iteration': False}[method]
-    x0 = xp_promote(x0, force_floating=True, xp=xp)
+    x0 = xp_promote(_asarray(x0, check_finite=True, xp=xp), force_floating=True, xp=xp)
     return _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel, xp)

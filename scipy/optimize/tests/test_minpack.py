@@ -1164,6 +1164,13 @@ class TestFixedPoint:
         x = fixed_point(lambda x: x/2 + 0.75, [1, 2])
         xp_assert_close(x, np.array([1.5, 1.5]))
 
+    @pytest.mark.parametrize("nonfinite", [float("nan"), float("inf"), -float("inf")])
+    def test_check_finite(self, nonfinite, xp):
+        x0 = xp.asarray([1.0, nonfinite])
+
+        with pytest.raises(ValueError, match="array must not contain infs or NaNs"):
+            fixed_point(lambda x: x, x0)
+
     def test_array_basic1(self, xp):
         # f(x) = c * x**2; fixed point should be x=1/c
         def func(x, c):
