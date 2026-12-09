@@ -153,7 +153,8 @@ def array_namespace(
             api_arrays.append(array)
 
         elif arr_info is _ArrayClsInfo.linop:
-            xp = array_api_compat.array_namespace(array._xp.empty(0))
+            xp = array_api_compat.array_namespace(
+                array._xp.empty(0))  # skip device check
             if linop_ok == "np_only" and not is_numpy_namespace(xp):
                 raise TypeError(
                     "Only NumPy-backed LinearOperator inputs are supported."
