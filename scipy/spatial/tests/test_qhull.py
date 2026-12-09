@@ -21,11 +21,14 @@ import itertools
 @pytest.fixture
 def tempfile_streams():
     # Use the temporary-file message streams of platforms without
-    # open_memstream, starting with none kept for reuse.
+    # open_memstream, starting with none kept for reuse. Afterwards, check
+    # that no temporary file was lost (see `_fhcache_info`).
     messagestream._fhcache_clear()
     messagestream._force_tempfile(True)
     try:
         yield
+        info = messagestream._fhcache_info()
+        assert info["n_tempfile"] - info["n_spare"] <= info["n_messagestream"]
     finally:
         messagestream._force_tempfile(False)
         messagestream._fhcache_clear()
