@@ -1345,7 +1345,7 @@ def is_numeric_scalar_or_ndarray(x):
     return False
 
 
-def enter_numpy_sandwich(*args, linop_ok=False):
+def enter_numpy_sandwich(*args, sparse_ok=False, linop_ok=False):
     """Returns args converted to NumPy along with target xp backend and device.
 
     Helper for the NumPy sandwich pattern for baseline ``xp``
@@ -1357,6 +1357,8 @@ def enter_numpy_sandwich(*args, linop_ok=False):
     Parameters
     ----------
     *args : tuple, optional
+    sparse_ok : bool
+        ``True`` if function can support SciPy sparse arrays when ``xp`` is NumPy.
     linop_ok : bool
         ``True`` if function can accept (NumPy-backed)
         ``scipy.sparse.linalg.LinearOperator`` instances.
@@ -1371,10 +1373,11 @@ def enter_numpy_sandwich(*args, linop_ok=False):
     if all(is_numeric_scalar_or_ndarray(arg) for arg in args):
         return args, np_compat, None
 
-    xp = array_namespace(*args, linop_ok="np_only" if linop_ok else False)
+    xp = array_namespace(
+        *args, sparse_ok=sparse_ok, linop_ok="np_only" if linop_ok else False
+    )
     if is_numpy(xp):
         return args, xp, None
-
 
     device = xp_result_device(*args)
 
@@ -1385,7 +1388,9 @@ def enter_numpy_sandwich(*args, linop_ok=False):
     return converted, xp, device
 
 
-def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=(), linop_ok=False):
+def enter_numpy_sandwich_with_sequence_args(
+        *args, sequence_args=(), sparse_ok=False, linop_ok=False
+):
     """Like enter_numpy_sandwich but args that take sequences of arrays.
 
     Parameters
@@ -1396,6 +1401,8 @@ def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=(), linop_ok=Fa
         members must participate individually in ``array_namespace`` and
         ``xp_result_device`` and which should be converted to NumPy arrays
         if needed.
+    sparse_ok : bool
+        ``True`` if function can support SciPy sparse arrays when ``xp`` is NumPy.
     linop_ok : bool
         ``True`` if function can accept (NumPy-backed)
         ``scipy.sparse.linalg.LinearOperator`` instances.
@@ -1429,7 +1436,9 @@ def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=(), linop_ok=Fa
         else:
             array_inputs.append(arg)
 
-    xp = array_namespace(*array_inputs, linop_ok="np_only" if linop_ok else False)
+    xp = array_namespace(
+        *array_inputs, sparse_ok=sparse_ok, linop_ok="np_only" if linop_ok else False
+    )
     if is_numpy(xp):
         return args, xp, None
     device = xp_result_device(*array_inputs)
