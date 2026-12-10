@@ -1226,3 +1226,50 @@ def test_gh16971():
 
     assert s.minimizer_kwargs['method'].lower() == 'cobyla'
     assert s.minimizer_kwargs['options']['catol'] == 0.05
+
+
+def test_shgo_drops_obsolete_edges_across_iterations():
+    # gh-26959: iterative sampling should match single-pass triangulation
+    def objective(x):
+        t = x[0]
+        return min(10 * t**2, 200 * (t - 0.9) ** 2 - 1)
+
+    def sample(n, d):
+        return np.array([[0.0], [1.0], [0.4], [0.6]])[:n].copy()
+
+    res_single = shgo(
+        objective,
+        [(0, 1)],
+        n=4,
+        iters=1,
+        sampling_method=sample,
+        options={"minimize_every_iter": False},
+    )
+    res_iter = shgo(
+        objective,
+        [(0, 1)],
+        n=2,
+        iters=2,
+        sampling_method=sample,
+        options={"minimize_every_iter": False},
+    )
+    assert res_single.success
+    assert res_iter.success
+    assert_allclose(res_iter.fun, -1.0, atol=1e-6)
+    assert_allclose(res_iter.x, [0.9], atol=1e-4)
+    assert_allclose(res_iter.fun, res_single.fun, atol=1e-6)
+
+    # Also verify Complex.vf_to_vv directly removes obsolete chords in 2D
+    from scipy.optimize._shgo_lib._complex import Complex
+
+    complex_2d = Complex(2)
+    pts_coarse = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
+    simplices_coarse = [[0, 1, 2], [1, 2, 3]]  # diagonal (1, 2)
+    complex_2d.vf_to_vv(pts_coarse, simplices_coarse)
+    assert complex_2d.V[(0.0, 1.0)] in complex_2d.V[(1.0, 0.0)].nn
+
+    # Re-triangulate with the opposite diagonal (0, 3)
+    simplices_flipped = [[0, 1, 3], [0, 2, 3]]
+    complex_2d.vf_to_vv(pts_coarse, simplices_flipped)
+    assert complex_2d.V[(0.0, 1.0)] not in complex_2d.V[(1.0, 0.0)].nn
+    assert complex_2d.V[(1.0, 1.0)] in complex_2d.V[(0.0, 0.0)].nn

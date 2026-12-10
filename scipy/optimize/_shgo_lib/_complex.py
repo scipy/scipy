@@ -1060,6 +1060,13 @@ class Complex:
         simplices : list
             Simplices
         """
+        # Disconnect existing edges so refined triangulations drop obsolete chords.
+        for v in self.V:
+            for vn in list(v.nn):
+                if vn is not v:
+                    v.disconnect(vn)
+            v.nn.discard(v)
+
         if self.dim > 1:
             for s in simplices:
                 edges = itertools.combinations(s, self.dim)
