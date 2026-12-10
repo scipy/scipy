@@ -53,11 +53,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <functional>
 #include <cstddef>
 #include <tuple>
-#ifdef __GLIBC__
-#include <malloc.h>
-#include <string.h>
-#include <unistd.h>
-#endif
 
 namespace DUCC0_NAMESPACE {
 
@@ -82,64 +77,37 @@ template<typename T> auto calcShare(size_t nshares, size_t myshare, const T &end
 template<typename shp> shp noncritical_shape(const shp &in, size_t elemsz)
   {
   constexpr size_t critstride = 4096; // must be a power of 2
+  size_t nelem = 1;
+  for (auto s:in) nelem *= s;
+  if (nelem==0) return in;  // shortcut for zero-sized array
+
   auto ndim = in.size();
   shp res(in);
   size_t stride = elemsz;
   for (size_t i=0, xi=ndim-1; i+1<ndim; ++i, --xi)
     {
     size_t tstride = stride*in[xi];
-    if ((tstride&(critstride-1))==0)
+    if (((tstride&(critstride-1))==0) && (in[xi]>1))
        res[xi] += 3;
     stride *= res[xi];
     }
   return res;
   }
-template<typename shp> size_t noncritical_size(const shp &in, size_t elemsz)
-  {
-  shp tmp = noncritical_shape(in, elemsz);
-  return reduce(tmp.begin, tmp.end(), size_t(1), multiplies<size_t>());
-  }
 
-#ifdef __GLIBC__
-inline bool preallocate_memory(double gbytes)
-  {
-  mallopt(M_MMAP_MAX, 0);  // never do mmap() for memory allocation
-  mallopt(M_TRIM_THRESHOLD, -1);  // never give memory back to OS
-  auto nbytes = size_t(1e9*gbytes);
-  void *blob = malloc(nbytes);
-  if (blob==nullptr) return false;
-  memset(blob, 42, nbytes);
-  // this is just to confuse the compiler sufficiently that it does not
-  // eliminate all the memory operations ...
-  double sum=0;
-  for (size_t iblock=0; iblock<nbytes; iblock+=4096)
-    sum +=((char *)blob)[iblock];
-  sleep(int(sum*1e-300));
-  free(blob);
-  return true;
-  }
-
-inline bool set_heap_trim_limit(double gbytes)
-  {
-  auto nbytes = size_t(1e9*gbytes);
-  mallopt(M_MMAP_THRESHOLD, nbytes);  // never do mmap() on smaller allocations
-  mallopt(M_TRIM_THRESHOLD, nbytes);
-  return true;
-  }
-#else
-inline bool preallocate_memory(double /*gbytes*/)
-  { return false; }
-inline bool set_heap_trim_limit(double /*gbytes*/)
-  { return false; }
-#endif
+template<typename F, size_t... I> DUCC0_ALWAYS_INLINE void static_for_impl(F &f, index_sequence<I...>)
+  { (f(integral_constant<size_t,I>()), ...); }
+template<size_t N, typename F> DUCC0_ALWAYS_INLINE void static_for(F &&f)
+  { static_for_impl(f, make_index_sequence<N>()); }
+// f(j) for j<n: unrolled with compile-time j if N>0 (then N==n), else a loop
+template<size_t N, typename F> DUCC0_ALWAYS_INLINE void xfor(size_t n, F &&f)
+  { if constexpr (N>0) static_for<N>(f); else for (size_t j=0; j<n; ++j) f(j); }
 
 }
 
 using detail_misc_utils::calcShare;
 using detail_misc_utils::noncritical_shape;
-using detail_misc_utils::noncritical_size;
-using detail_misc_utils::preallocate_memory;
-using detail_misc_utils::set_heap_trim_limit;
+using detail_misc_utils::static_for;
+using detail_misc_utils::xfor;
 
 }
 
