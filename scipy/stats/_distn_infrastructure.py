@@ -11,6 +11,7 @@ import types
 import warnings
 from itertools import zip_longest
 
+from scipy._lib._array_api xp_capabilities
 from scipy._lib import doccer
 from scipy._lib._docscrape import FunctionDoc
 from ._distr_params import distcont, distdiscrete
@@ -676,6 +677,7 @@ def _parse_args_stats(self, %(shape_arg_str)s %(locscale_in)s, moments='mv'):
 """
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_generic:
     """Class which encapsulates common functionality between rv_discrete
     and rv_continuous.
@@ -1663,6 +1665,7 @@ def _get_fixed_fit_value(kwds, names):
 #                Also, the derivative of the percent-point function.
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_continuous(rv_generic):
     """A generic continuous random variable class meant for subclassing.
 
@@ -3169,6 +3172,7 @@ def _drv2_ppfsingle(self, q, *args):  # Use basic bisection algorithm
 #  x_k, p(x_k) lists in initialization
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_discrete(rv_generic):
     """A generic discrete random variable class meant for subclassing.
 
@@ -4072,6 +4076,7 @@ def _iter_chunked(x0, x1, chunksize=4, inc=1):
         yield supp
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_sample(rv_discrete):
     """A 'sample' discrete distribution defined by the support and values.
 
