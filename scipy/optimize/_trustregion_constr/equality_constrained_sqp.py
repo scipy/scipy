@@ -57,6 +57,7 @@ def equality_constrained_sqp(fun_and_constr, grad_and_jac, lagr_hess,
     SOC_THRESHOLD = 0.1
     TR_FACTOR = 0.8  # Zeta from formula (3.21), reference [2]_, p.885.
     BOX_FACTOR = 0.5
+    ROUNDOFF_TOL = 10.0 * np.finfo(float).eps
 
     n, = np.shape(x0)  # Number of parameters
 
@@ -168,6 +169,7 @@ def equality_constrained_sqp(fun_and_constr, grad_and_jac, lagr_hess,
         reduction_ratio = actual_reduction / predicted_reduction
 
         # Second order correction (SOC), reference [2]_, p.892.
+        soc_computed = False
         if reduction_ratio < SUFFICIENT_REDUCTION_RATIO and \
            norm(dn) <= SOC_THRESHOLD * norm(dt):
             # Compute second order correction
@@ -182,11 +184,54 @@ def equality_constrained_sqp(fun_and_constr, grad_and_jac, lagr_hess,
             actual_reduction_soc = merit_function - merit_function_soc
             # Recompute reduction ratio
             reduction_ratio_soc = actual_reduction_soc / predicted_reduction
+            soc_computed = intersect
             if intersect and reduction_ratio_soc >= SUFFICIENT_REDUCTION_RATIO:
                 x_next = x_soc
                 f_next = f_soc
                 b_next = b_soc
                 reduction_ratio = reduction_ratio_soc
+
+        # Near a minimum with nonzero objective value, floating-point roundoff
+        # can mask the predicted decrease in `f` even when the step is accurate.
+        # When the merit reduction test rejects a step whose objective matches
+        # the quadratic prediction within roundoff, accept it only if the
+        # constraint residual does not grow and KKT optimality strictly improves.
+        accept_step = reduction_ratio >= SUFFICIENT_REDUCTION_RATIO
+        cached_next = None
+        if not accept_step:
+            use_soc = (
+                soc_computed
+                and np.isfinite(f_soc)
+                and np.all(np.isfinite(b_soc))
+                and norm(b_soc) <= norm(b_next)
+            )
+            if use_soc:
+                x_cand, f_cand, b_cand = x_soc, f_soc, b_soc
+            else:
+                x_cand, f_cand, b_cand = x_next, f_next, b_next
+
+            if (not np.array_equal(x_cand, x)
+                    and np.isfinite(f_cand)
+                    and np.all(np.isfinite(b_cand))
+                    and f_cand - (f + quadratic_model)
+                    <= ROUNDOFF_TOL * max(abs(f), abs(f_cand))
+                    and norm(b_cand) <= max(norm(b), norm(linearized_constr))):
+                if soc_computed and not use_soc:
+                    fun_and_constr(x_cand)
+                c_cand, A_cand = grad_and_jac(x_cand)
+                Z_cand, LS_cand, Y_cand = projections(A_cand, factorization_method)
+                v_cand = -LS_cand.dot(c_cand)
+                optimality_cand = norm(c_cand + A_cand.T.dot(v_cand), np.inf)
+                constr_violation_cand = (
+                    norm(b_cand, np.inf) if len(b_cand) > 0 else 0
+                )
+                if optimality_cand < optimality:
+                    accept_step = True
+                    x_next, f_next, b_next = x_cand, f_cand, b_cand
+                    cached_next = (
+                        c_cand, A_cand, Z_cand, LS_cand, Y_cand,
+                        v_cand, optimality_cand, constr_violation_cand,
+                    )
 
         # Readjust trust region step, formula (3.55), reference [2]_, p.892.
         if reduction_ratio >= LARGE_REDUCTION_RATIO:
@@ -208,22 +253,25 @@ def equality_constrained_sqp(fun_and_constr, grad_and_jac, lagr_hess,
                 trust_radius *= MIN_TRUST_REDUCTION
 
         # Update iteration
-        if reduction_ratio >= SUFFICIENT_REDUCTION_RATIO:
+        if accept_step:
             x = x_next
             f, b = f_next, b_next
-            c, A = grad_and_jac(x)
+            if cached_next is not None:
+                (c, A, Z, LS, Y, v, optimality, constr_violation) = cached_next
+            else:
+                c, A = grad_and_jac(x)
+                # Get projections
+                Z, LS, Y = projections(A, factorization_method)
+                # Compute least-square lagrange multipliers
+                v = -LS.dot(c)
+                # Optimality values
+                optimality = norm(c + A.T.dot(v), np.inf)
+                constr_violation = norm(b, np.inf) if len(b) > 0 else 0
             S = scaling(x)
-            # Get projections
-            Z, LS, Y = projections(A, factorization_method)
-            # Compute least-square lagrange multipliers
-            v = -LS.dot(c)
             # Compute Hessian
             H = lagr_hess(x, v)
             # Set Flag
             last_iteration_failed = False
-            # Optimality values
-            optimality = norm(c + A.T.dot(v), np.inf)
-            constr_violation = norm(b, np.inf) if len(b) > 0 else 0
         else:
             penalty = previous_penalty
             last_iteration_failed = True
