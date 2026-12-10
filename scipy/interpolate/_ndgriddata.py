@@ -15,8 +15,9 @@ from ._interpnd import (
 )
 from scipy.spatial import Delaunay, KDTree
 from scipy._lib._array_api import (
-    array_namespace, is_numpy, is_numeric_scalar_or_ndarray, np_compat,
-    scipy_namespace_for, xp_capabilities, xp_result_device
+    array_namespace, enter_numpy_sandwich, exit_numpy_sandwich, is_numpy,
+    is_numeric_scalar_or_ndarray, np_compat, scipy_namespace_for, xp_capabilities,
+    xp_result_device
 )
 
 __all__ = ['griddata', 'NearestNDInterpolator', 'LinearNDInterpolator',
@@ -434,6 +435,13 @@ class CloughTocher2DInterpolator(_NDInterpolatorWrapper):
 #------------------------------------------------------------------------------
 
 
+@xp_capabilities(
+    cpu_only=True, jax_jit=False,
+    skip_backends=[
+        ("dask.array",
+         "https://github.com/scipy/scipy/issues/24205")
+    ]
+)
 def griddata(points, values, xi, method='linear', fill_value=np.nan,
              rescale=False, simplex_tolerance=1.0):
     """
@@ -572,20 +580,22 @@ def griddata(points, values, xi, method='linear', fill_value=np.nan,
     if simplex_tolerance <= 0:
         raise ValueError("simplex_tolerance must be positive")
 
-    points = _ndim_coords_from_arrays(points)
-
-    if points.ndim < 2:
-        ndim = points.ndim
+    if isinstance(points, tuple) and len(points) > 1:
+        ndim = len(points)
     else:
-        ndim = points.shape[-1]
+        shape = np.shape(points[0] if isinstance(points, tuple) else points)
+        ndim = shape[-1] if len(shape) > 1 else len(shape)
 
     if ndim == 1 and method in ('nearest', 'linear', 'cubic'):
         from ._interpolate import interp1d
-        points = points.ravel()
+        if isinstance(points, tuple):
+            points, = points
         if isinstance(xi, tuple):
             if len(xi) != 1:
                 raise ValueError("invalid number of dimensions in xi")
             xi, = xi
+        (points, values, xi), xp, device = enter_numpy_sandwich(points, values, xi)
+        points = _ndim_coords_from_arrays(points).ravel()
         # Sort points/values together, necessary as input for interp1d
         idx = np.argsort(points)
         points = points[idx]
@@ -594,17 +604,17 @@ def griddata(points, values, xi, method='linear', fill_value=np.nan,
             fill_value = 'extrapolate'
         ip = interp1d(points, values, kind=method, axis=0, bounds_error=False,
                       fill_value=fill_value)
-        return ip(xi)
+        return exit_numpy_sandwich(ip(xi), xp, device)
     elif method == 'nearest':
-        ip = _NearestNDInterpolator(points, values, rescale=rescale)
+        ip = NearestNDInterpolator(points, values, rescale=rescale)
         return ip(xi)
     elif method == 'linear':
-        ip = _LinearNDInterpolator(points, values, fill_value=fill_value,
-                                   rescale=rescale)
+        ip = LinearNDInterpolator(points, values, fill_value=fill_value,
+                                  rescale=rescale)
         return ip(xi, simplex_tolerance=simplex_tolerance)
     elif method == 'cubic' and ndim == 2:
-        ip = _CloughTocher2DInterpolator(points, values, fill_value=fill_value,
-                                         rescale=rescale)
+        ip = CloughTocher2DInterpolator(points, values, fill_value=fill_value,
+                                        rescale=rescale)
         return ip(xi, simplex_tolerance=simplex_tolerance)
     else:
         raise ValueError(

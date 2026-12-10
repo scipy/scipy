@@ -28,24 +28,37 @@ parametrize_rescale = pytest.mark.parametrize(
 )
 
 
+@make_xp_test_case(griddata)
 class TestGriddata:
-    def test_fill_value(self):
+    def test_fill_value(self, xp):
+        x = xp.asarray([(0, 0), (0, 1), (1, 0)], dtype=xp.float64)
+        y = xp.asarray([1, 2, 3], dtype=xp.float64)
+        xi = xp.asarray([(1, 1), (1, 2), (0, 0)], dtype=xp.float64)
+
+        yi = griddata(x, y, xi, fill_value=-1)
+        xp_assert_equal(yi, xp.asarray([-1., -1, 1], dtype=xp.float64))
+
+        yi = griddata(x, y, xi)
+        xp_assert_equal(yi, xp.asarray([xp.nan, xp.nan, 1], dtype=xp.float64))
+
+    def test_list_input(self):
+        # lists are NumPy only
         x = [(0,0), (0,1), (1,0)]
         y = [1, 2, 3]
 
         yi = griddata(x, y, [(1,1), (1,2), (0,0)], fill_value=-1)
-        xp_assert_equal(yi, [-1., -1, 1])
+        xp_assert_equal(yi, np.asarray([-1., -1, 1]))
 
         yi = griddata(x, y, [(1,1), (1,2), (0,0)])
-        xp_assert_equal(yi, [np.nan, np.nan, 1])
+        xp_assert_equal(yi, np.asarray([np.nan, np.nan, 1]))
 
     @parametrize_methods
     @parametrize_rescale
-    def test_alternative_call(self, method, rescale):
-        x = np.array([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
-                     dtype=np.float64)
-        y = (np.arange(x.shape[0], dtype=np.float64)[:,None]
-             + np.array([0,1])[None,:])
+    def test_alternative_call(self, method, rescale, xp):
+        x = xp.asarray([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
+                       dtype=xp.float64)
+        y = (xp.arange(x.shape[0], dtype=xp.float64)[:,None]
+             + xp.asarray([0., 1.], dtype=xp.float64)[None,:])
 
         msg = repr((method, rescale))
         yi = griddata((x[:,0], x[:,1]), y, (x[:,0], x[:,1]), method=method,
@@ -54,11 +67,11 @@ class TestGriddata:
 
     @parametrize_methods
     @parametrize_rescale
-    def test_multivalue_2d(self, method, rescale):
-        x = np.array([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
-                     dtype=np.float64)
-        y = (np.arange(x.shape[0], dtype=np.float64)[:,None]
-             + np.array([0,1])[None,:])
+    def test_multivalue_2d(self, method, rescale, xp):
+        x = xp.asarray([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
+                       dtype=xp.float64)
+        y = (xp.arange(x.shape[0], dtype=xp.float64)[:,None]
+             + xp.asarray([0., 1.], dtype=xp.float64)[None,:])
 
         msg = repr((method, rescale))
         yi = griddata(x, y, x, method=method, rescale=rescale)
@@ -66,63 +79,63 @@ class TestGriddata:
 
     @parametrize_methods
     @parametrize_rescale
-    def test_multipoint_2d(self, method, rescale):
-        x = np.array([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
-                     dtype=np.float64)
-        y = np.arange(x.shape[0], dtype=np.float64)
+    def test_multipoint_2d(self, method, rescale, xp):
+        x = xp.asarray([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
+                       dtype=xp.float64)
+        y = xp.arange(x.shape[0], dtype=xp.float64)
 
-        xi = x[:,None,:] + np.array([0,0,0])[None,:,None]
+        xi = x[:,None,:] + xp.zeros((1, 3, 1), dtype=xp.float64)
 
         msg = repr((method, rescale))
         yi = griddata(x, y, xi, method=method, rescale=rescale)
 
         assert yi.shape == (5, 3), msg
-        xp_assert_close(yi, np.tile(y[:,None], (1, 3)),
+        xp_assert_close(yi, xp.broadcast_to(y[:,None], (5, 3)),
                         atol=1e-14, err_msg=msg)
 
     @parametrize_methods
     @parametrize_rescale
-    def test_complex_2d(self, method, rescale):
-        x = np.array([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
-                     dtype=np.float64)
+    def test_complex_2d(self, method, rescale, xp):
+        x = xp.asarray([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
+                       dtype=xp.float64)
         y = np.arange(x.shape[0], dtype=np.float64)
-        y = y - 2j*y[::-1]
+        y = xp.asarray(y - 2j*y[::-1])
 
-        xi = x[:,None,:] + np.array([0,0,0])[None,:,None]
+        xi = x[:,None,:] + xp.zeros((1, 3, 1), dtype=xp.float64)
 
         msg = repr((method, rescale))
         yi = griddata(x, y, xi, method=method, rescale=rescale)
 
         assert yi.shape == (5, 3)
-        xp_assert_close(yi, np.tile(y[:,None], (1, 3)),
+        xp_assert_close(yi, xp.broadcast_to(y[:,None], (5, 3)),
                         atol=1e-14, err_msg=msg)
 
     @parametrize_methods
-    def test_1d(self, method):
-        x = np.array([1, 2.5, 3, 4.5, 5, 6])
-        y = np.array([1, 2, 0, 3.9, 2, 1])
+    def test_1d(self, method, xp):
+        x = xp.asarray([1, 2.5, 3, 4.5, 5, 6], dtype=xp.float64)
+        y = xp.asarray([1, 2, 0, 3.9, 2, 1], dtype=xp.float64)
 
         xp_assert_close(griddata(x, y, x, method=method), y,
                         err_msg=method, atol=1e-14)
-        xp_assert_close(griddata(x.reshape(6, 1), y, x, method=method), y,
+        xp_assert_close(griddata(xp.reshape(x, (6, 1)), y, x, method=method), y,
                         err_msg=method, atol=1e-14)
         xp_assert_close(griddata((x,), y, (x,), method=method), y,
                         err_msg=method, atol=1e-14)
 
-    def test_1d_borders(self):
+    def test_1d_borders(self, xp):
         # Test for nearest neighbor case with xi outside
         # the range of the values.
-        x = np.array([1, 2.5, 3, 4.5, 5, 6])
-        y = np.array([1, 2, 0, 3.9, 2, 1])
-        xi = np.array([0.9, 6.5])
-        yi_should = np.array([1.0, 1.0])
+        x = xp.asarray([1, 2.5, 3, 4.5, 5, 6], dtype=xp.float64)
+        y = xp.asarray([1, 2, 0, 3.9, 2, 1], dtype=xp.float64)
+        xi = xp.asarray([0.9, 6.5], dtype=xp.float64)
+        yi_should = xp.asarray([1.0, 1.0], dtype=xp.float64)
 
         method = 'nearest'
         xp_assert_close(griddata(x, y, xi,
                                  method=method), yi_should,
                         err_msg=method,
                         atol=1e-14)
-        xp_assert_close(griddata(x.reshape(6, 1), y, xi,
+        xp_assert_close(griddata(xp.reshape(x, (6, 1)), y, xi,
                                  method=method), yi_should,
                         err_msg=method,
                         atol=1e-14)
@@ -132,32 +145,34 @@ class TestGriddata:
                         atol=1e-14)
 
     @parametrize_methods
-    def test_1d_unsorted(self, method):
-        x = np.array([2.5, 1, 4.5, 5, 6, 3])
-        y = np.array([1, 2, 0, 3.9, 2, 1])
+    def test_1d_unsorted(self, method, xp):
+        x = xp.asarray([2.5, 1, 4.5, 5, 6, 3], dtype=xp.float64)
+        y = xp.asarray([1, 2, 0, 3.9, 2, 1], dtype=xp.float64)
 
         xp_assert_close(griddata(x, y, x, method=method), y,
                         err_msg=method, atol=1e-10)
-        xp_assert_close(griddata(x.reshape(6, 1), y, x, method=method), y,
+        xp_assert_close(griddata(xp.reshape(x, (6, 1)), y, x, method=method), y,
                         err_msg=method, atol=1e-10)
         xp_assert_close(griddata((x,), y, (x,), method=method), y,
                         err_msg=method, atol=1e-10)
 
     @parametrize_methods
-    def test_square_rescale_manual(self, method):
-        points = np.array([(0,0), (0,100), (10,100), (10,0), (1, 5)], dtype=np.float64)
-        points_rescaled = np.array([(0,0), (0,1), (1,1), (1,0), (0.1, 0.05)],
-                                   dtype=np.float64)
-        values = np.array([1., 2., -3., 5., 9.], dtype=np.float64)
+    def test_square_rescale_manual(self, method, xp):
+        points = xp.asarray([(0,0), (0,100), (10,100), (10,0), (1, 5)],
+                            dtype=xp.float64)
+        points_rescaled = xp.asarray([(0,0), (0,1), (1,1), (1,0), (0.1, 0.05)],
+                                     dtype=xp.float64)
+        values = xp.asarray([1., 2., -3., 5., 9.], dtype=xp.float64)
 
         xx, yy = np.broadcast_arrays(np.linspace(0, 10, 14)[:,None],
                                      np.linspace(0, 100, 14)[None,:])
         xx = xx.ravel()
         yy = yy.ravel()
-        xi = np.array([xx, yy]).T.copy()
+        xi = xp.asarray(np.array([xx, yy]).T.copy())
 
         msg = method
-        zi = griddata(points_rescaled, values, xi/np.array([10, 100.]),
+        zi = griddata(points_rescaled, values,
+                      xi/xp.asarray([10., 100.], dtype=xp.float64),
                       method=method)
         zi_rescaled = griddata(points, values, xi, method=method,
                                rescale=True)
@@ -165,21 +180,21 @@ class TestGriddata:
                         atol=1e-12)
 
     @parametrize_methods
-    def test_xi_1d(self, method):
+    def test_xi_1d(self, method, xp):
         # Check that 1-D xi is interpreted as a coordinate
-        x = np.array([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
-                     dtype=np.float64)
+        x = xp.asarray([(0,0), (-0.5,-0.5), (-0.5,0.5), (0.5, 0.5), (0.25, 0.3)],
+                       dtype=xp.float64)
         y = np.arange(x.shape[0], dtype=np.float64)
-        y = y - 2j*y[::-1]
+        y = xp.asarray(y - 2j*y[::-1])
 
-        xi = np.array([0.5, 0.5])
+        xi = xp.asarray([0.5, 0.5], dtype=xp.float64)
 
         p1 = griddata(x, y, xi, method=method)
         p2 = griddata(x, y, xi[None,:], method=method)
         xp_assert_close(p1, p2, err_msg=method)
 
-        xi1 = np.array([0.5])
-        xi3 = np.array([0.5, 0.5, 0.5])
+        xi1 = xp.asarray([0.5], dtype=xp.float64)
+        xi3 = xp.asarray([0.5, 0.5, 0.5], dtype=xp.float64)
         assert_raises(ValueError, griddata, x, y, xi1,
                       method=method)
         assert_raises(ValueError, griddata, x, y, xi3,
