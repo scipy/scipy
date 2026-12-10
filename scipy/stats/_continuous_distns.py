@@ -7306,19 +7306,53 @@ class mielke_gen(rv_continuous):
         return [ik, i_s]
 
     def _pdf(self, x, k, s):
-        return k*x**(k-1.0) / (1.0+x**s)**(1.0+k*1.0/s)
+        return np.exp(self._logpdf(x, k, s))
 
     def _logpdf(self, x, k, s):
-        # Allow x=0 without 'divide by zero' warnings.
-        with np.errstate(divide='ignore'):
-            return np.log(k) + np.log(x)*(k - 1) - np.log1p(x**s)*(1 + k/s)
+        # Factor x**s out of 1 + x**s for x >= 1 to avoid overflow.
+        return xpx.apply_where(
+            x < 1, (x, k, s),
+            lambda x, k, s: (np.log(k) + sc.xlogy(k - 1, x)
+                             - (1 + k/s)*np.log1p(x**s)),
+            lambda x, k, s: (np.log(k) - (1 + s)*np.log(x)
+                             - (1 + k/s)*np.log1p(x**-s)))
 
     def _cdf(self, x, k, s):
-        return x**k / (1.0+x**s)**(k*1.0/s)
+        return np.exp(self._logcdf(x, k, s))
+
+    def _logcdf(self, x, k, s):
+        return xpx.apply_where(
+            x < 1, (x, k, s),
+            lambda x, k, s: k*np.log(x) - (k/s)*np.log1p(x**s),
+            lambda x, k, s: -(k/s)*np.log1p(x**-s))
+
+    def _sf(self, x, k, s):
+        return -np.expm1(self._logcdf(x, k, s))
+
+    def _logsf(self, x, k, s):
+        # For large x, sf(x) = (k/s)*x**-s to within rounding. Taking the log
+        # of that directly avoids underflow of x**-s.
+        log_t = -s*np.log(x)
+        return xpx.apply_where(
+            log_t < np.log(2e-16) - np.log1p(k/s), (x, k, s, log_t),
+            lambda x, k, s, log_t: np.log(k/s) + log_t,
+            lambda x, k, s, log_t: self._log1mexp(self._logcdf(x, k, s)))
+
+    def _log1mexp(self, y):
+        # `scu._log1mexp` does not support the complex input accepted here
+        return xpx.apply_where(y < -np.log(2), y,
+                               lambda y: np.log1p(-np.exp(y)),
+                               lambda y: np.log(-np.expm1(y)))
 
     def _ppf(self, q, k, s):
-        qsk = pow(q, s*1.0/k)
-        return pow(qsk/(1.0-qsk), 1.0/s)
+        return self._quantile(-(s/k)*np.log(q), s)
+
+    def _isf(self, q, k, s):
+        return self._quantile(-(s/k)*np.log1p(-q), s)
+
+    def _quantile(self, t, s):
+        # (exp(t) - 1)**(-1/s), written to avoid overflow of exp(t)
+        return np.exp(-t/s) * (-np.expm1(-t))**(-1/s)
 
     def _munp(self, n, k, s):
         def nth_moment(n, k, s):
