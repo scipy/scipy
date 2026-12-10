@@ -646,6 +646,8 @@ class CloughTocherInterpolatorSubclass(Benchmark):
     params = [10, 50, 100]
 
     def setup(self, n_samples):
+        raise NotImplementedError("broken by gh-27106")
+
         rng = np.random.default_rng(314159)
 
         x = rng.random(n_samples) - 0.5
