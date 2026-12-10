@@ -1345,7 +1345,7 @@ def is_numeric_scalar_or_ndarray(x):
     return False
 
 
-def enter_numpy_sandwich(*args):
+def enter_numpy_sandwich(*args, sparse_ok=False, linop_ok=False):
     """Returns args converted to NumPy along with target xp backend and device.
 
     Helper for the NumPy sandwich pattern for baseline ``xp``
@@ -1357,6 +1357,11 @@ def enter_numpy_sandwich(*args):
     Parameters
     ----------
     *args : tuple, optional
+    sparse_ok : bool
+        ``True`` if function can support SciPy sparse arrays when ``xp`` is NumPy.
+    linop_ok : bool
+        ``True`` if function can accept (NumPy-backed)
+        ``scipy.sparse.linalg.LinearOperator`` instances.
 
     Returns
     -------
@@ -1368,9 +1373,17 @@ def enter_numpy_sandwich(*args):
     if all(is_numeric_scalar_or_ndarray(arg) for arg in args):
         return args, np_compat, None
 
-    xp = array_namespace(*args)
+    xp = array_namespace(*args, sparse_ok=sparse_ok, linop_ok=linop_ok)
+
     if is_numpy(xp):
         return args, xp, None
+
+    if linop_ok:
+        from scipy.sparse.linalg import LinearOperator
+        if any(isinstance(arg, LinearOperator) for arg in args):
+            raise TypeError(
+                "Only NumPy-backed LinearOperator inputs are supported."
+            )
 
     device = xp_result_device(*args)
 
@@ -1381,7 +1394,9 @@ def enter_numpy_sandwich(*args):
     return converted, xp, device
 
 
-def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
+def enter_numpy_sandwich_with_sequence_args(
+        *args, sequence_args=(), sparse_ok=False, linop_ok=False
+):
     """Like enter_numpy_sandwich but args that take sequences of arrays.
 
     Parameters
@@ -1392,6 +1407,11 @@ def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
         members must participate individually in ``array_namespace`` and
         ``xp_result_device`` and which should be converted to NumPy arrays
         if needed.
+    sparse_ok : bool
+        ``True`` if function can support SciPy sparse arrays when ``xp`` is NumPy.
+    linop_ok : bool
+        ``True`` if function can accept (NumPy-backed)
+        ``scipy.sparse.linalg.LinearOperator`` instances.
 
     Returns
     -------
@@ -1422,9 +1442,15 @@ def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
         else:
             array_inputs.append(arg)
 
-    xp = array_namespace(*array_inputs)
+    xp = array_namespace(*array_inputs, sparse_ok=sparse_ok, linop_ok=linop_ok)
     if is_numpy(xp):
         return args, xp, None
+    if linop_ok:
+        from scipy.sparse.linalg import LinearOperator
+        if any(isinstance(arg, LinearOperator) for arg in array_inputs):
+            raise TypeError(
+                "Only NumPy-backed LinearOperator inputs are supported."
+            )
     device = xp_result_device(*array_inputs)
 
     converted = list(args)

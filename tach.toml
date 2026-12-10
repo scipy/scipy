@@ -16,7 +16,7 @@ depends_on = ["scipy._lib"]
 
 [[modules]]
 path = "scipy._lib"
-depends_on = ["scipy", "scipy._external"]
+depends_on = ["scipy", "scipy._external", "scipy.sparse.linalg"]
 
 [[modules]]
 path = "scipy.cluster"
@@ -84,7 +84,7 @@ depends_on = ["scipy._lib", "scipy.linalg"]
 
 [[modules]]
 path = "scipy.linalg.interpolative"
-depends_on = ["scipy.linalg", "scipy.sparse.linalg"]
+depends_on = ["scipy.linalg", "scipy.sparse.linalg", "scipy._lib"]
 
 [[modules]]
 path = "scipy.linalg.lapack"
