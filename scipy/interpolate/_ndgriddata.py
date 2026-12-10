@@ -140,8 +140,12 @@ class _NDInterpolatorWrapper:
             self._device = None
             self._is_numpy = True
             return
+
         xp = array_namespace(*arrays, y)
-        if isinstance(x, Delaunay) and not is_numpy(xp):
+        self._device = xp_result_device(*arrays, y)
+        self._is_numpy = is_numpy(xp)
+
+        if isinstance(x, Delaunay) and not self._is_numpy:
             raise TypeError("A Delaunay triangulation requires values which are a "
                             "NumPy array.")
         xp_cls, xp_internal = _get_xp_cls(xp, name, np_cls)
@@ -157,8 +161,6 @@ class _NDInterpolatorWrapper:
         # pickling while keeping modules in attributes like this.
         self._xp = xp
         self._xp_internal = xp_internal
-        self._device = xp_result_device(*arrays, y)
-        self._is_numpy = is_numpy(xp)
 
     @property
     def points(self):
@@ -266,6 +268,10 @@ _nearest_extra_note = (
     ``cupyx.scipy.interpolate.NearestNDInterpolator``, which does not support
     the ``workers`` option of ``__call__``.
 
+    If the object is called on arrays ``xi`` with namespace different from the 
+    namespace ``xp`` of the data points ``y`` and their coordinates ``x``, an attempt
+    will be made to coerce ``xi`` to the ``xp`` namespace. Mixing namespaces in this 
+    way is not recommended.
     """
 )
 
@@ -385,6 +391,13 @@ _simplex_extra_note = (
     ``cupyx.scipy.interpolate``, which does not support the ``simplex_tolerance``
     option of ``__call__``. Precomputed Delaunay triangulations are only supported
     with NumPy.
+
+    CuPy's Delaunay triangulations only work in 2D.
+
+    If the object is called on arrays ``xi`` with namespace different from the 
+    namespace ``xp`` of ``points`` and ``values``, an attempt
+    will be made to coerce ``xi`` to the ``xp`` namespace. Mixing namespaces in this 
+    way is not recommended.
 
     """
 )
