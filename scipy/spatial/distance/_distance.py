@@ -51,13 +51,6 @@ from scipy.special import rel_entr
 from . import _hausdorff, _distance_pybind, _distance_wrap
 
 
-def _copy_array_if_base_present(a):
-    """Copy the array if its base points to a parent array."""
-    if a.base is not None:
-        return a.copy()
-    return a
-
-
 def _promote(*args, xp, order=None):
     """Promote array to float64 for numpy, else according to the Array API spec.
 
@@ -2094,6 +2087,7 @@ def _np_pdist(X, out, w, V, VI, metric='euclidean', **kwargs):
                         'or a function.')
 
 
+@xp_capabilities()
 def squareform(X, force="no", checks=True):
     """
     Convert a vector-form distance vector to a square-form distance
@@ -2113,6 +2107,7 @@ def squareform(X, force="no", checks=True):
         ``X - X.T1`` is small and ``diag(X)`` is close to zero.
         These values are ignored any way so they do not disrupt the
         squareform transformation.
+        Not supported for lazy arrays.
 
     Returns
     -------
@@ -2180,10 +2175,8 @@ def squareform(X, force="no", checks=True):
     array([2.23606798, 6.40312424, 7.34846923, 2.82842712, 4.89897949,
            6.40312424, 1.        , 5.38516481, 4.58257569, 5.47722558])
     """
-    X = np.ascontiguousarray(X)
-    if X.dtype.hasobject:
-        # the C code copies raw bytes, which breaks the refcounts of objects
-        raise TypeError("squareform does not support object arrays")
+    xp = array_namespace(X)
+    X = np.ascontiguousarray(X) if is_numpy(xp) else xp.asarray(X)
 
     s = X.shape
 
@@ -2199,7 +2192,7 @@ def squareform(X, force="no", checks=True):
     # X = squareform(v)
     if len(s) == 1:
         if s[0] == 0:
-            return np.zeros((1, 1), dtype=X.dtype)
+            return xp.zeros((1, 1), dtype=X.dtype, device=xp_device(X))
 
         # Grab the closest value to the square root of the number
         # of elements times 2 to see if the number of elements
@@ -2211,14 +2204,13 @@ def squareform(X, force="no", checks=True):
             raise ValueError('Incompatible vector size. It must be a binomial '
                              'coefficient n choose 2 for some integer n >= 2.')
 
+        if not is_numpy(xp):
+            return _squareform_vec2mat(X, d, xp)
+
         # Allocate memory for the distance matrix.
         M = np.zeros((d, d), dtype=X.dtype)
 
-        # Since the C code does not support striding using strides.
-        # The dimensions are used instead.
-        X = _copy_array_if_base_present(X)
-
-        # Fill in the values of the distance matrix.
+        # X is already C-contiguous, as the C code requires
         _distance_wrap.to_squareform_from_vector_wrap(M, X)
 
         # Return the distance matrix.
@@ -2233,21 +2225,40 @@ def squareform(X, force="no", checks=True):
         d = s[0]
 
         if d <= 1:
-            return np.array([], dtype=X.dtype)
+            return xp.zeros((0,), dtype=X.dtype, device=xp_device(X))
+
+        if not is_numpy(xp):
+            return _squareform_mat2vec(X, d, xp)
 
         # Create a vector.
         v = np.zeros((d * (d - 1)) // 2, dtype=X.dtype)
 
-        # Since the C code does not support striding using strides.
-        # The dimensions are used instead.
-        X = _copy_array_if_base_present(X)
-
-        # Convert the vector to squareform.
+        # X is already C-contiguous, as the C code requires
         _distance_wrap.to_vector_from_squareform_wrap(X, v)
         return v
     else:
         raise ValueError("The first argument must be one or two dimensional "
                          f"array. A {len(s)}-dimensional array is not permitted")
+
+
+def _squareform_vec2mat(v, d, xp):
+    r = xp.arange(d, device=xp_device(v))
+    # Map each matrix entry (row, col) to its upper-triangle pair
+    # (min(row, col), max(row, col))
+    lo = xp.minimum(r[:, None], r[None, :])
+    hi = xp.maximum(r[:, None], r[None, :])
+    # Map each pair to its vector index by summing up how many upper triangle entries
+    # precede the current row, and adding the offset within the current row
+    # The formula uses D * row - gauss sum from 1 to row, plus the offset within the row
+    k = xp.where(lo == hi, 0, d * lo - lo * (lo + 1) // 2 + hi - lo - 1)
+    M = xp.reshape(xp.take(v, xp.reshape(k, (-1,))), (d, d))
+    return xp.where(lo == hi, xp.zeros_like(M), M)
+
+
+def _squareform_mat2vec(M, d, xp):
+    i, j = xpx.triu_indices(d, offset=1, device = xp_device(M), xp=xp)
+    # Dask does not support advanced indexing, so we manually flatten and take instead
+    return xp.take(xp.reshape(M, (-1,)), i*d + j)
 
 
 @xp_capabilities()
@@ -2349,7 +2360,7 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     else:
         if tol == 0.0:
             symmetric = xp.all(D == D.T)
-            zero_diagonal = xp.all(xp.linalg.diagonal(D) == 0)
+            zero_diagonal = ~xp.any(xp.linalg.diagonal(D))
         else:
             symmetric = xp.all(xp.abs(D - D.T) <= tol)
             zero_diagonal = xp.all(xp.abs(xp.linalg.diagonal(D)) <= tol)
