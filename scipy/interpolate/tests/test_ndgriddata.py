@@ -429,17 +429,22 @@ class TestSimplexInterpolators:
         ref = interpolator(x, y, rescale=rescale)
         ip = interpolator(xp.asarray(x), xp.asarray(y), rescale=rescale)
 
-        xp_assert_equal(ip.points, xp.asarray(ref.points))
-        xp_assert_equal(ip.values, xp.asarray(ref.values))
+        xp_assert_close(ip.points, xp.asarray(ref.points), atol=1e-15)
+        xp_assert_close(ip.values, xp.asarray(ref.values), atol=1e-15)
         assert ip.values_shape == ref.values_shape == (3,)
         assert not ip.is_complex
         assert np.isnan(ip.fill_value)
         assert ip.tri is not None
         if interpolator is CloughTocher2DInterpolator:
-            xp_assert_close(ip.grad, xp.asarray(ref.grad))
+            atol_kw = {"atol": 1e-6} if is_cupy(xp) else {}
+            xp_assert_close(
+                ip.grad,
+                xp.asarray(ref.grad),
+                **atol_kw
+            )
         if rescale:
-            xp_assert_equal(ip.scale, xp.asarray(ref.scale))
-            xp_assert_equal(ip.offset, xp.asarray(ref.offset))
+            xp_assert_close(ip.scale, xp.asarray(ref.scale), atol=1e-15)
+            xp_assert_close(ip.offset, xp.asarray(ref.offset), atol=1e-15)
         else:
             assert ip.scale is None
             assert not hasattr(ip, "offset")

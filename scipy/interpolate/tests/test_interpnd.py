@@ -117,6 +117,9 @@ class TestLinearNDInterpolation:
 
         assert_almost_equal(zi, xp.asarray(ip(xx, yy)))
 
+    @pytest.mark.xfail_xp_backends(
+        "cupy", reason="https://github.com/cupy/cupy/issues/10549"
+    )
     def test_smoketest_rescale(self, xp):
         # Test at single points
         x = xp.asarray([(0, 0), (-5, -5), (-5, 5), (5, 5), (2.5, 3)],
@@ -144,6 +147,9 @@ class TestLinearNDInterpolation:
 
         assert_almost_equal(zi, zi_rescaled)
 
+    @pytest.mark.xfail_xp_backends(
+        "cupy", reason="https://github.com/cupy/cupy/issues/10549"
+    )
     def test_tripoints_input_rescale(self, xp):
         # Test at single points
         x = np.array([(0,0), (-5,-5), (-5,5), (5, 5), (2.5, 3)],
@@ -375,6 +381,9 @@ class TestCloughTocher2DInterpolator:
         with pytest.raises(ValueError, match=match):
             CloughTocher2DInterpolator(tri, y, rescale=True)(x)
 
+    @pytest.mark.xfail_xp_backends(
+        "cupy", reason="https://github.com/cupy/cupy/issues/10549"
+    )
     def test_tripoints_input_rescale(self, xp):
         # Test at single points
         x = np.array([(0,0), (-5,-5), (-5,5), (5, 5), (2.5, 3)],
@@ -534,6 +543,10 @@ def test_reproduction_NaN_on_points_linear_combination(
     else:
         assert xp.isfinite(value)
 
+
+@pytest.mark.xfail_xp_backends(
+    "cupy", reason="CuPy is missing simplex_tolerance"
+)
 @pytest.mark.parametrize("simplex_tolerance", [1, 10])
 @pytest.mark.parametrize(
     "interpolator_factory",
