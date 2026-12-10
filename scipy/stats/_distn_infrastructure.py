@@ -11,7 +11,7 @@ import types
 import warnings
 from itertools import zip_longest
 
-from scipy._lib._array_api xp_capabilities
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib import doccer
 from scipy._lib._docscrape import FunctionDoc
 from ._distr_params import distcont, distdiscrete
