@@ -4956,6 +4956,17 @@ class TestFpchec:
         with pytest.raises(ValueError, match="Schoenberg-Whitney*"):
             _b.fpcheck(x, t, k)
 
+    @pytest.mark.parametrize("x, t",
+        # a data point equal to t[j] does not count, t[j] < x < t[j+k+1]
+        [([0.5, 0.9, 1, 4], [0, 0, 1, 3, 4, 4]),
+        # only the last data point is right of t[j]
+         ([0.5, 0.55, 0.6, 0.65, 0.7, 4.5], [0, 0, 1, 2, 3, 4, 5, 5])])
+    def test_condition_5_4(self, x, t):
+        k = 1
+        assert dfitpack.fpchec(x, t, k) == 50
+        with pytest.raises(ValueError, match="Schoenberg-Whitney*"):
+            _b.fpcheck(x, t, k)
+
 
 # ### python replicas of generate_knots(...) implementation details, for testing.
 # ### see TestGenerateKnots::test_split_and_add_knot
