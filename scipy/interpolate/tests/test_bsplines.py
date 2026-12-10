@@ -5,6 +5,7 @@ import math
 import cmath
 import threading
 import copy
+import pickle
 import warnings
 import sys
 
@@ -3486,14 +3487,14 @@ class TestNdBSpline:
 
     def test_2D_separable(self, xp):
         xi = [(1.5, 2.5), (2.5, 1), (0.5, 1.5)]
-        t2, c2, k = self.make_2d_case(xp=xp)
+        t2_np, c2_np, k = self.make_2d_case(xp=np)
         target = [x**3 * (y**3 + 2*y) for (x, y) in xi]
 
         # sanity check: bspline2 gives the product as constructed
         b2 = [bspline2(
                 xy,
-                [np.asarray(_) for _ in t2],
-                np.asarray(c2),
+                [np.asarray(_) for _ in t2_np],
+                np.asarray(c2_np),
                 k
               ) for xy in xi
         ]
@@ -3504,7 +3505,7 @@ class TestNdBSpline:
                         atol=1e-14)
 
         # check evaluation on a 2D array: the 1D array of 2D points
-        bspl2 = NdBSpline(t2, c2, k=3)
+        bspl2 = NdBSpline(tuple(xp.asarray(tt) for tt in t2_np), xp.asarray(c2_np), k=3)
         assert bspl2(xi).shape == (len(xi), )
         xp_assert_close(bspl2(xi),
                         xp.asarray(target, dtype=xp.float64), atol=1e-14)
@@ -3625,6 +3626,9 @@ class TestNdBSpline:
         xp_assert_close(bspl2(xi),
                         target, atol=1e-14)
 
+    @skip_xp_backends(
+        "cupy", reason="cupyx.scipy.interpolate.NdBSpline has no `derivative`"
+    )
     def test_2D_derivative(self, xp):
         t2, c2, kx, ky = self.make_2d_mixed(xp=xp)
         xi = [(1.4, 4.5), (2.5, 2.4), (4.5, 3.5)]
@@ -3731,6 +3735,9 @@ class TestNdBSpline:
         assert result.shape == (11,)
         xp_assert_close(result, target, atol=1e-14)
 
+    @skip_xp_backends(
+        "cupy", reason="cupyx.scipy.interpolate.NdBSpline has no `derivative`"
+    )
     def test_3D_derivative(self, xp):
         t3, c3, k = self.make_3d_case(xp=xp)
         bspl3 = NdBSpline(t3, c3, k=3)
@@ -3884,6 +3891,40 @@ class TestNdBSpline:
 
         xp_assert_close(bspl2(xi),
                         [bspl2_0(xp) for xp in xi], atol=1e-14)
+
+    @skip_xp_backends("jax.numpy", reason="JAX devices can't be pickled")
+    def test_pickle(self, xp):
+        t2, c2, k = self.make_2d_case(xp=xp)
+        xi = xp.asarray([(1.5, 2.5), (2.5, 1.0), (0.5, 1.5)], dtype=xp.float64)
+
+        spl = NdBSpline(t2, c2, k=k)
+        spl2 = pickle.loads(pickle.dumps(spl))
+        xp_assert_equal(spl2(xi), spl(xi))
+        xp_assert_equal(spl2.c, spl.c)
+
+    def test_attributes(self, xp):
+        t2, c2, k = self.make_2d_case(xp=xp)
+        spl = NdBSpline(t2, c2, k=k, extrapolate=False)
+
+        assert spl.k == (k, k)
+        xp_assert_equal(spl.c, c2)
+        for t, t_ref in zip(spl.t, t2):
+            xp_assert_equal(t, t_ref)
+
+        # `extrapolate` is forwarded to the delegate, both ways
+        xi = xp.asarray([[10., 10.]], dtype=xp.float64)
+        assert spl.extrapolate is False
+        xp_assert_equal(spl(xi), xp.asarray([xp.nan], dtype=xp.float64))
+        spl.extrapolate = True
+        assert bool(xp.all(xp.isfinite(spl(xi))))
+
+    def test_design_matrix_xp(self, xp):
+        t3, _, k = self.make_3d_case(xp=xp)
+        xi = np.asarray([[1, 2, 3], [4, 5, 6]], dtype=np.float64)
+
+        dm = NdBSpline.design_matrix(xp.asarray(xi), t3, k)
+        dm_np = NdBSpline.design_matrix(xi, tuple(xp_copy_to_numpy(t) for t in t3), k)
+        np.testing.assert_array_equal(xp_copy_to_numpy(dm.toarray()), dm_np.toarray())
 
     def test_readonly(self):
         t3, c3, k = self.make_3d_case()
