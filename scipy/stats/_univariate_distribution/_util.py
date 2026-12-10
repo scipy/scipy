@@ -765,7 +765,12 @@ def _set_invalid_nan_property(f):
     def filtered(self, *args, **kwargs):
         xp = self._xp
         if self.validation_policy == _SKIP_ALL:
-            return f(self, *args, **kwargs)
+            res = f(self, *args, **kwargs)
+            if res is None:
+                raise NotImplementedError(self._not_implemented)
+            # Return a copy so that mutating the result cannot corrupt
+            # cached values (gh-27105)
+            return xp.asarray(res, device=self._device, copy=True)[()]
 
         res = f(self, *args, **kwargs)
         if res is None:
@@ -774,7 +779,10 @@ def _set_invalid_nan_property(f):
 
         # TODO: this should convert to desired dtype, and only once
         # In principle, this could lose precision if default dtype is < self._dtype
-        res = xp.asarray(res, device=self._device)
+        # Copy so that mutating the result cannot corrupt cached values
+        # (e.g. moments cached by `_moment_*_dispatch`) or distribution
+        # parameters returned directly by formulas (gh-27105)
+        res = xp.asarray(res, device=self._device, copy=True)
         needs_copy = False
         dtype = res.dtype
 

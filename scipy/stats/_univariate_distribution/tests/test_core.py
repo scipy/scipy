@@ -1270,6 +1270,46 @@ class TestAttributes:
         Y.mu[0] = 10
         assert Y.mu[0] == 2
 
+    def test_mutating_method_results_gh27105(self, xp):
+        # gh-27105: mutating the array returned by `mean`, `variance`,
+        # `median`, `mode`, `skewness`, `kurtosis`, `moment`, `lmoment`,
+        # or `support` must not change the distribution
+        X = stats.Normal(mu=[1., 2.], sigma=[1., 2.], xp=xp)
+        ref_mean, ref_var = X.mean(), X.variance()
+        ref_median, ref_mode = X.median(), X.mode()
+        ref_skew, ref_kurt = X.skewness(), X.kurtosis()
+        ref_moment, ref_lmoment = X.moment(1), X.lmoment(1)
+        ref_a, ref_b = X.support()
+        ref_cdf = X.cdf(1.5)
+
+        mean, var = X.mean(), X.variance()
+        mean += 100
+        var += 100
+        median, mode = X.median(), X.mode()
+        median += 100
+        mode += 100
+        skew, kurt = X.skewness(), X.kurtosis()
+        skew += 100
+        kurt += 100
+        moment, lmoment = X.moment(1), X.lmoment(1)
+        moment += 100
+        lmoment += 100
+        a, b = X.support()
+        a += 100
+        b += 100
+
+        xp_assert_equal(X.mean(), ref_mean)
+        xp_assert_equal(X.variance(), ref_var)
+        xp_assert_equal(X.median(), ref_median)
+        xp_assert_equal(X.mode(), ref_mode)
+        xp_assert_equal(X.skewness(), ref_skew)
+        xp_assert_equal(X.kurtosis(), ref_kurt)
+        xp_assert_equal(X.moment(1), ref_moment)
+        xp_assert_equal(X.lmoment(1), ref_lmoment)
+        xp_assert_equal(X.support()[0], ref_a)
+        xp_assert_equal(X.support()[1], ref_b)
+        xp_assert_equal(X.cdf(1.5), ref_cdf)
+
 
 @make_xp_test_case(TransformedDistribution)
 class TestTransforms:

@@ -1168,7 +1168,11 @@ class UnivariateDistribution(_ProbabilityDistribution):
         xp = self._xp
 
         if self._support_cache is not None:
-            return self._support_cache
+            # Return copies so that mutating the result cannot corrupt
+            # the cached support or the distribution parameters (gh-27105)
+            a, b = self._support_cache
+            return (xp.asarray(a, copy=True)[()],
+                    xp.asarray(b, copy=True)[()])
 
         a, b = self._support(**self._parameters)
         if a.shape != self._shape:
@@ -1186,7 +1190,9 @@ class UnivariateDistribution(_ProbabilityDistribution):
         if self.cache_policy != _NO_CACHE:
             self._support_cache = support
 
-        return support
+        # Return copies so that mutating the result cannot corrupt
+        # the cached support or the distribution parameters (gh-27105)
+        return xp.asarray(a, copy=True)[()], xp.asarray(b, copy=True)[()]
 
     def _support(self, **params):
         # Computes the support given distribution parameters
