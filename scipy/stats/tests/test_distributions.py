@@ -4892,6 +4892,24 @@ class TestGenExpon:
 
 class TestTruncexpon:
 
+    @pytest.mark.parametrize('b, m1, m2, var', [
+        (1e-6, 4.999999166666667e-07, 3.333332500000028e-13,
+         8.333333333332917e-14),
+        (1e-12, 4.999999999999167e-13, 3.3333333333325e-25,
+         8.333333333333334e-26),
+    ])
+    def test_small_b_moments(self, b, m1, m2, var):
+        # reference values were computed with mpmath
+        assert_allclose(stats.truncexpon.moment(1, b), m1, rtol=1e-14)
+        assert_allclose(stats.truncexpon.moment(2, b), m2, rtol=1e-14)
+        assert_allclose(stats.truncexpon.var(b), var, rtol=1e-13)
+
+    def test_extreme_small_b_mean(self):
+        # For very small b, the lower incomplete gamma numerator can
+        # underflow even though the mean itself is representable.
+        assert_allclose(stats.truncexpon.moment(1, 1e-200), 5e-201,
+                        rtol=1e-14)
+
     def test_sf_isf(self):
         # reference values were computed via the reference distribution, e.g.
         # mp.dps = 50; TruncExpon(b=b).sf(x)

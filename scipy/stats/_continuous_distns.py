@@ -10307,12 +10307,16 @@ class truncexpon_gen(rv_continuous):
         return -np.log(np.exp(-b) - q * sc.expm1(-b))
 
     def _munp(self, n, b):
-        # wrong answer with formula, same as in continuous.pdf
-        # return sc.gamman+1)-sc.gammainc1+n, b)
         if n == 1:
-            return (1-(b+1)*np.exp(-b))/(-sc.expm1(-b))
+            small_b = b < 1e-5
+            series = b/2 - b**2/12 + b**4/720
+            gamma_ratio = sc.gammainc(2, b) / sc.gammainc(1, b)
+            return np.where(small_b, series, gamma_ratio)
         elif n == 2:
-            return 2*(1-0.5*(b*b+2*b+2)*np.exp(-b))/(-sc.expm1(-b))
+            small_b = b < 1e-5
+            series = b**2/3 - b**3/12 + b**4/360
+            gamma_ratio = 2 * sc.gammainc(3, b) / sc.gammainc(1, b)
+            return np.where(small_b, series, gamma_ratio)
         else:
             # return generic for higher moments
             return super()._munp(n, b)
