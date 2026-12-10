@@ -376,6 +376,29 @@ class TestNDInterpolators:
         interp(XY)
 
 
+    @parametrize_interpolators
+    def test_input_forms(self, interpolator):
+        # NumPy arrays take a shortcut, other array-likes do not: same results
+        rng = np.random.default_rng(1234)
+        x, y, xi = rng.random((20, 2)), rng.random(20), rng.random((5, 2))
+        expected = interpolator(x, y)(xi)
+
+        interpolators = [
+            interpolator(x, y),
+            interpolator(x.tolist(), y.tolist()),
+            interpolator((x[:, 0], x[:, 1]), y),
+        ]
+        calls = [
+            lambda ip: ip(xi),
+            lambda ip: ip(xi.tolist()),
+            lambda ip: ip(xi[:, 0], xi[:, 1]),
+            lambda ip: ip((xi[:, 0], xi[:, 1])),
+        ]
+        for ip in interpolators:
+            for call in calls:
+                xp_assert_equal(call(ip), expected)
+
+
 @make_xp_test_case(LinearNDInterpolator, CloughTocher2DInterpolator)
 class TestSimplexInterpolators:
     # LinearNDInterpolator and CloughTocher2DInterpolator
@@ -431,3 +454,12 @@ class TestSimplexInterpolators:
         ip2 = pickle.loads(pickle.dumps(ip))
         xp_assert_equal(ip2(x), ip(x))
         xp_assert_equal(ip2.values, ip.values)
+
+    @parametrize_simplex_interpolators
+    @pytest.mark.skip_xp_backends("numpy", reason="needs a non-NumPy namespace")
+    def test_mixed_namespaces(self, interpolator, xp):
+        # an interpolator built from NumPy arrays does not accept other namespaces
+        rng = np.random.default_rng(1234)
+        ip = interpolator(rng.random((20, 2)), rng.random(20))
+        with pytest.raises((TypeError, ValueError)):
+            ip(xp.asarray(rng.random((5, 2))))

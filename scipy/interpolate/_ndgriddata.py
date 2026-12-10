@@ -15,8 +15,8 @@ from ._interpnd import (
 )
 from scipy.spatial import Delaunay, KDTree
 from scipy._lib._array_api import (
-    array_namespace, is_numpy, scipy_namespace_for, xp_capabilities,
-    xp_result_device
+    array_namespace, is_numpy, is_numeric_scalar_or_ndarray, np_compat,
+    scipy_namespace_for, xp_capabilities, xp_result_device
 )
 
 __all__ = ['griddata', 'NearestNDInterpolator', 'LinearNDInterpolator',
@@ -132,6 +132,13 @@ class _NDInterpolatorWrapper:
         else:
             # a tuple holds one coordinate array per dimension
             arrays = x if isinstance(x, tuple) else (x,)
+        if all(is_numeric_scalar_or_ndarray(a) for a in (*arrays, y)):
+            # NumPy only: no namespace to infer, nothing to convert
+            self._delegate_to = np_cls(x, y, **kwargs)
+            self._xp = self._xp_internal = np_compat
+            self._device = None
+            self._is_numpy = True
+            return
         xp = array_namespace(*arrays, y)
         if isinstance(x, Delaunay) and not is_numpy(xp):
             raise TypeError("A Delaunay triangulation requires values which are a "
@@ -150,6 +157,7 @@ class _NDInterpolatorWrapper:
         self._xp = xp
         self._xp_internal = xp_internal
         self._device = xp_result_device(*arrays, y)
+        self._is_numpy = is_numpy(xp)
 
     @property
     def points(self):
@@ -200,8 +208,12 @@ class _NDInterpolatorWrapper:
         self._delegate_to, sentinel_array, self._device = state
         self._xp_internal = array_namespace(self._delegate_to.points)
         self._xp = array_namespace(sentinel_array)
+        self._is_numpy = is_numpy(self._xp)
 
     def _call(self, args, **kwargs):
+        if self._is_numpy and all(is_numeric_scalar_or_ndarray(a) for a in args):
+            # NumPy only: the result is returned as is
+            return self._delegate_to(*args, **kwargs)
         if len(args) == 1 and isinstance(args[0], tuple):
             args = args[0]  # a tuple holds one coordinate array per dimension
         device = xp_result_device(*args)
