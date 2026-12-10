@@ -1,0 +1,91 @@
+cff-version: 1.2.0
+message: "Please cite SciPy using the paper listed in preferred-citation."
+title: "SciPy"
+type: software
+
+authors:
+  - name: "SciPy Developers"
+
+repository-code: "https://github.com/scipy/scipy"
+
+preferred-citation:
+  type: article
+  authors:
+    - family-names: Virtanen
+      given-names: Pauli
+    - family-names: Gommers
+      given-names: Ralf
+    - family-names: Oliphant
+      given-names: Travis E.
+    - family-names: Haberland
+      given-names: Matt
+    - family-names: Reddy
+      given-names: Tyler
+    - family-names: Cournapeau
+      given-names: David
+    - family-names: Burovski
+      given-names: Evgeni
+    - family-names: Peterson
+      given-names: Pearu
+    - family-names: Weckesser
+      given-names: Warren
+    - family-names: Bright
+      given-names: Jonathan
+    - family-names: "van der Walt"
+      given-names: "Stéfan J."
+    - family-names: Brett
+      given-names: Matthew
+    - family-names: Wilson
+      given-names: Joshua
+    - family-names: Millman
+      given-names: "K. Jarrod"
+    - family-names: Mayorov
+      given-names: Nikolay
+    - family-names: Nelson
+      given-names: "Andrew R. J."
+    - family-names: Jones
+      given-names: Eric
+    - family-names: Kern
+      given-names: Robert
+    - family-names: Larson
+      given-names: Eric
+    - family-names: Carey
+      given-names: CJ
+    - family-names: Polat
+      given-names: İlhan
+    - family-names: Feng
+      given-names: Yu
+    - family-names: Moore
+      given-names: "Eric W."
+    - family-names: VanderPlas
+      given-names: Jake
+    - family-names: Laxalde
+      given-names: Denis
+    - family-names: Perktold
+      given-names: Josef
+    - family-names: Cimrman
+      given-names: Robert
+    - family-names: Henriksen
+      given-names: Ian
+    - family-names: Quintero
+      given-names: "E. A."
+    - family-names: Harris
+      given-names: "Charles R."
+    - family-names: Archibald
+      given-names: "Anne M."
+    - family-names: Ribeiro
+      given-names: "Antônio H."
+    - family-names: Pedregosa
+      given-names: Fabian
+    - family-names: "van Mulbregt"
+      given-names: Paul
+    - name: "SciPy 1.0 Contributors"
+
+  title: "SciPy 1.0: Fundamental Algorithms for Scientific Computing in Python"
+  journal: "Nature Methods"
+  volume: 17
+  issue: 3
+  start: 261
+  end: 272
+  year: 2020
+  doi: "10.1038/s41592-019-0686-2"
