@@ -15,7 +15,9 @@ import numpy.typing as npt
 
 from scipy._external import array_api_compat
 import scipy._external.array_api_compat.numpy as np_compat
-from scipy._external.array_api_compat import is_array_api_obj, is_jax_array
+from scipy._external.array_api_compat import (
+    is_array_api_obj, is_jax_array
+)
 from scipy._lib._sparse import SparseABC
 
 
@@ -27,11 +29,14 @@ class _ArrayClsInfo(enum.Enum):
     skip = 0
     numpy = 1
     array_like = 2
-    unknown = 3
+    linop = 3
+    unknown = 4
 
 
 @lru_cache(100)
-def _validate_array_cls(cls: type, sparse_ok=False, masked_ok=False) -> _ArrayClsInfo:
+def _validate_array_cls(
+        cls: type, sparse_ok=False, masked_ok=False, linop_ok=False
+) -> _ArrayClsInfo:
     if issubclass(cls, list | tuple):
         return _ArrayClsInfo.array_like
 
@@ -45,6 +50,11 @@ def _validate_array_cls(cls: type, sparse_ok=False, masked_ok=False) -> _ArrayCl
         # `scipy.sparse` arrays are treated as compatible with NumPy
         # and assumed incompatible with other namespaces
         return _ArrayClsInfo.numpy
+
+    if linop_ok:
+        from scipy.sparse.linalg import LinearOperator
+        if issubclass(cls, LinearOperator):
+            return _ArrayClsInfo.linop
 
     if issubclass(cls, np.ma.MaskedArray):
         if not masked_ok:
@@ -70,7 +80,9 @@ def _validate_array_cls(cls: type, sparse_ok=False, masked_ok=False) -> _ArrayCl
     return _ArrayClsInfo.unknown
 
 
-def array_namespace(*arrays: Array, sparse_ok=False, masked_ok=False) -> ModuleType:
+def array_namespace(
+        *arrays: Array, sparse_ok=False, masked_ok=False, linop_ok=False
+) -> ModuleType:
     """Get the array API compatible namespace for the arrays xs.
 
     Parameters
@@ -83,6 +95,10 @@ def array_namespace(*arrays: Array, sparse_ok=False, masked_ok=False) -> ModuleT
     masked_ok : bool
         ``True`` if `numpy.ma.MaskedArray` arrays should be accepted where the
         namespace would otherwise be NumPy. Default: ``False``.
+    linop_ok : bool
+        ``True`` if ``scipy.sparse.linalg.LinearOperator`` instances should be
+         accepted. Their associated namespaces will participate in over-all
+         namespace determination and validation.
 
     Returns
     -------
@@ -113,10 +129,11 @@ def array_namespace(*arrays: Array, sparse_ok=False, masked_ok=False) -> ModuleT
     """
     numpy_arrays = []
     api_arrays = []
+    linop_xp = None
 
     for array in arrays:
         arr_info = _validate_array_cls(type(array), sparse_ok=sparse_ok,  # type:ignore[arg-type]
-                                       masked_ok=masked_ok)
+                                       masked_ok=masked_ok, linop_ok=linop_ok)
         if arr_info is _ArrayClsInfo.skip:
             pass
 
@@ -134,6 +151,14 @@ def array_namespace(*arrays: Array, sparse_ok=False, masked_ok=False) -> ModuleT
         elif arr_info is _ArrayClsInfo.unknown and is_array_api_obj(array):
             api_arrays.append(array)
 
+        elif arr_info is _ArrayClsInfo.linop:
+            xp = array_api_compat.array_namespace(
+                array._xp.empty(0))  # skip device check
+            if linop_xp is None:
+                linop_xp = xp
+            elif linop_xp != xp:
+                raise TypeError("Multiple namespaces for array inputs.")
+
         else:
             # list, tuple, or arbitrary object
             try:
@@ -146,11 +171,22 @@ def array_namespace(*arrays: Array, sparse_ok=False, masked_ok=False) -> ModuleT
                                 "only boolean and numerical dtypes are supported.")
             numpy_arrays.append(array)
 
-    # When there are exclusively NumPy and ArrayLikes, skip calling
-    # array_api_compat.array_namespace for performance.
-    if not api_arrays:
-        return np_compat
+    if api_arrays:
+        # In case of mix of NumPy/ArrayLike and non-NumPy Array API arrays,
+        # let array_api_compat.array_namespace raise an error.
+        xp = array_api_compat.array_namespace(*numpy_arrays, *api_arrays)
+    else:
+        # When there are exclusively NumPy and ArrayLikes, skip calling
+        # array_api_compat.array_namespace for performance.
+        xp = np_compat
 
-    # In case of mix of NumPy/ArrayLike and non-NumPy Array API arrays,
-    # let array_api_compat.array_namespace raise an error.
-    return array_api_compat.array_namespace(*numpy_arrays, *api_arrays)
+    if linop_xp is None:
+        return xp
+
+    if not numpy_arrays and not api_arrays:
+        return linop_xp
+
+    if linop_xp != xp:
+        raise TypeError("Multiple namespaces for array inputs.")
+
+    return xp

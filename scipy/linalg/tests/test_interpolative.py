@@ -28,7 +28,12 @@
 
 import scipy.linalg.interpolative as pymatrixid
 import numpy as np
+from scipy._lib._array_api import (
+    is_numpy, make_xp_pytest_param, make_xp_test_case,
+    tuple_aware_to_xp, tuple_aware_xp_assert_close, xp_assert_close,
+)
 from scipy.linalg import hilbert, svdvals, norm
+from scipy.sparse import csr_array
 from scipy.sparse.linalg import aslinearoperator
 from scipy.linalg.interpolative import interp_decomp
 
@@ -230,3 +235,117 @@ class TestInterpolativeDecomposition:
         assert_equal(u.shape, (4, 2))
         assert_equal(s.shape, (2,))
         assert_equal(v.shape, (9, 2))
+
+    @pytest.mark.parametrize("func, nargs", [
+        (pymatrixid.estimate_spectral_norm, 1),
+        (pymatrixid.estimate_spectral_norm_diff, 2),
+    ])
+    def test_spectral_norm_sparse(self, func, nargs):
+        A = hilbert(8)
+        B = A.copy()
+        B[:, 0] *= 1.2
+        args = (A, B)[:nargs]
+        ref = func(*args, rng=12345)
+        res = func(*(csr_array(a) for a in args), rng=12345)
+        assert_allclose(res, ref)
+
+    def test_reconstruct_skel_matrix_sparse(self):
+        A = hilbert(8)
+        idx = np.array([2, 0, 1])
+
+        res = pymatrixid.reconstruct_skel_matrix(csr_array(A), 2, idx)
+
+        assert isinstance(res, csr_array)
+        assert_array_equal(res.toarray(), A[:, idx[:2]])
+
+
+class TestAlternativeBackends:
+    @pytest.mark.parametrize("func, kwargs", [
+        make_xp_pytest_param(
+            pymatrixid.interp_decomp, dict(eps_or_k=2, rand=False)
+        ),
+        make_xp_pytest_param(
+            pymatrixid.interp_decomp, dict(eps_or_k=1e-6, rng=12345)
+        ),
+        make_xp_pytest_param(
+            pymatrixid.svd, dict(eps_or_k=2, rand=False)
+        ),
+        make_xp_pytest_param(
+            pymatrixid.svd, dict(eps_or_k=1e-6, rng=12345)
+        ),
+        make_xp_pytest_param(
+            pymatrixid.estimate_rank, dict(eps=1e-6, rng=12345)
+        ),
+        make_xp_pytest_param(
+            pymatrixid.estimate_spectral_norm, dict(rng=12345)
+        ),
+    ])
+    def test_cases(self, func, kwargs, xp):
+        A = hilbert(8)
+
+        ref = func(A, **kwargs)
+        res = func(xp.asarray(A), **kwargs)
+
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(
+            res, ref, rtol=1e-15, check_0d=not is_numpy(xp)
+        )
+
+    @make_xp_test_case(pymatrixid.estimate_spectral_norm_diff)
+    def test_estimate_spectral_norm_diff(self, xp):
+        A = hilbert(8)
+        B = A.copy()
+        B[:, 0] *= 1.2
+
+        ref = pymatrixid.estimate_spectral_norm_diff(A, B, rng=12345)
+        res = pymatrixid.estimate_spectral_norm_diff(
+            xp.asarray(A), xp.asarray(B), rng=12345
+        )
+
+        xp_assert_close(
+            res, xp.asarray(ref), rtol=1e-15, check_0d=not is_numpy(xp)
+        )
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(pymatrixid.reconstruct_matrix_from_id),
+        make_xp_pytest_param(pymatrixid.id_to_svd),
+    ])
+    def test_id_components(self, func, xp):
+        A = hilbert(8)
+        k = 3
+        idx, proj = pymatrixid.interp_decomp(A, k, rand=False)
+        B = A[:, idx[:k]]
+
+        ref = func(B, idx, proj)
+        res = func(*tuple_aware_to_xp((B, idx, proj), xp))
+
+        tuple_aware_xp_assert_close(
+            res, tuple_aware_to_xp(ref, xp), rtol=1e-15
+        )
+
+    @make_xp_test_case(pymatrixid.reconstruct_interp_matrix)
+    def test_reconstruct_interp_matrix(self, xp):
+        A = hilbert(8)
+        idx, proj = pymatrixid.interp_decomp(A, 3, rand=False)
+
+        ref = pymatrixid.reconstruct_interp_matrix(idx, proj)
+        res = pymatrixid.reconstruct_interp_matrix(
+            xp.asarray(idx), xp.asarray(proj)
+        )
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
+
+    @make_xp_test_case(pymatrixid.reconstruct_skel_matrix)
+    @pytest.mark.parametrize("array_rank", [False, True])
+    def test_reconstruct_skel_matrix(self, xp, array_rank):
+        A = hilbert(8)
+        k = 3
+        idx, _ = pymatrixid.interp_decomp(A, k, rand=False)
+
+        ref = pymatrixid.reconstruct_skel_matrix(A, k, idx)
+        k = xp.asarray(k) if array_rank else k
+        res = pymatrixid.reconstruct_skel_matrix(
+            xp.asarray(A), k, xp.asarray(idx)
+        )
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
