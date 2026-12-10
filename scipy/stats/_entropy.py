@@ -26,7 +26,11 @@ def _normalize_entropy_weights(weights, axis, *, xp):
             maximum = xp.max(weights, axis=axis, keepdims=True)
             minimum = xp.min(weights, axis=axis, keepdims=True)
             rescale = overflow & xp.isfinite(maximum) & (maximum > 0) & (minimum >= 0)
-            weights = weights / xp.where(rescale, maximum, 1)
+            # Keep the reciprocal of the divisor in the normal range.
+            # Some backends flush a subnormal reciprocal to zero. Scaling
+            # both operands by an exact power of two leaves the ratio unchanged.
+            divisor = xp.where(rescale, maximum * 0.125, 1)
+            weights = xp.where(rescale, weights * 0.125, weights) / divisor
             scaled_total = xp.sum(weights, axis=axis, keepdims=True)
             total = xp.where(rescale, scaled_total, total)
         return weights / total
