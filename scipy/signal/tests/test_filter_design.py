@@ -5208,8 +5208,9 @@ class TestFindFreqs:
 
 
 class TestInvfreqz:
-    # invfreqz is NumPy-only (np.roots/np.poly, scipy.linalg), so these
-    # tests deliberately take no xp fixture.
+    # invfreqz computes in NumPy and converts the result back to the input
+    # namespace (cpu-only array API support).  The xp tests check that
+    # round trip; the rest test the algorithm with NumPy inputs only.
 
     def _response(self, b, a, n, fs=2 * np.pi):
         # H on the inclusive uniform grid invfreqz requires (dc to Nyquist).
@@ -5227,16 +5228,32 @@ class TestInvfreqz:
         pytest.param(*butter(1, 0.5, btype='high'), 1, 1, id="highpass"),
         pytest.param(np.asarray([0.5]), butter(3, 0.25)[1], 0, 3,
                      id="all-pole"),
-        pytest.param(_allpass_a[::-1], _allpass_a, 4, 4, id="allpass"),
+        pytest.param(_allpass_a[::-1].copy(), _allpass_a, 4, 4, id="allpass"),
     ])
-    def test_exact_recovery(self, b_true, a_true, n_zeros, n_poles, maxiter):
+    @make_xp_test_case(invfreqz)
+    def test_exact_recovery(self, b_true, a_true, n_zeros, n_poles, maxiter,
+                            xp):
         # A filter fit at its own order is recovered to near machine
         # precision. The direct design (maxiter=0) is already exact, so
         # Steiglitz-McBride refinement converges at once without warning.
         _, H = self._response(b_true, a_true, 129)
-        b, a = invfreqz(H, n_zeros, n_poles, maxiter=maxiter)
-        xp_assert_close(b, b_true, atol=1e-10)
-        xp_assert_close(a, a_true, atol=1e-10)
+        b, a = invfreqz(xp.asarray(H), n_zeros, n_poles, maxiter=maxiter)
+        xp_assert_close(b, xp.asarray(b_true), atol=1e-10)
+        xp_assert_close(a, xp.asarray(a_true), atol=1e-10)
+
+    @make_xp_test_case(invfreqz)
+    def test_array_api_matches_numpy(self, xp):
+        # Every array argument (H, U, w) goes through the NumPy round trip,
+        # and a reduced-order, weighted, iterated, stabilized fit returns
+        # the NumPy result in the input namespace.
+        w, H = self._response(*cheby1(4, 1, 0.35), 129, fs=48000.0)
+        U = 1 + w / w[-1]
+        kwargs = dict(fs=48000.0, maxiter=30, stabilize=True)
+        b_np, a_np = invfreqz(H, 2, 2, U=U, w=w, **kwargs)
+        b, a = invfreqz(xp.asarray(H), 2, 2, U=xp.asarray(U), w=xp.asarray(w),
+                        **kwargs)
+        xp_assert_close(b, xp.asarray(b_np), rtol=1e-12)
+        xp_assert_close(a, xp.asarray(a_np), rtol=1e-12)
 
     @pytest.mark.parametrize("scale", [1e-8, 1e-3, 1e3, 1e8, 1e150])
     def test_scale_invariance(self, scale):

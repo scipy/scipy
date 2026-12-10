@@ -21,6 +21,7 @@ import scipy._external.array_api_extra as xpx
 from scipy._lib._array_api import (
     array_namespace, xp_promote, xp_size, is_jax, xp_float_to_complex,
     xp_result_type, xp_device, xp_result_device, _xp_result_devices,
+    enter_numpy_sandwich, exit_numpy_sandwich,
 )
 from scipy._external.array_api_compat import numpy as np_compat
 
@@ -945,6 +946,7 @@ def invfreqz(H, n_zeros, n_poles, *, U=None, w=None, fs=2*pi, maxiter=0,
     True
 
     """
+    (H, U, w), xp, device = enter_numpy_sandwich(H, U, w)
     H = np.atleast_1d(np.asarray(H))
     n_zeros = operator.index(n_zeros)
     n_poles = operator.index(n_poles)
@@ -1020,7 +1022,7 @@ def invfreqz(H, n_zeros, n_poles, *, U=None, w=None, fs=2*pi, maxiter=0,
         a, gain = _reflect_unstable_poles(a)
         b = b / gain  # keeps |B/A| unchanged
 
-    return b, a
+    return exit_numpy_sandwich((b, a), xp, device)
 
 
 def group_delay(system, w=512, whole=False, fs=2*pi):
