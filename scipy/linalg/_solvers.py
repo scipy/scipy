@@ -757,11 +757,26 @@ def _solve_discrete_are(a, b, q, r, e, s, balanced):
     # Decide on which output type is needed for QZ
     out_str = 'real' if r_or_c is float else 'complex'
 
-    _, _, _, _, _, u = ordqz(H, J, sort='iuc',
-                             overwrite_a=True,
-                             overwrite_b=True,
-                             check_finite=False,
-                             output=out_str)
+    _, _, alpha, beta, _, u = ordqz(H, J, sort='iuc',
+                                    overwrite_a=True,
+                                    overwrite_b=True,
+                                    check_finite=False,
+                                    output=out_str)
+
+    # Verify that ordqz placed exactly m eigenvalues inside the unit circle.
+    # When all pencil eigenvalues lie on the unit circle (e.g. for a 1-D
+    # system with no solution), ordqz selects none of them and u does not
+    # span the stable subspace, so the returned X is incorrect.  Detect this
+    # by checking that the first m generalised eigenvalues satisfy |α/β| < 1.
+    # Use the same threshold as the 'iuc' sort predicate (strict inequality).
+    # (gh-26558)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        ev_abs = np.abs(alpha[:m]) / np.abs(beta[:m])
+    # For beta=0 (infinite eigenvalue), the ratio is inf, never inside UC.
+    n_inside = np.sum(ev_abs < 1.)
+    if n_inside < m:
+        raise LinAlgError('The associated symplectic pencil has eigenvalues '
+                          'on or outside the unit circle')
 
     # Get the relevant parts of the stable subspace basis
     if e is not None:

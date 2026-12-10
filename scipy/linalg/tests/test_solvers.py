@@ -618,6 +618,29 @@ class TestSolveDiscreteAre:
         R = np.diag([-10, 0.1])
         assert_raises(LinAlgError, solve_continuous_are, A, B, Q, R)
 
+    def test_unit_circle_eigenvalues_gh26558(self):
+        # gh-26558: when the symplectic pencil's eigenvalues lie on the unit
+        # circle the DARE has no real solution.  For a = b = r = [[1]] and
+        # q = [[q_val]] with q_val < 0, the equation X - X**2/(1+X) + q = 0
+        # reduces to X**2 - q*X - q = 0, which has no real roots.  The
+        # pencil's two eigenvalues form a conjugate pair of modulus 1.
+        # Before the fix, solve_discrete_are silently returned a wrong X
+        # (always the same ~2.414 value) with a large residual.
+        for q_val in (-0.5, -2.0, -3.0):
+            a = np.array([[1.]])
+            b = np.array([[1.]])
+            q = np.array([[q_val]])
+            r = np.array([[1.]])
+            assert_raises(LinAlgError, solve_discrete_are, a, b, q, r)
+
+        # Confirm a valid case still works (q = 1 has the solution
+        # X = (1 + sqrt(5))/2, the golden ratio).
+        a, b, q, r = (np.ones((1, 1)) for _ in range(4))
+        x = solve_discrete_are(a, b, q, r)
+        residual = a.T @ x @ a - x - \
+            a.T @ x @ b @ np.linalg.solve(r + b.T @ x @ b, b.T @ x @ a) + q
+        assert_allclose(residual, np.zeros((1, 1)), atol=1e-12)
+
 
 class TestSolveCommonAre:
     @pytest.mark.parametrize("solver", [solve_continuous_are, solve_discrete_are])
