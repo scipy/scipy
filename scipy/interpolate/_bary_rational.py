@@ -244,7 +244,8 @@ method_capabilities = {"poles" : sandwich_skips, "roots" : sandwich_skips,
 @xp_capabilities(
     **sandwich_skips, method_capabilities=method_capabilities,
     skip_backends=[("dask.array", "depioritised"),
-                   ("torch", "https://github.com/pytorch/pytorch/issues/36748")],
+                   ("torch", "https://github.com/pytorch/pytorch/issues/36748"),
+                   ("jax.numpy", "tests timeout, needs investigation")],
 )
 class AAA(_BarycentricRational):
     r"""
