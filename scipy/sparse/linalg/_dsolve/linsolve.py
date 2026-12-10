@@ -258,19 +258,6 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True):
         b = b.toarray()
         b_is_sparse = False
 
-    if not b_is_sparse and A.nnz >= 1500 and N < 2**31:
-        lower, upper = is_sptriangular(A)
-        if lower or upper:
-            try:
-                x = spsolve_triangular(A, b, lower=lower)
-            except LinAlgError:
-                warn("Matrix is exactly singular", MatrixRankWarning,
-                     stacklevel=2)
-                x = np.full(b.shape, np.nan, dtype=result_dtype)
-            if b_is_vector:
-                x = x.ravel()
-            return x
-
     if b_is_vector and use_umfpack:
         b_vec = asarray(b, dtype=A.dtype).ravel()
 
@@ -287,6 +274,19 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True):
                          autoTranspose=True)
     else:
         if not b_is_sparse:
+            if A.nnz >= 1500 and N < 2**31:
+                lower, upper = is_sptriangular(A)
+                if lower or upper:
+                    try:
+                        x = spsolve_triangular(A, b, lower=lower)
+                    except LinAlgError:
+                        warn("Matrix is exactly singular", MatrixRankWarning,
+                             stacklevel=2)
+                        x = np.full(b.shape, np.nan, dtype=result_dtype)
+                    if b_is_vector:
+                        x = x.ravel()
+                    return x
+
             if A.format == "csc":
                 flag = 1  # CSC format
             else:

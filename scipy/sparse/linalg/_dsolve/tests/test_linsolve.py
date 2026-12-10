@@ -526,6 +526,48 @@ class TestLinsolve:
         assert calls == [True, False]
         assert_allclose(small_tri @ x_small, np.ones(10), rtol=1e-10)
 
+    def test_triangular_dispatch_respects_umfpack(self, monkeypatch):
+        import types
+        from scipy.sparse.linalg._dsolve import linsolve as linsolve_mod
+
+        tri_calls = []
+        umf_calls = []
+
+        def spy_tri(*args, **kwargs):
+            tri_calls.append(kwargs.get("lower"))
+            return np.zeros_like(args[1], dtype=np.float64)
+
+        class DummyUmfpackContext:
+            def __init__(self, family):
+                umf_calls.append(family)
+
+            def linsolve(self, sys_op, A, b, autoTranspose=True):
+                return np.ones(A.shape[0], dtype=np.float64)
+
+        dummy_umf = types.SimpleNamespace(
+            UMFPACK_A=0, UmfpackContext=DummyUmfpackContext
+        )
+        monkeypatch.setattr(linsolve_mod, "spsolve_triangular", spy_tri)
+        monkeypatch.setattr(linsolve_mod, "noScikit", False)
+        monkeypatch.setattr(linsolve_mod, "umfpack", dummy_umf, raising=False)
+        monkeypatch.setattr(linsolve_mod.useUmfpack, "u", True, raising=False)
+
+        N = 80
+        rng = np.random.default_rng(7)
+        dense_tri = tril(random_array((N, N), density=0.6, format="csc", rng=rng))
+        dense_tri = (dense_tri + 5.0 * eye_array(N, format="csc")).tocsc()
+        b = np.ones(N)
+
+        # When use_umfpack=True and UMFPACK is available, do not overrule it
+        spsolve(dense_tri, b, use_umfpack=True)
+        assert len(umf_calls) == 1
+        assert tri_calls == []
+
+        # When use_umfpack=False, dispatch to spsolve_triangular
+        spsolve(dense_tri, b, use_umfpack=False)
+        assert len(umf_calls) == 1
+        assert tri_calls == [True]
+
     @pytest.mark.parametrize("fmt", ["csc", "csr"])
     def test_triangular_dispatch_singular(self, fmt):
         N = 1600
