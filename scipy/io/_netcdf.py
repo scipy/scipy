@@ -286,7 +286,10 @@ class netcdf_file:
             self.variables = {}
             self._mm_buf = None
             self._mm = None
-            self.fp.close()
+            # Close only a file we opened, and keep close() from touching it later
+            if not hasattr(filename, 'seek'):
+                self.fp.close()
+            del self.fp
             raise
 
     def __setattr__(self, attr, value):

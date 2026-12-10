@@ -609,3 +609,18 @@ def test_failed_open_closes_file(mmap, monkeypatch):
         # object. Keep it alive until after the check above, so that the test
         # does not pass just because the object was garbage collected.
         del excinfo
+
+
+def test_failed_open_does_not_close_file_object(tmp_path):
+    filename = tmp_path / 'not_netcdf.nc'
+    filename.write_bytes(b'abcdefghijklmnopqrstuvwxyz')
+
+    with filename.open('rb') as f:
+        with pytest.raises(TypeError, match='not a valid NetCDF 3 file') as excinfo:
+            netcdf_file(f, mode='r', version=2)
+
+        assert not f.closed
+        # Also check cleanup after releasing the half-initialized object.
+        del excinfo
+        gc.collect()
+        assert not f.closed
