@@ -286,6 +286,8 @@ capabilities_overrides = {
                                    jax_jit=False, allow_dask_compute=True),
     "invres": xp_capabilities(np_only=True, exceptions=["cupy"]),
     "invresz": xp_capabilities(np_only=True, exceptions=["cupy"]),
+    "invfreqz": xp_capabilities(cpu_only=True, jax_jit=False,
+                                allow_dask_compute=True),
     "iirfilter": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                                  jax_jit=False, allow_dask_compute=True),
     "iirdesign": xp_capabilities(cpu_only=True, exceptions=["cupy"],

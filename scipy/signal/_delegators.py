@@ -407,6 +407,10 @@ def invres_signature(r, p, k, tol=0.001, rtype='avg'):
 invresz_signature = invres_signature
 
 
+def invfreqz_signature(H, n_zeros, n_poles, *, U=None, w=None, **kwds):
+    return array_namespace(H, U, w)
+
+
 ############################### XXX: excluded, blacklisted on CuPy (mismatched API)
 def lfilter_zi_signature(b, a):
     return array_namespace(b, a)
