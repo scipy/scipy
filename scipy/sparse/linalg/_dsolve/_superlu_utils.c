@@ -39,6 +39,7 @@ static SuperLUGlobalObject *get_tls_global(void)
     }
     obj->memory_dict = PyDict_New();
     obj->jmpbuf_valid = 0;
+    obj->active_frame = NULL;
     if (obj->memory_dict == NULL) {
         Py_DECREF(obj);
         return NULL;
@@ -67,6 +68,55 @@ jmp_buf *superlu_python_jmpbuf(void)
     }
     g->jmpbuf_valid = 1;
     return &g->jmpbuf;
+}
+
+int superlu_python_memory_frame_begin(SuperLUAllocationFrame *frame)
+{
+    SuperLUGlobalObject *g = get_tls_global();
+
+    if (g == NULL) {
+        return 0;
+    }
+    frame->allocations = PySet_New(NULL);
+    if (frame->allocations == NULL) {
+        return 0;
+    }
+    frame->previous = g->active_frame;
+    g->active_frame = frame;
+    return 1;
+}
+
+void superlu_python_memory_frame_end(SuperLUAllocationFrame *frame, int success)
+{
+    SuperLUGlobalObject *g = get_tls_global();
+    SuperLUAllocationFrame *parent;
+    PyObject *key;
+    PyObject *exc = NULL;
+    Py_ssize_t pos = 0;
+
+    if (g == NULL) {
+        abort();
+    }
+    if (g->active_frame != frame) {
+        abort();
+    }
+
+    g->active_frame = frame->previous;
+    if (!success) {
+        exc = PyErr_GetRaisedException();
+        while (PySet_Next(frame->allocations, &pos, &key)) {
+            if (!PyDict_DelItem(g->memory_dict, key)) {
+                void *ptr = PyLong_AsVoidPtr(key);
+                PyMem_RawFree(ptr);
+                for (parent = g->active_frame; parent != NULL;
+                     parent = parent->previous) {
+                    PySet_Discard(parent->allocations, key);
+                }
+            }
+        }
+        PyErr_SetRaisedException(exc);
+    }
+    Py_DECREF(frame->allocations);
 }
 
 void superlu_python_module_abort(char *msg)
@@ -99,7 +149,9 @@ void *superlu_python_module_malloc(size_t size)
 {
     SuperLUGlobalObject *g;
     PyObject *key = NULL;
+    SuperLUAllocationFrame *frame;
     void *mem_ptr;
+    int frame_added = 0;
     NPY_ALLOW_C_API_DEF;
 
     NPY_ALLOW_C_API;
@@ -115,6 +167,11 @@ void *superlu_python_module_malloc(size_t size)
     key = PyLong_FromVoidPtr(mem_ptr);
     if (key == NULL)
         goto fail;
+    frame = g->active_frame;
+    if (frame != NULL && PySet_Add(frame->allocations, key)) {
+        goto fail;
+    }
+    frame_added = frame != NULL;
     if (PyDict_SetItem(g->memory_dict, key, Py_None))
         goto fail;
     Py_DECREF(key);
@@ -123,6 +180,9 @@ void *superlu_python_module_malloc(size_t size)
     return mem_ptr;
 
   fail:
+    if (frame_added) {
+        PySet_Discard(frame->allocations, key);
+    }
     Py_XDECREF(key);
     NPY_DISABLE_C_API;
     PyMem_RawFree(mem_ptr);
@@ -157,6 +217,11 @@ void superlu_python_module_free(void *ptr)
      */
     if (key != NULL) {
         if (!PyDict_DelItem(g->memory_dict, key)) {
+            SuperLUAllocationFrame *frame;
+            for (frame = g->active_frame; frame != NULL;
+                 frame = frame->previous) {
+                PySet_Discard(frame->allocations, key);
+            }
             PyMem_RawFree(ptr);
         }
         Py_DECREF(key);

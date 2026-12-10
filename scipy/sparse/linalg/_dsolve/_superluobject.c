@@ -746,6 +746,7 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
     static volatile GlobalLU_t static_Glu;
     volatile GlobalLU_t *Glu_ptr;
     volatile jmp_buf *jmpbuf_ptr;
+    SuperLUAllocationFrame memory_frame;
     SLU_BEGIN_THREADS_DEF;
 
     n = A->ncol;
@@ -769,6 +770,11 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
     self->cached_L = NULL;
     self->py_csc_construct_func = NULL;
     self->type = intype;
+
+    if (!superlu_python_memory_frame_begin(&memory_frame)) {
+        Py_DECREF(self);
+        return NULL;
+    }
 
     jmpbuf_ptr = (volatile jmp_buf *)superlu_python_jmpbuf();
     if (setjmp(*(jmp_buf*)jmpbuf_ptr)) {
@@ -847,6 +853,7 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
     Destroy_CompCol_Permuted((SuperMatrix*)&AC);
     StatFree((SuperLUStat_t*)&stat);
 
+    superlu_python_memory_frame_end(&memory_frame, 1);
     return (PyObject *) self;
 
   fail:
@@ -854,6 +861,7 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
     XDestroy_CompCol_Permuted((SuperMatrix*)&AC);
     XStatFree((SuperLUStat_t*)&stat);
     Py_DECREF(self);
+    superlu_python_memory_frame_end(&memory_frame, 0);
     return NULL;
 }
 

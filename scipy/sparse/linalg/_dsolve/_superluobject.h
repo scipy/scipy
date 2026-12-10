@@ -41,11 +41,17 @@ typedef struct {
     int type;
 } SuperLUObject;
 
+typedef struct SuperLUAllocationFrame {
+    PyObject *allocations;
+    struct SuperLUAllocationFrame *previous;
+} SuperLUAllocationFrame;
+
 typedef struct {
     PyObject_HEAD
     int jmpbuf_valid;
     jmp_buf jmpbuf;
     PyObject *memory_dict;
+    SuperLUAllocationFrame *active_frame;
 } SuperLUGlobalObject;
 
 extern PyTypeObject SuperLUType;
@@ -78,6 +84,8 @@ void XDestroy_CompCol_Permuted(SuperMatrix *);
 void XStatFree(SuperLUStat_t *);
 
 jmp_buf *superlu_python_jmpbuf(void);
+int superlu_python_memory_frame_begin(SuperLUAllocationFrame *);
+void superlu_python_memory_frame_end(SuperLUAllocationFrame *, int);
 
 
 /* Custom thread begin/end statements: Numpy versions < 1.9 are not safe
