@@ -17,8 +17,6 @@ project(
 
 fs = import('fs')
 
-meson.add_dist_script('tools/building/trim_sdist_content.py')
-
 py3 = import('python').find_installation(pure: false)
 py3_dep = py3.dependency()
 
@@ -160,7 +158,6 @@ if use_pythran
 endif
 
 # Subprojects
-
 external_dir = 'scipy/_external'
 
 array_api_compat = subproject('array_api_compat')

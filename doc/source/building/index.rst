@@ -44,7 +44,6 @@ Building SciPy itself
       # To build a development version, you need a local clone of the SciPy git repository:
       git clone https://github.com/scipy/scipy.git
       cd scipy
-      git submodule update --init
       pip install .
 
   .. tab-item:: Conda env
@@ -69,7 +68,6 @@ Building SciPy itself
       # To build a development version, you need a local clone of the SciPy git repository:
       git clone https://github.com/scipy/scipy.git
       cd scipy
-      git submodule update --init
       pip install . --no-build-isolation
 
 Customizing builds

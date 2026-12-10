@@ -9,7 +9,7 @@ Most of this vendored source code can be found in either the ``subprojects/`` or
 However, some vendored source code can be found in other directories.
 This is typically because code has been copied into SciPy and modified since,
 or work has not yet been done to vendor that code in an idiomatic way (with
-a vendoring script or git submodule).
+a vendoring script in ``tools/vendoring/``).
 
 Maintainers should be careful to *not* accept contributions
 (especially trivial changes) into parts of SciPy where the code is actively maintained

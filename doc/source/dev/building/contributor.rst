@@ -14,7 +14,6 @@ First, `clone the SciPy repository <https://docs.github.com/en/repositories/crea
 
       git clone https://github.com/scipy/scipy.git
       cd scipy
-      git submodule update --init
 
 and `install Pixi <https://pixi.prefix.dev/latest/installation>`__.
 
@@ -70,7 +69,6 @@ First, clone the SciPy repository::
 
       git clone https://github.com/scipy/scipy.git
       cd scipy
-      git submodule update --init
 
 Then you want to do the following:
 
@@ -196,9 +194,11 @@ Working with xsf
 ================
 
 Many functions in ``scipy.special`` are implemented in the C++ library
-`xsf <https://github.com/scipy/xsf>`_, included as a Git submodule at
-``subprojects/xsf``. To test changes to XSF within SciPy, edit the files
-in that directory, then rebuild SciPy and run the relevant tests.
+`xsf <https://github.com/scipy/xsf>`_, vendored at ``subprojects/xsf`` by
+``tools/vendoring/vendor_xsf.sh``. To test changes to xsf within SciPy, edit
+the files in that directory, then rebuild SciPy and run the relevant tests.
+Changes should then be contributed upstream to xsf, and pulled into SciPy by
+bumping the commit hash in the vendoring script and re-running it.
 See the `xsf contribution guide
 <https://github.com/scipy/xsf/blob/main/CONTRIBUTING.md>`_ for details
 on developing and testing xsf itself.

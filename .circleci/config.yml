@@ -82,12 +82,6 @@ jobs:
           env: "build"
 
       - run:
-          name: update submodules
-          command: |
-            git submodule init
-            git submodule update
-
-      - run:
           name: ccache cache key (one new cache per day)
           command: date +%F > .ccache-date
 
