@@ -268,9 +268,9 @@ _nearest_extra_note = (
     ``cupyx.scipy.interpolate.NearestNDInterpolator``, which does not support
     the ``workers`` option of ``__call__``.
 
-    If the object is called on arrays ``xi`` with namespace different from the 
+    If the object is called on arrays ``xi`` with namespace different from the
     namespace ``xp`` of the data points ``y`` and their coordinates ``x``, an attempt
-    will be made to coerce ``xi`` to the ``xp`` namespace. Mixing namespaces in this 
+    will be made to coerce ``xi`` to the ``xp`` namespace. Mixing namespaces in this
     way is not recommended.
     """
 )
@@ -394,9 +394,9 @@ _simplex_extra_note = (
 
     CuPy's Delaunay triangulations only work in 2D.
 
-    If the object is called on arrays ``xi`` with namespace different from the 
+    If the object is called on arrays ``xi`` with namespace different from the
     namespace ``xp`` of ``points`` and ``values``, an attempt
-    will be made to coerce ``xi`` to the ``xp`` namespace. Mixing namespaces in this 
+    will be made to coerce ``xi`` to the ``xp`` namespace. Mixing namespaces in this
     way is not recommended.
 
     """
