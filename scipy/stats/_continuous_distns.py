@@ -5767,7 +5767,9 @@ class invweibull_gen(rv_continuous):
         return (-np.log1p(-p))**(-1/c)
 
     def _munp(self, n, c):
-        return sc.gamma(1 - n / c)
+        # The n-th moment is infinite unless c > n.
+        return xpx.apply_where(c > n, (n, c), lambda n, c: sc.gamma(1 - n / c),
+                               fill_value=np.inf)
 
     def _entropy(self, c):
         return 1+_EULER + _EULER / c - np.log(c)
