@@ -4471,6 +4471,36 @@ def test_make_lsq_ndbspline_random_scattered_data():
     xp_assert_close(spl(x_eval), expected, atol=1e-10)
 
 
+@make_xp_test_case(make_lsq_ndbspline)
+@pytest.mark.parametrize("grid", [False, True])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_make_lsq_ndbspline_xp(grid, weighted, xp):
+    data = TestMakeLSQNdBSplinePublicAPI._make_test_data((3, 2))
+    points, x0, x1, values, t, w_grid, x_eval, _ = data
+    if grid:
+        x, y, w = points, values, w_grid
+    else:
+        x = np.column_stack((x0.ravel(), x1.ravel()))
+        y, w = values.reshape((-1, values.shape[-1])), w_grid.ravel()
+    w = w if weighted else None
+    expected = make_lsq_ndbspline(x, y, t, k=(3, 2), w=w, grid=grid)
+
+    spl = make_lsq_ndbspline(
+        tuple(map(xp.asarray, x)) if grid else xp.asarray(x),
+        xp.asarray(y),
+        tuple(map(xp.asarray, t)),
+        k=(3, 2),
+        w=None if w is None else xp.asarray(w),
+        grid=grid,
+    )
+    for ti, ti_expected in zip(spl.t, expected.t):
+        xp_assert_close(ti, xp.asarray(ti_expected), atol=1e-14)
+    xp_assert_close(spl.c, xp.asarray(expected.c), atol=1e-14)
+    xp_assert_close(
+         spl(xp.asarray(x_eval)), xp.asarray(expected(x_eval)), atol=1e-14
+    )
+
+
 class TestMakeND:
     def test_2D_separable_simple(self):
         x = np.arange(6)
