@@ -7,7 +7,7 @@ from pytest import raises as assert_raises
 import pytest
 from scipy._lib._array_api import (
     xp_assert_close, assert_almost_equal, make_xp_test_case, make_xp_pytest_param,
-    is_cupy
+    is_cupy, xp_copy
 )
 
 from scipy._lib._testutils import check_free_memory
@@ -74,8 +74,8 @@ class TestLinearNDInterpolation:
         # Test barycentric interpolation on a square against a manual
         # implementation
 
-        points = np.array([(0,0), (0,1), (1,1), (1,0)], dtype=np.float64)
-        values = np.array([1., 2., -3., 5.], dtype=np.float64)
+        points = xp.asarray([(0,0), (0,1), (1,1), (1,0)], dtype=xp.float64)
+        values = xp.asarray([1., 2., -3., 5.], dtype=xp.float64)
 
         # NB: assume triangles (0, 1, 3) and (1, 2, 3)
         #
@@ -85,37 +85,23 @@ class TestLinearNDInterpolation:
         #  0----3
 
         def ip(x, y):
-            t1 = (x + y <= 1)
-            t2 = ~t1
+            return xp.where(
+                x + y <= 1,
+                values[0]*(1 - x - y) + values[1]*y + values[3]*x,
+                values[2]*(x + y - 1) + values[1]*(1 - x) + values[3]*(1 - y)
+            )
 
-            x1 = x[t1]
-            y1 = y[t1]
-
-            x2 = x[t2]
-            y2 = y[t2]
-
-            z = 0*x
-
-            z[t1] = (values[0]*(1 - x1 - y1)
-                     + values[1]*y1
-                     + values[3]*x1)
-
-            z[t2] = (values[2]*(x2 + y2 - 1)
-                     + values[1]*(1 - x2)
-                     + values[3]*(1 - y2))
-            return z
-
-        xx, yy = np.broadcast_arrays(np.linspace(0, 1, 14)[:,None],
-                                     np.linspace(0, 1, 14)[None,:])
-        xx = xx.ravel()
-        yy = yy.ravel()
-
-        xi = np.array([xx, yy]).T.copy()
-        zi = LinearNDInterpolator(xp.asarray(points), xp.asarray(values))(
-            xp.asarray(xi)
+        xx, yy = xp.broadcast_arrays(
+            xp.linspace(0, 1, 14, dtype=xp.float64)[:, None],
+            xp.linspace(0, 1, 14, dtype=xp.float64)[None, :]
         )
+        xx = xp.reshape(xx, (-1,))
+        yy = xp.reshape(yy, (-1,))
 
-        assert_almost_equal(zi, xp.asarray(ip(xx, yy)))
+        xi = xp_copy(xp.stack([xx, yy]).T, xp=xp)
+        zi = LinearNDInterpolator(points, values)(xi)
+
+        assert_almost_equal(zi, ip(xx, yy))
 
     @pytest.mark.xfail_xp_backends(
         "cupy", reason="https://github.com/cupy/cupy/issues/10549"
@@ -136,11 +122,13 @@ class TestLinearNDInterpolation:
         points = xp.asarray([(0,0), (0,100), (10,100), (10,0)], dtype=xp.float64)
         values = xp.asarray([1., 2., -3., 5.], dtype=xp.float64)
 
-        xx, yy = np.broadcast_arrays(np.linspace(0, 10, 14)[:,None],
-                                     np.linspace(0, 100, 14)[None,:])
-        xx = xx.ravel()
-        yy = yy.ravel()
-        xi = xp.asarray(np.array([xx, yy]).T.copy())
+        xx, yy = xp.broadcast_arrays(
+            xp.linspace(0, 10, 14, dtype=xp.float64)[:, None],
+            xp.linspace(0, 100, 14, dtype=xp.float64)[None, :]
+        )
+        xx = xp.reshape(xx, (-1,))
+        yy = xp.reshape(yy, (-1,))
+        xi = xp_copy(xp.stack([xx, yy]).T, xp=xp)
         zi = LinearNDInterpolator(points, values)(xi)
         zi_rescaled = LinearNDInterpolator(points, values,
                 rescale=True)(xi)

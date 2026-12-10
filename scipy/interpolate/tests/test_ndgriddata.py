@@ -2,7 +2,7 @@ import pickle
 
 import numpy as np
 from scipy._lib._array_api import (
-    xp_assert_equal, xp_assert_close, make_xp_test_case, is_cupy
+    xp_assert_equal, xp_assert_close, make_xp_test_case, is_cupy, xp_copy
 )
 import pytest
 from pytest import raises as assert_raises
@@ -164,11 +164,13 @@ class TestGriddata:
                                      dtype=xp.float64)
         values = xp.asarray([1., 2., -3., 5., 9.], dtype=xp.float64)
 
-        xx, yy = np.broadcast_arrays(np.linspace(0, 10, 14)[:,None],
-                                     np.linspace(0, 100, 14)[None,:])
-        xx = xx.ravel()
-        yy = yy.ravel()
-        xi = xp.asarray(np.array([xx, yy]).T.copy())
+        xx, yy = xp.broadcast_arrays(
+            xp.linspace(0, 10, 14, dtype=xp.float64)[:, None],
+            xp.linspace(0, 100, 14, dtype=xp.float64)[None, :]
+        )
+        xx = xp.reshape(xx, (-1,))
+        yy = xp.reshape(yy, (-1,))
+        xi = xp_copy(xp.stack([xx, yy]).T, xp=xp)
 
         msg = method
         zi = griddata(points_rescaled, values,
