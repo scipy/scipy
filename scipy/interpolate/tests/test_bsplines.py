@@ -3922,6 +3922,28 @@ class TestNdBSpline:
         assert dm2.indices[-1] == 34
         assert dm2.shape == (1, 36)
 
+    def test_design_matrix_shape2(self):
+        # 2D, cubic in x, quadratic in y, clamped knots on [0, 1] x [0, 1]
+        t = (np.array([0, 0, 0, 0, 0.5, 1, 1, 1, 1.0]), np.array([0, 0, 0, 1, 1, 1.0]))
+        k = (3, 2)
+
+        # the shape of the design matrix
+        sh = tuple(len(ti) - ki - 1 for ti, ki in zip(t, k))  # (9-3-1, 6-2-1) = (5, 3)
+        N = math.prod(sh)                                     # 15 basis functions
+
+        # Both points lie in x-interval [0, 0.5), so the x-basis function with index 4
+        # (columns 12, 13, 14) is never reached
+        xvals = np.array([[0.25, 0.5], [0.0, 0.0]])
+
+        dm = NdBSpline.design_matrix(xvals, t, k)
+        assert dm.shape == (xvals.shape[0], N)
+
+        dm_dense = np.column_stack(
+            [NdBSpline(t, np.eye(N)[i].reshape(sh), k)(xvals) for i in range(N)]
+        )
+
+        xp_assert_close(dm.toarray(), dm_dense, atol=1e-15)
+
     @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
     def test_concurrency(self):
         rng = np.random.default_rng(12345)
@@ -4447,6 +4469,36 @@ def test_make_lsq_ndbspline_random_scattered_data():
         + 0.25 * x_eval[:, 0] * x_eval[:, 1]
     )
     xp_assert_close(spl(x_eval), expected, atol=1e-10)
+
+
+@make_xp_test_case(make_lsq_ndbspline)
+@pytest.mark.parametrize("grid", [False, True])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_make_lsq_ndbspline_xp(grid, weighted, xp):
+    data = TestMakeLSQNdBSplinePublicAPI._make_test_data((3, 2))
+    points, x0, x1, values, t, w_grid, x_eval, _ = data
+    if grid:
+        x, y, w = points, values, w_grid
+    else:
+        x = np.column_stack((x0.ravel(), x1.ravel()))
+        y, w = values.reshape((-1, values.shape[-1])), w_grid.ravel()
+    w = w if weighted else None
+    expected = make_lsq_ndbspline(x, y, t, k=(3, 2), w=w, grid=grid)
+
+    spl = make_lsq_ndbspline(
+        tuple(map(xp.asarray, x)) if grid else xp.asarray(x),
+        xp.asarray(y),
+        tuple(map(xp.asarray, t)),
+        k=(3, 2),
+        w=None if w is None else xp.asarray(w),
+        grid=grid,
+    )
+    for ti, ti_expected in zip(spl.t, expected.t):
+        xp_assert_close(ti, xp.asarray(ti_expected), atol=1e-14)
+    xp_assert_close(spl.c, xp.asarray(expected.c), atol=1e-14)
+    xp_assert_close(
+         spl(xp.asarray(x_eval)), xp.asarray(expected(x_eval)), atol=1e-14
+    )
 
 
 class TestMakeND:

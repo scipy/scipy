@@ -110,50 +110,6 @@ def _convert_to_type(X, out_type):
     return np.ascontiguousarray(X, dtype=out_type)
 
 
-def _nbool_correspond_all(u, v, w=None):
-    if u.dtype == v.dtype == bool and w is None:
-        not_u = ~u
-        not_v = ~v
-        nff = (not_u & not_v).sum(axis=-1)
-        nft = (not_u & v).sum(axis=-1)
-        ntf = (u & not_v).sum(axis=-1)
-        ntt = (u & v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        not_u = 1.0 - u
-        not_v = 1.0 - v
-        if w is not None:
-            not_u = w * not_u
-            u = w * u
-        nff = (not_u * not_v).sum(axis=-1)
-        nft = (not_u * v).sum(axis=-1)
-        ntf = (u * not_v).sum(axis=-1)
-        ntt = (u * v).sum(axis=-1)
-    return (nff, nft, ntf, ntt)
-
-
-def _nbool_correspond_ft_tf(u, v, w=None):
-    if u.dtype == v.dtype == bool and w is None:
-        not_u = ~u
-        not_v = ~v
-        nft = (not_u & v).sum(axis=-1)
-        ntf = (u & not_v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        not_u = 1.0 - u
-        not_v = 1.0 - v
-        if w is not None:
-            not_u = w * not_u
-            u = w * u
-        nft = (not_u * v).sum(axis=-1)
-        ntf = (u * not_v).sum(axis=-1)
-    return (nft, ntf)
-
-
 def _bool_inputs(u, v, w, xp):
     """Prepare the inputs of a boolean dissimilarity.
 
@@ -297,8 +253,6 @@ def _validate_seuclidean_kwargs(X, m, n, **kwargs):
                              'are computed.')
     kwargs['V'] = _convert_to_double(V)
     return kwargs
-
-
 
 
 @_transition_to_rng('seed', position_num=2, replace_doc=False)
@@ -1354,6 +1308,7 @@ def yule(u, v, w=None):
     return _bool_result(res, nan, xp)
 
 
+@xp_capabilities()
 def dice(u, v, w=None):
     """
     Compute the Dice dissimilarity between boolean vectors.
@@ -1381,7 +1336,7 @@ def dice(u, v, w=None):
 
     Returns
     -------
-    dice : double
+    dice : float or array
         The Dice dissimilarity between 1-D arrays `u` and `v`.
 
     Notes
@@ -1398,24 +1353,14 @@ def dice(u, v, w=None):
     >>> distance.dice([1, 0, 0], [1, 1, 0])
     0.3333333333333333
     >>> distance.dice([1, 0, 0], [2, 0, 0])
-    -0.3333333333333333
+    0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        if w is None:
-            ntt = (u * v).sum(axis=-1)
-        else:
-            ntt = (u * v * w).sum(axis=-1)
-    (nft, ntf) = _nbool_correspond_ft_tf(u, v, w=w)
-    return (ntf + nft) / (2.0 * ntt + ntf + nft)
+    xp = array_namespace(u, v, w)
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    return _bool_result(n_unequal / (2 * ntt + n_unequal), nan, xp)
 
 
 @xp_capabilities()
@@ -1572,7 +1517,6 @@ def sokalsneath(u, v, w=None):
 
 
 _convert_to_double = partial(_convert_to_type, out_type=np.float64)
-_convert_to_bool = partial(_convert_to_type, out_type=bool)
 
 # adding python-only wrappers to _distance_wrap module
 _distance_wrap.pdist_correlation_double_wrap = _correlation_pdist_wrap
@@ -2500,6 +2444,12 @@ def is_valid_y(y, warning=False, throw=False, name=None):
     return True
 
 
+@xp_capabilities(
+    skip_backends=[
+        ("dask.array", "distance matrix validation requires eager arrays"),
+        ("jax.numpy", "distance matrix validation requires eager arrays"),
+    ],
+)
 def num_obs_dm(d):
     """
     Return the number of original observations that correspond to a
@@ -2525,8 +2475,9 @@ def num_obs_dm(d):
     >>> num_obs_dm(d)
     3
     """
-    d = np.asarray(d, order='c')
-    is_valid_dm(d, tol=np.inf, throw=True, name='d')
+    xp = array_namespace(d)
+    d = xp.asarray(d)
+    is_valid_dm(d, tol=xp.inf, throw=True, name='d')
     return d.shape[0]
 
 

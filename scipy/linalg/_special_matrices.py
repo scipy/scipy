@@ -5,7 +5,7 @@ from numpy.lib.stride_tricks import as_strided
 from scipy._lib._util import _apply_over_batch, _validate_int
 from scipy._lib._array_api import (
     array_namespace, is_lazy_array, is_numpy, xp_capabilities, xp_compat_namespace,
-    xp_promote, xp_device
+    xp_promote, xp_device, xp_arange
 )
 import scipy._external.array_api_extra as xpx
 
@@ -606,7 +606,8 @@ def helmert(n, full=False, *, xp=None, device=None):
     return H_full[1:, :] if n > 1 else H_full[:0, :]
 
 
-def hilbert(n):
+@xp_capabilities()
+def hilbert(n, *, xp=None, device=None):
     """
     Create a Hilbert matrix of order `n`.
 
@@ -615,7 +616,14 @@ def hilbert(n):
     Parameters
     ----------
     n : int
-        The size of the array to create.
+        The size of the array to create. If zero, return an empty (0, 0) array.
+    xp : array_namespace, optional
+        Optional array namespace.
+        Should be compatible with the array API standard, or supported by
+        array-api-compat. Default: ``numpy``
+    device : any
+        optional device specification for output. Should match one of the
+        supported device specification in ``xp``.
 
     Returns
     -------
@@ -639,10 +647,14 @@ def hilbert(n):
            [ 0.33333333,  0.25      ,  0.2       ]])
 
     """
+    xp = xp_compat_namespace(xp)
     n = _validate_int(n, 'n', minimum=0)
-    values = 1.0 / (1.0 + np.arange(2 * n - 1))
-    h = hankel(values[:n], r=values[n - 1:])
-    return h
+    dtype = xpx.default_dtype(xp)
+    if n == 0:
+        return xp.empty((0, 0), dtype=dtype, device=device)
+
+    values = 1.0 / (1.0 + xp_arange(2 * n - 1, dtype=dtype, device=device, xp=xp))
+    return hankel(values[:n], r=values[n - 1:])
 
 
 def invhilbert(n, exact=False):
@@ -920,7 +932,8 @@ def invpascal(n, kind='symmetric', exact=True):
     return invp
 
 
-def dft(n, scale=None):
+@xp_capabilities()
+def dft(n, scale=None, *, xp=None, device=None):
     """
     Discrete Fourier transform matrix.
 
@@ -931,13 +944,19 @@ def dft(n, scale=None):
     Parameters
     ----------
     n : int
-        Size the matrix to create.
+        Size of the matrix to create. If zero, return an empty (0, 0) array.
     scale : str, optional
         Must be None, 'sqrtn', or 'n'.
         If `scale` is 'sqrtn', the matrix is divided by `sqrt(n)`.
         If `scale` is 'n', the matrix is divided by `n`.
         If `scale` is None (the default), the matrix is not normalized, and the
         return value is simply the Vandermonde matrix of the roots of unity.
+    xp : array_namespace, optional
+        Optional array namespace. Should be compatible with the array API standard,
+        or supported by array-api-compat. Default: ``numpy``.
+    device : any, optional
+        Device specification for output. Should match one of the supported device
+        specifications in ``xp``.
 
     Returns
     -------
@@ -983,8 +1002,14 @@ def dft(n, scale=None):
         raise ValueError("scale must be None, 'sqrtn', or 'n'; "
                          f"{scale!r} is not valid.")
 
-    omegas = np.exp(-2j * np.pi * np.arange(n) / n).reshape(-1, 1)
-    m = omegas ** np.arange(n)
+    xp = xp_compat_namespace(xp)
+    dtype = xpx.default_dtype(xp, "complex floating", device=device)
+    if n == 0:
+        return xp.empty((0, 0), dtype=dtype, device=device)
+
+    k = xp_arange(0, n, device=device, dtype=dtype, xp=xp)
+    omegas = xp.exp(-2j * xp.pi * k / n)
+    m = omegas[:, xp.newaxis] ** k
     if scale == 'sqrtn':
         m /= math.sqrt(n)
     elif scale == 'n':

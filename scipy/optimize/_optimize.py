@@ -3931,6 +3931,7 @@ class _Brute_Wrapper:
         return self.f(np.asarray(x).flatten(), *self.args)
 
 
+@xp_capabilities(out_of_scope=True)
 def show_options(solver=None, method=None, disp=True):
     """
     Show documentation for additional options of optimization solvers.

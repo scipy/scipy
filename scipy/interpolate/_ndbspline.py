@@ -11,7 +11,8 @@ from . import _dierckx
 import scipy.sparse.linalg as ssl
 from scipy.sparse import csr_array, diags_array
 from scipy._lib._array_api import (
-    array_namespace, xp_capabilities, xp_result_device
+    array_namespace, enter_numpy_sandwich_with_sequence_args, xp_capabilities,
+    xp_result_device, tuple_aware_to_xp, is_numpy,
 )
 
 from ._bsplines import (
@@ -716,6 +717,15 @@ def _check_lsq_design_matrix(matr, ncoeff):
         raise ValueError(msg)
 
 
+@xp_capabilities(
+    cpu_only=True, jax_jit=False,
+    skip_backends=[
+        ("dask.array",
+         "https://github.com/scipy/scipy/issues/24205")
+    ],
+    extra_note= ("Non-separable solvers operate on SciPy sparse arrays "
+                 "even when an alternative backend is being used.")
+)
 def make_lsq_ndbspline(
     x, y, t, k=3, *, w=None, grid=False, solver=None, **solver_args
 ):
@@ -835,16 +845,26 @@ def make_lsq_ndbspline(
     >>> spl([[0.25, 0.5]])
     array([1.25])
     """
+    (x, y, t, w), xp, device = enter_numpy_sandwich_with_sequence_args(
+        x, y, t, w, sequence_args=(0, 2) if grid else (2,)
+    )
     if grid:
-        return _make_lsq_ndbspl_from_grid(
+        spl = _make_lsq_ndbspl_from_grid(
+            x, y, t, k=k, w=w, solver=solver, **solver_args
+        )
+    else:
+        if solver is None:
+            solver = ssl.lsqr
+        spl = _make_lsq_ndbspl(
             x, y, t, k=k, w=w, solver=solver, **solver_args
         )
 
-    if solver is None:
-        solver = ssl.lsqr
+    if is_numpy(xp):
+        return spl
 
-    return _make_lsq_ndbspl(
-        x, y, t, k=k, w=w, solver=solver, **solver_args
+    *t, c = tuple_aware_to_xp((*spl.t, spl.c), xp, device=device)
+    return NdBSpline(
+        tuple(t), c, spl.k
     )
 
 

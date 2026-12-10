@@ -89,10 +89,8 @@ untested = {
     "dstep",
     "freqresp",
     "istft",
-    "lombscargle",
     "lsim",
     "max_len_seq",
-    "periodogram",
     "place_poles",
     "sepfir2d",
     "ss2tf",
@@ -161,6 +159,19 @@ chirp_extra_note = \
     """CuPy delegates to ``cupyx.scipy.signal.chirp``, which does not support
     ``complex=True``.
 
+    """
+
+lombscargle_extra_note = \
+    """CuPy delegates to ``cupyx.scipy.signal.lombscargle``, which supports only
+    boolean `normalize` values and does not accept `weights` or `floating_mean`.
+
+    """
+
+periodogram_extra_note = \
+    """
+    For single-precision input (``float32`` or ``complex64``),
+    JAX returns the sample frequencies in ``float32``, whereas SciPy and CuPy
+    return them in ``float64``.
     """
 
 welch_extra_note = \
@@ -290,6 +301,8 @@ capabilities_overrides = {
                                   jax_jit=False),
     "lfiltic": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                allow_dask_compute=True, jax_jit=False),
+    "lombscargle": xp_capabilities(allow_dask_compute=True, jax_jit=False,
+                                   extra_note=lombscargle_extra_note),
     "lp2bp": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                              allow_dask_compute=True, jax_jit=False),
     "lp2bp_zpk": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
@@ -331,6 +344,9 @@ capabilities_overrides = {
     "peak_widths": xp_capabilities(
         cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
     ),
+    "periodogram": xp_capabilities(cpu_only=True, exceptions=["cupy", "jax.numpy"],
+                                   allow_dask_compute=True,
+                                   extra_note=periodogram_extra_note),
     "qspline1d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
     "qspline1d_eval": xp_capabilities(cpu_only=True, exceptions=["cupy"],

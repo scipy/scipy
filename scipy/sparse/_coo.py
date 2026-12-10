@@ -915,8 +915,8 @@ class _coo_base(_data_matrix, _minmax_mixin):
                 f"coo_matvec not implemented for ndim={self.ndim}")
 
         coo_matvec(self.nnz, row, col, self.data, other, result)
-        # Array semantics return a scalar here, not a single-element array.
-        if isinstance(self, sparray) and result_shape == 1:
+        # The product of two 1-D arrays is a scalar.
+        if isinstance(self, sparray) and self.ndim == 1:
             return result[0]
         return result
 

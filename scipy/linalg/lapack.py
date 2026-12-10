@@ -911,6 +911,7 @@ from .blas import (
     find_best_blas_type as find_best_lapack_type   # to appease the name test
 )
 
+from scipy._lib._array_api import xp_capabilities as _xp_capabilities
 from scipy._lib._util import HAS_LP64, HAS_ILP64
 
 
@@ -945,6 +946,7 @@ _lapack_alias = {
 }
 
 
+@_xp_capabilities(out_of_scope=True)
 @_memoize_get_funcs
 def get_lapack_funcs(names, arrays=(), dtype=None, ilp64="preferred"):
     """Return available LAPACK function objects from names.
