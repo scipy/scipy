@@ -2177,6 +2177,7 @@ class ResamplingMethod:
     batch: int | None = None
 
 
+@xp_capabilities(out_of_scope=True)
 @dataclass
 class MonteCarloMethod(ResamplingMethod):
     """Configuration information for a Monte Carlo hypothesis test.
@@ -2247,6 +2248,7 @@ _rs_deprecation = ("Use of attribute `random_state` is deprecated and replaced b
                    "information.")
 
 
+@xp_capabilities(out_of_scope=True)
 @dataclass
 class PermutationMethod(ResamplingMethod):
     """Configuration information for a permutation hypothesis test.
@@ -2332,6 +2334,7 @@ class PermutationMethod(ResamplingMethod):
         return d
 
 
+@xp_capabilities(out_of_scope=True)
 @dataclass
 class BootstrapMethod(ResamplingMethod):
     """Configuration information for a bootstrap confidence interval.
