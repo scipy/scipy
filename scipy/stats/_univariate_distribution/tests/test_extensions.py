@@ -566,6 +566,35 @@ class TestTruncate:
         sample = Y.sample(10)
         assert xp.all((sample > lb) & (sample < ub))
 
+    @pytest.mark.parametrize("lb, ub", [(9.0, 10.0), (-10.0, -9.0)])
+    def test_inverse_tail(self, xp, lb, ub):
+        p = np.asarray([0.0, 0.25, 0.5, 0.75, 1.0])
+        ref = stats.truncnorm(lb, ub)
+        Y = stats.truncate(Normal(xp=xp), lb=lb, ub=ub)
+
+        for method in (None, "formula"):
+            xp_assert_close(
+                Y.icdf(xp.asarray(p), method=method), xp.asarray(ref.ppf(p))
+            )
+            xp_assert_close(
+                Y.iccdf(xp.asarray(p), method=method), xp.asarray(ref.isf(p))
+            )
+
+        sample = Y.sample(10, rng=1234)
+        assert xp.all(xp.isfinite(sample))
+        assert xp.all((sample >= lb) & (sample <= ub))
+
+    def test_inverse_small_probability(self, xp):
+        p = xp.asarray(1e-20)
+        X = Normal(xp=xp)
+        Y1 = stats.truncate(X, lb=0, ub=100)
+        Y2 = stats.truncate(X, lb=-100, ub=0)
+        expected = X.iccdf(p / 2)
+
+        for method in (None, "formula"):
+            xp_assert_close(Y1.iccdf(p, method=method), expected)
+            xp_assert_close(Y2.icdf(p, method=method), -expected)
+
 
 @make_xp_test_case(stats.log)
 class TestLog:
