@@ -764,6 +764,7 @@ class TestCdist:
         assert all(weak_ref() is None for weak_ref in weak_refs)
 
 
+@make_xp_test_case(pdist)
 class TestPdist:
 
     def setup_method(self):
@@ -1418,6 +1419,69 @@ class TestPdist:
         Y2 = pdist(X_copy, metric, **kwargs)
         # test that output is numerically equivalent
         xp_assert_close(Y1, Y2, rtol=eps)
+
+    @pytest.mark.parametrize("fn", [
+        make_xp_pytest_param(fn) for fn in
+        [braycurtis, canberra, chebyshev, cityblock, correlation, cosine, euclidean,
+         hamming, minkowski, sqeuclidean]
+    ])
+    def test_pdist_xp(self, fn, xp):
+        rng = np.random.default_rng(0)
+        X = rng.random((5, 4))
+        # TODO: remove once pdist has unified float32 handling
+        dtype = xpx.default_dtype(xp)
+        res = pdist(xp.asarray(X, dtype=dtype), metric=fn)
+        xp_assert_close(res, xp.asarray(pdist(X, metric=fn), dtype=dtype))
+
+    @make_xp_test_case(jensenshannon)
+    def test_pdist_xp_jensenshannon(self, xp):
+        rng = np.random.default_rng(0)
+        X = rng.random((5, 4))
+        res = pdist(xp.asarray(X), metric=jensenshannon, axis=-1)
+        xp_assert_close(res, xp.asarray(pdist(X, metric=jensenshannon, axis=-1)))
+
+    @make_xp_test_case(seuclidean)
+    def test_pdist_xp_seuclidean(self, xp):
+        rng = np.random.default_rng(0)
+        X = rng.random((5, 4))
+        V = rng.random(4)
+        res = pdist(xp.asarray(X), metric=seuclidean, V=xp.asarray(V))
+        xp_assert_close(res, xp.asarray(pdist(X, metric=seuclidean, V=V)))
+
+    @make_xp_test_case(mahalanobis)
+    def test_pdist_xp_mahalanobis(self, xp):
+        rng = np.random.default_rng(0)
+        X = rng.random((5, 4))
+        A = rng.random((4, 4))
+        VI = A @ A.T  # Symmetric positive definite covariance matrix
+        res = pdist(xp.asarray(X), metric=mahalanobis, VI=xp.asarray(VI))
+        xp_assert_close(res, xp.asarray(pdist(X, metric=mahalanobis, VI=VI)))
+
+    @pytest.mark.parametrize("fn", [
+        make_xp_pytest_param(fn) for fn in
+        [jaccard, rogerstanimoto, russellrao, yule]
+    ])
+    def test_pdist_xp_bool(self, fn, xp):
+        # Boolean metrics turn random floats all True, so we use random 0/1 inputs
+        rng = np.random.default_rng(0)
+        X = rng.integers(2, size=(5, 4))
+        res = pdist(xp.asarray(X), metric=fn)
+        ref = pdist(X, metric=fn)
+        xp_assert_close(res, xp.asarray(ref, dtype=xpx.default_dtype(xp)))
+
+    @pytest.mark.parametrize("fn", [
+        make_xp_pytest_param(dice), make_xp_pytest_param(sokalsneath)
+    ])
+    def test_pdist_xp_bool_nonzero(self, fn, xp):
+        # TODO: Unify behavior between pdist and xp implementation
+        # dice and sokalsneath are undefined for pairs of all-False rows
+        rng = np.random.default_rng(0)
+        X = rng.integers(2, size=(5, 4))
+        X[:, 0] = 1
+        res = pdist(xp.asarray(X), metric=fn)
+        ref = pdist(X, metric=fn)
+        # TODO: remove once pdist has unified float32 handling
+        xp_assert_close(res, xp.asarray(ref, dtype=xpx.default_dtype(xp)))
 
 
 @make_xp_test_case(minkowski)

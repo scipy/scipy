@@ -44,7 +44,7 @@ from scipy._lib._array_api import (_asarray, array_namespace, is_array_api_obj,
                                    xp_promote, xp_capabilities, xp_device,
                                    xp_result_type)
 from scipy._lib._array_api_override import _validate_array_cls
-from scipy._lib._util import _asarray_validated, _transition_to_rng, broadcastable
+from scipy._lib._util import _transition_to_rng, broadcastable
 from scipy._lib.deprecation import _NoValue
 from scipy._external import array_api_extra as xpx
 from scipy.special import rel_entr
@@ -1756,6 +1756,7 @@ _METRICS_NAMES = list(_METRICS.keys())
 _TEST_METRICS = {'test_' + info.canonical_name: info for info in _METRIC_INFOS}
 
 
+@xp_capabilities()
 def pdist(X, metric='euclidean', *, out=None, **kwargs):
     """
     Pairwise distances between observations in n-dimensional space.
@@ -2034,36 +2035,17 @@ def pdist(X, metric='euclidean', *, out=None, **kwargs):
     # between all pairs of vectors in X using the distance metric 'abc' but
     # with a more succinct, verifiable, but less efficient implementation.
 
+    xp = array_namespace(X)
     X = _asarray(X)
     if X.ndim != 2:
         raise ValueError('A 2-dimensional array must be passed. '
                          f'(Shape was {X.shape}).')
 
-    n = X.shape[0]
-    return xpx.lazy_apply(_np_pdist, X, out,
-                          # lazy_apply doesn't support Array kwargs
-                          kwargs.pop('w', None),
-                          kwargs.pop('V', None),
-                          kwargs.pop('VI', None),
-                          # See src/distance_pybind.cpp::pdist
-                          shape=((n * (n - 1)) // 2, ), dtype=X.dtype,
-                          as_numpy=True, metric=metric, **kwargs)
-
-
-def _np_pdist(X, out, w, V, VI, metric='euclidean', **kwargs):
-
-    X = _asarray_validated(X, sparse_ok=False, objects_ok=True, mask_ok=True,
-                           check_finite=False)
     m, n = X.shape
 
-    if w is not None:
-        kwargs["w"] = w
-    if V is not None:
-        kwargs["V"] = V
-    if VI is not None:
-        kwargs["VI"] = VI
-
     if callable(metric):
+        if not is_numpy(xp):
+            return _pdist_xp(X, fn=metric, xp=xp, **kwargs)
         mstr = getattr(metric, '__name__', 'UnknownCustomMetric')
         metric_info = _METRIC_ALIAS.get(mstr, None)
 
@@ -2077,6 +2059,8 @@ def _np_pdist(X, out, w, V, VI, metric='euclidean', **kwargs):
         metric_info = _METRIC_ALIAS.get(mstr, None)
 
         if metric_info is not None:
+            if not is_numpy(xp):
+                return _pdist_xp(X, fn=metric_info.dist_func, xp=xp, **kwargs)
             pdist_fn = metric_info.pdist_func
             return pdist_fn(X, out=out, **kwargs)
         elif mstr.startswith("test_"):
@@ -2092,6 +2076,15 @@ def _np_pdist(X, out, w, V, VI, metric='euclidean', **kwargs):
     else:
         raise TypeError('2nd argument metric must be a string identifier '
                         'or a function.')
+
+
+def _pdist_xp(X, fn, xp, **kwargs):
+    # The array API does not have triu_indices. Building indices from static shapes can
+    # be traced, so it does not break JIT compilation
+    i, j = np.triu_indices(X.shape[0], k=1)
+    i = xp.asarray(i, device=xp_device(X))
+    j = xp.asarray(j, device=xp_device(X))
+    return fn(xp.take(X, i, axis=0), xp.take(X, j, axis=0), **kwargs)
 
 
 def squareform(X, force="no", checks=True):
