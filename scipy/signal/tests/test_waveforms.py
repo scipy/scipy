@@ -415,19 +415,18 @@ class TestUnitImpulse:
 
     def test_no_index(self, xp):
         xp_assert_equal(unit_impulse(7, xp=xp),
-                        xp.asarray([1.0, 0, 0, 0, 0, 0, 0], dtype=xp.float64))
+                        xp.asarray([1.0, 0, 0, 0, 0, 0, 0]))
         xp_assert_equal(unit_impulse((3, 3), xp=xp),
-                        xp.asarray([[1.0, 0, 0], [0, 0, 0], [0, 0, 0]],
-                                   dtype=xp.float64))
+                        xp.asarray([[1.0, 0, 0], [0, 0, 0], [0, 0, 0]]))
 
     def test_index(self, xp):
         xp_assert_equal(
             unit_impulse(10, 3, xp=xp),
-            xp.asarray([0.0, 0, 0, 1, 0, 0, 0, 0, 0, 0], dtype=xp.float64)
+            xp.asarray([0.0, 0, 0, 1, 0, 0, 0, 0, 0, 0])
         )
         xp_assert_equal(
             unit_impulse((3, 3), (1, 1), xp=xp),
-            xp.asarray([[0.0, 0, 0], [0, 1, 0], [0, 0, 0]], dtype=xp.float64)
+            xp.asarray([[0.0, 0, 0], [0, 1, 0], [0, 0, 0]])
         )
 
         # Broadcasting
@@ -435,16 +434,16 @@ class TestUnitImpulse:
         xp_assert_equal(imp, xp.asarray([[0.0, 0, 0, 0],
                                          [0.0, 0, 0, 0],
                                          [0.0, 0, 1, 0],
-                                         [0.0, 0, 0, 0]], dtype=xp.float64))
+                                         [0.0, 0, 0, 0]]))
 
     def test_mid(self, xp):
         xp_assert_equal(
             unit_impulse((3, 3), 'mid', xp=xp),
-            xp.asarray([[0.0, 0, 0], [0, 1, 0], [0, 0, 0]], dtype=xp.float64)
+            xp.asarray([[0.0, 0, 0], [0, 1, 0], [0, 0, 0]])
         )
         xp_assert_equal(
             unit_impulse(9, 'mid', xp=xp),
-            xp.asarray([0.0, 0, 0, 0, 1, 0, 0, 0, 0], dtype=xp.float64)
+            xp.asarray([0.0, 0, 0, 0, 1, 0, 0, 0, 0])
         )
 
     @pytest.mark.parametrize("dtype_name", [
@@ -458,6 +457,11 @@ class TestUnitImpulse:
         assert imp.dtype == dtype
         imp = unit_impulse((5, 2), (3, 1), dtype=dtype, xp=xp)
         assert imp.dtype == dtype
+
+    @pytest.mark.parametrize("dtype, name", [(float, "float64"), (np.int8, "int8")])
+    def test_numpy_dtype(self, dtype, name, xp):
+        # NumPy/Python dtypes are translated to the `xp` dtype of the same name
+        assert unit_impulse(5, 3, dtype=dtype, xp=xp).dtype == getattr(xp, name)
 
 
 @make_xp_test_case(sawtooth)

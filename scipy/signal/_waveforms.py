@@ -8,7 +8,9 @@ import math
 import numpy as np
 from numpy import pi, sqrt, cos, polyval, polyint
 
-from scipy._lib._array_api import array_namespace, np_compat, xp_device, xp_promote
+from scipy._lib._array_api import (
+    array_namespace, is_numpy, xp_compat_namespace, xp_device, xp_promote
+)
 import scipy._external.array_api_extra as xpx
 
 
@@ -589,7 +591,7 @@ def _sweep_poly_phase(t, poly):
     return phase
 
 
-def unit_impulse(shape, idx=None, dtype=float, *, xp=None, device=None):
+def unit_impulse(shape, idx=None, dtype=None, *, xp=None, device=None):
     r"""
     Unit impulse signal (discrete delta function) or unit basis vector.
 
@@ -604,8 +606,9 @@ def unit_impulse(shape, idx=None, dtype=float, *, xp=None, device=None):
         all dimensions.  If an int, the impulse will be at `idx` in all
         dimensions.
     dtype : data-type, optional
-        The desired data-type for the array, e.g., ``numpy.int8``.  Default is
-        ``numpy.float64``.
+        The desired data-type for the array, e.g., ``numpy.int8``. If None
+        (default), the default real floating dtype of `xp` on `device` is used,
+        e.g., ``numpy.float64`` for NumPy.
     xp : array_namespace, optional
         The namespace for the return array. Default is None, where NumPy is used.
     device : device, optional
@@ -684,9 +687,10 @@ def unit_impulse(shape, idx=None, dtype=float, *, xp=None, device=None):
     >>> plt.show()
 
     """
-    if xp is None:
-        xp = np_compat
-    if isinstance(dtype, type):
+    xp = xp_compat_namespace(xp)
+    if dtype is None:
+        dtype = xpx.default_dtype(xp, device=device)
+    elif not is_numpy(xp) and isinstance(dtype, type):
         dtype = getattr(xp, np.dtype(dtype).name)
     out = xp.zeros(shape, dtype=dtype, device=device)
 

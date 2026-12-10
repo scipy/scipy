@@ -145,7 +145,7 @@ def savgol_coeffs_signature(
 
 
 
-def unit_impulse_signature(shape, idx=None, dtype=float, *, xp=None, device=None):
+def unit_impulse_signature(shape, idx=None, dtype=None, *, xp=None, device=None):
     return np if xp is None else xp
 ############################
 
