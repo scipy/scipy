@@ -26,6 +26,8 @@ Highlights of this release
 - Array API standard support is now enabled by default; the ``SCIPY_ARRAY_API``
   environment variable is no longer needed. Array API coverage has expanded
   substantially, and input array devices are now propagated throughout SciPy.
+  Nearly all of `scipy.linalg` and `scipy.spatial.distance`, and all public
+  `scipy.special` ufuncs, now support alternative array backends.
 - The `scipy.sparse` ``*_matrix`` classes are now deprecated in favor of sparse arrays.
   `scipy.stats.mstats` and ``uarray`` backend support in `scipy.fft` are also deprecated.
 - Long-deprecated functionality has been removed, including the ``scipy.misc`` and
@@ -37,6 +39,8 @@ Highlights of this release
 - New functions include `scipy.stats.circmedian`, `scipy.special.digammainv`,
   `scipy.special.log_gammainc`, and `scipy.special.poisson_binom_cdf`, and
   `scipy.stats.make_distribution` now supports custom discrete distributions.
+  The new `scipy.stats.VonMises` distribution is available in the new random
+  variable infrastructure.
 
 
 ************
@@ -86,6 +90,13 @@ New features
   now also warns for ill conditioned systems.
 - `scipy.interpolate.RBFInterpolator` now supports several Matern kernels as well
   as user supplied custom kernels.
+- `scipy.interpolate.AAA` now returns the best rational approximation found
+  during its iterations, rather than the last one computed.
+- `scipy.interpolate.make_splrep` no longer requires ``y[0] == y[-1]`` for
+  ``bc_type="periodic"`` when smoothing (``s > 0``).
+- Least-squares spline fits with many data points and coefficients, for example
+  with `scipy.interpolate.make_lsq_spline`, are now much faster thanks to an early
+  exit in the QR reduction and a vectorized Schoenberg-Whitney check.
 
 
 ``scipy.linalg`` improvements
@@ -120,12 +131,15 @@ New features
 =============================
 - The performance of `scipy.sparse.linalg.LaplacianNd.eigenvectors` has been improved
   by vectorization.
+- Assignment of sparse containers into LIL format sparse arrays and matrices
+  has been overhauled and is now substantially faster.
 
 
 ``scipy.spatial`` improvements
 ==============================
 - In `scipy.spatial.transform.rotation`, the performances of ``from_quat``,
-  ``from_mrp``, ``apply``, and ``as_mrp`` have improved.
+  ``from_mrp``, ``apply``, ``as_mrp``, ``as_rotvec``, ``from_euler``, ``as_euler``,
+  ``from_davenport``, and ``as_davenport`` have improved.
 - Support for batched inputs was added to most `scipy.spatial.distance` functions
   mentioned in the Array API standard support section below, as well as for
   ``dice``, ``rogerstanimoto``, ``sokalsneath``, and ``russellrao`` functions.
@@ -149,6 +163,13 @@ New features
 - The inverse of the digamma function has been added as `scipy.special.digammainv`.
 - The logs of the lower and upper incomplete gamma functions are now available as
   `scipy.special.log_gammainc` and `scipy.special.log_gammaincc`, respectively.
+- `scipy.special.mathieu_a`, `scipy.special.mathieu_b`, have new, more accurate
+  implementations.
+- `scipy.special.roots_legendre` now computes Gauss-Legendre nodes and weights faster
+  and more accurately, using an iteration-free algorithm.
+- Handling of negative real arguments of `scipy.special.spherical_jn`,
+  `scipy.special.spherical_yn`, `scipy.special.spherical_in`, and
+  `scipy.special.spherical_kn` has moved to compiled code, which improves performance.
 
 
 ``scipy.stats`` improvements
@@ -164,6 +185,13 @@ New features
 - `scipy.stats` functionality that leverages ``ShiftedScaledDistribution`` has improved
   performance when handling negative scales.
 - `scipy.stats.make_distribution` now has support for custom discrete distributions.
+- The von Mises distribution is now available in the new random variable
+  infrastructure as `scipy.stats.VonMises`.
+- Continuous distributions in the new infrastructure, including custom distributions
+  created with `scipy.stats.make_distribution`, can now be defined in terms of only
+  their inverse CDF (or only their CDF); other methods are computed automatically.
+- `scipy.stats.Mixture` now supports discrete components, for example to create
+  zero-inflated distributions.
 
 
 ***************************************
@@ -175,32 +203,58 @@ Array API standard support improvements
   SciPy.
 - SciPy now has preliminary support for arbitrary precision arrays via ``mparray``.
 - Array API support was added for the following functions in `scipy.spatial.distance`:
-  ``braycurtis``, ``jensenshannon``, ``canberra``, ``chebychev``, ``num_obs_y``,
-  ``jaccard``, ``is_valid_y``, ``correlation``, ``sqeuclidean``, ``seuclidean``,
-  ``euclidean``, ``minkowski``, ``cosine``, ``rogerstanimoto``, ``yule``, and
-  ``russellrao``.
-- Array API support has been added for `scipy.spatial.geometric_slerp`.
+  ``braycurtis``, ``jensenshannon``, ``canberra``, ``chebyshev``, ``num_obs_y``,
+  ``num_obs_dm``, ``jaccard``, ``is_valid_y``, ``is_valid_dm``, ``correlation``,
+  ``sqeuclidean``, ``seuclidean``, ``euclidean``, ``minkowski``, ``cosine``,
+  ``cityblock``, ``hamming``, ``mahalanobis``, ``dice``, ``sokalsneath``,
+  ``rogerstanimoto``, ``yule``, and ``russellrao``.
+- Array API support has been added for `scipy.spatial.geometric_slerp`,
+  `scipy.spatial.procrustes`, and `scipy.spatial.Rectangle`.
 - Many functions in `scipy.special` now support mixed ``torch.tensor`` and Python
-  scalar inputs. Backend delegation support has been substantially expanded to
-  include: error functions, ellipsoidal harmonics, orthogonal polynomial evaluation,
-  spherical bessel functions, zeta functions, Legendre functions, Bessel functions,
-  integrals of Bessel functions, Airy functions, Elliptic functions.
+  scalar inputs. Backend delegation support has been substantially expanded and
+  now covers all public `scipy.special` ufuncs, including: error functions,
+  ellipsoidal harmonics, orthogonal polynomial evaluation, spherical bessel
+  functions, zeta functions, Legendre functions, Bessel functions and their
+  derivatives, integrals of Bessel functions, Airy functions, Elliptic functions,
+  Struve functions, raw statistical functions, and gamma and related functions.
+- Baseline array API support is now available for the `scipy.special` "multiufuncs"
+  (e.g., `scipy.special.legendre_p` and `scipy.special.sph_harm_y`), and array API
+  support was added for `scipy.special.diric` and `scipy.special.assoc_laguerre`.
 - The new `scipy.stats` distribution infrastructure now has support for the CuPy
   backend.
 - Array API support is now available for `scipy.stats.anderson_ksamp`,
-  `scipy.stats.anderson`, and `scipy.stats.median_test`.
+  `scipy.stats.anderson`, `scipy.stats.median_test`,
+  `scipy.stats.contingency.margins`, `scipy.stats.contingency.expected_freq`, and
+  `scipy.stats.qmc.scale`.
 - Array API support is now available for `scipy.linalg.diagsvd`,
   `scipy.linalg.khatri_rao`, `scipy.linalg.leslie`, `scipy.linalg.circulant`,
-  `scipy.linalg.fiedler_companion`, and `scipy.linalg.companion`.
-- Limited array API support, transiting through core functions performed by NumPy
-  and then returning in the original array namespace, are available for:
-  `scipy.linalg.eig_banded`, `scipy.linalg.eigvals_banded`,
-  `scipy.linalg.eigh_tridiagonal`, `scipy.linalg.eigvalsh_tridiagonal`,
-  `scipy.linalg.hessenberg`, `scipy.signal.find_peaks`, `scipy.signal.find_peaks_cwt`,
-  and `scipy.signal.peak_widths`.
+  `scipy.linalg.fiedler_companion`, `scipy.linalg.companion`,
+  `scipy.linalg.toeplitz`, `scipy.linalg.hankel`, `scipy.linalg.hadamard`,
+  `scipy.linalg.helmert`, `scipy.linalg.hilbert`, `scipy.linalg.dft`, and
+  `scipy.linalg.convolution_matrix`.
+- Limited (CPU-only) array API support, transiting through core functions performed
+  by NumPy and then returning in the original array namespace, is now available for
+  nearly all of the remaining public functions in `scipy.linalg`, including the
+  linear system solvers (e.g., `scipy.linalg.solve`, `scipy.linalg.lstsq`,
+  `scipy.linalg.solve_banded`, `scipy.linalg.solve_sylvester`), inverses and
+  determinants, the decompositions (e.g., `scipy.linalg.lu`, `scipy.linalg.qr`,
+  `scipy.linalg.svd`, `scipy.linalg.eig`, `scipy.linalg.eigh`,
+  `scipy.linalg.cholesky`, `scipy.linalg.schur`, `scipy.linalg.qz`,
+  `scipy.linalg.ldl`, `scipy.linalg.hessenberg`, `scipy.linalg.eig_banded`,
+  `scipy.linalg.eigh_tridiagonal`), the matrix functions (e.g.,
+  `scipy.linalg.expm`, `scipy.linalg.sqrtm`, `scipy.linalg.logm`,
+  `scipy.linalg.fractional_matrix_power`), `scipy.linalg.norm`, and
+  `scipy.linalg.interpolative`. The same approach is used for
+  `scipy.signal.find_peaks`, `scipy.signal.find_peaks_cwt`,
+  `scipy.signal.peak_widths`, and `scipy.signal.peak_prominences`.
 - Array API support is now available for `scipy.signal.sawtooth`,
   `scipy.signal.chirp`, `scipy.signal.gausspulse`, `scipy.signal.welch`,
-  `scipy.signal.windows.dpss`, and `scipy.signal.iirdesign`.
+  `scipy.signal.periodogram`, `scipy.signal.lombscargle`,
+  `scipy.signal.argrelextrema`, `scipy.signal.argrelmin`,
+  `scipy.signal.argrelmax`, `scipy.signal.windows.dpss`, and
+  `scipy.signal.iirdesign`.
+- `scipy.signal.freqz_sos` now delegates to ``cupyx.scipy.signal.freqz_sos``
+  for CuPy arrays when it is available (CuPy 14+).
 - Array API support is now available for `scipy.special.softplus` and
   `scipy.special.hyp2f1`.
 - CuPy support was added for ``CubicHermiteSpline``, ``CubicSpline``,
@@ -214,7 +268,17 @@ Array API standard support improvements
   `scipy.signal.resample`, `scipy.signal.chebwin`, `scipy.signal.taylor`,
   `scipy.signal.sosfilt`, `scipy.signal.sosfiltfilt`, and `scipy.signal.firwin2`.
 - Array API support was added for `scipy.interpolate.interpn`,
-  `scipy.interpolate.NdPPoly`, and `scipy.interpolate.pchip_interpolate`.
+  `scipy.interpolate.NdPPoly`, `scipy.interpolate.pchip_interpolate`,
+  `scipy.interpolate.FloaterHormannInterpolator`, and (CPU-only)
+  `scipy.interpolate.make_lsq_ndbspline`.
+- Array API support was added for `scipy.integrate.newton_cotes`,
+  `scipy.integrate.lebedev_rule`, and (CPU-only) `scipy.integrate.quad_vec`.
+- PyTorch support was enabled for `scipy.integrate.nsum` and
+  `scipy.optimize.elementwise.bracket_minimum`.
+- Array API support was added for `scipy.optimize.fixed_point` and (excluding
+  JAX and Dask) `scipy.optimize.line_search`.
+- Array API support was added for `scipy.cluster.hierarchy.cut_tree` (excluding
+  JAX and Dask).
 
 
 *******************
@@ -225,9 +289,16 @@ Deprecated features
   removed in a future version of SciPy. Please use sparse arrays instead.
 - The usage of ``uarray`` has been deprecated. To leverage another array backend with
   `scipy.fft` please use the Python array API standard moving forward.
-- The usage of `scipy.stats.mstats` has been deprecated. Viable workarounds include
-  using `scipy.stats` functions with ``nan`` and ``nan_policy="omit"``, or simply
-  passing the masked arrays to `scipy.stats` functions.
+- The usage of `scipy.stats.mstats` has been deprecated and will be removed in
+  SciPy 2.4.0. Support for NumPy masked arrays in other `scipy.stats` functions is
+  also deprecated and will be removed in SciPy 2.4.0. Viable workarounds include
+  using `scipy.stats` functions with ``nan`` and ``nan_policy="omit"``, or passing
+  ``MArray`` arrays (from the ``marray`` package) to `scipy.stats` functions that
+  support them.
+- The value ``spmatrix=True`` for the ``spmatrix`` argument of the `scipy.io`
+  sparse readers (`scipy.io.loadmat`, `scipy.io.mmread`, `scipy.io.hb_read`) is
+  deprecated and will no longer be supported in SciPy 2.2.0, when the return value
+  will always be a sparse array.
 - `scipy.special.mathieu_cem` and `scipy.special.mathieu_sem` are deprecated
   and will be removed in SciPy 2.2.0. Use `scipy.special.mathieu_ce` and
   `scipy.special.mathieu_se` instead, converting the input from degrees to
@@ -287,6 +358,18 @@ Backwards incompatible changes
   names aren't semantically meaningful and are regularly changed.
 - Batch support has been removed from `scipy.linalg.orth` and `scipy.linalg.null_space`
   because the output shape would be rank dependent.
+- The eigenvectors returned by `scipy.linalg.eig` are now always of complex dtype,
+  consistent with the eigenvalues, `numpy.linalg.eig`, and the array API standard.
+  Previously, they were returned with a real dtype if all imaginary components
+  were zero.
+- The return dtypes of several `scipy.linalg` functions have been corrected to
+  follow the regular dtype rules.
+- The ``computed_poles`` attribute returned by `scipy.signal.place_poles` is now
+  always complex-valued.
+- `scipy.spatial.distance` functions with new array API support now follow more
+  consistent dtype rules. For example, `scipy.spatial.distance.cityblock` now
+  returns a floating point result for integer input, and complex input no longer
+  produces complex output.
 
 *************
 Other changes
@@ -299,6 +382,29 @@ Other changes
 - `scipy.interpolate.make_smoothing_spline` now uses a single code path for
   default and user-provided knots. Results may differ from previous versions
   within numerical noise (PR #26739).
+- `scipy.interpolate.make_splrep` now inserts knots in batches, mirroring FITPACK,
+  which improves performance and robustness. The knot vectors it generates may
+  differ from previous versions.
+- `scipy.signal.ShortTimeFFT` now pads correctly when the padded part of the
+  input signal is longer than the signal slice in use.
+- `scipy.stats` functions now respect ``nan_policy='raise'`` and
+  ``nan_policy='propagate'`` for multidimensional non-NumPy arrays. For
+  multidimensional input, ``nan_policy='omit'`` is supported only for NumPy arrays;
+  consider ``MArray`` as an alternative.
+- `scipy.special` functions wrapped for alternative backend delegation continue to
+  provide the ufunc attributes relevant to special functions (``nin``, ``nout``,
+  ``nargs``, ``ntypes``, ``types``, and ``signature``) and the ``resolve_dtypes``
+  method. Other ufunc attributes and methods, such as ``identity`` and ``reduce``,
+  are no longer available.
+- The vendored HiGHS library is now the upstream 1.16.1 release, used directly
+  instead of a SciPy fork.
+- Improper optional dependencies are now declared as ``dependency-groups`` in
+  ``pyproject.toml``, instead of ``project.optional-dependencies``.
+- ``hypothesis`` is now an optional test dependency.
+- SciPy is now built and tested for WebAssembly (Pyodide/Emscripten) in CI.
+- Builds can now emit a portable ``scipy/__config__.py`` that omits build paths and
+  host-specific details, enabling reproducible wheels. This is the default when
+  ``SOURCE_DATE_EPOCH`` is set.
 
 
 *******
@@ -313,6 +419,7 @@ Authors
 * Jash Ambaliya (3) +
 * Amir (2) +
 * William Andrea (1) +
+* atanunath66-stack (1) +
 * Florian Aymanns (2) +
 * Azhar (1) +
 * Kadir Barut (3) +
@@ -323,17 +430,18 @@ Authors
 * Rahul Billakanti (1) +
 * Parijat Biswas (1) +
 * Florian Bourgey (163)
-* Jake Bowhay (189)
+* Jake Bowhay (201)
 * Amadeus Brandes (1) +
 * Michael Bratsch (1)
 * Dietrich Brunn (44)
-* Evgeni Burovski (91)
+* Evgeni Burovski (97)
 * Matthias Bussonnier (4)
 * CJ Carey (2)
 * Christine P. Chai (1)
+* Hood Chatham (1)
 * Yi-Han Chen (1) +
-* Aadya Chinubhai (50)
-* Lucas Colley (259)
+* Aadya Chinubhai (54)
+* Lucas Colley (260)
 * Tiago Cruz (1) +
 * Arthur Araujo da Silva (2) +
 * Boyi Dai (1) +
@@ -343,6 +451,7 @@ Authors
 * eeshsaxena (1) +
 * Sylvanus Chinedu Egbosiuba (1) +
 * Tekin Ertekin (4) +
+* Fabnil (1) +
 * Scott Ferguson (1) +
 * William Flores (5) +
 * Travis Fortney (1) +
@@ -390,6 +499,7 @@ Authors
 * Mohd Maaz Khan (2) +
 * Agriya Khetarpal (14)
 * Ijtihed Kilani (3) +
+* Kevin Kim (1) +
 * Yeonho Kim (7) +
 * Jakub Krasuski (2) +
 * Amit Kumar (1) +
@@ -422,7 +532,7 @@ Authors
 * nightcityblade (4) +
 * Michael Niklas (6) +
 * Chris Ninham (2) +
-* Nick ODell (6)
+* Nick ODell (7)
 * Dimitri Papadopoulos Orfanos (2)
 * Gokul P (1) +
 * MUHAMMED IRFAN P (1) +
@@ -438,7 +548,8 @@ Authors
 * Tom Ragonneau (1) +
 * Krishneet Raj (1)
 * Pradyot Ranjan (8) +
-* Tyler Reddy (76)
+* Krushith reddy (1) +
+* Tyler Reddy (88)
 * Martin Reinecke (1)
 * Nicholas Riley (1) +
 * Hannah Rittich (1) +
@@ -452,7 +563,7 @@ Authors
 * Vladimir Saraikin (22) +
 * Thomas Schmelzer (3)
 * Daniel Schmitz (19)
-* Martin Schuck (98)
+* Martin Schuck (100)
 * Nikolaus Schuetz (1) +
 * Dan Schult (9)
 * Wanja Schulze (5) +
@@ -461,13 +572,14 @@ Authors
 * Kirill Shevtsov (1) +
 * Shivam Shrivastava (4) +
 * Michael Simacek (1) +
+* Sunny singh (1) +
 * sleshaaineni (1) +
 * Gard Spreemann (1) +
 * Sangeetha Grama Srinivasan (1) +
-* Albert Steppi (41)
+* Albert Steppi (42)
 * Harmen Stoppels (4) +
 * subotac (1) +
-* Veerendra Kumar Sunkavalli (11) +
+* Veerendra Kumar Sunkavalli (12) +
 * Tatvagna Tandel (1) +
 * Julia Tatz (1)
 * Faris Basha TM (1) +
@@ -493,7 +605,7 @@ Authors
 * ਗਗਨਦੀਪ ਸਿੰਘ (Gagandeep Singh) (2)
 * 陈志谦 (2) +
 
-    A total of 186 people contributed to this release.
+    A total of 192 people contributed to this release.
     People with a "+" by their names contributed a patch for the first time.
     This list of names is automatically generated, and may not be fully complete.
 
