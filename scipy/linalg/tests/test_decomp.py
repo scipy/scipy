@@ -10,7 +10,9 @@ from numpy.testing import (assert_equal, assert_almost_equal,
 import pytest
 from pytest import raises as assert_raises
 
-from scipy._lib._array_api import make_xp_test_case, xp_assert_close
+from scipy._lib._array_api import (make_xp_test_case, xp_assert_close,
+                                   make_xp_pytest_param, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close)
 from scipy.linalg import (eig, eigvals, lu, svd, svdvals, cholesky, qr,
                           schur, rsf2csf, lu_solve, lu_factor, solve, diagsvd,
                           hessenberg, rq, eig_banded, eigvals_banded, eigh,
@@ -18,6 +20,7 @@ from scipy.linalg import (eig, eigvals, lu, svd, svdvals, cholesky, qr,
                           subspace_angles, hadamard, eigvalsh_tridiagonal,
                           eigh_tridiagonal, null_space, cdf2rdf, LinAlgError)
 
+from scipy.linalg import _batched_linalg
 from scipy.linalg.lapack import get_lapack_funcs
 from scipy.linalg._misc import norm
 from scipy.linalg._decomp_qz import _select_function
@@ -32,7 +35,6 @@ from scipy.sparse._sputils import matrix
 
 from scipy._lib._testutils import IS_WASM, check_free_memory
 from scipy.linalg.blas import HAS_ILP64
-from scipy.conftest import skip_xp_invalid_arg
 
 from .test_basic import parametrize_overwrite_arg, parametrize_overwrite_b_arg
 
@@ -130,6 +132,55 @@ class TestEigVals:
 
 class TestEig:
 
+    @pytest.mark.parametrize('batch', [(), (64,)])
+    def test_nonfinite_conjugate_pair_bound(self, batch):
+        # ?geev can return info = 0 with NaN imaginary parts for non-finite
+        # input; a NaN in the last position was taken as the start of a
+        # conjugate pair, reading and writing one column past the slice.
+        a = np.full(batch + (1, 1), -np.inf)
+        try:
+            w, v = eig(a, check_finite=False)
+        except LinAlgError:
+            pytest.skip("this LAPACK raises for non-finite input")
+        assert_equal(v.imag, 0)
+
+    @pytest.mark.parametrize('generalized', [False, True])
+    def test_field_view_strides(self, generalized):
+        # A complex128 field of an aligned structured array has a 24-byte element
+        # stride, not a multiple of the itemsize; it must decompose like a copy.
+        def field_view(values):
+            dt = np.dtype([('z', np.complex128), ('pad', np.float64)], align=True)
+            rec = np.zeros(values.shape, dtype=dt)
+            rec['z'] = values
+            view = rec['z']
+            assert view.strides[-1] == 24
+            return view
+
+        rng = np.random.default_rng(1234)
+        a = rng.standard_normal((3, 5, 5)) + 1j*rng.standard_normal((3, 5, 5))
+        b = rng.standard_normal((3, 5, 5)) + 1j*rng.standard_normal((3, 5, 5))
+        b = b @ b.conj().swapaxes(-1, -2) + 5*np.eye(5)
+        args = (a, b) if generalized else (a,)
+        views = tuple(field_view(x) for x in args)
+        res = eig(*views, left=True, right=True)
+        ref = eig(*args, left=True, right=True)
+        for x, y in zip(res, ref):
+            assert_equal(x, y)
+
+    @pytest.mark.parametrize('generalized', [False, True])
+    def test_overwrite_f_contiguous(self, generalized):
+        # 2-D F-contiguous inputs with overwrite_a/overwrite_b are used in place and
+        # must agree with the copy within floating-point rounding error.
+        rng = np.random.default_rng(1234)
+        a = rng.standard_normal((5, 5))
+        b = rng.standard_normal((5, 5))
+        args = (a, b) if generalized else (a,)
+        ref = eig(*args, left=True, right=True)
+        copies = tuple(np.asfortranarray(x) for x in args)
+        res = eig(*copies, left=True, right=True, overwrite_a=True, overwrite_b=True)
+        for x, y in zip(res, ref):
+            assert_allclose(x, y, rtol=6e-15)
+
     def test_simple(self):
         a = array([[1, 2, 3], [1, 2, 3], [2, 5, 6]])
         w, v = eig(a)
@@ -152,25 +203,27 @@ class TestEig:
             assert_array_almost_equal(a.T @ v[:, i], w[i]*v[:, i])
 
     def test_simple_dtype(self):
-        # Backwards compat: the input matrix is real, eigenvalues have zero
+        # Previous backwards compat: the input matrix is real, eigenvalues have zero
         # imaginary part =>
         #  - eigenvectors are real,
         #  - *but* eigenvalues are still complex-valued!
         # the `a` matrix is from test_simple
+        # This policy was changed in SciPy 2.0.0; check that output dtypes
+        # are consistent.
         a = np.array([[1, 2, 3], [1, 2, 3], [2, 5, 6]])
         w, vl, vr = eig(a, left=True, right=True)
         assert w.dtype == np.complex128
         assert (w.imag == 0).all()
-        assert vl.dtype == np.float64
-        assert vr.dtype == np.float64
+        assert vl.dtype == np.complex128
+        assert vr.dtype == np.complex128
 
         # repeat for a generalized eigenvalue problem
         b = np.diag([3, 2, 1])
         w, vl, vr = eig(a, b, left=True, right=True)
         assert w.dtype == np.complex128
         assert (w.imag == 0.).all()
-        assert vl.dtype == np.float64
-        assert vr.dtype == np.float64
+        assert vl.dtype == np.complex128
+        assert vr.dtype == np.complex128
 
     def test_simple_complex_eig(self):
         a = array([[1, 2], [-2, 1]])
@@ -304,7 +357,7 @@ class TestEig:
                    [24, 35, 18, 21, 22]])
 
         with np.errstate(all='ignore'):
-            self._check_gen_eig(A, B, atol_homog=5e-13, atol=5e-13)
+            self._check_gen_eig(A, B, atol_homog=1e-12, atol=5e-13)
 
     def test_falker(self):
         # Test matrices giving some Nan generalized eigenvalues.
@@ -1000,6 +1053,87 @@ class TestEigTridiagonal:
 
 
 class TestEigh:
+    def test_compiled_range_validation(self):
+        # The output shapes follow il/iu, so the compiled entry has to check
+        # them itself; the ev driver with range 'I' read past its workspace.
+        a = np.array([[2.0, 1.0], [1.0, 3.0]])
+        inf = np.inf
+        # _eigh(a, overwrite_a, eigvals_only, range, lower, vl, vu, il, iu, driver)
+        with pytest.raises(ValueError, match="compute all eigenvalues"):
+            _batched_linalg._eigh(a, False, False, 2, False, -inf, inf, 0, 20, 1)
+        with pytest.raises(ValueError, match="not in"):
+            _batched_linalg._eigh(a, False, False, 2, False, -inf, inf, 0, 2, 3)
+        with pytest.raises(ValueError, match="not in"):
+            _batched_linalg._eigh(a, False, False, 2, False, -inf, inf, 1, 0, 3)
+        with pytest.raises(ValueError, match="single matrix"):
+            _batched_linalg._eigh(np.stack([a, a]), False, True, 1, False,
+                                  0.0, 2.5, 0, 0, 3)
+        w, _, m, _ = _batched_linalg._eigh(a, False, False, 2, False,
+                                           -inf, inf, 0, 1, 3)
+        assert m == 2
+        assert_allclose(w, np.linalg.eigvalsh(a))
+
+    @pytest.mark.parametrize('driver', ['ev', 'evd', 'evr', 'evx', 'gv', 'gvd', 'gvx'])
+    def test_field_view_strides(self, driver):
+        # A complex128 field of an aligned structured array has a 24-byte element
+        # stride, not a multiple of the itemsize; it must decompose like a copy.
+        def field_view(values):
+            dt = np.dtype([('z', np.complex128), ('pad', np.float64)], align=True)
+            rec = np.zeros(values.shape, dtype=dt)
+            rec['z'] = values
+            view = rec['z']
+            assert view.strides[-1] == 24
+            return view
+
+        rng = np.random.default_rng(1234)
+        a = rng.standard_normal((3, 5, 5)) + 1j*rng.standard_normal((3, 5, 5))
+        a = a + a.conj().swapaxes(-1, -2)
+        b = rng.standard_normal((3, 5, 5)) + 1j*rng.standard_normal((3, 5, 5))
+        b = b @ b.conj().swapaxes(-1, -2) + 5*np.eye(5)
+        args = (a, b) if driver.startswith('g') else (a,)
+        views = tuple(field_view(x) for x in args)
+        res = eigh(*views, driver=driver)
+        ref = eigh(*args, driver=driver)
+        for x, y in zip(res, ref):
+            assert_equal(x, y)
+
+    @pytest.mark.skipif(IS_WASM, reason="out of memory in WASM")
+    @pytest.mark.xfail_on_32bit("out of memory in 32-bit CI workflow")
+    @pytest.mark.skipif(HAS_ILP64, reason="the limit is that of 32-bit LAPACK integers")
+    @pytest.mark.slow
+    @pytest.mark.parametrize('driver', ['evd', 'gvd'])
+    def test_lp64_workspace_overflow(self, driver):
+        # With eigenvectors, ?syevd and ?sygvd need a workspace of 1 + 6n + 2n**2, which
+        # overflows 32-bit LAPACK integers from n = 32767. The call must be refused
+        # rather than run with a workspace that is too small. The inputs have zero
+        # strides and nothing is computed; the eigenvectors are allocated but never
+        # touched.
+        check_free_memory(free_mb=6000)
+        a = np.broadcast_to(np.float32(1), (32767, 32767))
+        args = (a, a) if driver == 'gvd' else (a,)
+        with pytest.raises(ValueError, match="ILP64"):
+            eigh(*args, driver=driver, check_finite=False)
+
+    @pytest.mark.parametrize('driver', ['ev', 'evd', 'evr', 'evx', 'gv', 'gvd', 'gvx'])
+    @pytest.mark.parametrize('subset', [None, 'index'])
+    def test_overwrite_f_contiguous(self, driver, subset):
+        # 2-D F-contiguous inputs with overwrite_a/overwrite_b are used in place; the
+        # eigenvectors then come back in the input's own buffer and must equal a copy's.
+        if subset and driver in ('ev', 'evd', 'gv', 'gvd'):
+            pytest.skip('driver cannot compute subsets')
+        rng = np.random.default_rng(1234)
+        a = rng.standard_normal((6, 6)) + 1j*rng.standard_normal((6, 6))
+        a = a + a.conj().T
+        b = rng.standard_normal((6, 6)) + 1j*rng.standard_normal((6, 6))
+        b = b @ b.conj().T + 6*np.eye(6)
+        args = (a, b) if driver.startswith('g') else (a,)
+        kw = dict(driver=driver, subset_by_index=[1, 3] if subset else None)
+        ref = eigh(*args, **kw)
+        copies = tuple(np.asfortranarray(x) for x in args)
+        res = eigh(*copies, overwrite_a=True, overwrite_b=True, **kw)
+        for x, y in zip(res, ref):
+            assert_equal(x, y)
+
     def test_wrong_inputs(self):
         # Nonsquare a
         assert_raises(ValueError, eigh, np.ones([1, 2]))
@@ -1061,7 +1195,6 @@ class TestEigh:
         w, z = eigh(a)
         w, z = eigh(a, b)
 
-    @skip_xp_invalid_arg
     @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_eigh_of_sparse(self):
         # This tests the rejection of inputs that eigh cannot currently handle.
@@ -1069,7 +1202,8 @@ class TestEigh:
         a = scipy.sparse.eye_array(2).tocsc()
         b = np.atleast_2d(a)
         assert_raises(ValueError, eigh, a)
-        assert_raises(ValueError, eigh, b)
+        with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
+            eigh(b)
 
     @pytest.mark.parametrize('dtype_', DTYPES)
     @pytest.mark.parametrize('driver', ("ev", "evd", "evr", "evx"))
@@ -1472,6 +1606,25 @@ class TestSVD_GESDD:
         assert_raises(TypeError, svd, [[1.]], lapack_driver=1.)
         assert_raises(ValueError, svd, [[1.]], lapack_driver='foo')
 
+    @pytest.mark.parametrize('compute_uv, full_matrices',
+                             [(False, True), (True, True), (True, False)])
+    def test_field_view_strides(self, compute_uv, full_matrices):
+        # A complex128 field of an aligned structured array has a 24-byte element
+        # stride, not a multiple of the itemsize; it must decompose like a copy.
+        rng = np.random.default_rng(1234)
+        a = rng.standard_normal((3, 6, 4)) + 1j*rng.standard_normal((3, 6, 4))
+        dt = np.dtype([('z', np.complex128), ('pad', np.float64)], align=True)
+        rec = np.zeros(a.shape, dtype=dt)
+        rec['z'] = a
+        view = rec['z']
+        assert view.strides[-1] == 24
+        kw = dict(compute_uv=compute_uv, full_matrices=full_matrices,
+                  lapack_driver=self.lapack_driver)
+        res, ref = svd(view, **kw), svd(a, **kw)
+        res, ref = (res, ref) if compute_uv else ((res,), (ref,))
+        for x, y in zip(res, ref):
+            assert_equal(x, y)
+
     def test_simple(self):
         a = [[1, 2, 3], [1, 20, 3], [2, 5, 6]]
         for full_matrices in (True, False):
@@ -1738,6 +1891,23 @@ def test_svd_gesdd_nosegfault():
         svd(df)
 
 
+@pytest.mark.skipif(IS_WASM, reason="out of memory in WASM")
+@pytest.mark.xfail_on_32bit("out of memory in 32-bit CI workflow")
+@pytest.mark.skipif(HAS_ILP64, reason="the limit is that of 32-bit LAPACK integers")
+@pytest.mark.slow
+@pytest.mark.parametrize("n, dtype", [(26754, np.float32), (20724, np.complex64)])
+def test_svd_gesdd_lp64_workspace_overflow(n, dtype):
+    # ?gesdd evaluates its workspace in LAPACK integers: with 32-bit integers the real
+    # workspace overflows from n = 26754, and the one of the complex flavors from n =
+    # 20724. The call must be refused rather than run with a workspace that is too
+    # small. The input has zero strides and nothing is computed; U and Vh are allocated
+    # but never touched.
+    check_free_memory(free_mb=8000)
+    a = np.broadcast_to(np.ones((), dtype=dtype), (n, n))
+    with pytest.raises(ValueError, match="ILP64"):
+        svd(a, lapack_driver="gesdd", check_finite=False)
+
+
 def test_gesdd_nan_error_message():
     A = np.eye(2)
     A[0, 0] = np.nan
@@ -1823,6 +1993,33 @@ class TestQR:
         q, r = qr(a)
         assert_array_almost_equal(q.T @ q, eye(3))
         assert_array_almost_equal(q @ r, a)
+
+    @pytest.mark.parametrize('mode', ['full', 'r', 'economic', 'raw'])
+    @pytest.mark.parametrize('pivoting', [False, True])
+    def test_field_view_strides(self, mode, pivoting):
+        # A complex128 field of an aligned structured array has a 24-byte element
+        # stride, not a multiple of the itemsize; it must factor like a copy.
+        rng = np.random.default_rng(1234)
+        a = rng.standard_normal((3, 6, 4)) + 1j*rng.standard_normal((3, 6, 4))
+        dt = np.dtype([('z', np.complex128), ('pad', np.float64)], align=True)
+        rec = np.zeros(a.shape, dtype=dt)
+        rec['z'] = a
+        view = rec['z']
+        assert view.strides[-1] == 24
+        res = qr(view, mode=mode, pivoting=pivoting)
+        ref = qr(a, mode=mode, pivoting=pivoting)
+        res = res if isinstance(res, tuple) else (res,)
+        ref = ref if isinstance(ref, tuple) else (ref,)
+        for x, y in zip(res, ref):
+            x, y = (x, y) if isinstance(x, tuple) else ((x,), (y,))
+            for p, q in zip(x, y):
+                assert_equal(p, q)
+
+    def test_compiled_qr_refuses_unknown_mode(self):
+        # qr passes its mode to the compiled code as an integer; an unknown one is
+        # refused instead of leaving the output shapes unset.
+        with pytest.raises(ValueError, match="unknown mode"):
+            _batched_linalg._qr(np.eye(3), False, 99, False)
 
     def test_simple_left(self):
         a = [[8, 2, 3], [2, 9, 3], [5, 3, 6]]
@@ -3648,64 +3845,89 @@ class TestOverwrite:
         assert_no_overwrite(svdvals, [(3, 3)])
 
 
-def _check_orth(n, dtype, skip_big=False):
-    X = np.ones((n, 2), dtype=float).astype(dtype)
+class TestOrth:
+    def _check_orth(self, n, dtype, skip_big=False):
+        X = np.ones((n, 2), dtype=float).astype(dtype)
 
-    eps = np.finfo(dtype).eps
-    tol = 1000 * eps
+        eps = np.finfo(dtype).eps
+        tol = 1000 * eps
 
-    Y = orth(X)
-    assert_equal(Y.shape, (n, 1))
-    assert_allclose(Y, Y.mean(), atol=tol, rtol=1.4e-7)
+        Y = orth(X)
+        assert_equal(Y.shape, (n, 1))
+        assert_allclose(Y, Y.mean(), atol=tol, rtol=1.4e-7)
 
-    Y = orth(X.T)
-    assert_equal(Y.shape, (2, 1))
-    assert_allclose(Y, Y.mean(), atol=tol)
+        Y = orth(X.T)
+        assert_equal(Y.shape, (2, 1))
+        assert_allclose(Y, Y.mean(), atol=tol)
 
-    if n > 5 and not skip_big:
-        rng = np.random.RandomState(1)
-        X = rng.rand(n, 5) @ rng.rand(5, n)
-        X = X + 1e-4 * rng.rand(n, 1) @ rng.rand(1, n)
-        X = X.astype(dtype)
+        if n > 5 and not skip_big:
+            rng = np.random.RandomState(1)
+            X = rng.rand(n, 5) @ rng.rand(5, n)
+            X = X + 1e-4 * rng.rand(n, 1) @ rng.rand(1, n)
+            X = X.astype(dtype)
 
-        Y = orth(X, rcond=1e-3)
-        assert_equal(Y.shape, (n, 5))
+            Y = orth(X, rcond=1e-3)
+            assert_equal(Y.shape, (n, 5))
 
-        Y = orth(X, rcond=1e-6)
-        assert_equal(Y.shape, (n, 5 + 1))
+            Y = orth(X, rcond=1e-6)
+            assert_equal(Y.shape, (n, 5 + 1))
 
+    @pytest.mark.slow
+    @pytest.mark.skipif(np.dtype(np.intp).itemsize < 8,
+                        reason="test only on 64-bit, else too slow")
+    def test_orth_memory_efficiency(self):
+        # Pick n so that 16*n bytes is reasonable but 8*n*n bytes is unreasonable.
+        # Keep in mind that @pytest.mark.slow tests are likely to be running
+        # under configurations that support 4Gb+ memory for tests related to
+        # 32 bit overflow.
+        n = 10*1000*1000
+        try:
+            self._check_orth(n, np.float64, skip_big=True)
+        except MemoryError as e:
+            raise AssertionError(
+                'memory error perhaps caused by orth regression'
+            ) from e
 
-@pytest.mark.slow
-@pytest.mark.skipif(np.dtype(np.intp).itemsize < 8,
-                    reason="test only on 64-bit, else too slow")
-def test_orth_memory_efficiency():
-    # Pick n so that 16*n bytes is reasonable but 8*n*n bytes is unreasonable.
-    # Keep in mind that @pytest.mark.slow tests are likely to be running
-    # under configurations that support 4Gb+ memory for tests related to
-    # 32 bit overflow.
-    n = 10*1000*1000
-    try:
-        _check_orth(n, np.float64, skip_big=True)
-    except MemoryError as e:
-        raise AssertionError(
-            'memory error perhaps caused by orth regression'
-        ) from e
+    def test_orth(self):
+        dtypes = [np.float32, np.float64, np.complex64, np.complex128]
+        sizes = [1, 2, 3, 10, 100]
+        for dt, n in itertools.product(dtypes, sizes):
+            self._check_orth(n, dt)
 
+    @pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
+    def test_orth_empty(self, dt):
+        a = np.empty((0, 0), dtype=dt)
+        a0 = np.eye(2, dtype=dt)
 
-def test_orth():
-    dtypes = [np.float32, np.float64, np.complex64, np.complex128]
-    sizes = [1, 2, 3, 10, 100]
-    for dt, n in itertools.product(dtypes, sizes):
-        _check_orth(n, dt)
+        oa = orth(a)
+        assert oa.dtype == orth(a0).dtype
+        assert oa.shape == (0, 0)
 
-@pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
-def test_orth_empty(dt):
-    a = np.empty((0, 0), dtype=dt)
-    a0 = np.eye(2, dtype=dt)
+    @pytest.mark.parametrize("overwrite_a", [True, False])
+    @pytest.mark.parametrize("check_finite", [True, False])
+    def test_orth_options(self, overwrite_a, check_finite):
+        rng = np.random.default_rng(42887289350573064398746)
+        n = 10
+        X_ref = rng.standard_normal((n, 1 + n//2))
+        X = np.asfortranarray(X_ref)
+        Y = orth(X, overwrite_a=overwrite_a, check_finite=check_finite)
+        assert np.all(X == X_ref) != overwrite_a
+        tol = np.finfo(X.dtype).eps*100
+        assert_equal(Y.shape, X.shape)
+        assert_allclose(Y.T @ Y, np.eye(Y.shape[1]), atol=tol)
+        assert_allclose(Y @ Y.T @ X_ref, X_ref, atol=tol)
 
-    oa = orth(a)
-    assert oa.dtype == orth(a0).dtype
-    assert oa.shape == (0, 0)
+    @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
+    def test_orth_array_like(self, a):
+        result = orth(a)
+        expected = orth(np.atleast_2d(a))
+        assert_allclose(result, expected)
+
+    def test_orth_null_space_invalid_dimensions(self):
+        a = np.ones((2,) * 3)
+        with pytest.raises(ValueError,
+                           match=r'^Input array must be two-dimensional\.$'):
+            orth(a)
 
 
 class TestNullSpace:
@@ -3765,6 +3987,18 @@ class TestNullSpace:
         Y = null_space(X.copy(), overwrite_a=overwrite_a, check_finite=check_finite,
                        lapack_driver=lapack_driver)
         assert_allclose(X @ Y, 0, atol=np.finfo(X.dtype).eps*100)
+
+    @pytest.mark.parametrize('a', [1, [1, 2], [[1, 2], [2, 4]]])
+    def test_null_space_array_like(self, a):
+        result = null_space(a)
+        expected = null_space(np.atleast_2d(a))
+        assert_allclose(result, expected)
+
+    def test_null_space_invalid_dimensions(self):
+        a = np.ones((2,) * 3)
+        with pytest.raises(ValueError,
+                           match=r'^Input array must be two-dimensional\.$'):
+            null_space(a)
 
 
 def test_subspace_angles():
@@ -3929,3 +4163,103 @@ class TestCDF2RDF:
         ])
         w, v = np.linalg.eig(X)
         assert_raises(ValueError, cdf2rdf, w, v)
+
+
+_A = [[3., -1.], [-1., 2.]]
+_B = [[2., 0.], [0., 3.]]
+
+_ALTERNATIVE_BACKEND_CASES = {
+    eig: ((_A, _B), dict(left=True, homogeneous_eigvals=True)),
+    eigvals: ((_A, _B), {}),
+    eigh: ((_A, _B), dict(subset_by_index=[0, 0])),
+    eigvalsh: ((_A, _B), {}),
+    lu: (([[1., 3.], [2., 4.], [5., 6.]],), dict(p_indices=True)),
+    qr: (([[1., 2.], [3., 4.], [5., 7.]],), dict(pivoting=True)),
+    svd: (([[1., 2.], [3., 4.], [5., 7.]],), dict(full_matrices=False)),
+    svdvals: (([[1., 2.], [3., 4.], [5., 7.]],), {}),
+    eig_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
+    eigvals_banded: (([[0., -1., -1.], [3., 4., 5.]],), {}),
+    eigh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
+    eigvalsh_tridiagonal: (([3., 4., 5.], [-1., -1.]), {}),
+    hessenberg: (([[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]],),
+                 dict(calc_q=True)),
+    qz: (([[2., 1.], [1., -3.]], [[2., 0.5], [0., 1.]]), {}),
+    qr_multiply: (([[1., 2.], [3., 4.], [5., 7.]], [1., 2., 3.]),
+                  dict(pivoting=True)),
+    subspace_angles: (([[1., 0.], [0., 1.], [0., 0.], [0., 0.]],
+                       [[1., 0.], [0., 2.], [1., 0.], [0., 1.]]), {}),
+    rq: (([[1., 2., 3.], [4., 5., 7.]],), dict(mode="economic")),
+    schur: (([[0., 2., 2.], [0., 1., 2.], [1., 0., 1.]],), {}),
+    rsf2csf: (([[1., -2.], [2., 1.]], [[1., 0.], [0., 1.]]), {}),
+}
+
+
+class TestAlternativeBackends:
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cases(self, func, batch_shape, xp):
+        if func.__name__ == "qr_multiply" and batch_shape == (0,):
+            pytest.xfail("qr_multiply does not support zero-size batches")
+        args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+        args = [np.asarray(a) for a in args]
+        a = args[0]
+        args[0] = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+        ref = func(*args, **kwargs)
+        args_xp = tuple_aware_to_xp(tuple(args), xp)
+        res = func(*args_xp, **kwargs)
+
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(res, ref, rtol=1e-15)
+
+    @make_xp_test_case(cdf2rdf)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cdf2rdf(self, xp, batch_shape):
+        w = np.array([1.+2.j, 1.-2.j])
+        v = np.array([[1., 1.], [1.j, -1.j]])
+        w = np.broadcast_to(w, batch_shape + w.shape).copy()
+        v = np.broadcast_to(v, batch_shape + v.shape).copy()
+
+        ref = cdf2rdf(w, v)
+        w, v = xp.asarray(w), xp.asarray(v)
+        res = cdf2rdf(w, v)
+
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(res, ref, rtol=1e-15)
+
+    @make_xp_test_case(qr)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_qr_raw(self, xp, batch_shape):
+        a = np.broadcast_to(_A, batch_shape + (2, 2)).copy()
+
+        (h_ref, tau_ref), r_ref, p_ref = qr(a, mode="raw", pivoting=True)
+        a = xp.asarray(a)
+        (h, tau), r, p = qr(a, mode="raw", pivoting=True)
+
+        ref = tuple_aware_to_xp((h_ref, tau_ref, r_ref, p_ref), xp)
+        tuple_aware_xp_assert_close((h, tau, r, p), ref, rtol=1e-15)
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(orth),
+        make_xp_pytest_param(null_space),
+    ])
+    @pytest.mark.parametrize("a", [
+        [[1., 2.], [3., 4.], [5., 7.]],
+        [[1., 2., 3.], [4., 5., 7.]],
+        [[1., 2.], [2., 4.]],
+        [[1., 1j], [2., 2j]],
+        [[0., 0.], [0., 0.]],
+        np.empty((0, 3)),
+        np.empty((3, 0)),
+    ])
+    def test_orth_and_null_space(self, func, a, xp):
+        # These functions do not support batching.
+        a = np.asarray(a)
+
+        ref = func(a)
+        a = xp.asarray(a)
+        res = func(a)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)

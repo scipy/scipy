@@ -45,6 +45,8 @@ from numpy import frombuffer, dtype, empty, array, asarray
 from numpy import little_endian as LITTLE_ENDIAN
 from functools import reduce
 
+from scipy._lib._array_api import xp_capabilities
+
 
 ABSENT = b'\x00\x00\x00\x00\x00\x00\x00\x00'
 ZERO = b'\x00\x00\x00\x00'
@@ -92,6 +94,7 @@ REVERSE = {('b', 1): NC_BYTE,
            ('S', 1): NC_CHAR}
 
 
+@xp_capabilities(out_of_scope=True)
 class netcdf_file:
     """
     A file object for NetCDF data.
@@ -812,6 +815,7 @@ class netcdf_file:
         return s
 
 
+@xp_capabilities(out_of_scope=True)
 class netcdf_variable:
     """
     A data object for netcdf files.

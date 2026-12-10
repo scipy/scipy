@@ -1,6 +1,9 @@
 from collections.abc import Iterable
 import numpy as np
 
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
+)
 from scipy._lib._util import _asarray_validated, _apply_over_batch
 from scipy.linalg._special_matrices import block_diag
 from scipy.linalg._misc import LinAlgError
@@ -9,6 +12,7 @@ from .lapack import _compute_lwork, get_lapack_funcs
 __all__ = ['cossin']
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def cossin(X, p=None, q=None, separate=False,
            swap_sign=False, compute_u=True, compute_vh=True):
     """
@@ -113,9 +117,10 @@ def cossin(X, p=None, q=None, separate=False,
 
     """
 
-    if p or q:
+    if p is not None or q is not None:
         p = 1 if p is None else int(p)
         q = 1 if q is None else int(q)
+        (X,), xp, device = enter_numpy_sandwich(X)
         X = _asarray_validated(X, check_finite=True)
         if not np.equal(*X.shape[-2:]):
             raise ValueError("Cosine Sine decomposition only supports square"
@@ -135,10 +140,18 @@ def cossin(X, p=None, q=None, separate=False,
         if len(X) != 4:
             raise ValueError("When p and q are None, exactly four arrays"
                              f" should be in X, got {len(X)}")
-        x11, x12, x21, x22 = (np.atleast_2d(x) for x in X)
+        blocks, xp, device = enter_numpy_sandwich(*X)
+        x11, x12, x21, x22 = (np.atleast_2d(x) for x in blocks)
 
-    return _cossin(x11, x12, x21, x22, separate=separate, swap_sign=swap_sign,
-                   compute_u=compute_u, compute_vh=compute_vh)
+    res = _cossin(x11, x12, x21, x22, separate=separate, swap_sign=swap_sign,
+                  compute_u=compute_u, compute_vh=compute_vh)
+    res = exit_numpy_sandwich(res, xp, device)
+
+    if separate:
+        u1, u2, theta, v1h, v2h = res
+        return (u1, u2), theta, (v1h, v2h)
+
+    return res
 
 
 @_apply_over_batch(('x11', 2), ('x12', 2), ('x21', 2), ('x22', 2), zero_size_fill=None)
@@ -190,7 +203,7 @@ def _cossin(x11, x12, x21, x22, separate, swap_sign, compute_u, compute_vh):
         raise LinAlgError(f"{method_name} did not converge: {info}")
 
     if separate:
-        return (u1, u2), theta, (v1h, v2h)
+        return u1, u2, theta, v1h, v2h
 
     U = block_diag(u1, u2)
     VDH = block_diag(v1h, v2h)

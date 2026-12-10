@@ -5,6 +5,7 @@ from itertools import combinations, product
 import pytest
 
 from scipy._lib._testutils import IS_WASM
+from scipy._lib._array_api import make_xp_test_case, xp_assert_close
 import numpy as np
 from numpy.testing import (assert_allclose, assert_equal, assert_array_equal,
     assert_array_less)
@@ -20,80 +21,100 @@ from scipy.stats._qmc import (
 )
 
 
-class TestUtils:
-    def test_scale(self):
+@make_xp_test_case(qmc.scale)
+class TestScale:
+    def test_scale(self, xp):
         # 1d scalar
-        space = [[0], [1], [0.5]]
-        out = [[-2], [6], [2]]
+        space = xp.asarray([[0.], [1.], [0.5]])
+        out = xp.asarray([[-2.], [6.], [2.]])
         scaled_space = qmc.scale(space, l_bounds=-2, u_bounds=6)
 
-        assert_allclose(scaled_space, out)
+        xp_assert_close(scaled_space, out)
 
         # 2d space
-        space = [[0, 0], [1, 1], [0.5, 0.5]]
-        bounds = np.array([[-2, 0], [6, 5]])
-        out = [[-2, 0], [6, 5], [2, 2.5]]
+        space = xp.asarray([[0., 0.], [1., 1.], [0.5, 0.5]])
+        bounds = xp.asarray([[-2, 0], [6, 5]])
+        out = xp.asarray([[-2., 0.], [6., 5.], [2., 2.5]])
 
-        scaled_space = qmc.scale(space, l_bounds=bounds[0], u_bounds=bounds[1])
+        scaled_space = qmc.scale(space, l_bounds=bounds[0, :], u_bounds=bounds[1, :])
 
-        assert_allclose(scaled_space, out)
+        xp_assert_close(scaled_space, out)
 
-        scaled_back_space = qmc.scale(scaled_space, l_bounds=bounds[0],
-                                      u_bounds=bounds[1], reverse=True)
-        assert_allclose(scaled_back_space, space)
+        scaled_back_space = qmc.scale(scaled_space, l_bounds=bounds[0, :],
+                                      u_bounds=bounds[1, :], reverse=True)
+        xp_assert_close(scaled_back_space, space)
 
         # broadcast
-        space = [[0, 0, 0], [1, 1, 1], [0.5, 0.5, 0.5]]
-        l_bounds, u_bounds = 0, [6, 5, 3]
-        out = [[0, 0, 0], [6, 5, 3], [3, 2.5, 1.5]]
+        space = xp.asarray([[0., 0., 0.], [1., 1., 1.], [0.5, 0.5, 0.5]])
+        l_bounds, u_bounds = 0, xp.asarray([6, 5, 3])
+        out = xp.asarray([[0., 0., 0.], [6., 5., 3.], [3., 2.5, 1.5]])
 
         scaled_space = qmc.scale(space, l_bounds=l_bounds, u_bounds=u_bounds)
 
-        assert_allclose(scaled_space, out)
+        xp_assert_close(scaled_space, out)
 
-    def test_scale_random(self):
+    def test_scale_random(self, xp):
         rng = np.random.default_rng(317589836511269190194010915937762468165)
-        sample = rng.random((30, 10))
-        a = -rng.random(10) * 10
-        b = rng.random(10) * 10
+        sample = xp.asarray(rng.random((30, 10)))
+        a = xp.asarray(-rng.random(10) * 10)
+        b = xp.asarray(rng.random(10) * 10)
         scaled = qmc.scale(sample, a, b, reverse=False)
         unscaled = qmc.scale(scaled, a, b, reverse=True)
-        assert_allclose(unscaled, sample)
+        xp_assert_close(unscaled, sample)
 
-    def test_scale_errors(self):
+    def test_array_like(self):
+        args = [[[0., 0.], [1., 1.], [0.5, 0.5]], [-2, 0], [6, 5]]
+        expected = np.asarray([[-2., 0.], [6., 5.], [2., 2.5]])
+        res = qmc.scale(*args)
+        xp_assert_close(res, expected)
+
+    def test_scale_errors(self, xp):
         with pytest.raises(ValueError, match=r"Sample is not a 2D array"):
-            space = [0, 1, 0.5]
+            space = xp.asarray([0, 1, 0.5])
             qmc.scale(space, l_bounds=-2, u_bounds=6)
 
         with pytest.raises(ValueError, match=r"Bounds are not consistent"):
-            space = [[0, 0], [1, 1], [0.5, 0.5]]
-            bounds = np.array([[-2, 6], [6, 5]])
-            qmc.scale(space, l_bounds=bounds[0], u_bounds=bounds[1])
+            space = xp.asarray([[0, 0], [1, 1], [0.5, 0.5]])
+            bounds = xp.asarray([[-2, 6], [6, 5]])
+            qmc.scale(space, l_bounds=bounds[0, :], u_bounds=bounds[1, :])
 
         with pytest.raises(ValueError, match=r"'l_bounds' and 'u_bounds'"
                                              r" must be broadcastable"):
-            space = [[0, 0], [1, 1], [0.5, 0.5]]
-            l_bounds, u_bounds = [-2, 0, 2], [6, 5]
+            space = xp.asarray([[0, 0], [1, 1], [0.5, 0.5]])
+            l_bounds, u_bounds = xp.asarray([-2, 0, 2]), xp.asarray([6, 5])
             qmc.scale(space, l_bounds=l_bounds, u_bounds=u_bounds)
 
         with pytest.raises(ValueError, match=r"'l_bounds' and 'u_bounds'"
                                              r" must be broadcastable"):
-            space = [[0, 0], [1, 1], [0.5, 0.5]]
-            bounds = np.array([[-2, 0, 2], [6, 5, 5]])
-            qmc.scale(space, l_bounds=bounds[0], u_bounds=bounds[1])
+            space = xp.asarray([[0, 0], [1, 1], [0.5, 0.5]])
+            bounds = xp.asarray([[-2, 0, 2], [6, 5, 5]])
+            qmc.scale(space, l_bounds=bounds[0, :], u_bounds=bounds[1, :])
 
         with pytest.raises(ValueError, match=r"Sample is not in unit "
                                              r"hypercube"):
-            space = [[0, 0], [1, 1.5], [0.5, 0.5]]
-            bounds = np.array([[-2, 0], [6, 5]])
-            qmc.scale(space, l_bounds=bounds[0], u_bounds=bounds[1])
+            space = xp.asarray([[0, 0], [1, 1.5], [0.5, 0.5]])
+            bounds = xp.asarray([[-2, 0], [6, 5]])
+            qmc.scale(space, l_bounds=bounds[0, :], u_bounds=bounds[1, :])
 
         with pytest.raises(ValueError, match=r"Sample is out of bounds"):
-            out = [[-2, 0], [6, 5], [8, 2.5]]
-            bounds = np.array([[-2, 0], [6, 5]])
-            qmc.scale(out, l_bounds=bounds[0], u_bounds=bounds[1],
+            out = xp.asarray([[-2, 0], [6, 5], [8, 2.5]])
+            bounds = xp.asarray([[-2, 0], [6, 5]])
+            qmc.scale(out, l_bounds=bounds[0, :], u_bounds=bounds[1, :],
                       reverse=True)
 
+    @pytest.mark.parametrize('shape', [(3,), (1, 2), (2, 1)])
+    @pytest.mark.parametrize('bound', ['l_bounds', 'u_bounds'])
+    @pytest.mark.parametrize('d', [1, 2])
+    def test_bounds_shape(self, shape, bound, d, xp):
+        sample = xp.full((1, d), 0.5)
+        bounds = {'l_bounds': 0, 'u_bounds': 1}
+        bounds[bound] = xp.zeros(shape)
+        message = "'l_bounds' and 'u_bounds' must be broadcastable"
+        with pytest.raises(ValueError, match=message):
+            qmc.scale(sample, **bounds)
+
+
+class TestUtils:
     def test_discrepancy(self):
         space_1 = np.array([[1, 3], [2, 6], [3, 2], [4, 5], [5, 1], [6, 4]])
         space_1 = (2.0 * space_1 - 1.0) / (2.0 * 6.0)
@@ -895,6 +916,31 @@ class TestSobol(QMCEngineTests):
         engine = qmc.Sobol(2, scramble=False, bits=64)
         sample = engine.random(8)
         assert_array_equal(self.unscramble_nd, sample)
+
+    @pytest.mark.parametrize("bits", [32, 64])
+    @pytest.mark.parametrize(
+        "n", [5, np.int64(5), np.uint32(5), np.uint64(5)],
+        ids=["int", "int64", "uint32", "uint64"])
+    def test_fast_forward_int_types(self, bits, n):
+        # gh-26551: fast_forward failed with bits=64 and with NumPy ints
+        ref = qmc.Sobol(2, scramble=False, bits=bits).random(16)
+
+        engine = qmc.Sobol(2, scramble=False, bits=bits)
+        engine.fast_forward(n)
+        assert_array_equal(engine.random(4), ref[5:9])
+
+        # same thing after a first draw
+        engine = qmc.Sobol(2, scramble=False, bits=bits)
+        engine.random(2)
+        engine.fast_forward(n)
+        assert_array_equal(engine.random(4), ref[7:11])
+        assert type(engine.num_generated) is int
+
+    def test_fast_forward_float(self):
+        engine = qmc.Sobol(2, scramble=False, bits=64)
+        with pytest.raises(TypeError):
+            engine.fast_forward(5.5)
+        assert engine.num_generated == 0
 
 
 class TestLow0Bit:

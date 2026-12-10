@@ -4,34 +4,34 @@ import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.spatial.distance import euclidean
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import (xp_capabilities, array_namespace,
+                                   xp_result_device, xp_size, xp_vector_norm)
 
 if TYPE_CHECKING:
     import numpy.typing as npt
 
 
-def _geometric_slerp(start, end, t):
+def _geometric_slerp(start, end, t, xp):
     # create an orthogonal basis using QR decomposition
-    basis = np.vstack([start, end])
-    Q, R = np.linalg.qr(basis.T)
-    signs = 2 * (np.diag(R) >= 0) - 1
-    Q = Q.T * signs.T[:, np.newaxis]
-    R = R.T * signs.T[:, np.newaxis]
+    Q, R = xp.linalg.qr(xp.stack([start, end]).T)
+    signs = 2 * xp.astype(xp.linalg.diagonal(R) >= 0, R.dtype) - 1
+    Q = Q.T * signs[:, xp.newaxis]
 
     # calculate the angle between `start` and `end`
-    c = np.dot(start, end)
-    s = np.linalg.det(R)
-    omega = np.arctan2(s, c)
+    c = xp.vecdot(start, end)
+    s = xp.abs(R[0, 0] * R[1, 1])
+    omega = xp.atan2(s, c)
 
     # interpolate
-    start, end = Q
-    s = np.sin(t * omega)
-    c = np.cos(t * omega)
-    return start * c[:, np.newaxis] + end * s[:, np.newaxis]
+    s = xp.sin(t * omega)
+    c = xp.cos(t * omega)
+    return Q[0, :] * c[:, xp.newaxis] + Q[1, :] * s[:, xp.newaxis]
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(
+    jax_jit=False,
+    skip_backends=[("dask.array", "QR requires a single column chunk in Dask")]
+)
 def geometric_slerp(
     start: "npt.ArrayLike",
     end: "npt.ArrayLike",
@@ -196,9 +196,11 @@ def geometric_slerp(
     >>> plt.show()
     """
 
-    start = np.asarray(start, dtype=np.float64)
-    end = np.asarray(end, dtype=np.float64)
-    t = np.asarray(t)
+    xp = array_namespace(start, end, t)
+    device = xp_result_device(start, end, t)
+    start = xp.asarray(start, dtype=xp.float64, device=device)
+    end = xp.asarray(end, dtype=xp.float64, device=device)
+    t = xp.asarray(t, device=device)
 
     if t.ndim > 1:
         raise ValueError("The interpolation parameter "
@@ -208,51 +210,43 @@ def geometric_slerp(
         raise ValueError("Start and end coordinates "
                          "must be one-dimensional")
 
-    if start.size != end.size:
+    if start.shape[0] != end.shape[0]:
         raise ValueError("The dimensions of start and "
                          "end must match (have same size)")
 
-    if start.size < 2 or end.size < 2:
+    if start.shape[0] < 2:
         raise ValueError("The start and end coordinates must "
                          "both be in at least two-dimensional "
                          "space")
 
-    if np.array_equal(start, end):
-        return np.linspace(start, start, t.size)
+    t_size = xp_size(t)
+    if xp.all(start == end):
+        return xp.tile(start, (t_size, 1))
 
     # for points that violate equation for n-sphere
     for coord in [start, end]:
-        if not np.allclose(np.linalg.norm(coord), 1.0,
-                           rtol=1e-9,
-                           atol=0):
+        if not xp.abs(xp_vector_norm(coord) - 1.0) <= 1e-9:
             raise ValueError("start and end are not"
                              " on a unit n-sphere")
 
     if not isinstance(tol, float):
         raise ValueError("tol must be a float")
     else:
-        tol = np.fabs(tol)
-
-    coord_dist = euclidean(start, end)
+        tol = abs(tol)
 
     # diameter of 2 within tolerance means antipodes, which is a problem
     # for all unit n-spheres (even the 0-sphere would have an ambiguous path)
-    if np.allclose(coord_dist, 2.0, rtol=0, atol=tol):
+    if xp.abs(xp_vector_norm(start - end) - 2.0) <= tol:
         warnings.warn("start and end are antipodes "
                       "using the specified tolerance; "
                       "this may cause ambiguous slerp paths",
                       stacklevel=2)
 
-    t = np.asarray(t, dtype=np.float64)
+    t = xp.astype(t, xp.float64)
 
-    if t.size == 0:
-        return np.empty((0, start.size))
+    if t_size == 0:
+        return xp.empty((0, start.shape[0]), dtype=xp.float64, device=device)
 
     if t.ndim == 0:
-        return _geometric_slerp(start,
-                                end,
-                                np.atleast_1d(t)).ravel()
-    else:
-        return _geometric_slerp(start,
-                                end,
-                                t)
+        return _geometric_slerp(start, end, xp.reshape(t, (1,)), xp)[0, :]
+    return _geometric_slerp(start, end, t, xp)

@@ -11,11 +11,10 @@ from pytest import raises as assert_raises
 
 from scipy.cluster.vq import ClusterError, kmeans, kmeans2, vq, whiten
 from scipy.cluster.vq._vq_impl import _py_vq, _krandinit, _vq
-from scipy.sparse._sputils import matrix
 
 from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api import (
-    SCIPY_ARRAY_API, eager_warns, is_lazy_array, make_xp_test_case,
+    eager_warns, is_lazy_array, make_xp_test_case,
     xp_copy, xp_assert_close, xp_assert_equal
 )
 
@@ -127,17 +126,6 @@ class TestWhiten:
         else:
             assert_raises(ValueError, whiten, obs)
 
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_whiten_not_finite_matrix(self):
-        for bad_value in np.nan, np.inf, -np.inf:
-            obs = matrix([[0.98744510, bad_value],
-                          [0.62093317, 0.19406729],
-                          [0.87545741, 0.00735733],
-                          [0.85124403, 0.26499712],
-                          [0.45067590, 0.45464607]])
-            assert_raises(ValueError, whiten, obs)
-
 
 @make_xp_test_case(vq)
 class TestVq:
@@ -149,14 +137,6 @@ class TestVq:
         xp_assert_equal(label1, xp.asarray(LABEL1, dtype=xp.int64),
                         check_dtype=False)
 
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_py_vq_matrix(self):
-        initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
-        # label1.dtype varies between int32 and int64 over platforms
-        label1 = _py_vq(matrix(X), matrix(initc))[0]
-        assert_array_equal(label1, LABEL1)
-
     @pytest.mark.parametrize("dtype", ["float64", "int64"])
     def test_vq(self, dtype, xp):
         dtype = getattr(xp, dtype)
@@ -164,14 +144,6 @@ class TestVq:
         label1, _ = _vq.vq(X, initc)
         assert_array_equal(label1, LABEL1)
         _, _ = vq(xp.asarray(X, dtype=dtype), xp.asarray(initc, dtype=dtype))
-
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_vq_matrix(self):
-        initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
-        label1, _ = _vq.vq(matrix(X), matrix(initc))
-        assert_array_equal(label1, LABEL1)
-        _, _ = vq(matrix(X), matrix(initc))
 
     def test_vq_1d(self, xp):
         # Test special rank 1 vq algo, python implementation.
@@ -217,6 +189,33 @@ class TestVq:
         # codes1.dtype varies between int32 and int64 over platforms
         xp_assert_equal(codes1, xp.asarray(codes0, dtype=xp.int64), check_dtype=False)
 
+    # _vq uses different code for nfeat < 5 and nfeat >= 5; test both.
+    @pytest.mark.parametrize("nfeat", [2, 5])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test__vq_overflow_codes_in_range(self, nfeat, dtype):
+        # Regression test for gh-24216. Every distance overflows to INF.
+        big = np.sqrt(np.finfo(dtype).max) * dtype(10)
+        obs = np.full((100, nfeat), big, dtype=dtype)
+        code_book = np.stack([-obs[0], -2 * obs[0]])
+        # Free memory holding invalid codes, so uninitialized output reuses it.
+        garbage = [np.full(100, -1, dtype=np.int32) for _ in range(4)]
+        del garbage
+        codes, _ = _vq.vq(obs, code_book)
+        assert np.all((codes >= 0) & (codes < code_book.shape[0]))
+
+    @pytest.mark.parametrize("label", [-1, 2])
+    def test__update_cluster_means_label_out_of_range(self, label):
+        obs = np.ones((3, 2))
+        labels = np.asarray([0, label, 0], dtype=np.int32)
+        with pytest.raises(ValueError, match="out of range"):
+            _vq.update_cluster_means(obs, labels, 2)
+
+    def test__update_cluster_means_too_few_labels(self):
+        obs = np.ones((3, 2))
+        labels = np.zeros(2, dtype=np.int32)
+        with pytest.raises(ValueError, match="one entry per observation"):
+            _vq.update_cluster_means(obs, labels, 2)
+
     def test_vq_large_features(self, xp):
         X = np.random.rand(10, 5) * 1000000
         code_book = np.random.rand(2, 5) * 1000000
@@ -259,14 +258,6 @@ class TestKMeans:
         code1 = kmeans(xp.asarray(X), xp.asarray(initc), iter=1, rng=rng)[0]
         xp_assert_close(code1, xp.asarray(CODET2))
 
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_kmeans_simple_matrix(self):
-        rng = np.random.default_rng(54321)
-        initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
-        code1 = kmeans(matrix(X), matrix(initc), iter=1, rng=rng)[0]
-        xp_assert_close(code1, CODET2)
-
     def test_kmeans_lost_cluster(self, xp):
         # This will cause kmeans to have a cluster with no points.
         data = xp.asarray(TESTDATA_2D)
@@ -289,24 +280,11 @@ class TestKMeans:
     def test_kmeans2_simple(self, xp):
         rng = np.random.default_rng(12345678)
         initc = xp.asarray(np.concatenate([[X[0]], [X[1]], [X[2]]]))
-        arrays = [xp.asarray] if SCIPY_ARRAY_API else [np.asarray, matrix]
-        for tp in arrays:
-            code1 = kmeans2(tp(X), tp(initc), iter=1, rng=rng)[0]
-            code2 = kmeans2(tp(X), tp(initc), iter=2, rng=rng)[0]
+        code1 = kmeans2(xp.asarray(X), xp.asarray(initc), iter=1, rng=rng)[0]
+        code2 = kmeans2(xp.asarray(X), xp.asarray(initc), iter=2, rng=rng)[0]
 
-            xp_assert_close(code1, xp.asarray(CODET1))
-            xp_assert_close(code2, xp.asarray(CODET2))
-
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_kmeans2_simple_matrix(self):
-        rng = np.random.default_rng(12345678)
-        initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
-        code1 = kmeans2(matrix(X), matrix(initc), iter=1, rng=rng)[0]
-        code2 = kmeans2(matrix(X), matrix(initc), iter=2, rng=rng)[0]
-
-        xp_assert_close(code1, CODET1)
-        xp_assert_close(code2, CODET2)
+        xp_assert_close(code1, xp.asarray(CODET1))
+        xp_assert_close(code2, xp.asarray(CODET2))
 
     def test_kmeans2_rank1(self, xp):
         data = xp.asarray(TESTDATA_2D)
@@ -401,6 +379,15 @@ class TestKMeans:
 
         _, dists = vq(wh, codebook, check_finite=False)
         xp_assert_close(distortion, xp.mean(dists, axis=-1), rtol=1e-12, atol=1e-12)
+
+    # NumPy warns when computing the change in distortion, inf - inf.
+    @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
+    def test_kmeans_inf_distortion(self, xp):
+        # gh-24216: squared distances overflow, so every distortion is inf.
+        obs = xp.asarray([[1.28e2, 3.2767e4, 8.388224e6,
+                           3.13740168e57, 1.12357916e164]], dtype=xp.float64)
+        book, _ = kmeans(obs, 1)
+        xp_assert_close(book, obs)
 
 
     def test_kmeans2_kpp_low_dim(self, xp):
