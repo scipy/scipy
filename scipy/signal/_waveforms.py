@@ -418,10 +418,11 @@ def chirp(t, f0, t1, f1, method='linear', phi=0, vertex_zero=True, *,
     """
     # 'phase' is computed in _chirp_phase, to make testing easier.
     xp = array_namespace(t)
-    t = xp_promote(t, xp=xp, force_floating=True)
-    # possibly use `xpx.deg2rad(phi)` in the future, see
-    # https://github.com/data-apis/array-api-extra/issues/876
-    phase = _chirp_phase(t, f0, t1, f1, method, vertex_zero, xp=xp) + phi * xp.pi / 180
+    t, phi = xp_promote(t, phi, xp=xp, force_floating=True)
+    phase = (
+        _chirp_phase(t, f0, t1, f1, method, vertex_zero, xp=xp)
+        + xpx.deg2rad(phi, xp=xp)
+    )
     return xp.exp(1j*phase) if complex else xp.cos(phase)
 
 
@@ -640,13 +641,13 @@ def unit_impulse(shape, idx=None, dtype=float, *, xp=None, device=None):
 
     Examples
     --------
-    An impulse at the 0th element (:math:`\\delta[n]`):
+    An impulse at the 0th element (:math:`\delta[n]`):
 
     >>> from scipy import signal
     >>> signal.unit_impulse(8)
     array([ 1.,  0.,  0.,  0.,  0.,  0.,  0.,  0.])
 
-    Impulse offset by 2 samples (:math:`\\delta[n-2]`):
+    Impulse offset by 2 samples (:math:`\delta[n-2]`):
 
     >>> signal.unit_impulse(7, 2)
     array([ 0.,  0.,  1.,  0.,  0.,  0.,  0.])

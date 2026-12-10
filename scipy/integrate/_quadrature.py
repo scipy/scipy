@@ -4,11 +4,11 @@ import warnings
 from collections import namedtuple
 
 from scipy.special import roots_legendre
-from scipy.special import gammaln, logsumexp
+from scipy.special import logsumexp
 from scipy._lib._util import _rng_spawn
 from scipy._lib._array_api import (_asarray, array_namespace, xp_result_type, xp_copy,
                                    xp_capabilities, xp_promote, xp_swapaxes, is_numpy,
-                                   xp_size, xp_device,
+                                   xp_size, xp_device, xp_isscalar,
                                    is_lazy_array)
 import scipy._external.array_api_extra as xpx
 
@@ -29,9 +29,9 @@ def trapezoid(y, x=None, dx=1.0, axis=-1):
 
     Integrate `y` (`x`) along each 1d slice on the given axis, compute
     :math:`\int y(x) dx`.
-    When `x` is specified, this integrates along the parametric curve,
-    computing :math:`\int_t y(t) dt =
-    \int_t y(t) \left.\frac{dx}{dt}\right|_{x=x(t)} dt`.
+    When `x` is specified, this integrates along the parametric curve
+    :math:`C` given by :math:`(x(t), y(t))`, computing the line integral
+    :math:`\int_C y \, dx = \int y(t) \frac{dx}{dt} \, dt`.
 
     Parameters
     ----------
@@ -962,7 +962,7 @@ _builtincoeffs = {
     }
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def newton_cotes(rn, equal=0):
     r"""
     Return weights and error coefficient for Newton-Cotes integration.
@@ -982,8 +982,8 @@ def newton_cotes(rn, equal=0):
 
     Parameters
     ----------
-    rn : int
-        The integer order for equally-spaced data or the relative positions of
+    rn : int or array_like
+        The integer order for equally-spaced data, or the relative positions of
         the samples with the first sample at 0 and the last at N, where N+1 is
         the length of `rn`. N is the order of the Newton-Cotes integration.
     equal : int, optional
@@ -1028,48 +1028,52 @@ def newton_cotes(rn, equal=0):
     10   2.000000001   1.14677e-09
 
     """
-    try:
-        N = len(rn)-1
-        if equal:
-            rn = np.arange(N+1)
-        elif np.all(np.diff(rn) == 1):
-            equal = 1
-    except Exception:
+    xp = array_namespace(rn)
+
+#    if isinstance(rn, int):
+    if xp_isscalar(rn):
         N = rn
-        rn = np.arange(N+1)
+        rn = xp.arange(N + 1)  # skip device check
         equal = 1
+    else:
+        N = xp.asarray(rn).shape[0] - 1
+        if equal:
+            rn = xp.arange(N + 1, device=xp_device(rn))
+        elif xp.all(xp.diff(rn) == 1):
+            equal = 1
 
     if equal and N in _builtincoeffs:
         na, da, vi, nb, db = _builtincoeffs[N]
-        an = na * np.array(vi, dtype=float) / da
-        return an, float(nb)/db
+        an = xp.asarray(na)
+        an = an * xp.asarray(vi, dtype=xp.float64) / da
+        return an, float(nb) / db
 
     if (rn[0] != 0) or (rn[-1] != N):
         raise ValueError("The sample positions must start at 0"
                          " and end at N")
-    yi = rn / float(N)
+    yi = xp.asarray(rn, dtype=xp.float64) / float(N)
     ti = 2 * yi - 1
-    nvec = np.arange(N+1)
-    C = ti ** nvec[:, np.newaxis]
-    Cinv = np.linalg.inv(C)
+    nvec = xp.arange(N + 1, dtype=xp.float64, device=xp_device(yi))
+    C = ti ** nvec[:, xp.newaxis]
+    Cinv = xp.linalg.inv(C)
     # improve precision of result
     for i in range(2):
-        Cinv = 2*Cinv - Cinv.dot(C).dot(Cinv)
-    vec = 2.0 / (nvec[::2]+1)
-    ai = Cinv[:, ::2].dot(vec) * (N / 2.)
+        Cinv = 2*Cinv - Cinv @ C @ Cinv
+    vec = 2.0 / (nvec[::2] + 1)
+    ai = Cinv[:, ::2] @ vec * (N / 2.)
 
     if (N % 2 == 0) and equal:
-        BN = N/(N+3.)
-        power = N+2
+        BN = N / (N + 3.)
+        power = N + 2
     else:
-        BN = N/(N+2.)
-        power = N+1
+        BN = N / (N + 2.)
+        power = N + 1
 
-    BN = BN - np.dot(yi**power, ai)
-    p1 = power+1
-    fac = power*math.log(N) - gammaln(p1)
+    BN = BN - (yi**power) @ ai
+    p1 = power + 1
+    fac = power*math.log(N) - math.lgamma(p1)
     fac = math.exp(fac)
-    return ai, BN*fac
+    return ai, BN * fac
 
 
 def _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp):

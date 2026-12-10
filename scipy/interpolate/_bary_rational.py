@@ -29,6 +29,9 @@ from types import GenericAlias
 
 import numpy as np
 import scipy
+from scipy._lib._array_api import (array_namespace, xp_ravel, is_numpy, xp_capabilities,
+                                   xp_device, xp_promote)
+import scipy._external.array_api_extra as xpx
 
 
 __all__ = ["AAA", "FloaterHormannInterpolator"]
@@ -41,25 +44,24 @@ class _BarycentricRational:
     __class_getitem__: classmethod = classmethod(GenericAlias)
 
     def __init__(self, x, y, axis=0, **kwargs):
+        xp = array_namespace(x, y)
+        self._xp = xp
         self._axis = axis
 
         # input validation
-        z = np.asarray(x)
-        f = np.asarray(y)
+        z = xp.asarray(x)
+        f = xp.asarray(y)
 
         self._input_validation(z, f, **kwargs)
 
-        f = np.moveaxis(f, self._axis, 0)
+        f = xp.moveaxis(f, self._axis, 0)
 
         # Remove infinite or NaN function values and repeated entries
-        to_keep = np.logical_and.reduce(
-            ((np.isfinite(f)) & (~np.isnan(f))).reshape(f.shape[0], -1),
-            axis=-1
-        )
-        f = f[to_keep, ...]
+        to_keep = xp.all(xp.reshape(xp.isfinite(f), (f.shape[0], -1)), axis=-1)
+        f = xp.take(f, xp.nonzero(to_keep)[0], axis=0)
         z = z[to_keep]
-        z, uni = np.unique(z, return_index=True)
-        f = f[uni, ...]
+        z, uni, _, _ = xp.unique_all(z)
+        f = xp.take(f, uni, axis=0)
 
         self._shape = f.shape[1:]
         self._support_points, self._support_values, self.weights = (
@@ -72,17 +74,18 @@ class _BarycentricRational:
         self._roots = None
 
     def _input_validation(self, x, y, **kwargs):
+        xp = self._xp
         if x.ndim != 1:
             raise ValueError("`x` must be 1-D.")
 
         if not y.ndim >= 1:
             raise ValueError("`y` must be at least 1-D.")
 
-        if x.size != y.shape[self._axis]:
-            msg = f"`x` be of size {y.shape[self._axis]} but got size {x.size}."
+        if x.shape[0] != y.shape[self._axis]:
+            msg = f"`x` be of size {y.shape[self._axis]} but got size {x.shape[0]}."
             raise ValueError(msg)
 
-        if not np.all(np.isfinite(x)):
+        if not xp.all(xp.isfinite(x)):
             raise ValueError("`x` must be finite.")
 
     def _compute_weights(self, z, f, **kwargs):
@@ -96,41 +99,62 @@ class _BarycentricRational:
         z : array_like
             Input values.
         """
+        xp = self._xp
         # evaluate rational function in barycentric form.
-        z = np.asarray(z)
-        zv = np.ravel(z)
+        z = xp_promote(z, force_floating=True, xp=xp)
+        zv = xp_ravel(z, xp=xp)
 
-        support_values = self._support_values.reshape(
-            (self._support_values.shape[0], -1)
-        )
-        weights = self.weights[..., np.newaxis]
+        support_values = xp.reshape(self._support_values,
+                                    (self._support_values.shape[0], -1))
+        weights = self.weights[..., xp.newaxis]
 
         # Cauchy matrix
         # Ignore errors due to inf/inf at support points, these will be fixed later
         with np.errstate(invalid="ignore", divide="ignore"):
-            CC = 1 / np.subtract.outer(zv, self._support_points)
+            CC = 1 / (zv[:, None] - self._support_points[None, :])
             # Vector of values
-            r = CC @ (weights * support_values) / (CC @ weights)
+            # NOTE: optimized matrix multiplications are avoided here
+            # to prevent the platform-specific deviations noted in
+            # gh-23707
+            if is_numpy(xp):
+                num = np.einsum('ik,kj->ij', CC, weights * support_values)
+                denom = np.einsum('ik,kj->ij', CC, weights)
+            else:
+                num = CC @ (weights * support_values)
+                denom = CC @ weights
+            r = num / denom
 
         # Deal with input inf: `r(inf) = lim r(z) = sum(w*f) / sum(w)`
-        if np.any(np.isinf(zv)):
-            r[np.isinf(zv)] = (np.sum(weights * support_values)
-                               / np.sum(weights))
+        inf = xp.isinf(zv)
+        if xp.any(inf):
+            r = xpx.at(r)[inf].set(xp.sum(weights * support_values) / xp.sum(weights))
 
         # Deal with NaN
-        ii = np.nonzero(np.isnan(r))[0]
+        ii = xp.nonzero(xp.isnan(r))[0]
         for jj in ii:
-            if np.isnan(zv[jj]) or not np.any(zv[jj] == self._support_points):
+            jj = int(jj)
+            if xp.isnan(zv[jj]) or not xp.any(zv[jj] == self._support_points):
                 # r(NaN) = NaN is fine.
                 # The second case may happen if `r(zv[ii]) = 0/0` at some point.
                 pass
             else:
                 # Clean up values `NaN = inf/inf` at support points.
                 # Find the corresponding node and set entry to correct value:
-                r[jj] = support_values[zv[jj] == self._support_points].squeeze()
+                values = support_values[zv[jj] == self._support_points]
+                r = xpx.at(r)[jj, :].set(xp.squeeze(values, axis=0))
 
-        res = np.reshape(r, z.shape + self._shape)
-        return np.moveaxis(res, 0, self._axis) if z.ndim > 0 else res
+        res = xp.reshape(r, z.shape + self._shape)
+        return xp.moveaxis(res, 0, self._axis) if z.ndim > 0 else res
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state.pop("_xp")
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._xp = array_namespace(self._support_points, self._support_values,
+                                   self.weights)
 
     def poles(self):
         """Compute the poles of the rational approximation.
@@ -210,6 +234,7 @@ class _BarycentricRational:
         return self._roots
 
 
+@xp_capabilities(np_only=True)
 class AAA(_BarycentricRational):
     r"""
     AAA real or complex rational approximation.
@@ -242,6 +267,11 @@ class AAA(_BarycentricRational):
         Poles with residues less than this number times the geometric mean
         of `values` times the minimum distance to `points` are deemed spurious by the
         cleanup procedure, defaults to 1e-13. See notes for more details.
+    return_best : bool, optional
+        If True, use the iteration with the smallest maximum error on the input
+        points, before any cleanup. Only differs from the final iteration when
+        `max_terms` is reached before the desired tolerance is achieved.
+        If False (default), use the final iteration.
 
     Attributes
     ----------
@@ -255,7 +285,7 @@ class AAA(_BarycentricRational):
         Weights of the barycentric approximation.
     errors : array
         Error :math:`|f(z) - r(z)|_\infty` over `points` in the successive iterations
-        of AAA.
+        of AAA, including iterations after the one selected by `return_best`.
 
     Warns
     -----
@@ -427,15 +457,15 @@ class AAA(_BarycentricRational):
     image then shows the poles after the `clean_up` method has been called.
     """
     def __init__(self, x, y, *, rtol=None, max_terms=100, clean_up=True,
-                 clean_up_tol=1e-13):
-        super().__init__(x, y, rtol=rtol, max_terms=max_terms)
+                 clean_up_tol=1e-13, return_best=False):
+        super().__init__(x, y, rtol=rtol, max_terms=max_terms, return_best=return_best)
 
         if clean_up:
             self.clean_up(clean_up_tol)
 
     # pyrefly:ignore[bad-override]
     def _input_validation(self, x, y, rtol=None, max_terms=100, clean_up=True,
-                          clean_up_tol=1e-13):
+                          clean_up_tol=1e-13, return_best=False):
         max_terms = operator.index(max_terms)
         if max_terms < 1:
             raise ValueError("`max_terms` must be an integer value greater than or "
@@ -455,7 +485,7 @@ class AAA(_BarycentricRational):
         return self._support_values
 
     # pyrefly:ignore[bad-override]
-    def _compute_weights(self, z, f, rtol, max_terms):
+    def _compute_weights(self, z, f, rtol, max_terms, return_best):
         # Initialization for AAA iteration
         M = np.size(z)
         mask = np.ones(M, dtype=np.bool_)
@@ -464,6 +494,8 @@ class AAA(_BarycentricRational):
         atol = rtol * np.linalg.norm(f, ord=np.inf)
         zj = np.empty(max_terms, dtype=dtype)
         fj = np.empty(max_terms, dtype=dtype)
+        best_error = np.inf
+        best_wj = None
         # Cauchy matrix
         C = np.empty((M, max_terms), dtype=dtype)
         # Loewner matrix
@@ -506,6 +538,7 @@ class AAA(_BarycentricRational):
                             ill_conditioned = True
                 if ill_conditioned:
                     col_norm = np.linalg.norm(A[mask, : m + 1], axis=0)
+                    col_norm[col_norm == 0] = 1
                     _, s, V = scipy.linalg.svd(
                         A[mask, : m + 1]/col_norm, full_matrices=False,
                         check_finite=False,
@@ -541,6 +574,10 @@ class AAA(_BarycentricRational):
             # Check if converged
             max_error = np.linalg.norm(f - R, ord=np.inf)
             errors[m] = max_error
+            if return_best and max_error < best_error:
+                best_error = max_error
+                best_wj = wj
+
             if max_error <= atol:
                 break
 
@@ -548,9 +585,10 @@ class AAA(_BarycentricRational):
             warnings.warn(f"AAA failed to converge within {max_terms} iterations.",
                           RuntimeWarning, stacklevel=2)
 
-        # Trim off unused array allocation
-        zj = zj[: m + 1]
-        fj = fj[: m + 1]
+        if best_wj is not None:
+            wj = best_wj
+        zj = zj[: wj.size]
+        fj = fj[: wj.size]
 
         # Remove support points with zero weight
         i_non_zero = wj != 0
@@ -629,6 +667,14 @@ class AAA(_BarycentricRational):
         return ni
 
 
+@xp_capabilities(
+    skip_backends=[("dask.array", "depioritised"),
+                   ("torch", "https://github.com/pytorch/pytorch/issues/36748")],
+    method_capabilities={"poles" : dict(np_only=True),
+                         "roots" : dict(np_only=True),
+                         "residues" : dict(np_only=True)},
+    jax_jit=False
+)
 class FloaterHormannInterpolator(_BarycentricRational):
     r"""Floater-Hormann barycentric rational interpolator (C∞ smooth on real axis).
 
@@ -734,19 +780,25 @@ class FloaterHormannInterpolator(_BarycentricRational):
     # pyrefly:ignore[bad-override]
     def _input_validation(self, x, y, d):
         d = operator.index(d)
-        if not (0 <= d < len(x)):
+        if not (0 <= d < x.shape[0]):
             raise ValueError("`d` must satisfy 0 <= d < n")
 
         super()._input_validation(x, y)
 
     # pyrefly:ignore[bad-override]
     def _compute_weights(self, z, f, d):
+        xp = self._xp
+        z, f = xp_promote(z, f, force_floating=True, xp=xp)
         # Floater and Hormann 2007 Eqn. (18) 3 equations later
-        w = np.zeros_like(z, dtype=np.result_type(z, 1.0))
+        w = xp.zeros_like(z)
         n = w.size
         for k in range(n):
             for i in range(max(k-d, 0), min(k+1, n-d)):
-                w[k] += 1/np.prod(np.abs(np.delete(z[k] - z[i : i + d + 1], k - i)))
-        w *= (-1.)**(np.arange(n) - d)
+                diff = z[k] - z[i : i + d + 1]
+                diff = xpx.at(diff)[k - i].set(1.0)
+                w = xpx.at(w)[k].add(1/xp.prod(xp.abs(diff)))
+        k = xp.arange(n, device=xp_device(z))
+        sign = 1 - 2 * ((k - d) % 2)
+        w *= xp.astype(sign, w.dtype)
 
         return z, f, w

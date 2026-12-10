@@ -7,7 +7,9 @@ from numpy import (atleast_1d, triu, shape, transpose, zeros, prod, greater,
                    finfo, inexact, issubdtype, dtype)
 from scipy import linalg
 from scipy.linalg import svd, cholesky, solve_triangular, LinAlgError
-from scipy._lib._util import _asarray_validated, _contains_nan
+from scipy._lib._array_api import (xp_capabilities, array_namespace, xp_promote,
+                                   _asarray)
+from scipy._lib._util import _contains_nan
 from scipy._lib._util import getfullargspec_no_self as _getfullargspec
 import scipy._external.array_api_extra as xpx
 from ._optimize import OptimizeResult, _check_unknown_options, OptimizeWarning
@@ -43,6 +45,7 @@ def _check_func(checker, argname, thefunc, x0, args, numinputs,
     return shape(res), dt
 
 
+@xp_capabilities(out_of_scope=True)
 def fsolve(func, x0, args=(), fprime=None, full_output=False,
            col_deriv=False, xtol=1.49012e-8, maxfev=0, band=None,
            epsfcn=None, factor=100, diag=None):
@@ -289,6 +292,7 @@ LEASTSQ_SUCCESS = [1, 2, 3, 4]
 LEASTSQ_FAILURE = [5, 6, 7, 8]
 
 
+@xp_capabilities(out_of_scope=True)
 def leastsq(func, x0, args=(), Dfun=None, full_output=False,
             col_deriv=False, ftol=1.49012e-8, xtol=1.49012e-8,
             gtol=0.0, maxfev=0, epsfcn=None, factor=100, diag=None):
@@ -1109,16 +1113,16 @@ def check_gradient(fcn, Dfcn, x0, args=(), col_deriv=False):
 
 
 def _del2(p0, p1, d):
-    return p0 - np.square(p1 - p0) / d
+    return p0 - (p1 - p0)**2 / d
 
 
 def _relerr(actual, desired):
     return (actual - desired) / desired
 
 
-def _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel):
+def _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel, xp):
     p0 = x0
-    for i in range(maxiter):
+    for _ in range(maxiter):
         p1 = func(p0, *args)
         if use_accel:
             p2 = func(p1, *args)
@@ -1127,13 +1131,14 @@ def _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel):
         else:
             p = p1
         relerr = xpx.apply_where(p0 != 0, (p, p0), _relerr, fill_value=p)
-        if np.all(np.abs(relerr) < xtol):
+        if xp.all(xp.abs(relerr) < xtol):
             return p
         p0 = p
     msg = f"Failed to converge after {maxiter} iterations, value is {p}"
     raise RuntimeError(msg)
 
 
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def fixed_point(func, x0, args=(), xtol=1e-8, maxiter=500, method='del2'):
     """
     Find a fixed point of the function.
@@ -1181,6 +1186,7 @@ def fixed_point(func, x0, args=(), xtol=1e-8, maxiter=500, method='del2'):
     array([ 1.4920333 ,  1.37228132])
 
     """
+    xp = array_namespace(x0)
     use_accel = {'del2': True, 'iteration': False}[method]
-    x0 = _asarray_validated(x0, as_inexact=True)
-    return _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel)
+    x0 = xp_promote(_asarray(x0, check_finite=True, xp=xp), force_floating=True, xp=xp)
+    return _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel, xp)

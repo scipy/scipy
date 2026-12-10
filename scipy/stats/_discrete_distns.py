@@ -9,7 +9,8 @@ from typing import Any
 from scipy import special
 from scipy.special import entr, logsumexp, betaln, gammaln as gamln
 import scipy.special._ufuncs as scu
-from scipy.special._spfun_stats import _poisson_binom_pmf, _poisson_binom_cdf
+from scipy.special import poisson_binom_cdf
+from scipy.special._spfun_stats import _poisson_binom_pmf
 from scipy._lib._util import rng_integers
 import scipy._external.array_api_extra as xpx
 from scipy.interpolate import interp1d
@@ -941,6 +942,7 @@ class logser_gen(rv_discrete):
         # an unregularized beta function (yet, although we could get it from Boost),
         # and neither technically support `b=0` - despite the function being accurate
         # for `b` super close to zero. See https://github.com/scipy/scipy/issues/3890.
+        k = floor(k)
         return -special.betainc(k+1, tiny, p) * special.beta(k+1, tiny) / np.log1p(-p)
 
     def _stats(self, p):
@@ -1647,7 +1649,7 @@ class poisson_binom_gen(rv_discrete):
         k = np.atleast_1d(k).astype(np.int64)
         k, *args = np.broadcast_arrays(k, *args)
         p = np.stack(args, dtype=np.float64, axis=-1)
-        return _poisson_binom_cdf(k, p)
+        return poisson_binom_cdf(k, p)
 
     def _stats(self, *args, **kwds):
         p = np.stack(args, axis=0)
@@ -1833,13 +1835,16 @@ class yulesimon_gen(rv_discrete):
         return log(alpha) + special.betaln(x, alpha + 1)
 
     def _cdf(self, x, alpha):
-        return 1 - x * special.beta(x, alpha + 1)
+        k = floor(x)
+        return 1 - k * special.beta(k, alpha + 1)
 
     def _sf(self, x, alpha):
-        return x * special.beta(x, alpha + 1)
+        k = floor(x)
+        return k * special.beta(k, alpha + 1)
 
     def _logsf(self, x, alpha):
-        return log(x) + special.betaln(x, alpha + 1)
+        k = floor(x)
+        return log(k) + special.betaln(k, alpha + 1)
 
     def _stats(self, alpha):
         mu = np.where(alpha <= 1, np.inf, alpha / (alpha - 1))

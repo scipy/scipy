@@ -2,6 +2,7 @@ from warnings import warn, catch_warnings, simplefilter
 
 import numpy as np
 from numpy import asarray
+from scipy._lib._array_api import xp_capabilities
 from scipy.sparse import (issparse, SparseEfficiencyWarning,
                           csr_array, csc_array, eye_array, diags_array)
 from scipy.sparse._sputils import (is_pydata_spmatrix, convert_pydata_sparse_to_scipy,
@@ -30,6 +31,7 @@ class MatrixRankWarning(UserWarning):
     pass
 
 
+@xp_capabilities(out_of_scope=True)
 def use_solver(**kwargs):
     """
     Select default sparse direct solver to be used.
@@ -643,7 +645,7 @@ def factorized(A):
 
         def solve(b):
             with np.errstate(divide="ignore", invalid="ignore"):
-                # Ignoring warnings with numpy >= 1.23.0, see gh-16523
+                # Ignoring warnings, see gh-16523
                 result = umf.solve(umfpack.UMFPACK_A, A, b, autoTranspose=True)
 
             return result

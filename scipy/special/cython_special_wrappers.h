@@ -7,7 +7,6 @@
 #pragma once
 
 #include "Python.h"
-#include "npy_2_complexcompat.h"
 #include "sf_error.h"
 #include <math.h>
 #include <numpy/npy_math.h>
@@ -141,6 +140,17 @@ npy_cdouble special_crgamma(npy_cdouble z);
 
 double special_ellipk(double m);
 
+double xsf_elliprc(double x, double y);
+npy_cdouble xsf_celliprc(npy_cdouble x, npy_cdouble y);
+double xsf_elliprd(double x, double y, double z);
+npy_cdouble xsf_celliprd(npy_cdouble x, npy_cdouble y, npy_cdouble z);
+double xsf_elliprf(double x, double y, double z);
+npy_cdouble xsf_celliprf(npy_cdouble x, npy_cdouble y, npy_cdouble z);
+double xsf_elliprg(double x, double y, double z);
+npy_cdouble xsf_celliprg(npy_cdouble x, npy_cdouble y, npy_cdouble z);
+double xsf_elliprj(double x, double y, double z, double p);
+npy_cdouble xsf_celliprj(npy_cdouble x, npy_cdouble y, npy_cdouble z, npy_cdouble p);
+
 double cephes_expn_wrap(Py_ssize_t n, double x);
 double xsf_iv(double v, double x);
 double cephes_jv_wrap(double v, double x);
@@ -162,10 +172,10 @@ double xsf_gamma(double x);
 double xsf_gammasgn(double x);
 double xsf_gammaln(double x);
 
-int xsf_sici(double x, double *si, double *ci);
-int xsf_shichi(double x, double *shi, double *chi);
-int xsf_csici(npy_cdouble z, npy_cdouble *si, npy_cdouble *ci);
-int xsf_cshichi(npy_cdouble z, npy_cdouble *shi, npy_cdouble *chi);
+void xsf_sici(double x, double *si, double *ci);
+void xsf_shichi(double x, double *shi, double *chi);
+void xsf_csici(npy_cdouble z, npy_cdouble *si, npy_cdouble *ci);
+void xsf_cshichi(npy_cdouble z, npy_cdouble *shi, npy_cdouble *chi);
 
 double xsf_hyp2f1(double a, double b, double c, double x);
 npy_cdouble xsf_chyp2f1(double a, double b, double c, npy_cdouble z);
@@ -212,6 +222,62 @@ npy_cdouble xsf_cspence(npy_cdouble z);
 double xsf_struve_h(double v, double z);
 
 double xsf_struve_l(double v, double z);
+
+// Orthogonal Polynomial
+
+double xsf_eval_chebyc(double n, double x);
+npy_cdouble xsf_ceval_chebyc(double n, npy_cdouble x);
+double xsf_eval_chebyc_l(npy_intp n, double x);
+double xsf_eval_chebys(double n, double x);
+npy_cdouble xsf_ceval_chebys(double n, npy_cdouble x);
+double xsf_eval_chebys_l(npy_intp n, double x);
+double xsf_eval_chebyt(double n, double x);
+npy_cdouble xsf_ceval_chebyt(double n, npy_cdouble x);
+double xsf_eval_chebyt_l(npy_intp n, double x);
+double xsf_eval_chebyu(double n, double x);
+npy_cdouble xsf_ceval_chebyu(double n, npy_cdouble x);
+double xsf_eval_chebyu_l(npy_intp n, double x);
+double xsf_eval_gegenbauer(double n, double alpha, double x);
+npy_cdouble xsf_ceval_gegenbauer(double n, double alpha, npy_cdouble x);
+double xsf_eval_gegenbauer_l(npy_intp n, double alpha, double x);
+double xsf_eval_genlaguerre(double n, double alpha, double x);
+npy_cdouble xsf_ceval_genlaguerre(double n, double alpha, npy_cdouble x);
+double xsf_eval_genlaguerre_l(npy_intp n, double alpha, double x);
+double xsf_eval_hermite(npy_intp n, double x);
+double xsf_eval_hermitenorm(npy_intp n, double x);
+double xsf_eval_jacobi(double n, double alpha, double beta, double x);
+npy_cdouble xsf_ceval_jacobi(double n, double alpha, double beta, npy_cdouble x);
+double xsf_eval_jacobi_l(npy_intp n, double alpha, double beta, double x);
+double xsf_eval_laguerre(double n, double x);
+npy_cdouble xsf_ceval_laguerre(double n, npy_cdouble x);
+double xsf_eval_laguerre_l(npy_intp n, double x);
+double xsf_eval_legendre(double n, double x);
+npy_cdouble xsf_ceval_legendre(double n, npy_cdouble x);
+double xsf_eval_legendre_l(npy_intp n, double x);
+double xsf_eval_sh_chebyt(double n, double x);
+npy_cdouble xsf_ceval_sh_chebyt(double n, npy_cdouble x);
+double xsf_eval_sh_chebyt_l(npy_intp n, double x);
+double xsf_eval_sh_chebyu(double n, double x);
+npy_cdouble xsf_ceval_sh_chebyu(double n, npy_cdouble x);
+double xsf_eval_sh_chebyu_l(npy_intp n, double x);
+double xsf_eval_sh_jacobi(double n, double p, double q, double x);
+npy_cdouble xsf_ceval_sh_jacobi(double n, double p, double q, npy_cdouble x);
+double xsf_eval_sh_jacobi_l(npy_intp n, double p, double q, double x);
+double xsf_eval_sh_legendre(double n, double x);
+npy_cdouble xsf_ceval_sh_legendre(double n, npy_cdouble x);
+double xsf_eval_sh_legendre_l(npy_intp n, double x);
+
+double special_mathieu_a(double m, double q);
+
+double special_mathieu_b(double m, double q);
+
+void special_mathieu_cem(double m, double q, double x, double* out, double* out_diff);
+
+void special_mathieu_sem(double m, double q, double x, double* out, double* out_diff);
+
+void special_mathieu_ce(double m, double q, double x, double* out, double* out_diff);
+
+void special_mathieu_se(double m, double q, double x, double* out, double* out_diff);
 
 // Exp
 
@@ -396,14 +462,47 @@ double xsf_radian(double d, double m, double s);
 
 double boost_bdtrik(double y, double n, double p);
 double boost_bdtrin(double k, double y, double p);
+float boost_betainc_float(float a, float b, float x);
+double boost_betainc_double(double a, double b, double x);
+float boost_betaincc_float(float a, float b, float x);
+double boost_betaincc_double(double a, double b, double x);
+float boost_betainccinv_float(float a, float b, float y);
+double boost_betainccinv_double(double a, double b, double y);
+float boost_betaincinv_float(float a, float b, float y);
+double boost_betaincinv_double(double a, double b, double y);
+float boost_btdtria_float(float p, float b, float x);
+double boost_btdtria_double(double p, double b, double x);
+float boost_btdtrib_float(float a, float p, float x);
+double boost_btdtrib_double(double a, double p, double x);
+float boost_chdtriv_float(float p, float x);
+double boost_chdtriv_double(double p, double x);
+float boost_chndtr_float(float x, float df, float nc);
+double boost_chndtr_double(double x, double df, double nc);
+float boost_chndtridf_float(float x, float p, float nc);
+double boost_chndtridf_double(double x, double p, double nc);
+float boost_chndtrinc_float(float x, float df, float p);
+double boost_chndtrinc_double(double x, double df, double p);
+float boost_chndtrix_float(float p, float df, float nc);
+double boost_chndtrix_double(double p, double df, double nc);
 float boost_erfinv_float(float x);
 double boost_erfinv_double(double x);
+float boost_fdtr_float(float dfn, float dfd, float x);
+double boost_fdtr_double(double dfn, double dfd, double x);
+float boost_fdtrc_float(float dfn, float dfd, float x);
+double boost_fdtrc_double(double dfn, double dfd, double x);
+float boost_fdtri_float(float dfn, float dfd, float p);
+double boost_fdtri_double(double dfn, double dfd, double p);
+double boost_hyp1f1_double(double a, double b, double x);
 float boost_log_gammainc_float(float a, float x);
 double boost_log_gammainc_double(double a, double x);
 float boost_log_gammaincc_float(float a, float x);
 double boost_log_gammaincc_double(double a, double x);
 double boost_nbdtrik(double y, double n, double p);
 double boost_nbdtrin(double k, double y, double p);
+float boost_ncfdtr_float(float dfn, float dfd, float nc, float f);
+double boost_ncfdtr_double(double dfn, double dfd, double nc, double f);
+float boost_ncfdtri_float(float dfn, float dfd, float nc, float p);
+double boost_ncfdtri_double(double dfn, double dfd, double nc, double p);
 double boost_ncfdtrinc(double dfn, double dfd, double p, double f);
 float boost_nctdtr_float(float df, float nc, float t);
 double boost_nctdtr_double(double df, double nc, double t);
@@ -411,6 +510,15 @@ double boost_nctdtridf(double p, double nc, double t);
 double boost_nctdtrinc(double df, double p, double t);
 float boost_nctdtrit_float(float df, float nc, float p);
 double boost_nctdtrit_double(double df, double nc, double p);
+float boost_pdtrik_float(float p, float m);
+double boost_pdtrik_double(double p, double m);
+float boost_powm1_float(float x, float y);
+double boost_powm1_double(double x, double y);
+float boost_stdtr_float(float df, float t);
+double boost_stdtr_double(double df, double t);
+double boost_stdtridf_double(double p, double t);
+float boost_stdtrit_float(float df, float p);
+double boost_stdtrit_double(double df, double p);
 
 #ifdef __cplusplus
 } /* extern "C" */

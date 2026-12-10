@@ -58,7 +58,7 @@ def tanhsinh(f, a, b, *, args=(), kwargs=None, log=False, maxlevel=None, minleve
     args : tuple of array_like, optional
         Additional positional array arguments to be passed to `f`. Arrays
         must be broadcastable with one another and the arrays of `a` and `b`.
-        If the callable for which the root is desired requires arguments that are
+        If the callable for which the integral is desired requires arguments that are
         not broadcastable with `x`, wrap that callable with `f` such that `f`
         accepts only `x` and broadcastable ``*args``.
     kwargs : dict of str:array_like, optional
@@ -109,8 +109,8 @@ def tanhsinh(f, a, b, *, args=(), kwargs=None, log=False, maxlevel=None, minleve
           of *any* broadcastable shapes.
 
         - When ``preserve_shape=True``, `f` must accept arguments of shape
-          ``shape`` *or* ``shape + (n,)``, where ``(n,)`` is the number of
-          abscissae at which the function is being evaluated.
+          ``shape + (n,)``, where ``n`` is the number of abscissae at which the
+          function is being evaluated.
 
         In either case, for each scalar element ``xi[j]`` within ``xi``, the array
         returned by `f` must include the scalar ``f(xi[j])`` at the same index.
@@ -122,7 +122,7 @@ def tanhsinh(f, a, b, *, args=(), kwargs=None, log=False, maxlevel=None, minleve
     callback : callable, optional
         An optional user-supplied function to be called before the first
         iteration and after each iteration.
-        Called as ``callback(res)``, where ``res`` is a ``_RichResult``
+        Called as ``callback(res)``, where ``res`` is an object
         similar to that returned by `tanhsinh` (but containing the
         current iterate's values of all variables). If `callback` raises a
         ``StopIteration``, the algorithm will terminate immediately and
@@ -131,7 +131,7 @@ def tanhsinh(f, a, b, *, args=(), kwargs=None, log=False, maxlevel=None, minleve
 
     Returns
     -------
-    res : _RichResult
+    res : object
         An object similar to an instance of `scipy.optimize.OptimizeResult` with the
         following attributes. (The descriptions are written as though the values will
         be scalars; however, if `f` returns an array, the outputs will be
@@ -314,11 +314,11 @@ def tanhsinh(f, a, b, *, args=(), kwargs=None, log=False, maxlevel=None, minleve
     >>> a = np.zeros(4)
     >>> res = tanhsinh(f, a, 1, preserve_shape=True)
     >>> shapes
-    [(4,), (4, 66), (4, 64), (4, 128), (4, 256)]
+    [(4, 1), (4, 66), (4, 64), (4, 128), (4, 256)]
 
-    Here, the broadcasted shape of `a` and `b` is ``(4,)``. With
-    ``preserve_shape=True``, the function may be called with argument
-    ``x`` of shape ``(4,)`` or ``(4, n)``, and this is what we observe.
+    Here, the broadcasted shape of `a` and `b` is ``(4,)``, so with
+    ``preserve_shape=True``, the callable ``f`` is always called with argument
+    ``x`` of shape ``(4, n)``, where ``n`` is any number of abscissae.
 
     """
     maxfun = None  # unused right now
@@ -342,7 +342,7 @@ def tanhsinh(f, a, b, *, args=(), kwargs=None, log=False, maxlevel=None, minleve
         c[inf_b] = a[inf_b] + 1.  # takes care of infinite b
         c[inf_a & inf_b] = 0.  # takes care of infinite a and b
         temp = eim._initialize(f, (c,), args, kwargs=kwargs, complex_ok=True,
-                               preserve_shape=preserve_shape, xp=xp)
+            multi_output_ok=True, preserve_shape=preserve_shape, xp=xp)
     f, xs, fs, args, shape, dtype, xp = temp
     a = xp_ravel(xp.astype(xp.broadcast_to(a, shape), dtype))
     b = xp_ravel(xp.astype(xp.broadcast_to(b, shape), dtype))
@@ -830,7 +830,8 @@ def _tanhsinh_iv(f, a, b, log, maxfun, maxlevel, minlevel,
                  atol, rtol, args, kwargs, preserve_shape, callback):
     # Input validation and standardization
 
-    xp = array_namespace(a, b)
+    kwargs = {} if kwargs is None else kwargs
+    xp = array_namespace(a, b, *args, *kwargs.values())
     a, b = xp_promote(a, b, broadcast=True, force_floating=True, xp=xp)
 
     message = '`f` must be callable.'
@@ -961,8 +962,7 @@ def _nsum_iv(f, a, b, step, args, kwargs, log, maxterms, tolerances):
     return f, a, b, step, valid_abstep, args, kwargs, log, maxterms_int, atol, rtol, xp
 
 
-@xp_capabilities(skip_backends=[('torch', 'data-apis/array-api-compat#271'),
-                                ('array_api_strict', 'No fancy indexing.'),
+@xp_capabilities(skip_backends=[('array_api_strict', 'No fancy indexing.'),
                                 ('jax.numpy', 'No mutation.'),
                                 ('dask.array',
                                  'Data-dependent shapes in boolean index assignment')])
@@ -1032,7 +1032,7 @@ def nsum(f, a, b, *, step=1, args=(), kwargs=None,
 
     Returns
     -------
-    res : _RichResult
+    res : object
         An object similar to an instance of `scipy.optimize.OptimizeResult` with the
         following attributes. (The descriptions are written as though the values will
         be scalars; however, if `f` returns an array, the outputs will be
@@ -1181,7 +1181,7 @@ def nsum(f, a, b, *, step=1, args=(), kwargs=None,
 
     # Define constants
     eps = xp.finfo(dtype).eps
-    zero = xp.asarray(-xp.inf if log else 0, dtype=dtype)[()]
+    zero = xp.asarray(-xp.inf if log else 0, dtype=dtype, device=xp_device(a))[()]
     if rtol is None:
         rtol = 0.5*math.log(eps) if log else eps**0.5
     constants = (dtype, log, eps, zero, rtol, atol, maxterms)

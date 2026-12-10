@@ -3,16 +3,14 @@ from dataclasses import dataclass
 import math
 import numpy as np
 import warnings
-from itertools import combinations
-import scipy.stats
 from scipy.optimize import shgo
 from . import distributions
 from ._common import ConfidenceInterval
-from ._continuous_distns import norm
+from ._crosstab import crosstab
 from scipy._lib._array_api import (xp_capabilities, array_namespace, xp_size,
                                    xp_promote, xp_result_type, xp_copy, is_numpy,
                                    is_lazy_array, _count_nonmasked, is_marray,
-                                   _masked_apply, xp_device)
+                                   _masked_apply, xp_device, xp_result_device)
 import scipy._external.array_api_extra as xpx
 from scipy.special import gamma, kv, gammaln
 from scipy.fft import ifft
@@ -130,7 +128,7 @@ def epps_singleton_2samp(x, y, t=(0.4, 0.8), *, axis=0):
     # x and y are converted to arrays by the decorator
     # and `axis` is guaranteed to be -1.
     x, y = xp_promote(x, y, force_floating=True, xp=xp)
-    t = xp.asarray(t, dtype=x.dtype)
+    t = xp.asarray(t, dtype=x.dtype, device=xp_result_device(t, x))
     # check if x and y are valid inputs
     nx, ny = x.shape[-1], y.shape[-1]
     if (nx < 5) or (ny < 5):  # only used by test_axis_nan_policy
@@ -541,11 +539,13 @@ def _cdf_cvm(x, n=None, *, xp=None):
     else:
         # support of the test statistic is [12/n, n/3], see 1.1 in [2]
         y = xp.zeros_like(x, dtype=x.dtype)
+        n = xp.broadcast_to(xp.asarray(n, dtype=y.dtype, device=xp_device(y)),
+                            y.shape)
         sup = (1./(12*n) < x) & (x < n/3.)
         # note: _psi1_mod does not include the term _cdf_cvm_inf(x) / 12
         # therefore, we need to add it here
-        y = xpx.at(y)[sup].set(_cdf_cvm_inf(x[sup], xp=xp) * (1 + 1./(12*n))
-                               + _psi1_mod(x[sup], xp=xp) / n)
+        y = xpx.at(y)[sup].set(_cdf_cvm_inf(x[sup], xp=xp) * (1 + 1./(12*n[sup]))
+                               + _psi1_mod(x[sup], xp=xp) / n[sup])
         y = xpx.at(y)[x >= n/3].set(1.)
 
     return y[()] if y.ndim == 0 else y
@@ -740,33 +740,6 @@ def _get_wilcoxon_distr2(n):
     res[0] /= 2
     res[-1] = res[0]
     return res
-
-
-def _tau_b(A):
-    """Calculate Kendall's tau-b and p-value from contingency table."""
-    # See [2] 2.2 and 4.2
-
-    # contingency table must be truly 2D
-    if A.shape[0] == 1 or A.shape[1] == 1:
-        return np.nan, np.nan
-
-    NA = A.sum()
-    PA = _P(A)
-    QA = _Q(A)
-    Sri2 = (A.sum(axis=1)**2).sum()
-    Scj2 = (A.sum(axis=0)**2).sum()
-    denominator = (NA**2 - Sri2)*(NA**2 - Scj2)
-
-    tau = (PA-QA)/(denominator)**0.5
-
-    numerator = 4*(_a_ij_Aij_Dij2(A) - (PA - QA)**2 / NA)
-    s02_tau_b = numerator/denominator
-    if s02_tau_b == 0:  # Avoid divide by zero
-        return tau, 0
-    Z = tau/s02_tau_b**0.5
-    p = 2*norm.sf(abs(Z))  # 2-sided p-value
-
-    return tau, p
 
 
 def _somers_d(A, alternative='two-sided'):
@@ -964,7 +937,7 @@ def somersd(x, y=None, alternative='two-sided'):
     if x.ndim == 1:
         if x.size != y.size:
             raise ValueError("Rankings must be of equal length.")
-        table = scipy.stats.contingency.crosstab(x, y)[1]
+        table = crosstab(x, y)[1]
     elif x.ndim == 2:
         if np.any(x < 0):
             raise ValueError("All elements of the contingency table must be "
@@ -985,23 +958,6 @@ def somersd(x, y=None, alternative='two-sided'):
     res = SomersDResult(d, p, table)
     res.correlation = d
     return res
-
-
-# This could be combined with `_all_partitions` in `_resampling.py`
-def _all_partitions(nx, ny):
-    """
-    Partition a set of indices into two fixed-length sets in all possible ways
-
-    Partition a set of indices 0 ... nx + ny - 1 into two sets of length nx and
-    ny in all possible ways (ignoring order of elements).
-    """
-    z = np.arange(nx+ny)
-    for c in combinations(z, nx):
-        x = np.array(c)
-        mask = np.ones(nx+ny, bool)
-        mask[x] = False
-        y = z[mask]
-        yield x, y
 
 
 def _compute_log_combinations(n):
@@ -1415,9 +1371,10 @@ def boschloo_exact(table, alternative="two-sided", n=32):
     >>> res.pvalue
     0.0355
 
-    Under the null hypothesis that scientists are happier in their work than
-    college professors, the probability of obtaining test
-    results at least as extreme as the observed data is approximately 3.55%.
+    Under the null hypothesis that college professors are not more satisfied
+    with their work than scientists, the probability of
+    obtaining test results at least as extreme as the observed data is
+    approximately 3.55%.
     Since this p-value is less than our chosen significance level, we have
     evidence to reject :math:`H_0` in favor of the alternative hypothesis.
 
@@ -1820,7 +1777,7 @@ def cramervonmises_2samp(x, y, method='auto', *, axis=0):
     # get ranks of x and y in the pooled sample
     z = xp.concat([xa, ya], axis=-1)
     # in case of ties, use midrank (see [1])
-    r = scipy.stats.rankdata(z, method='average', axis=-1)
+    r = _stats_py.rankdata(z, method='average', axis=-1)
     dtype = xp_result_type(x, y, force_floating=True, xp=xp)
     rx = r[..., :length_x]
     ry = r[..., length_x:]
@@ -1841,7 +1798,8 @@ def cramervonmises_2samp(x, y, method='auto', *, axis=0):
         if is_marray(xp):
             u, count_x, count_y = u.data, count_x.data, count_y.data
         p = _pval_cvm_2samp_exact(np.asarray(u), count_x, count_y)
-        p = xp.asarray(p, dtype=dtype, device=xp_device(t))
+        mask = {'mask': t.mask} if is_marray(xp) else {}
+        p = xp.asarray(p, dtype=dtype, device=xp_device(t), **mask)
     else:
         p = _pval_cvm_2samp_asymptotic(t, N, count_x, count_y, k, xp=xp)
 

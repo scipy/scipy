@@ -1,43 +1,48 @@
+#include "mathieu.h"
+
 #include <cmath>
 
 #include "cython_special_wrappers.h"
 #include <xsf/agm.h>
-#include <xsf/airy.h>
-#include <xsf/amos.h>
-#include <xsf/bessel.h>
+#include <xsf/cpu/airy.h>
+#include <xsf/cpu/amos.h>
+#include <xsf/cpu/bessel.h>
 #include <xsf/beta.h>
 #include <xsf/binom.h>
 #include <xsf/boxcox.h>
 #include <xsf/cdflib.h>
 #include <xsf/convex_analysis.h>
+#include <xsf/cpu/ellint_carlson.h>
 #include <xsf/cpu/stats.h>
 #include <xsf/digamma.h>
 #include <xsf/digammainv.h>
 #include <xsf/ellip.h>
 #include <xsf/erf.h>
-#include <xsf/exp.h>
+#include <xsf/cpu/exp.h>
 #include <xsf/expint.h>
-#include <xsf/fresnel.h>
+#include <xsf/cpu/fresnel.h>
 #include <xsf/gamma.h>
-#include <xsf/hyp0f1.h>
+#include <xsf/cpu/hyp0f1.h>
 #include <xsf/hyp2f1.h>
-#include <xsf/hyperu.h>
-#include <xsf/kelvin.h>
+#include <xsf/cpu/hyperu.h>
+#include <xsf/cpu/kelvin.h>
 #include <xsf/lambertw.h>
 #include <xsf/log.h>
 #include <xsf/log_exp.h>
 #include <xsf/loggamma.h>
-#include <xsf/mathieu.h>
+#include <xsf/cpu/mathieu_legacy.h>
 #include <xsf/ndtri_exp.h>
-#include <xsf/par_cyl.h>
+#include <xsf/orthogonal_eval.h>
+#include <xsf/cpu/orthogonal_eval.h>
+#include <xsf/cpu/par_cyl.h>
 #include <xsf/sici.h>
-#include <xsf/specfun.h>
+#include <xsf/cpu/specfun.h>
 #include <xsf/spence.h>
-#include <xsf/sph_bessel.h>
-#include <xsf/sph_harm.h>
-#include <xsf/sphd_wave.h>
+#include <xsf/cpu/sph_bessel.h>
+#include <xsf/cpu/sph_harm.h>
+#include <xsf/cpu/sphd_wave.h>
 #include <xsf/stats.h>
-#include <xsf/struve.h>
+#include <xsf/cpu/struve.h>
 #include <xsf/trig.h>
 #include <xsf/wright_bessel.h>
 #include <xsf/wright.h>
@@ -59,6 +64,7 @@
 #include <xsf/cephes/trig.h>
 #include <xsf/cephes/unity.h>
 #include <xsf/cephes/yn.h>
+
 
 #include "boost_special_functions.h"
 
@@ -158,6 +164,118 @@ void it2i0k0_wrap(double x, double *i0int, double *k0int) { xsf::it2i0k0(x, *i0i
 void xsf_cfresnel(npy_cdouble z, npy_cdouble *zfs, npy_cdouble *zfc) {
     xsf::fresnel(to_complex(z), *reinterpret_cast<complex<double> *>(zfs), *reinterpret_cast<complex<double> *>(zfc));
 }
+
+double xsf_eval_chebyc(double n, double x) { return xsf::eval_chebyc(n, x); }
+
+npy_cdouble xsf_ceval_chebyc(double n, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_chebyc(n, to_complex(x)));
+}
+
+double xsf_eval_chebyc_l(npy_intp n, double x) { return xsf::eval_chebyc(n, x); }
+
+double xsf_eval_chebys(double n, double x) { return xsf::eval_chebys(n, x); }
+
+npy_cdouble xsf_ceval_chebys(double n, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_chebys(n, to_complex(x)));
+}
+
+double xsf_eval_chebys_l(npy_intp n, double x) { return xsf::eval_chebys(n, x); }
+
+double xsf_eval_chebyt(double n, double x) { return xsf::eval_chebyt(n, x); }
+
+npy_cdouble xsf_ceval_chebyt(double n, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_chebyt(n, to_complex(x)));
+}
+
+double xsf_eval_chebyt_l(npy_intp n, double x) { return xsf::eval_chebyt(n, x); }
+
+double xsf_eval_chebyu(double n, double x) { return xsf::eval_chebyu(n, x); }
+
+npy_cdouble xsf_ceval_chebyu(double n, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_chebyu(n, to_complex(x)));
+}
+
+double xsf_eval_chebyu_l(npy_intp n, double x) { return xsf::eval_chebyu(n, x); }
+
+double xsf_eval_gegenbauer(double n, double alpha, double x) { return xsf::eval_gegenbauer(n, alpha, x); }
+
+npy_cdouble xsf_ceval_gegenbauer(double n, double alpha, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_gegenbauer(n, alpha, to_complex(x)));
+}
+
+double xsf_eval_gegenbauer_l(npy_intp n, double alpha, double x) { return xsf::eval_gegenbauer(n, alpha, x); }
+
+double xsf_eval_genlaguerre(double n, double alpha, double x) { return xsf::eval_genlaguerre(n, alpha, x); }
+
+npy_cdouble xsf_ceval_genlaguerre(double n, double alpha, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_genlaguerre(n, alpha, to_complex(x)));
+}
+
+double xsf_eval_genlaguerre_l(npy_intp n, double alpha, double x) { return xsf::eval_genlaguerre(n, alpha, x); }
+
+double xsf_eval_hermite(npy_intp n, double x) { return xsf::eval_hermite(n, x); }
+
+double xsf_eval_hermitenorm(npy_intp n, double x) { return xsf::eval_hermitenorm(n, x); }
+
+double xsf_eval_jacobi(double n, double alpha, double beta, double x) { return xsf::eval_jacobi(n, alpha, beta, x); }
+
+npy_cdouble xsf_ceval_jacobi(double n, double alpha, double beta, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_jacobi(n, alpha, beta, to_complex(x)));
+}
+
+double xsf_eval_jacobi_l(npy_intp n, double alpha, double beta, double x) {
+    return xsf::eval_jacobi(n, alpha, beta, x);
+}
+
+double xsf_eval_laguerre(double n, double x) { return xsf::eval_laguerre(n, x); }
+
+npy_cdouble xsf_ceval_laguerre(double n, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_laguerre(n, to_complex(x)));
+}
+
+double xsf_eval_laguerre_l(npy_intp n, double x) { return xsf::eval_laguerre(n, x); }
+
+double xsf_eval_legendre(double n, double x) { return xsf::eval_legendre(n, x); }
+
+npy_cdouble xsf_ceval_legendre(double n, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_legendre(n, to_complex(x)));
+}
+
+double xsf_eval_legendre_l(npy_intp n, double x) { return xsf::eval_legendre(n, x); }
+
+double xsf_eval_sh_chebyt(double n, double x) { return xsf::eval_sh_chebyt(n, x); }
+
+npy_cdouble xsf_ceval_sh_chebyt(double n, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_sh_chebyt(n, to_complex(x)));
+}
+
+double xsf_eval_sh_chebyt_l(npy_intp n, double x) { return xsf::eval_sh_chebyt(n, x); }
+
+double xsf_eval_sh_chebyu(double n, double x) { return xsf::eval_sh_chebyu(n, x); }
+
+npy_cdouble xsf_ceval_sh_chebyu(double n, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_sh_chebyu(n, to_complex(x)));
+}
+
+double xsf_eval_sh_chebyu_l(npy_intp n, double x) { return xsf::eval_sh_chebyu(n, x); }
+
+double xsf_eval_sh_jacobi(double n, double p, double q, double x) { return xsf::eval_sh_jacobi(n, p, q, x); }
+
+npy_cdouble xsf_ceval_sh_jacobi(double n, double p, double q, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_sh_jacobi(n, p, q, to_complex(x)));
+}
+
+double xsf_eval_sh_jacobi_l(npy_intp n, double p, double q, double x) {
+    return xsf::eval_sh_jacobi(n, p, q, x);
+}
+
+double xsf_eval_sh_legendre(double n, double x) { return xsf::eval_sh_legendre(n, x); }
+
+npy_cdouble xsf_ceval_sh_legendre(double n, npy_cdouble x) {
+    return to_ccomplex(xsf::eval_sh_legendre(n, to_complex(x)));
+}
+
+double xsf_eval_sh_legendre_l(npy_intp n, double x) { return xsf::eval_sh_legendre(n, x); }
 
 double cem_cva_wrap(double m, double q) { return xsf::cem_cva(m, q); }
 
@@ -335,17 +453,18 @@ int cephes_ellpj_wrap(double u, double m, double *sn, double *cn, double *dn, do
     return xsf::cephes::ellpj(u, m, sn, cn, dn, ph);
 }
 
-int xsf_sici(double x, double *si, double *ci) { return xsf::sici(x, *si, *ci); }
+void xsf_sici(double x, double *si, double *ci) { xsf::sici(x, *si, *ci); }
 
-int xsf_shichi(double x, double *si, double *ci) { return xsf::shichi(x, *si, *ci); }
+void xsf_shichi(double x, double *si, double *ci) { xsf::shichi(x, *si, *ci); }
 
-int xsf_csici(npy_cdouble x, npy_cdouble *si, npy_cdouble *ci) {
-    return xsf::sici(to_complex(x), *reinterpret_cast<complex<double> *>(si), *reinterpret_cast<complex<double> *>(ci));
+void xsf_csici(npy_cdouble x, npy_cdouble *si, npy_cdouble *ci) {
+    xsf::sici(to_complex(x), *reinterpret_cast<complex<double> *>(si),
+              *reinterpret_cast<complex<double> *>(ci));
 }
 
-int xsf_cshichi(npy_cdouble x, npy_cdouble *shi, npy_cdouble *chi) {
-    return xsf::shichi(to_complex(x), *reinterpret_cast<complex<double> *>(shi),
-                       *reinterpret_cast<complex<double> *>(chi));
+void xsf_cshichi(npy_cdouble x, npy_cdouble *shi, npy_cdouble *chi) {
+    xsf::shichi(to_complex(x), *reinterpret_cast<complex<double> *>(shi),
+                *reinterpret_cast<complex<double> *>(chi));
 }
 
 double cephes_yn_wrap(Py_ssize_t n, double x) { return xsf::cephes::yn(static_cast<int>(n), x); }
@@ -358,6 +477,36 @@ double xsf_wrightomega(double z) { return xsf::wrightomega(z); }
 npy_cdouble xsf_cwrightomega(npy_cdouble z) { return to_ccomplex(xsf::wrightomega(to_complex(z))); }
 
 double special_ellipk(double m) { return xsf::ellipk(m); }
+
+double xsf_elliprc(double x, double y) { return xsf::cpu::elliprc(x, y); }
+
+npy_cdouble xsf_celliprc(npy_cdouble x, npy_cdouble y) {
+    return to_ccomplex(xsf::cpu::elliprc(to_complex(x), to_complex(y)));
+}
+
+double xsf_elliprd(double x, double y, double z) { return xsf::cpu::elliprd(x, y, z); }
+
+npy_cdouble xsf_celliprd(npy_cdouble x, npy_cdouble y, npy_cdouble z) {
+    return to_ccomplex(xsf::cpu::elliprd(to_complex(x), to_complex(y), to_complex(z)));
+}
+
+double xsf_elliprf(double x, double y, double z) { return xsf::cpu::elliprf(x, y, z); }
+
+npy_cdouble xsf_celliprf(npy_cdouble x, npy_cdouble y, npy_cdouble z) {
+    return to_ccomplex(xsf::cpu::elliprf(to_complex(x), to_complex(y), to_complex(z)));
+}
+
+double xsf_elliprg(double x, double y, double z) { return xsf::cpu::elliprg(x, y, z); }
+
+npy_cdouble xsf_celliprg(npy_cdouble x, npy_cdouble y, npy_cdouble z) {
+    return to_ccomplex(xsf::cpu::elliprg(to_complex(x), to_complex(y), to_complex(z)));
+}
+
+double xsf_elliprj(double x, double y, double z, double p) { return xsf::cpu::elliprj(x, y, z, p); }
+
+npy_cdouble xsf_celliprj(npy_cdouble x, npy_cdouble y, npy_cdouble z, npy_cdouble p) {
+    return to_ccomplex(xsf::cpu::elliprj(to_complex(x), to_complex(y), to_complex(z), to_complex(p)));
+}
 
 double xsf_beta(double a, double b) { return xsf::beta(a, b); }
 
@@ -438,6 +587,26 @@ npy_cdouble xsf_cspence(npy_cdouble z) { return to_ccomplex(xsf::spence(to_compl
 double xsf_struve_h(double v, double z) { return xsf::struve_h(v, z); }
 
 double xsf_struve_l(double v, double z) { return xsf::struve_l(v, z); }
+
+double special_mathieu_a(double m, double q) { return special::mathieu_a(m, q); }
+
+double special_mathieu_b(double m, double q) { return special::mathieu_b(m, q); }
+
+void special_mathieu_cem(double m, double q, double x, double *out, double *out_diff) {
+   return special::mathieu_cem(m, q, x, *out, *out_diff);
+}
+
+void special_mathieu_sem(double m, double q, double x, double *out, double *out_diff) {
+   return special::mathieu_sem(m, q, x, *out, *out_diff);
+}
+
+void special_mathieu_ce(double m, double q, double x, double *out, double *out_diff) {
+   return special::mathieu_ce(m, q, x, *out, *out_diff);
+}
+
+void special_mathieu_se(double m, double q, double x, double *out, double *out_diff) {
+   return special::mathieu_se(m, q, x, *out, *out_diff);
+}
 
 // Exp
 
@@ -717,9 +886,76 @@ double boost_bdtrik(double y, double n, double p) { return bdtrik_double(y, n, p
 
 double boost_bdtrin(double k, double y, double p) { return bdtrin_double(k, y, p); }
 
+float boost_betainc_float(float a, float b, float x) { return ibeta_float(a, b, x); }
+
+double boost_betainc_double(double a, double b, double x) { return ibeta_double(a, b, x); }
+
+float boost_betaincc_float(float a, float b, float x) { return ibetac_float(a, b, x); }
+
+double boost_betaincc_double(double a, double b, double x) { return ibetac_double(a, b, x); }
+
+float boost_betainccinv_float(float a, float b, float y) { return ibetac_inv_float(a, b, y); }
+
+double boost_betainccinv_double(double a, double b, double y) { return ibetac_inv_double(a, b, y); }
+
+float boost_betaincinv_float(float a, float b, float y) { return ibeta_inv_float(a, b, y); }
+
+double boost_betaincinv_double(double a, double b, double y) { return ibeta_inv_double(a, b, y); }
+
+float boost_btdtria_float(float p, float b, float x) { return ibeta_inva_float(p, b, x); }
+
+double boost_btdtria_double(double p, double b, double x) { return ibeta_inva_double(p, b, x); }
+
+float boost_btdtrib_float(float a, float p, float x) { return ibeta_invb_float(a, p, x); }
+
+double boost_btdtrib_double(double a, double p, double x) { return ibeta_invb_double(a, p, x); }
+
+float boost_chdtriv_float(float p, float x) { return chdtriv_float(p, x); }
+
+double boost_chdtriv_double(double p, double x) { return chdtriv_double(p, x); }
+
+float boost_chndtr_float(float x, float df, float nc) { return ncx2_cdf_float(x, df, nc); }
+
+double boost_chndtr_double(double x, double df, double nc) { return ncx2_cdf_double(x, df, nc); }
+
+float boost_chndtridf_float(float x, float p, float nc)
+{
+    return ncx2_find_degrees_of_freedom_float(x, p, nc);
+}
+
+double boost_chndtridf_double(double x, double p, double nc)
+{
+    return ncx2_find_degrees_of_freedom_double(x, p, nc);
+}
+
+float boost_chndtrinc_float(float x, float df, float p) { return ncx2_find_noncentrality_float(x, df, p); }
+
+double boost_chndtrinc_double(double x, double df, double p)
+{
+    return ncx2_find_noncentrality_double(x, df, p);
+}
+
+float boost_chndtrix_float(float p, float df, float nc) { return ncx2_ppf_float(p, df, nc); }
+
+double boost_chndtrix_double(double p, double df, double nc) { return ncx2_ppf_double(p, df, nc); }
+
 float boost_erfinv_float(float x) { return erfinv_float(x); }
 
 double boost_erfinv_double(double x) { return erfinv_double(x); }
+
+float boost_fdtr_float(float dfn, float dfd, float x) { return f_cdf_float(dfn, dfd, x); }
+
+double boost_fdtr_double(double dfn, double dfd, double x) { return f_cdf_double(dfn, dfd, x); }
+
+float boost_fdtrc_float(float dfn, float dfd, float x) { return f_sf_float(dfn, dfd, x); }
+
+double boost_fdtrc_double(double dfn, double dfd, double x) { return f_sf_double(dfn, dfd, x); }
+
+float boost_fdtri_float(float dfn, float dfd, float p) { return f_ppf_float(dfn, dfd, p); }
+
+double boost_fdtri_double(double dfn, double dfd, double p) { return f_ppf_double(dfn, dfd, p); }
+
+double boost_hyp1f1_double(double a, double b, double x) { return hyp1f1_double(a, b, x); }
 
 float boost_log_gammainc_float(float a, float x) { return lgamma_p_float(a, x); }
 
@@ -732,6 +968,20 @@ double boost_log_gammaincc_double(double a, double x) { return lgamma_q_double(a
 double boost_nbdtrik(double y, double n, double p) { return nbdtrik_double(y, n, p); }
 
 double boost_nbdtrin(double k, double y, double p) { return nbinom_invn_double(k, y, p); }
+
+float boost_ncfdtr_float(float dfn, float dfd, float nc, float f) { return ncf_cdf_float(dfn, dfd, nc, f); }
+
+double boost_ncfdtr_double(double dfn, double dfd, double nc, double f)
+{
+    return ncf_cdf_double(dfn, dfd, nc, f);
+}
+
+float boost_ncfdtri_float(float dfn, float dfd, float nc, float p) { return ncf_ppf_float(dfn, dfd, nc, p); }
+
+double boost_ncfdtri_double(double dfn, double dfd, double nc, double p)
+{
+    return ncf_ppf_double(dfn, dfd, nc, p);
+}
 
 double boost_ncfdtrinc(double dfn, double dfd, double p, double f)
 {
@@ -755,3 +1005,21 @@ double boost_nctdtrinc(double df, double p, double t)
 float boost_nctdtrit_float(float df, float nc, float p) { return nct_ppf_float(df, nc, p); }
 
 double boost_nctdtrit_double(double df, double nc, double p) { return nct_ppf_double(df, nc, p); }
+
+float boost_pdtrik_float(float p, float m) { return pdtrik_float(p, m); }
+
+double boost_pdtrik_double(double p, double m) { return pdtrik_double(p, m); }
+
+float boost_powm1_float(float x, float y) { return powm1_float(x, y); }
+
+double boost_powm1_double(double x, double y) { return powm1_double(x, y); }
+
+float boost_stdtr_float(float df, float t) { return t_cdf_float(df, t); }
+
+double boost_stdtr_double(double df, double t) { return t_cdf_double(df, t); }
+
+double boost_stdtridf_double(double p, double t) { return stdtridf_double(p, t); }
+
+float boost_stdtrit_float(float df, float p) { return t_ppf_float(df, p); }
+
+double boost_stdtrit_double(double df, double p) { return t_ppf_double(df, p); }

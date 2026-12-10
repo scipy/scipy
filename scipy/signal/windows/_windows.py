@@ -42,16 +42,6 @@ def _truncate(w, needed):
     else:
         return w
 
-
-def _namespace(xp):
-    """A shim for the `device` arg of `np.asarray(x, device=device)` and acos/arccos.
-
-    Will be able to replace with `np_compat if xp is None else xp` when we drop
-    support for numpy 1.x and cupy 13.x
-    """
-    return xp_compat_namespace(xp)
-
-
 def _general_cosine_impl(M, a, xp, device, sym=True):
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -280,7 +270,7 @@ def boxcar(M, sym=True, *, xp=None, device=None):
     >>> ax1.set(ylim=(1e-2, 10**(1/20)), yscale="log")
     >>> plt.show()
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -343,7 +333,7 @@ def triang(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -412,7 +402,7 @@ def parzen(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -474,7 +464,7 @@ def bohman(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -573,7 +563,7 @@ def blackman(M, sym=True, *, xp=None, device=None):
 
     """
     # Docstring adapted from NumPy's blackman function
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray([0.42, 0.50, 0.08], dtype=xp.float64, device=device)
     device = xp_device(a)
     return _general_cosine_impl(M, a, xp, device, sym=sym)
@@ -638,7 +628,7 @@ def nuttall(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray(
         [0.3635819, 0.4891775, 0.1365995, 0.0106411], dtype=xp.float64, device=device
     )
@@ -693,7 +683,7 @@ def blackmanharris(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray(
         [0.35875, 0.48829, 0.14128, 0.01168], dtype=xp.float64, device=device
     )
@@ -762,7 +752,7 @@ def flattop(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray(
         [0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368],
         dtype=xp.float64, device=device
@@ -860,7 +850,7 @@ def bartlett(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
     """
     # Docstring adapted from NumPy's bartlett function
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1100,7 +1090,7 @@ def tukey(M, alpha=0.5, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1174,7 +1164,7 @@ def barthann(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1275,7 +1265,7 @@ def general_hamming(M, alpha, sym=True, *, xp=None, device=None):
     >>> spatial_plot.legend(loc="upper right")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray([alpha, 1. - alpha], dtype=xp.float64, device=device)
     device = xp_device(a)
     return _general_cosine_impl(M, a, xp, device, sym=sym)
@@ -1470,7 +1460,7 @@ def kaiser(M, beta, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     # Docstring adapted from NumPy's kaiser function
     if _len_guards(M):
@@ -1553,7 +1543,7 @@ def kaiser_bessel_derived(M, beta, *, sym=True, xp=None, device=None):
     >>> fig.tight_layout()
     >>> fig.show()
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if not sym:
         raise ValueError(
@@ -1630,7 +1620,7 @@ def gaussian(M, std, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1706,7 +1696,7 @@ def general_gaussian(M, p, sig, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1719,7 +1709,7 @@ def general_gaussian(M, p, sig, sym=True, *, xp=None, device=None):
 
 
 # `chebwin` contributed by Kumar Appaiah.
-@xp_capabilities(skip_backends=(("dask.array", "data-dependent output shapes"),))
+@xp_capabilities(skip_backends=[("dask.array", "data-dependent output shapes"),])
 def chebwin(M, at, sym=True, *, xp=None, device=None):
     r"""Return a Dolph-Chebyshev window.
 
@@ -1807,7 +1797,7 @@ def chebwin(M, at, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if abs(at) < 45:
         warnings.warn("This window is not suitable for spectral analysis "
@@ -1911,7 +1901,7 @@ def cosine(M, sym=True, *, xp=None, device=None):
     >>> plt.show()
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1998,7 +1988,7 @@ def exponential(M, center=None, tau=1., sym=True, *, xp=None, device=None):
     >>> plt.ylabel("Amplitude")
     >>> plt.xlabel("Sample")
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if sym and center is not None:
         raise ValueError("If sym==True, center must be None.")
@@ -2097,7 +2087,7 @@ def taylor(M, nbar=4, sll=30, norm=True, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -2135,7 +2125,7 @@ def taylor(M, nbar=4, sll=30, norm=True, sym=True, *, xp=None, device=None):
     return _truncate(w, needs_trunc)
 
 
-@xp_capabilities(np_only=True, reason='banded linear algebra is numpy-only')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
          *, xp=None, device=None):
     """
@@ -2301,7 +2291,7 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     >>> fig.tight_layout()
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if norm is None:
         norm = 'approximate' if Kmax is None else 2
@@ -2350,21 +2340,21 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     # the main diagonal = ([M-1-2*t]/2)**2 cos(2PIW), t=[0,1,2,...,M-1]
     # and the first off-diagonal = t(M-t)/2, t=[1,2,...,M-1]
     # [see Percival and Walden, 1993]
-    d = ((M - 1 - 2 * nidx) / 2.) ** 2 * xp.cos(xp.asarray(2 * xp.pi * W))
+    d = ((M - 1 - 2 * nidx) / 2.) ** 2 * math.cos(2 * math.pi * W)
     e = nidx[1:] * (M - nidx[1:]) / 2.
 
     # only calculate the highest Kmax eigenvalues
-    w, windows = linalg.eigh_tridiagonal(
+    _, windows = linalg.eigh_tridiagonal(
         d, e, select='i', select_range=(M - Kmax, M - 1))
-    w = w[::-1]
-    windows = windows[:, ::-1].T
+    windows = xp.flip(windows, axis=1).T
 
     # By convention (Percival and Walden, 1993 pg 379)
     # * symmetric tapers (k=0,2,4,...) should have a positive average.
-    fix_even = (windows[::2, ...].sum(axis=1) < 0)
-    for i, f in enumerate(fix_even):
-        if f:
-            windows[2 * i] *= -1
+    # It's a little wasteful to calculate this sum for every taper and not
+    # just the symmetric tapers, but in most cases eigh_tridiagonal
+    # should dominate the runtime.
+    fix_even = xp.sum(windows, axis=1) < 0
+
     # * antisymmetric tapers should begin with a positive lobe
     #   (this depends on the definition of "lobe", here we'll take the first
     #   point above the numerical noise, which should be good enough for
@@ -2372,38 +2362,51 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     #   algorithm that uses max(abs(w)), which is susceptible to numerical
     #   noise problems)
     thresh = max(1e-7, 1. / M)
-    for i, w in enumerate(windows[1::2, ...]):
-        if w[w * w > thresh][0] < 0:
-            windows[2 * i + 1] *= -1
+    above_thresh = windows * windows > thresh
+    # Find the first index in each taper where the squared magnitude exceeds
+    # the threshold, masking out other indices with infinity. Again, it's a
+    # little wasteful to do this for all tapers instead of just the antisymmetric
+    # ones, but these parts of ``dpss`` are rarely the bottleneck.
+    first_above_thresh = xp.min(
+        xp.where(above_thresh, nidx, math.inf), axis=1, keepdims=True
+    )
+    # If the first sample above the threshold in an antisymmetric taper is negative,
+    # we'll need to flip the sign of the taper.
+    fix_odd = xp.any((nidx == first_above_thresh) & (windows < 0), axis=1)
+
+    even = xp.arange(Kmax, device=device) % 2 == 0
+    fix = xp.where(even, fix_even, fix_odd)
+    windows = xp.where(fix[:, None], -windows, windows)
 
     # Now find the eigenvalues of the original spectral concentration problem
     # Use the autocorr sequence technique from Percival and Walden, 1993 pg 390
     if return_ratios:
-        dpss_rxx = _fftautocorr(xp.asarray(windows))
-        r = 4 * W * xpx.sinc(xp.asarray(2 * W * nidx), xp=xp)
-        r[0] = 2 * W
+        dpss_rxx = _fftautocorr(windows, xp)
+        r = 4 * W * xpx.sinc(2 * W * nidx, xp=xp)
+        r = xp.where(nidx == 0, 2 * W, r)
         ratios = xp.matmul(dpss_rxx, r)
         if singleton:
             ratios = ratios[0]
         ratios = xp.asarray(ratios, device=device)
+
     # Deal with sym and Kmax=None
     if norm != 2:
-        windows /= windows.max()
+        windows = windows / xp.max(windows)
         if M % 2 == 0:
             if norm == 'approximate':
                 correction = M**2 / float(M**2 + NW)
             else:
-                s = sp_fft.rfft(windows[0])
+                s = sp_fft.rfft(windows[0, :])
                 shift = -(1 - 1./M) * xp.arange(1, M//2 + 1, dtype=xp.float64,
                                                 device=device)
-                s[1:] *= 2 * xp.exp(-1j * xp.pi * shift)
-                correction = M / s.real.sum()
-            windows *= correction
+                s = xp.concat((s[:1], s[1:] * 2 * xp.exp(-1j * xp.pi * shift)))
+                correction = M / xp.sum(xp.real(s))
+            windows = windows * correction
     # else we're already l2 normed, so do nothing
     if needs_trunc:
         windows = windows[:, :-1]
     if singleton:
-        windows = windows[0]
+        windows = windows[0, :]
     windows = xp.asarray(windows, device=device)
     return (windows, ratios) if return_ratios else windows
 
@@ -2488,7 +2491,7 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     >>> fig.tight_layout()
     >>> plt.show()
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -2512,12 +2515,12 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     return _truncate(w, needs_trunc)
 
 
-def _fftautocorr(x):
+def _fftautocorr(x, xp):
     """Compute the autocorrelation of a real array and crop the result."""
     N = x.shape[-1]
     use_N = sp_fft.next_fast_len(2*N-1)
     x_fft = sp_fft.rfft(x, use_N, axis=-1)
-    cxy = sp_fft.irfft(x_fft * x_fft.conj(), n=use_N)[:, :N]
+    cxy = sp_fft.irfft(x_fft * xp.conj(x_fft), n=use_N)[:, :N]
     # Or equivalently (but in most cases slower):
     # cxy = xp.asarray([xp.convolve(xx, yy[::-1], mode='full')
     #                   for xx, yy in zip(x, x)])[:, N-1:2*N-1]
