@@ -971,16 +971,16 @@ spin = "*"
 
 python = {
   flags = ["asan"],
-  git = "https://github.com/lucascolley/cpython",
+  git = "https://github.com/python/cpython",
   subdirectory = "Tools/pixi-packages",
-  rev = "aa372d05e1e6ab3f1b16f4e13841b347f5b37e89",
+  rev = "6838a17925d0c31f8afa7e8091fa35794fa829a7",
 }
 
 numpy = {
   flags = ["asan"],
-  git = "https://github.com/lucascolley/numpy",
+  git = "https://github.com/numpy/numpy",
   subdirectory = "pixi-packages/asan",
-  rev = "553a4620011c9301d6d66185766fbf76921c564b",
+  rev = "d422ba1946bfba2284b15f211f7c6e5661824475",
 }
 
 gmpy2 = {
@@ -1001,10 +1001,10 @@ gmpy2 = {
       mpc = "*",
       python = {
         flags = ["asan"],
-        git = "https://github.com/lucascolley/cpython",
+        git = "https://github.com/python/cpython",
         subdirectory = "Tools/pixi-packages",
         # keep in sync with `dependencies.python.rev` above
-        rev = "aa372d05e1e6ab3f1b16f4e13841b347f5b37e89",
+        rev = "6838a17925d0c31f8afa7e8091fa35794fa829a7",
       },
     },
   },
