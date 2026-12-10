@@ -2312,10 +2312,9 @@ def _squareform_vec2mat(v, d, xp):
 
 
 def _squareform_mat2vec(M, d, xp):
-    i, j = np.triu_indices(d, k=1)
+    i, j = xpx.triu_indices(d, offset=1, device = xp_device(M), xp=xp)
     # Dask does not support advanced indexing, so we manually flatten and take instead
-    k = xp.asarray(i * d + j, device=xp_device(M))
-    return xp.take(xp.reshape(M, (-1,)), k)
+    return xp.take(xp.reshape(M, (-1,)), i*d + j)
 
 
 @xp_capabilities()
