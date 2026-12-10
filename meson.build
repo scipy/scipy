@@ -160,18 +160,6 @@ if use_pythran
 endif
 
 # Subprojects
-if not fs.exists('subprojects/array_api_compat/README.md')
-  error('Missing the `array_api_compat` submodule! Run `git submodule update --init` to fix this.')
-endif
-if not fs.exists('subprojects/array_api_extra/README.md')
-  error('Missing the `array_api_extra` submodule! Run `git submodule update --init` to fix this.')
-endif
-if not fs.exists('subprojects/unuran/README.md')
-  error('Missing the `unuran` submodule! Run `git submodule update --init` to fix this.')
-endif
-if not fs.exists('subprojects/xsf/README.md')
-  error('Missing the `xsf` submodule! Run `git submodule update --init` to fix this.')
-endif
 
 external_dir = 'scipy/_external'
 
