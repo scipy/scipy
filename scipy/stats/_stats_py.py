@@ -9959,18 +9959,21 @@ def wasserstein_distance_nd(u_values, v_values, u_weights=None, v_weights=None):
 
     max_cost = cost.max()
     if max_cost == 0:
-        return 0.0
+        return np.float64(0.0)
 
     # Solve the primal so the transport plan can't go negative; the dual gave
     # negative or zero distances for nearly equal weights (gh-26490). Costs
     # are scaled to [0, 1], and 1e-10 is the smallest tolerance HiGHS accepts.
+    # Presolve is off because it can report the problem as infeasible when
+    # the weights span many orders of magnitude.
     opt_res = linprog(cost / max_cost, A_eq=A, b_eq=b, bounds=(0, None),
                       method='highs',
                       options={'primal_feasibility_tolerance': 1e-10,
-                               'dual_feasibility_tolerance': 1e-10})
+                               'dual_feasibility_tolerance': 1e-10,
+                               'presolve': False})
     if not opt_res.success:
         raise RuntimeError(f"Optimization failed: {opt_res.message}")
-    return float(max(0.0, opt_res.fun) * max_cost)
+    return max(0.0, opt_res.fun) * max_cost
 
 
 @xp_capabilities(np_only=True)
