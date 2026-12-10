@@ -155,7 +155,7 @@ class TestArrayAPI:
             with pytest.raises(TypeError, match="not a supported array type"):
                 array_namespace(x, A, sparse_ok=True)
 
-    @pytest.mark.parametrize("linop_ok", [False, True, "np_only"])
+    @pytest.mark.parametrize("linop_ok", [False, True])
     def test_linop(self, xp, linop_ok):
         from scipy.sparse.linalg import LinearOperator
 
@@ -163,10 +163,8 @@ class TestArrayAPI:
         L = LinearOperator((3, 3), matvec=lambda x: x,
                            dtype=x.dtype, xp=xp)
 
-        accepted = linop_ok is True or (linop_ok == "np_only" and is_numpy(xp))
-
         for args in [(L,), (L, 1, None), (L, L), (L, x), (x, L)]:
-            if accepted:
+            if linop_ok:
                 assert array_namespace(*args, linop_ok=linop_ok) == xp
             else:
                 with pytest.raises(TypeError):

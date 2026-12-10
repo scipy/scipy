@@ -1373,11 +1373,17 @@ def enter_numpy_sandwich(*args, sparse_ok=False, linop_ok=False):
     if all(is_numeric_scalar_or_ndarray(arg) for arg in args):
         return args, np_compat, None
 
-    xp = array_namespace(
-        *args, sparse_ok=sparse_ok, linop_ok="np_only" if linop_ok else False
-    )
+    xp = array_namespace(*args, sparse_ok=sparse_ok, linop_ok=linop_ok)
+
     if is_numpy(xp):
         return args, xp, None
+
+    if linop_ok:
+        from scipy.sparse.linalg import LinearOperator
+        if any(isinstance(arg, LinearOperator) for arg in args):
+            raise TypeError(
+                "Only NumPy-backed LinearOperator inputs are supported."
+            )
 
     device = xp_result_device(*args)
 
@@ -1436,11 +1442,15 @@ def enter_numpy_sandwich_with_sequence_args(
         else:
             array_inputs.append(arg)
 
-    xp = array_namespace(
-        *array_inputs, sparse_ok=sparse_ok, linop_ok="np_only" if linop_ok else False
-    )
+    xp = array_namespace(*array_inputs, sparse_ok=sparse_ok, linop_ok=linop_ok)
     if is_numpy(xp):
         return args, xp, None
+    if linop_ok:
+        from scipy.sparse.linalg import LinearOperator
+        if any(isinstance(arg, LinearOperator) for arg in array_inputs):
+            raise TypeError(
+                "Only NumPy-backed LinearOperator inputs are supported."
+            )
     device = xp_result_device(*array_inputs)
 
     converted = list(args)
