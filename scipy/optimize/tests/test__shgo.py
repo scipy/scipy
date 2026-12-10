@@ -1,16 +1,26 @@
 import logging
+import time
 import warnings
+from multiprocessing import Pool
 
 import numpy as np
-import time
-from multiprocessing import Pool
-from numpy.testing import assert_allclose
 import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+from pytest import raises as assert_raises
+from pytest import warns
 
 from scipy._lib._testutils import IS_WASM
-from pytest import raises as assert_raises, warns
-from scipy.optimize import (shgo, Bounds, minimize_scalar, minimize, rosen,
-                            rosen_der, rosen_hess, NonlinearConstraint, OptimizeWarning)
+from scipy.optimize import (
+    Bounds,
+    NonlinearConstraint,
+    OptimizeWarning,
+    minimize,
+    minimize_scalar,
+    rosen,
+    rosen_der,
+    rosen_hess,
+    shgo,
+)
 from scipy.optimize._constraints import new_constraint_to_old
 from scipy.optimize._shgo import SHGO
 from scipy.optimize.tests.test_minimize_constrained import MaratosTestArgs
@@ -342,7 +352,6 @@ def run_test(test, args=(), test_atol=1e-5, n=100, iters=None,
         np.testing.assert_allclose(res.funl,
                                    test.expected_funl,
                                    atol=test_atol)
-    return
 
 
 # Base test functions:
@@ -1226,3 +1235,20 @@ def test_gh16971():
 
     assert s.minimizer_kwargs['method'].lower() == 'cobyla'
     assert s.minimizer_kwargs['options']['catol'] == 0.05
+
+def test_sort_min_pool_x_min_ordering():
+    def f(x):
+        return x[0]**2
+    optimizer = SHGO(f, [(-2, 2)], n=10, iters=1)
+    optimizer.minimizer_pool_F = np.array([[3.0], [1.0], [2.0]])
+    optimizer.minimizer_pool = [
+        'candidate_A', 'candidate_B', 'candidate_C'
+    ]
+    optimizer.X_min = np.array([[3.0], [1.0], [2.0]])
+    optimizer.sort_min_pool()
+    assert_allclose(optimizer.minimizer_pool_F.ravel(), [1.0, 2.0, 3.0])
+    assert_array_equal(
+    optimizer.minimizer_pool,
+    ['candidate_B', 'candidate_C', 'candidate_A']
+    )
+    assert_allclose(optimizer.X_min.ravel(), [1.0, 2.0, 3.0])
