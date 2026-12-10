@@ -9,7 +9,7 @@ import numpy as np
 from numpy import pi, sqrt, cos, polyval, polyint
 
 from scipy._lib._array_api import (
-    array_namespace, is_numpy, xp_compat_namespace, xp_device, xp_promote
+    array_namespace, xp_compat_namespace, xp_device, xp_promote
 )
 import scipy._external.array_api_extra as xpx
 
@@ -690,8 +690,6 @@ def unit_impulse(shape, idx=None, dtype=None, *, xp=None, device=None):
     xp = xp_compat_namespace(xp)
     if dtype is None:
         dtype = xpx.default_dtype(xp, device=device)
-    elif not is_numpy(xp) and isinstance(dtype, type):
-        dtype = getattr(xp, np.dtype(dtype).name)
     out = xp.zeros(shape, dtype=dtype, device=device)
 
     shape = np.atleast_1d(shape)

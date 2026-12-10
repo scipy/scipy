@@ -458,11 +458,6 @@ class TestUnitImpulse:
         imp = unit_impulse((5, 2), (3, 1), dtype=dtype, xp=xp)
         assert imp.dtype == dtype
 
-    @pytest.mark.parametrize("dtype, name", [(float, "float64"), (np.int8, "int8")])
-    def test_numpy_dtype(self, dtype, name, xp):
-        # NumPy/Python dtypes are translated to the `xp` dtype of the same name
-        assert unit_impulse(5, 3, dtype=dtype, xp=xp).dtype == getattr(xp, name)
-
 
 @make_xp_test_case(sawtooth)
 class TestSawtoothWaveform:
