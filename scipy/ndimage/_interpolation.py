@@ -454,6 +454,9 @@ def map_coordinates(input, coordinates, output=None, order=3,
         raise RuntimeError('input and output rank must be > 0')
     if coordinates.shape[0] != input.ndim:
         raise RuntimeError('invalid shape for coordinate array')
+    if (coordinates.dtype.kind in "biuf" and
+            not np.all(np.isfinite(coordinates))):
+        raise ValueError("coordinates must be finite")
     complex_output = np.iscomplexobj(input)
     output = _ni_support._get_output(output, input, shape=output_shape,
                                      complex_output=complex_output)
@@ -643,6 +646,10 @@ def affine_transform(input, matrix, offset=0.0, output_shape=None,
     offset = np.asarray(offset, dtype=np.float64)
     if offset.ndim != 1 or offset.shape[0] < 1:
         raise RuntimeError('no proper offset provided')
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError("matrix must contain only finite values")
+    if not np.all(np.isfinite(offset)):
+        raise ValueError("offset must contain only finite values")
     if not offset.flags.contiguous:
         offset = offset.copy()
     if matrix.ndim == 1:
@@ -733,6 +740,10 @@ def shift(input, shift, output=None, order=3, mode='constant', cval=0.0,
     input = np.asarray(input)
     if input.ndim < 1:
         raise RuntimeError('input and output rank must be > 0')
+    shift = _ni_support._normalize_sequence(shift, input.ndim)
+    shift = np.asarray(shift, dtype=np.float64)
+    if not np.all(np.isfinite(shift)):
+        raise ValueError("shift values must be finite")
     complex_output = np.iscomplexobj(input)
     output = _ni_support._get_output(output, input, complex_output=complex_output)
     if complex_output:
@@ -750,9 +761,7 @@ def shift(input, shift, output=None, order=3, mode='constant', cval=0.0,
         npad = 0
         filtered = input
     mode = _ni_support._extend_mode_to_code(mode)
-    shift = _ni_support._normalize_sequence(shift, input.ndim)
-    shift = [-ii for ii in shift]
-    shift = np.asarray(shift, dtype=np.float64)
+    shift = -shift
     if not shift.flags.contiguous:
         shift = shift.copy()
     _nd_image.zoom_shift(filtered, None, shift, output, order, mode, cval,

@@ -69,14 +69,30 @@ class TestBoundaries:
         data = np.arange(4.)
         with pytest.raises(ValueError, match='coordinates must be finite'):
             ndimage.map_coordinates(data, [[coordinate]], mode=mode)
-        with pytest.raises(ValueError, match='coordinates must be finite'):
+        with pytest.raises(ValueError, match='shift values must be finite'):
             ndimage.shift(data, coordinate, mode=mode)
 
-    def test_nonfinite_mapping(self):
+    @pytest.mark.parametrize('coordinate', [np.nan, np.inf, -np.inf])
+    def test_nonfinite_mapping(self, coordinate):
         # An out-of-bounds first axis must not hide a non-finite second axis.
         with pytest.raises(ValueError, match='coordinates must be finite'):
             ndimage.geometric_transform(np.ones((4, 4)),
-                                        lambda _: (-1., np.nan))
+                                        lambda _: (-1., coordinate))
+
+    @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
+    @pytest.mark.parametrize('parameter', ['matrix', 'offset'])
+    def test_nonfinite_affine_transform_parameters(self, parameter, value):
+        matrix = np.eye(2)
+        offset = (0., 0.)
+        if parameter == 'matrix':
+            matrix[0, 0] = value
+            message = 'matrix must contain only finite values'
+        else:
+            offset = (value, 0.)
+            message = 'offset must contain only finite values'
+
+        with pytest.raises(ValueError, match=message):
+            ndimage.affine_transform(np.ones((4, 4)), matrix, offset)
 
     @make_xp_test_case(ndimage.geometric_transform)
     @pytest.mark.parametrize(
