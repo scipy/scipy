@@ -2,7 +2,9 @@
 """
 import numpy as np
 from scipy import fft as sp_fft
-from scipy._lib._array_api import Array, ArrayLike, xp_result_device, array_namespace
+from scipy._lib._array_api import (
+    Array, ArrayLike, array_namespace, xp_result_device, xp_size,
+)
 from . import _signaltools
 from ._short_time_fft import ShortTimeFFT
 from .windows import get_window
@@ -465,29 +467,35 @@ def periodogram(x, fs=1.0, window='boxcar', nfft=None, detrend='constant',
     2.0077340678640727
 
     """
-    x = np.asarray(x)
-
-    if x.size == 0:
-        return np.empty(x.shape), np.empty(x.shape)
+    # JAX doesn't implement periodogram directly, so JAX arrays end up here rather
+    # than delegating. However, JAX does provide an implementation of Welch's method,
+    # which we use instead of the NumPy sandwich implementation located in this file.
+    # However, to do so we need to import the welch function from scipy.signal to
+    # ensure we go through the delegation machinary.
+    from scipy.signal import welch
 
     if window is None:
         window = 'boxcar'
 
-    if nfft is None:
-        nperseg = x.shape[axis]
-    elif nfft == x.shape[axis]:
-        nperseg = nfft
-    elif nfft > x.shape[axis]:
-        nperseg = x.shape[axis]
-    elif nfft < x.shape[axis]:
-        s = [np.s_[:]]*len(x.shape)
-        s[axis] = np.s_[:nfft]
+    window_is_spec = isinstance(window, str | tuple)
+    xp = array_namespace(x, None if window_is_spec else window)
+    x = xp.asarray(x)
+
+    if xp_size(x) == 0:
+        device = xp_result_device(x)
+        return xp.empty(x.shape, device=device), xp.empty(x.shape, device=device)
+
+    nperseg = x.shape[axis]
+    if nfft is not None and nfft < nperseg:
+        s = [slice(None)] * x.ndim
+        s[axis] = slice(nfft)
         x = x[tuple(s)]
         nperseg = nfft
         nfft = None
 
-    if hasattr(window, 'size'):
-        if window.size != nperseg:
+    if not window_is_spec:
+        window = xp.asarray(window)
+        if xp_size(window) != nperseg:
             raise ValueError('the size of the window must be the same size '
                              'of the input on the specified axis')
 
