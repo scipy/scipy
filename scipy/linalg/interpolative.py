@@ -733,7 +733,6 @@ def estimate_spectral_norm(A, its=20, rng=None):
     >>> snorm = estimate_spectral_norm(A, rng=0)
     >>> np.testing.assert_allclose(snorm, 10.0)
 
-    The ``rng`` argument makes the randomized estimate reproducible.
     """
     from scipy.sparse.linalg import aslinearoperator
     rng = np.random.default_rng(rng)
