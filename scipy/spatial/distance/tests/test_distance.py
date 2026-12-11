@@ -1727,6 +1727,10 @@ class TestCorrelation:
         expected = np.asarray(1.0 - np.sqrt(3.0) / 2.0)
         xp_assert_close(correlation(x, y), expected, atol=1.5e-7)
 
+    def test_large_magnitude(self):
+        x, y = [1e200, 2e200], [1e200, 2e200]
+        assert correlation(x, y) == 0
+
     def test_correlation_positive(self, xp):
         # Regression test for gh-12320 (negative return value due to rounding
         x = xp.asarray([0., 0., 0., 0., 0., 0., -2., 0., 0., 0., -2., -2., -2.,
@@ -1773,6 +1777,10 @@ class TestCosine:
         x, y = [1.0, 2.0, 3.0], [1.0, 1.0, 5.0]
         expected = np.asarray(1.0 - 18.0 / (math.sqrt(14) * math.sqrt(27)))
         xp_assert_close(cosine(x, y), expected, atol=1.5e-7)
+
+    def test_large_magnitude(self):
+        x, y = [1e200, 2e200], [1e200, 2e200]
+        assert cosine(x, y) == 0
 
     def test_cosine_output_dtype(self):
         # Regression test for gh-19541

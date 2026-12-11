@@ -590,6 +590,11 @@ def correlation(u, v, w=None, centered=True):
     if w is not None:
         w = _validate_weights(w, xp=xp)
         w = w / xp.sum(w, axis=-1, keepdims=True)
+    if u.shape[-1] > 0:
+        u_scale = xp.max(xp.abs(u), axis=-1, keepdims=True)
+        v_scale = xp.max(xp.abs(v), axis=-1, keepdims=True)
+        u = u / xp.where(u_scale == 0, xp.ones_like(u_scale), u_scale)
+        v = v / xp.where(v_scale == 0, xp.ones_like(v_scale), v_scale)
     if centered:
         if w is None:
             u = u - xp.mean(u, axis=-1, keepdims=True)
