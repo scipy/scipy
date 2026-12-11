@@ -4,9 +4,11 @@ import os
 
 import numpy as np
 from scipy.special import factorial
-from scipy._lib._util import (_asarray_validated, float_factorial, check_random_state,
+from scipy._lib._util import (float_factorial, check_random_state,
                               _transition_to_rng)
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import (xp_capabilities, array_namespace, xp_ravel,
+                                   xp_result_device, xp_promote, xp_size)
+import scipy._external.array_api_extra as xpx
 
 
 __all__ = ["KroghInterpolator", "krogh_interpolate",
@@ -57,11 +59,31 @@ class _Interpolator1D:
     __class_getitem__: classmethod = classmethod(GenericAlias)
 
     def __init__(self, xi=None, yi=None, axis=None):
+        self._xp = array_namespace(xi, yi)
+        self._device = xp_result_device(xi, yi)
         self._y_axis = axis
         self._y_extra_shape = None
         self.dtype = None
         if yi is not None:
             self._set_yi(yi, xi=xi, axis=axis)
+
+    def __getstate__(self):
+        attrs, slots = super().__getstate__()
+        attrs = attrs.copy()
+        attrs.pop("_xp", None)
+        attrs.pop("_device", None)
+        return attrs, slots
+
+    def __setstate__(self, state):
+        attrs, slots = state
+        self.__dict__.update(attrs)
+        for name, value in slots.items():
+            setattr(self, name, value)
+
+        xi = attrs.get("xi", attrs.get("x"))
+        yi = attrs.get("yi", attrs.get("y"))
+        self._xp = array_namespace(xi, yi)
+        self._device = xp_result_device(xi, yi)
 
     def __call__(self, x):
         """
@@ -96,13 +118,17 @@ class _Interpolator1D:
 
     def _prepare_x(self, x):
         """Reshape input x array to 1-D"""
-        x = _asarray_validated(x, check_finite=False, as_inexact=True)
+        xp = self._xp
+        x = xp_promote(x,
+                       xp.asarray(1.0, dtype=xp.float64, device=self._device),
+                       force_floating=True, xp=xp)[0]
         x_shape = x.shape
-        return x.ravel(), x_shape
+        return xp_ravel(x, xp=xp), x_shape
 
     def _finish_y(self, y, x_shape):
         """Reshape interpolated y back to an N-D array similar to initial y"""
-        y = y.reshape(x_shape + self._y_extra_shape)
+        xp = self._xp
+        y = xp.reshape(y, x_shape + self._y_extra_shape)
         if self._y_axis != 0 and x_shape != ():
             nx = len(x_shape)
             ny = len(self._y_extra_shape)
@@ -112,25 +138,28 @@ class _Interpolator1D:
         return y
 
     def _reshape_yi(self, yi, check=False):
-        yi = np.moveaxis(np.asarray(yi), self._y_axis, 0)
+        xp = self._xp
+        yi = xp.moveaxis(xp.asarray(yi), self._y_axis, 0)
         if check and yi.shape[1:] != self._y_extra_shape:
             ok_shape = (f"{self._y_extra_shape[-self._y_axis:]!r} + (N,) + "
                         f"{self._y_extra_shape[:-self._y_axis]!r}")
             raise ValueError(f"Data must be of shape {ok_shape}")
-        return yi.reshape((yi.shape[0], -1))
+        return xp.reshape(yi, (yi.shape[0], -1))
 
     def _set_yi(self, yi, xi=None, axis=None):
+        xp = self._xp
         if axis is None:
             axis = self._y_axis
         if axis is None:
             raise ValueError("no interpolation axis specified")
 
-        yi = np.asarray(yi)
+        yi = xp.asarray(yi)
+        xi = xp.asarray(xi) if xi is not None else None
 
         shape = yi.shape
         if shape == ():
             shape = (1,)
-        if xi is not None and shape[axis] != len(xi):
+        if xi is not None and shape[axis] != xi.shape[0]:
             raise ValueError("x and y arrays must be equal in length along "
                              "interpolation axis.")
 
@@ -140,12 +169,13 @@ class _Interpolator1D:
         self._set_dtype(yi.dtype)
 
     def _set_dtype(self, dtype, union=False):
-        if np.issubdtype(dtype, np.complexfloating) \
-               or np.issubdtype(self.dtype, np.complexfloating):
-            self.dtype = np.complex128
+        xp = self._xp
+        if (xp.isdtype(dtype, "complex floating") or
+            (self.dtype is not None and xp.isdtype(self.dtype, "complex floating"))):
+            self.dtype = xp.complex128
         else:
-            if not union or self.dtype != np.complex128:
-                self.dtype = np.float64
+            if not union or self.dtype != xp.complex128:
+                self.dtype = xp.float64
 
 
 class _Interpolator1DWithDerivatives(_Interpolator1D):
@@ -183,10 +213,11 @@ class _Interpolator1DWithDerivatives(_Interpolator1D):
                [3.0,3.0]])
 
         """
+        xp = self._xp
         x, x_shape = self._prepare_x(x)
         y = self._evaluate_derivatives(x, der)
 
-        y = y.reshape((y.shape[0],) + x_shape + self._y_extra_shape)
+        y = xp.reshape(y, (y.shape[0],) + x_shape + self._y_extra_shape)
         if self._y_axis != 0 and x_shape != ():
             nx = len(x_shape)
             ny = len(self._y_extra_shape)
@@ -224,7 +255,7 @@ class _Interpolator1DWithDerivatives(_Interpolator1D):
         """
         x, x_shape = self._prepare_x(x)
         y = self._evaluate_derivatives(x, der+1)
-        return self._finish_y(y[der], x_shape)
+        return self._finish_y(y[der, ...], x_shape)
 
     def _evaluate_derivatives(self, x, der=None):
         """
@@ -248,6 +279,7 @@ class _Interpolator1DWithDerivatives(_Interpolator1D):
         raise NotImplementedError()
 
 
+@xp_capabilities(jax_jit=False, skip_backends=[("dask.array", "deprioritised")])
 class KroghInterpolator(_Interpolator1DWithDerivatives):
     """Krogh interpolator (C∞ smooth).
 
@@ -325,76 +357,83 @@ class KroghInterpolator(_Interpolator1DWithDerivatives):
 
     def __init__(self, xi, yi, axis=0):
         super().__init__(xi, yi, axis)
+        xp = self._xp
 
-        self.xi = np.asarray(xi)
-        self.yi = self._reshape_yi(yi)
+        self.xi = xp_promote(xi, force_floating=True, xp=self._xp)
+        xi = self.xi
+        self.yi = xp.astype(self._reshape_yi(yi), self.dtype)
         self.n, self.r = self.yi.shape
 
-        if (deg := self.xi.size) > 30:
+        if (deg := xp_size(self.xi)) > 30:
             warnings.warn(f"{deg} degrees provided, degrees higher than about"
                           " thirty cause problems with numerical instability "
                           "with 'KroghInterpolator'", stacklevel=2)
 
-        c = np.zeros((self.n+1, self.r), dtype=self.dtype)
-        c[0] = self.yi[0]
-        Vk = np.zeros((self.n, self.r), dtype=self.dtype)
+        c = xp.zeros((self.n + 1, self.r), dtype=self.dtype, device=self._device)
+        c = xpx.at(c)[0, ...].set(self.yi[0, ...])
+        Vk = xp.zeros((self.n, self.r), dtype=self.dtype, device=self._device)
         for k in range(1, self.n):
             s = 0
             while s <= k and xi[k-s] == xi[k]:
                 s += 1
             s -= 1
-            Vk[0] = self.yi[k]/float_factorial(s)
-            for i in range(k-s):
+            Vk = xpx.at(Vk)[0, ...].set(self.yi[k, ...] / float_factorial(s))
+            for i in range(k - s):
                 if xi[i] == xi[k]:
                     raise ValueError("Elements of `xi` can't be equal.")
                 if s == 0:
-                    Vk[i+1] = (c[i]-Vk[i])/(xi[i]-xi[k])
+                    v = (c[i, ...] - Vk[i, ...]) / (xi[i] - xi[k])
                 else:
-                    Vk[i+1] = (Vk[i+1]-Vk[i])/(xi[i]-xi[k])
-            c[k] = Vk[k-s]
+                    v = (Vk[i+1, ...] - Vk[i, ...]) / (xi[i] - xi[k])
+                Vk = xpx.at(Vk)[i+1, ...].set(v)
+            c = xpx.at(c)[k, ...].set(Vk[k - s, ...])
         self.c = c
 
     def _evaluate(self, x):
+        xp = self._xp
         pi = 1
-        p = np.zeros((len(x), self.r), dtype=self.dtype)
-        p += self.c[0,np.newaxis,:]
+        p = xp.zeros((x.shape[0], self.r), dtype=self.dtype, device=self._device)
+        p += self.c[0, xp.newaxis,:]
         for k in range(1, self.n):
             w = x - self.xi[k-1]
             pi = w*pi
-            p += pi[:,np.newaxis] * self.c[k]
+            p += pi[:, xp.newaxis] * self.c[k, ...]
         return p
 
     def _evaluate_derivatives(self, x, der=None):
+        xp = self._xp
         n = self.n
         r = self.r
 
         if der is None:
             der = self.n
 
-        pi = np.zeros((n, len(x)))
-        w = np.zeros((n, len(x)))
-        pi[0] = 1
-        p = np.zeros((len(x), self.r), dtype=self.dtype)
-        p += self.c[0, np.newaxis, :]
+        pi = xp.zeros((n, x.shape[0]), dtype=self.dtype, device=self._device)
+        w = xp.zeros((n, x.shape[0]), dtype=self.dtype, device=self._device)
+        pi = xpx.at(pi)[0, ...].set(1)
+        p = xp.zeros((x.shape[0], self.r), dtype=self.dtype, device=self._device)
+        p += self.c[0, xp.newaxis, :]
 
         for k in range(1, n):
-            w[k-1] = x - self.xi[k-1]
-            pi[k] = w[k-1] * pi[k-1]
-            p += pi[k, :, np.newaxis] * self.c[k]
+            w = xpx.at(w)[k-1, ...].set(x - self.xi[k-1])
+            pi = xpx.at(pi)[k, ...].set(w[k-1, ...] * pi[k-1, ...])
+            p += pi[k, :, xp.newaxis] * self.c[k, ...]
 
-        cn = np.zeros((max(der, n+1), len(x), r), dtype=self.dtype)
-        cn[:n+1, :, :] += self.c[:n+1, np.newaxis, :]
-        cn[0] = p
+        cn = xp.zeros((max(der, n + 1), x.shape[0], r), dtype=self.dtype,
+                      device=self._device)
+        cn = xpx.at(cn)[:n+1, :, :].add(self.c[:n+1, xp.newaxis, :])
+        cn = xpx.at(cn)[0, ...].set(p)
         for k in range(1, n):
-            for i in range(1, n-k+1):
-                pi[i] = w[k+i-1]*pi[i-1] + pi[i]
-                cn[k] = cn[k] + pi[i, :, np.newaxis]*cn[k+i]
-            cn[k] *= float_factorial(k)
+            for i in range(1, n - k + 1):
+                pi = xpx.at(pi)[i, ...].add(w[k+i-1, ...] * pi[i-1, ...])
+                cn = xpx.at(cn)[k, ...].add(pi[i, :, xp.newaxis] * cn[k+i, ...])
+            cn = xpx.at(cn)[k, ...].multiply(float_factorial(k))
 
-        cn[n, :, :] = 0
-        return cn[:der]
+        cn = xpx.at(cn)[n, :, :].set(0)
+        return cn[:der, ...]
 
 
+@xp_capabilities(jax_jit=False, skip_backends=[("dask.array", "deprioritised")])
 def krogh_interpolate(xi, yi, x, der=0, axis=0):
     """Convenience function for Krogh interpolation.
 
@@ -453,12 +492,15 @@ def krogh_interpolate(xi, yi, x, der=0, axis=0):
     """
 
     P = KroghInterpolator(xi, yi, axis=axis)
-    if der == 0:
-        return P(x)
-    elif _isscalar(der):
+    xp = P._xp
+    if _isscalar(der):
+        if der == 0:
+            return P(x)
         return P.derivative(x, der=der)
-    else:
-        return P.derivatives(x, der=np.amax(der)+1)[der]
+
+    derivatives = P.derivatives(x, der=max(der) + 1)
+    der = xp.asarray(der, device=P._device)
+    return xp.take(derivatives, der, axis=0)
 
 
 @xp_capabilities(out_of_scope=True)
