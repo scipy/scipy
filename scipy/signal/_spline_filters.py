@@ -5,8 +5,10 @@ from numpy import (zeros_like, array, tan, arange, floor,
                    moveaxis, abs, complex64, float32)
 import numpy as np
 
-from scipy._lib._array_api import (xp_result_device, array_namespace,
-                                   xp_promote)
+from scipy._lib._array_api import (
+    xp_result_device, array_namespace, xp_promote,
+    enter_numpy_sandwich, exit_numpy_sandwich,
+)
 
 from scipy._lib._util import normalize_axis_index
 
@@ -459,6 +461,7 @@ def qspline2d(signal, lamb=0.0, precision=-1.0):
     output : ndarray
         The filtered signal.
     """
+    (signal,), xp, device = enter_numpy_sandwich(signal)
     if precision < 0.0 or precision >= 1.0:
         if signal.dtype in [float32, complex64]:
             precision = 1e-3
@@ -475,7 +478,7 @@ def qspline2d(signal, lamb=0.0, precision=-1.0):
 
     out = symiirorder_nd(symiirorder1, signal, c0, z1, precision, axis=-1)
     out = symiirorder_nd(symiirorder1, out, c0, z1, precision, axis=0)
-    return out
+    return exit_numpy_sandwich(out)
 
 
 def cspline2d(signal, lamb=0.0, precision=-1.0):
@@ -500,8 +503,7 @@ def cspline2d(signal, lamb=0.0, precision=-1.0):
     output : ndarray
         The filtered signal.
     """
-    xp = array_namespace(signal)
-    signal = np.asarray(signal)
+    (signal,), xp, device = enter_numpy_sandwich(signal)
 
     if precision < 0.0 or precision >= 1.0:
         if signal.dtype in [np.float32, np.complex64]:
@@ -516,14 +518,14 @@ def cspline2d(signal, lamb=0.0, precision=-1.0):
             symiirorder1, signal, -r * 6.0, r, precision=precision, axis=-1)
         out = symiirorder_nd(
             symiirorder1, out, -r * 6.0, r, precision=precision, axis=0)
-        return out
+        return exit_numpy_sandwich(out, xp, device)
 
     r, omega = compute_root_from_lambda(lamb)
     out = symiirorder_nd(symiirorder2, signal, r, omega,
                          precision=precision, axis=-1)
     out = symiirorder_nd(symiirorder2, out, r, omega,
                          precision=precision, axis=0)
-    return xp.asarray(out)
+    return exit_numpy_sandwich(out, xp, device)
 
 
 def cspline1d_eval(cj, newx, dx=1.0, x0=0):
