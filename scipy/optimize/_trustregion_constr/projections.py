@@ -65,7 +65,7 @@ def normal_equation_projections(A, m, n, orth_tol, max_refin, tol):
     """Return linear operators for matrix A using ``NormalEquation`` approach.
     """
     # Cholesky factorization
-    factor = cholmod.cho_factor(A, sym_kind="row")
+    factor = cholmod.cho_factor(A.tocsc(), sym_kind="row")
 
     # z = x - A.T inv(A A.T) A x
     def null_space(x):
