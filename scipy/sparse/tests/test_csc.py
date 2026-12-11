@@ -3,7 +3,7 @@ import sys
 import platform
 
 import numpy as np
-from numpy.testing import assert_array_almost_equal, assert_
+from numpy.testing import assert_array_almost_equal, assert_, assert_equal
 from scipy.sparse import csr_matrix, csc_matrix, lil_array, csr_array, csc_array
 
 import pytest
@@ -117,3 +117,47 @@ def test_compressed_rc_conversion_mixup(op):
     Z_2 = Z.copy()
     # causes timeout error upon large memory alloc only if conversion to CSC occurs
     op(Z_2, Z)
+
+
+@pytest.mark.parametrize("cls", [csc_array, csr_array])
+def test_binopt_large_minor_noncanonical(cls):
+    # gh-19984: results for a large minor axis must match a small one bit for bit
+    pos = np.array([3, 20_000, 50_000, 99_999])
+    def make(data, ind, n):
+        shape = (n, 1) if cls is csc_array else (1, n)
+        X = cls((data, pos[ind] if n > 4 else ind, [0, len(ind)]), shape=shape)
+        for arr in (X.indptr, X.indices, X.data):
+            arr.flags.writeable = False
+        return X
+    # unsorted duplicates (1e16 - 1e16 + 1 == 1), -0.0 and int8 + int64 upcasting
+    a = ([1e16, 2.0, -1e16, 4.0, 1.0] + [0.0] * 59, [1, 0, 1, 3, 1] + [2] * 59)
+    b = ([-0.0, 3.0, 1.0], [1, 3, 0])
+    c, d = (np.int8([100, 100, 5]), [2, 2, 0]), (np.int64([1, 2]), [2, 1])
+    for x, y in [(a, b), (b, a), (a, a), (c, d), (d, c)]:
+        for op in ["__add__", "__sub__", "__ne__", "__lt__", "__truediv__",
+                   "multiply", "maximum"]:
+            expected = getattr(make(*x, 4), op)(make(*y, 4))
+            res = getattr(make(*x, 100_000), op)(make(*y, 100_000))
+            if op == "__truediv__":  # dense result
+                expected, res = expected.ravel(), res.ravel()[pos]
+            else:
+                assert_equal(res.indices, pos[expected.indices])
+                expected, res = expected.data, res.data
+            assert res.dtype == expected.dtype
+            assert res.tobytes() == expected.tobytes()
+    # the canonical format check must not be cached on the inputs
+    A = make([1.0, 2.0], [0, 1], 100_000)
+    A + A
+    A.indices = A.indices[[0, 0]]
+    assert not A.has_canonical_format
+
+
+@pytest.mark.xfail_on_32bit("Can't create large array for test")
+def test_binopt_huge_minor_noncanonical():
+    # this used to allocate O(minor) memory, which fails for 2**62
+    n = 2**62
+    for cls, shape in [(csc_array, (n, 1)), (csr_array, (n,))]:
+        X = cls(([1.0, 2.0, 4.0], [n - 1, 0, n - 1], [0, 3]), shape=shape)
+        res = X + cls(([3.0], [5], [0, 1]), shape=shape)
+        res.sort_indices()
+        assert_equal((res.indices, res.data), ([0, 5, n - 1], [2.0, 3.0, 5.0]))

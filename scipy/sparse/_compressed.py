@@ -1225,14 +1225,31 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
             data = np.empty(maxnnz, dtype=upcast(self.dtype, other.dtype))
 
         M, N = self._swap(self._shape_as_2d)
-        fn(M, N,
-           np.asarray(self.indptr, dtype=idx_dtype),
-           np.asarray(self.indices, dtype=idx_dtype),
-           self.data,
-           np.asarray(other.indptr, dtype=idx_dtype),
-           np.asarray(other.indices, dtype=idx_dtype),
-           other.data,
-           indptr, indices, data)
+        A_indptr = np.asarray(self.indptr, dtype=idx_dtype)
+        A_indices = np.asarray(self.indices, dtype=idx_dtype)
+        B_indptr = np.asarray(other.indptr, dtype=idx_dtype)
+        B_indices = np.asarray(other.indices, dtype=idx_dtype)
+        # gh-19984: non-canonical inputs make csr_binop_csr use O(N) scratch. When
+        # that dominates, run it on the order-preserving ranks of the minor indices.
+        minor = None
+        work = M + maxnnz
+        val_size = max(self.data.itemsize, other.data.itemsize)
+        scratch = N * (indptr.itemsize + 2 * val_size)
+        if (N > 32768 and (N > 16 * work or scratch > max(2_000_000, 160 * work))
+                and not (csr_has_canonical_format(M, A_indptr, A_indices) and
+                         csr_has_canonical_format(M, B_indptr, B_indices))):
+            minor = np.concatenate((A_indices, B_indices))
+            minor.sort()
+            keep = np.ones(len(minor), dtype=np.bool_)
+            np.not_equal(minor[1:], minor[:-1], out=keep[1:])
+            minor = minor[keep]
+            A_indices = minor.searchsorted(A_indices).astype(idx_dtype, copy=False)
+            B_indices = minor.searchsorted(B_indices).astype(idx_dtype, copy=False)
+            N = len(minor)
+        fn(M, N, A_indptr, A_indices, self.data,
+           B_indptr, B_indices, other.data, indptr, indices, data)
+        if minor is not None:
+            indices, data = minor[indices[:indptr[-1]]], data[:indptr[-1]]
 
         A = self.__class__((data, indices, indptr), shape=self.shape)
         A.prune()
