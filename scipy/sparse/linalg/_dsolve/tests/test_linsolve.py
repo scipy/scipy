@@ -799,6 +799,8 @@ class TestIndexValidation:
     SuperLU indexes into ``indices``/``indptr`` without bounds checking, which
     used to give an out-of-bounds read/write rather than an exception.
     """
+    def setup_method(self):
+        self.spsolve = partial(spsolve, use_umfpack=False)
     @staticmethod
     def _matrix():
         data = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float64)
@@ -822,7 +824,7 @@ class TestIndexValidation:
         A = self._matrix()
         A.indices[1] = bad
         with assert_raises(ValueError, match="row indices must be"):
-            spsolve(A, np.ones(2))
+            self.spsolve(A, np.ones(2))
 
     @pytest.mark.parametrize("bad", [100000, -100])
     def test_splu_indptr_out_of_bounds(self, bad):
