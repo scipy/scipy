@@ -24,6 +24,7 @@ __all__ = ['spsolve', 'splu', 'spilu', 'factorized',
            'spsolve_triangular', 'is_sptriangular', 'spbandwidth']
 
 
+@xp_capabilities(out_of_scope=True)
 def use_solver(**kwargs):
     """
     Select default sparse direct solver to be used.
