@@ -4764,6 +4764,12 @@ def _filtfilt_gust(b, a, x, axis=-1, irlen=None):
 
     b = np.atleast_1d(b)
     a = np.atleast_1d(a)
+    # Trailing zeros do not change the transfer function, but they raise the
+    # order and make the least-squares problem for the initial states
+    # singular (gh-26610). Keep one coefficient if b is all zeros, and leave
+    # an all-zero a unchanged so that it fails as before.
+    b = np.trim_zeros(b, 'b') if np.any(b) else b[:1]
+    a = np.trim_zeros(a, 'b') if np.any(a) else a
 
     order = max(len(b), len(a)) - 1
     if order == 0:
