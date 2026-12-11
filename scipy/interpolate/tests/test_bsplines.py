@@ -5,6 +5,7 @@ import math
 import cmath
 import threading
 import copy
+import pickle
 import warnings
 import sys
 
@@ -3486,14 +3487,14 @@ class TestNdBSpline:
 
     def test_2D_separable(self, xp):
         xi = [(1.5, 2.5), (2.5, 1), (0.5, 1.5)]
-        t2, c2, k = self.make_2d_case(xp=xp)
+        t2_np, c2_np, k = self.make_2d_case(xp=np)
         target = [x**3 * (y**3 + 2*y) for (x, y) in xi]
 
         # sanity check: bspline2 gives the product as constructed
         b2 = [bspline2(
                 xy,
-                [np.asarray(_) for _ in t2],
-                np.asarray(c2),
+                [np.asarray(_) for _ in t2_np],
+                np.asarray(c2_np),
                 k
               ) for xy in xi
         ]
@@ -3504,7 +3505,7 @@ class TestNdBSpline:
                         atol=1e-14)
 
         # check evaluation on a 2D array: the 1D array of 2D points
-        bspl2 = NdBSpline(t2, c2, k=3)
+        bspl2 = NdBSpline(tuple(xp.asarray(tt) for tt in t2_np), xp.asarray(c2_np), k=3)
         assert bspl2(xi).shape == (len(xi), )
         xp_assert_close(bspl2(xi),
                         xp.asarray(target, dtype=xp.float64), atol=1e-14)
@@ -3625,6 +3626,9 @@ class TestNdBSpline:
         xp_assert_close(bspl2(xi),
                         target, atol=1e-14)
 
+    @skip_xp_backends(
+        "cupy", reason="cupyx.scipy.interpolate.NdBSpline has no `derivative`"
+    )
     def test_2D_derivative(self, xp):
         t2, c2, kx, ky = self.make_2d_mixed(xp=xp)
         xi = [(1.4, 4.5), (2.5, 2.4), (4.5, 3.5)]
@@ -3731,6 +3735,9 @@ class TestNdBSpline:
         assert result.shape == (11,)
         xp_assert_close(result, target, atol=1e-14)
 
+    @skip_xp_backends(
+        "cupy", reason="cupyx.scipy.interpolate.NdBSpline has no `derivative`"
+    )
     def test_3D_derivative(self, xp):
         t3, c3, k = self.make_3d_case(xp=xp)
         bspl3 = NdBSpline(t3, c3, k=3)
@@ -3884,6 +3891,40 @@ class TestNdBSpline:
 
         xp_assert_close(bspl2(xi),
                         [bspl2_0(xp) for xp in xi], atol=1e-14)
+
+    @skip_xp_backends("jax.numpy", reason="JAX devices can't be pickled")
+    def test_pickle(self, xp):
+        t2, c2, k = self.make_2d_case(xp=xp)
+        xi = xp.asarray([(1.5, 2.5), (2.5, 1.0), (0.5, 1.5)], dtype=xp.float64)
+
+        spl = NdBSpline(t2, c2, k=k)
+        spl2 = pickle.loads(pickle.dumps(spl))
+        xp_assert_equal(spl2(xi), spl(xi))
+        xp_assert_equal(spl2.c, spl.c)
+
+    def test_attributes(self, xp):
+        t2, c2, k = self.make_2d_case(xp=xp)
+        spl = NdBSpline(t2, c2, k=k, extrapolate=False)
+
+        assert spl.k == (k, k)
+        xp_assert_equal(spl.c, c2)
+        for t, t_ref in zip(spl.t, t2):
+            xp_assert_equal(t, t_ref)
+
+        # `extrapolate` is forwarded to the delegate, both ways
+        xi = xp.asarray([[10., 10.]], dtype=xp.float64)
+        assert spl.extrapolate is False
+        xp_assert_equal(spl(xi), xp.asarray([xp.nan], dtype=xp.float64))
+        spl.extrapolate = True
+        assert bool(xp.all(xp.isfinite(spl(xi))))
+
+    def test_design_matrix_xp(self, xp):
+        t3, _, k = self.make_3d_case(xp=xp)
+        xi = np.asarray([[1, 2, 3], [4, 5, 6]], dtype=np.float64)
+
+        dm = NdBSpline.design_matrix(xp.asarray(xi), t3, k)
+        dm_np = NdBSpline.design_matrix(xi, tuple(xp_copy_to_numpy(t) for t in t3), k)
+        np.testing.assert_array_equal(xp_copy_to_numpy(dm.toarray()), dm_np.toarray())
 
     def test_readonly(self):
         t3, c3, k = self.make_3d_case()
@@ -4471,6 +4512,36 @@ def test_make_lsq_ndbspline_random_scattered_data():
     xp_assert_close(spl(x_eval), expected, atol=1e-10)
 
 
+@make_xp_test_case(make_lsq_ndbspline)
+@pytest.mark.parametrize("grid", [False, True])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_make_lsq_ndbspline_xp(grid, weighted, xp):
+    data = TestMakeLSQNdBSplinePublicAPI._make_test_data((3, 2))
+    points, x0, x1, values, t, w_grid, x_eval, _ = data
+    if grid:
+        x, y, w = points, values, w_grid
+    else:
+        x = np.column_stack((x0.ravel(), x1.ravel()))
+        y, w = values.reshape((-1, values.shape[-1])), w_grid.ravel()
+    w = w if weighted else None
+    expected = make_lsq_ndbspline(x, y, t, k=(3, 2), w=w, grid=grid)
+
+    spl = make_lsq_ndbspline(
+        tuple(map(xp.asarray, x)) if grid else xp.asarray(x),
+        xp.asarray(y),
+        tuple(map(xp.asarray, t)),
+        k=(3, 2),
+        w=None if w is None else xp.asarray(w),
+        grid=grid,
+    )
+    for ti, ti_expected in zip(spl.t, expected.t):
+        xp_assert_close(ti, xp.asarray(ti_expected), atol=1e-14)
+    xp_assert_close(spl.c, xp.asarray(expected.c), atol=1e-14)
+    xp_assert_close(
+         spl(xp.asarray(x_eval)), xp.asarray(expected(x_eval)), atol=1e-14
+    )
+
+
 class TestMakeND:
     def test_2D_separable_simple(self):
         x = np.arange(6)
@@ -4922,6 +4993,17 @@ class TestFpchec:
         t = [0, 0, 2, 3, 4, 5, 6, 7, 7]
         x = [1, 1, 1, 5.2, 5.2, 5.2, 6.5]
 
+        assert dfitpack.fpchec(x, t, k) == 50
+        with pytest.raises(ValueError, match="Schoenberg-Whitney*"):
+            _b.fpcheck(x, t, k)
+
+    @pytest.mark.parametrize("x, t",
+        # a data point equal to t[j] does not count, t[j] < x < t[j+k+1]
+        [([0.5, 0.9, 1, 4], [0, 0, 1, 3, 4, 4]),
+        # only the last data point is right of t[j]
+         ([0.5, 0.55, 0.6, 0.65, 0.7, 4.5], [0, 0, 1, 2, 3, 4, 5, 5])])
+    def test_condition_5_4(self, x, t):
+        k = 1
         assert dfitpack.fpchec(x, t, k) == 50
         with pytest.raises(ValueError, match="Schoenberg-Whitney*"):
             _b.fpcheck(x, t, k)

@@ -721,8 +721,7 @@ class TestCdist:
             cdist(X1, X2, metric, out=out5, **kwargs)
 
     def test_striding(self, metric):
-        # test that striding is handled correct with calls to
-        # _copy_array_if_base_present
+        # test that striding is handled correctly
         eps = 1e-15
         X1 = eo['cdist-X1'][::2, ::2]
         X2 = eo['cdist-X2'][::2, ::2]
@@ -1401,8 +1400,7 @@ class TestPdist:
             pdist(X, metric, out=out5, **kwargs)
 
     def test_striding(self, metric):
-        # test that striding is handled correct with calls to
-        # _copy_array_if_base_present
+        # test that striding is handled correctly
         eps = 1e-15
         X = eo['random-float32-data'][::5, ::2]
         X_copy = X.copy()
@@ -2034,8 +2032,22 @@ class TestSquareForm:
     ])
     def test_squareform_object_dtype(self, X):
         # gh-22929: copying objects as raw bytes corrupted their refcounts
-        with pytest.raises(TypeError, match="object arrays"):
+        with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
             squareform(X)
+
+    @make_xp_test_case(squareform)
+    @pytest.mark.parametrize("dtype", checked_dtypes)
+    def test_squareform_xp_vector(self, dtype, xp):
+        v = np.random.default_rng(0).integers(10, size=10).astype(dtype)
+        xp_assert_equal(squareform(xp.asarray(v)), xp.asarray(squareform(v)))
+
+    @make_xp_test_case(squareform)
+    @pytest.mark.parametrize("dtype", checked_dtypes)
+    def test_squareform_xp_matrix(self, dtype, xp):
+        M = squareform(np.random.default_rng(0).integers(10, size=10).astype(dtype))
+        M_xp = xp.asarray(M)
+        res = squareform(M_xp, checks=not is_lazy_array(M_xp))
+        xp_assert_equal(res, xp.asarray(squareform(M)))
 
     def test_squareform_multi_matrix(self):
         for n in range(2, 5):
@@ -2170,6 +2182,9 @@ class TestIsValidDM:
     def test_is_valid_dm_diagonal_tolerance(self, diagonal, expected, xp):
         D = xp.asarray([[diagonal, 1], [1, diagonal]], dtype=xpx.default_dtype(xp))
         assert is_valid_dm(D, tol=0.25) == expected
+
+    def test_is_valid_dm_bool(self, xp):
+        assert is_valid_dm(xp.asarray([[False, True], [True, False]]))
 
     @pytest.mark.parametrize("error", [True, False])
     def test_is_valid_dm_asymmetric(self, error, xp):

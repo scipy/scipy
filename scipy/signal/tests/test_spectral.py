@@ -7,7 +7,9 @@ from numpy.testing import (assert_,
                            assert_array_almost_equal_nulp)
 import pytest
 from pytest import raises as assert_raises
-from scipy._lib._array_api import make_xp_test_case, xp_assert_close, is_cupy, is_jax
+from scipy._lib._array_api import (
+    make_xp_test_case, xp_assert_close, xp_assert_equal, is_cupy, is_jax,
+)
 import scipy._external.array_api_extra as xpx
 from scipy import signal
 from scipy.fft import fftfreq, rfftfreq, fft, irfft
@@ -21,225 +23,151 @@ from scipy.signal.tests._scipy_spectral_test_shim import stft_compare as stft
 from scipy.signal.tests._scipy_spectral_test_shim import istft_compare as istft
 
 
+@make_xp_test_case(periodogram)
 class TestPeriodogram:
-    def test_real_onesided_even(self):
-        x = np.zeros(16)
-        x[0] = 1
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int64"])
+    def test_real_onesided_even(self, xp, dtype):
+        x = xp.zeros((16,), dtype=getattr(xp, dtype))
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9)
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
+        p_dtype = xp.float32 if dtype == "float32" else xp.float64
+        f_dtype = p_dtype if is_jax(xp) else xp.float64
+        xp_assert_close(f, xp.linspace(0, 0.5, 9, dtype=f_dtype))
+        q = xp.asarray([0] + [1/8] * 7 + [1/16], dtype=p_dtype)
+        xp_assert_close(p, q)
 
-    def test_real_onesided_odd(self):
-        x = np.zeros(15)
-        x[0] = 1
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int64"])
+    def test_real_onesided_odd(self, xp, dtype):
+        x = xp.zeros((15,), dtype=getattr(xp, dtype))
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x)
-        assert_allclose(f, np.arange(8.0)/15.0)
-        q = np.ones(8)
-        q[0] = 0
-        q *= 2.0/15.0
-        assert_allclose(p, q, atol=1e-15)
+        p_dtype = xp.float32 if dtype == "float32" else xp.float64
+        f_dtype = p_dtype if is_jax(xp) else xp.float64
+        xp_assert_close(f, xp.arange(8.0, dtype=f_dtype) / 15.0)
+        q = xp.asarray([0] + [2/15] * 7, dtype=p_dtype)
+        xp_assert_close(p, q, atol=1e-7 if dtype == "float32" else 1e-15)
 
-    def test_real_twosided(self):
-        x = np.zeros(16)
-        x[0] = 1
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int64"])
+    def test_real_twosided(self, xp, dtype):
+        x = xp.zeros((16,), dtype=getattr(xp, dtype))
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 1/16.0)
-        q[0] = 0
-        assert_allclose(p, q)
+        p_dtype = xp.float32 if dtype == "float32" else xp.float64
+        f_dtype = p_dtype if is_jax(xp) else xp.float64
+        xp_assert_close(f, xp.asarray(fftfreq(16, 1.0), dtype=f_dtype))
+        q = xp.asarray([0] + [1/16] * 15, dtype=p_dtype)
+        xp_assert_close(p, q)
 
-    def test_real_spectrum(self):
-        x = np.zeros(16)
-        x[0] = 1
+    @pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+    def test_complex(self, xp, dtype):
+        x = xp.zeros((16,), dtype=getattr(xp, dtype))
+        x = xpx.at(x)[0].set(1.0 + 2.0j)
+        f, p = periodogram(x, return_onesided=False)
+        p_dtype = xp.float32 if dtype == "complex64" else xp.float64
+        f_dtype = p_dtype if is_jax(xp) else xp.float64
+        xp_assert_close(f, xp.asarray(fftfreq(16, 1.0), dtype=f_dtype))
+        q = xp.asarray([0] + [5/16] * 15, dtype=p_dtype)
+        xp_assert_close(p, q)
+
+    def test_real_spectrum(self, xp):
+        x = xp.zeros((16,), dtype=xp.float64)
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x, scaling='spectrum')
         g, q = periodogram(x, scaling='density')
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        assert_allclose(p, q/16.0)
+        xp_assert_close(f, g)
+        xp_assert_close(p, q / 16.0)
 
-    def test_integer_even(self):
-        x = np.zeros(16, dtype=int)
-        x[0] = 1
-        f, p = periodogram(x)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9)
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
-
-    def test_integer_odd(self):
-        x = np.zeros(15, dtype=int)
-        x[0] = 1
-        f, p = periodogram(x)
-        assert_allclose(f, np.arange(8.0)/15.0)
-        q = np.ones(8)
-        q[0] = 0
-        q *= 2.0/15.0
-        assert_allclose(p, q, atol=1e-15)
-
-    def test_integer_twosided(self):
-        x = np.zeros(16, dtype=int)
-        x[0] = 1
-        f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 1/16.0)
-        q[0] = 0
-        assert_allclose(p, q)
-
-    def test_complex(self):
-        x = np.zeros(16, np.complex128)
-        x[0] = 1.0 + 2.0j
-        f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 5.0/16.0)
-        q[0] = 0
-        assert_allclose(p, q)
-
-    def test_unk_scaling(self):
-        assert_raises(ValueError, periodogram, np.zeros(4, np.complex128),
-                scaling='foo')
+    def test_unk_scaling(self, xp):
+        with assert_raises(ValueError):
+            periodogram(xp.zeros((4,)), scaling='foo')
 
     @pytest.mark.skipif(
         sys.maxsize <= 2**32,
         reason="On some 32-bit tolerance issue"
     )
-    def test_nd_axis_m1(self):
-        x = np.zeros(20, dtype=np.float64)
-        x = x.reshape((2,1,10))
-        x[:,:,0] = 1.0
+    def test_nd_axis_m1(self, xp):
+        x = xp.zeros((2, 1, 10), dtype=xp.float64)
+        x = xpx.at(x)[:, :, 0].set(1)
         f, p = periodogram(x)
-        assert_array_equal(p.shape, (2, 1, 6))
-        assert_array_almost_equal_nulp(p[0,0,:], p[1,0,:], 60)
-        f0, p0 = periodogram(x[0,0,:])
-        assert_array_almost_equal_nulp(p0[np.newaxis,:], p[1,:], 60)
+        assert p.shape == (2, 1, 6)
+        xp_assert_close(p[0, 0, :], p[1, 0, :], atol=1e-15)
+        f0, p0 = periodogram(x[0, 0, :])
+        xp_assert_close(f, f0)
+        xp_assert_close(p0[None, :], p[1, ...], atol=1e-15)
 
     @pytest.mark.skipif(
         sys.maxsize <= 2**32,
         reason="On some 32-bit tolerance issue"
     )
-    def test_nd_axis_0(self):
-        x = np.zeros(20, dtype=np.float64)
-        x = x.reshape((10,2,1))
-        x[0,:,:] = 1.0
+    def test_nd_axis_0(self, xp):
+        x = xp.zeros((10, 2, 1), dtype=xp.float64)
+        x = xpx.at(x)[0, :, :].set(1)
         f, p = periodogram(x, axis=0)
-        assert_array_equal(p.shape, (6,2,1))
-        assert_array_almost_equal_nulp(p[:,0,0], p[:,1,0], 60)
-        f0, p0 = periodogram(x[:,0,0])
-        assert_array_almost_equal_nulp(p0, p[:,1,0])
+        assert p.shape == (6, 2, 1)
+        xp_assert_close(p[:, 0, 0], p[:, 1, 0], atol=1e-15)
+        f0, p0 = periodogram(x[:, 0, 0])
+        xp_assert_close(f, f0)
+        xp_assert_close(p0, p[:, 1, 0], atol=1e-15)
 
-    def test_window_external(self):
-        x = np.zeros(16)
-        x[0] = 1
-        f, p = periodogram(x, 10, 'hann')
-        win = signal.get_window('hann', 16)
-        fe, pe = periodogram(x, 10, win)
-        assert_array_almost_equal_nulp(p, pe)
-        assert_array_almost_equal_nulp(f, fe)
-        win_err = signal.get_window('hann', 32)
-        assert_raises(ValueError, periodogram, x,
-                      10, win_err)  # win longer than signal
+    @pytest.mark.parametrize("nfft", [None, 8, 32])
+    def test_window_external(self, xp, nfft):
+        x = xp.zeros((16,), dtype=xp.float64)
+        x = xpx.at(x)[3].set(1)
+        window = ('tukey', 0.5)
+        f, p = periodogram(x, 10, window, nfft=nfft)
+        win = xp.asarray(signal.get_window(window, min(nfft or 16, 16)))
+        fe, pe = periodogram(x, 10, win, nfft=nfft)
+        xp_assert_close(f, fe, atol=1e-15, rtol=1e-15)
+        xp_assert_close(p, pe, atol=1e-15, rtol=1e-15)
 
-    def test_padded_fft(self):
-        x = np.zeros(16)
-        x[0] = 1
+    def test_padded_fft(self, xp):
+        x = xp.zeros((16,), dtype=xp.float64)
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x)
         fp, pp = periodogram(x, nfft=32)
-        assert_allclose(f, fp[::2])
-        assert_allclose(p, pp[::2])
-        assert_array_equal(pp.shape, (17,))
+        xp_assert_close(f, fp[::2])
+        xp_assert_close(p, pp[::2])
+        assert pp.shape == (17,)
 
-    def test_empty_input(self):
-        f, p = periodogram([])
-        assert_array_equal(f.shape, (0,))
-        assert_array_equal(p.shape, (0,))
-        for shape in [(0,), (3,0), (0,5,2)]:
-            f, p = periodogram(np.empty(shape))
-            assert_array_equal(f.shape, shape)
-            assert_array_equal(p.shape, shape)
+    @pytest.mark.parametrize(("shape", "axis"), [
+        ((0,), -1), ((3, 0), -1), ((0, 5, 2), -1), ((3, 0), 1), ((0, 5, 2), 1),
+    ])
+    def test_empty_input(self, xp, shape, axis):
+        empty = xp.empty(shape)
+        f, p = periodogram(empty, axis=axis)
+        xp_assert_equal(f, empty)
+        xp_assert_equal(p, empty)
 
-    def test_empty_input_other_axis(self):
-        for shape in [(3,0), (0,5,2)]:
-            f, p = periodogram(np.empty(shape), axis=1)
-            assert_array_equal(f.shape, shape)
-            assert_array_equal(p.shape, shape)
+    @pytest.mark.parametrize("axis", [-1, 0])
+    @pytest.mark.parametrize("length", [16, 18])
+    def test_nfft_up_to_length(self, xp, axis, length):
+        x = xp.zeros((2, length), dtype=xp.float64)
+        x = xpx.at(x)[:, 0].set(1)
+        x = xpx.at(x)[:, 16:].set(100)
+        x = xp.moveaxis(x, -1, axis)
+        f, p = periodogram(x, nfft=16, window=None, axis=axis)
+        xp_assert_close(f, xp.linspace(0, 0.5, 9, dtype=xp.float64))
+        q = xp.asarray([0] + [1/8] * 7 + [1/16], dtype=xp.float64)
+        q = xp.broadcast_to(q, (2, 9))
+        xp_assert_close(p, xp.moveaxis(q, -1, axis))
 
-    def test_short_nfft(self):
-        x = np.zeros(18)
-        x[0] = 1
-        f, p = periodogram(x, nfft=16)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9)
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
-
-    def test_nfft_is_xshape(self):
-        x = np.zeros(16)
-        x[0] = 1
-        f, p = periodogram(x, nfft=16)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9)
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
-
-    def test_real_onesided_even_32(self):
-        x = np.zeros(16, 'f')
-        x[0] = 1
-        f, p = periodogram(x)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9, 'f')
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
-        assert_(p.dtype == q.dtype)
-
-    def test_real_onesided_odd_32(self):
-        x = np.zeros(15, 'f')
-        x[0] = 1
-        f, p = periodogram(x)
-        assert_allclose(f, np.arange(8.0)/15.0)
-        q = np.ones(8, 'f')
-        q[0] = 0
-        q *= 2.0/15.0
-        assert_allclose(p, q, atol=1e-7)
-        assert_(p.dtype == q.dtype)
-
-    def test_real_twosided_32(self):
-        x = np.zeros(16, 'f')
-        x[0] = 1
-        f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 1/16.0, 'f')
-        q[0] = 0
-        assert_allclose(p, q)
-        assert_(p.dtype == q.dtype)
-
-    def test_complex_32(self):
-        x = np.zeros(16, 'F')
-        x[0] = 1.0 + 2.0j
-        f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 5.0/16.0, 'f')
-        q[0] = 0
-        assert_allclose(p, q)
-        assert_(p.dtype == q.dtype)
-
-    def test_shorter_window_error(self):
-        x = np.zeros(16)
-        x[0] = 1
-        win = signal.get_window('hann', 10)
+    @pytest.mark.skip_xp_backends("cupy", reason="different error message")
+    @pytest.mark.parametrize("win_length", [10, 32])
+    def test_window_length_error(self, xp, win_length):
+        x = xp.zeros((16,))
+        win = xp.ones((win_length,))
         expected_msg = ('the size of the window must be the same size '
                         'of the input on the specified axis')
         with assert_raises(ValueError, match=expected_msg):
             periodogram(x, window=win)
+
+    def test_array_like(self):
+        f, p = periodogram([])
+        xp_assert_equal(f, np.empty((0,)))
+        xp_assert_equal(p, np.empty((0,)))
+        f, p = periodogram([1., 0, 0, 0], window=[1., 1, 1, 1])
+        xp_assert_close(f, np.asarray([0., 0.25, 0.5]))
+        xp_assert_close(p, np.asarray([0., 0.5, 0.25]))
 
 
 @make_xp_test_case(welch)
