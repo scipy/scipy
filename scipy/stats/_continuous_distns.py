@@ -2632,6 +2632,21 @@ class f_gen(rv_continuous):
     def _ppf(self, q, dfn, dfd):
         return sc.fdtri(dfn, dfd, q)
 
+    def _isf(self, q, dfn, dfd):
+        # The generic _isf would invert the CDF at 1 - q, which rounds to 1.0
+        # for q < 1e-16.  Invert the survival function directly instead, using
+        # SF(x) = I_z(dfd/2, dfn/2) with z = dfd/(dfd + dfn*x).
+        a, b = dfd/2, dfn/2
+        with np.errstate(divide='ignore', over='ignore', invalid='ignore'):
+            z = sc.betaincinv(a, b, q)
+            # betaincinv does not always converge for very small q; there the
+            # leading term of the asymptotic expansion of the inverse,
+            # log(z) = (log(q) + log(a) + betaln(a, b))/a, is accurate to O(z).
+            z = np.where(np.isnan(z),
+                         np.exp((np.log(q) + np.log(a) + sc.betaln(a, b))/a), z)
+            return np.where(q < 0.01, dfd/dfn * (1/z - 1),
+                            sc.fdtri(dfn, dfd, 1 - q))
+
     def _stats(self, dfn, dfd):
         v1, v2 = 1. * dfn, 1. * dfd
         v2_2, v2_4, v2_6, v2_8 = v2 - 2., v2 - 4., v2 - 6., v2 - 8.
