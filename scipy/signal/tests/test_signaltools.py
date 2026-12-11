@@ -3875,6 +3875,9 @@ class TestPartialFractionExpansion:
         r_true = np.asarray(r_true)
         p_true = np.asarray(p_true)
 
+        assert r_np.shape == r_true.shape
+        assert p_np.shape == p_true.shape
+
         distance = np.hypot(abs(p_np[:, None] - p_true),
                             abs(r_np[:, None] - r_true))
 
