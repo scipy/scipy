@@ -5,7 +5,9 @@
 
 import numpy as np
 
+from scipy._lib._array_api import enter_numpy_sandwich, exit_numpy_sandwich
 from ._max_len_seq_inner import _max_len_seq_inner
+
 
 __all__ = ['max_len_seq']
 
@@ -102,6 +104,8 @@ def max_len_seq(nbits, state=None, length=None, taps=None):
     >>> plt.show()
 
     """
+    (state, taps), xp, device = enter_numpy_sandwich(state, taps)
+
     taps_dtype = np.int32 if np.intp().itemsize == 4 else np.int64
     if taps is None:
         if nbits not in _mls_taps:
@@ -136,4 +140,4 @@ def max_len_seq(nbits, state=None, length=None, taps=None):
 
     seq = np.empty(length, dtype=np.int8, order='c')
     state = _max_len_seq_inner(taps, state, nbits, length, seq)
-    return seq, state
+    return exit_numpy_sandwich((seq, state), xp, device)

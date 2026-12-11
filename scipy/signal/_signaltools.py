@@ -27,7 +27,9 @@ from ._sosfilt import _sosfilt
 
 from scipy._lib._array_api import (
     xp_result_device, array_namespace, is_torch, is_numpy, xp_copy, xp_size,
-    xp_promote, xp_result_type, xp_swapaxes, xp_device,)
+    xp_promote, xp_result_type, xp_swapaxes, xp_device,
+    enter_numpy_sandwich, exit_numpy_sandwich,
+)
 from scipy._external.array_api_compat import is_array_api_obj
 import scipy._external.array_api_extra as xpx
 
@@ -3153,6 +3155,7 @@ def unique_roots(p, tol=1e-3, rtype='min'):
         raise ValueError("`rtype` must be one of "
                          "{'max', 'maximum', 'min', 'minimum', 'avg', 'mean'}")
 
+    (p,), xp, device = enter_numpy_sandwich(p)
     p = np.asarray(p)
 
     points = np.empty((len(p), 2))
@@ -3175,7 +3178,9 @@ def unique_roots(p, tol=1e-3, rtype='min'):
 
         used[group] = True
 
-    return np.asarray(p_unique), np.asarray(p_multiplicity)
+    return exit_numpy_sandwich(
+        (np.asarray(p_unique), np.asarray(p_multiplicity)), xp, device
+    )
 
 
 def invres(r, p, k, tol=1e-3, rtype='avg'):
@@ -3234,6 +3239,7 @@ def invres(r, p, k, tol=1e-3, rtype='avg'):
     residue, invresz, unique_roots
 
     """
+    (r, p, k), xp, device = enter_numpy_sandwich(r, p, k)
     r = np.atleast_1d(r)
     p = np.atleast_1d(p)
     k = np.trim_zeros(np.atleast_1d(k), 'f')
@@ -3250,7 +3256,7 @@ def invres(r, p, k, tol=1e-3, rtype='avg'):
     for residue, factor in zip(r, factors):
         numerator = np.polyadd(numerator, residue * factor)
 
-    return numerator, denominator
+    return exit_numpy_sandwich((numerator, denominator), xp, device)
 
 
 def _compute_factors(roots, multiplicity, include_powers=False):
@@ -3381,6 +3387,7 @@ def residue(b, a, tol=1e-3, rtype='avg'):
            review of computational methodology and efficiency", Journal of
            Computational and Applied Mathematics, Vol. 9, 1983.
     """
+    (b, a), xp, device = enter_numpy_sandwich(b, a)
     b = np.asarray(b)
     a = np.asarray(a)
     if (np.issubdtype(b.dtype, np.complexfloating)
@@ -3399,7 +3406,9 @@ def residue(b, a, tol=1e-3, rtype='avg'):
 
     poles = np.roots(a)
     if b.size == 0:
-        return np.zeros(poles.shape), _cmplx_sort(poles)[0], np.array([])
+        return exit_numpy_sandwich(
+            (np.zeros(poles.shape), _cmplx_sort(poles)[0], np.array([])), xp, device
+        )
 
     if len(b) < len(a):
         k = np.empty(0)
@@ -3417,7 +3426,7 @@ def residue(b, a, tol=1e-3, rtype='avg'):
         poles[index:index + mult] = pole
         index += mult
 
-    return residues / a[0], poles, k
+    return exit_numpy_sandwich((residues / a[0], poles, k), xp, device)
 
 
 def residuez(b, a, tol=1e-3, rtype='avg'):
@@ -3511,6 +3520,7 @@ def residuez(b, a, tol=1e-3, rtype='avg'):
     >>> k
     array([ 1.6, -0.2])
     """
+    (b, a), xp, device = enter_numpy_sandwich(b, a)
     b = np.asarray(b)
     a = np.asarray(a)
     if (np.issubdtype(b.dtype, np.complexfloating)
@@ -3532,7 +3542,9 @@ def residuez(b, a, tol=1e-3, rtype='avg'):
 
     poles = np.roots(a)
     if b.size == 0:
-        return np.zeros(poles.shape), _cmplx_sort(poles)[0], np.array([])
+        return exit_numpy_sandwich(
+            (np.zeros(poles.shape), _cmplx_sort(poles)[0], np.array([])), xp, device
+        )
 
     b_rev = b[::-1]
     a_rev = a[::-1]
@@ -3557,7 +3569,7 @@ def residuez(b, a, tol=1e-3, rtype='avg'):
 
     residues *= (-poles) ** powers / a_rev[0]
 
-    return residues, poles, k_rev[::-1]
+    return exit_numpy_sandwich((residues, poles, k_rev[::-1]), xp, device)
 
 
 def _group_poles(poles, tol, rtype):
@@ -3675,6 +3687,7 @@ def invresz(r, p, k, tol=1e-3, rtype='avg'):
     >>> b, a
     (array([ 2. , -1. ,  0.1]), array([ 1. , -0.5]))
     """
+    (r, p, k), xp, device = enter_numpy_sandwich(r, p, k)
     r = np.atleast_1d(r)
     p = np.atleast_1d(p)
     k = np.trim_zeros(np.atleast_1d(k), 'b')
@@ -3691,7 +3704,7 @@ def invresz(r, p, k, tol=1e-3, rtype='avg'):
     for residue, factor in zip(r, factors):
         numerator = np.polyadd(numerator, residue * factor[::-1])
 
-    return numerator[::-1], denominator
+    return exit_numpy_sandwich((numerator[::-1], denominator), xp, device)
 
 
 def resample(x, num, t=None, axis=0, window=None, domain='time'):
