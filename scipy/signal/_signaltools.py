@@ -3155,7 +3155,7 @@ def unique_roots(p, tol=1e-3, rtype='min'):
         raise ValueError("`rtype` must be one of "
                          "{'max', 'maximum', 'min', 'minimum', 'avg', 'mean'}")
 
-    p, xp, device = enter_numpy_sandwich(p)
+    (p,), xp, device = enter_numpy_sandwich(p)
     p = np.asarray(p)
 
     points = np.empty((len(p), 2))
