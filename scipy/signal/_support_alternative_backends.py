@@ -91,7 +91,6 @@ untested = {
     "istft",
     "lsim",
     "place_poles",
-    "sepfir2d",
     "ss2tf",
     "ss2zpk",
     "step",
