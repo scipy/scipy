@@ -90,8 +90,10 @@ New features
   now also warns for ill conditioned systems.
 - `scipy.interpolate.RBFInterpolator` now supports several Matern kernels as well
   as user supplied custom kernels.
-- `scipy.interpolate.AAA` now returns the best rational approximation found
-  during its iterations, rather than the last one computed.
+- `scipy.interpolate.AAA` has a new ``return_best`` option. When ``True``, the
+  rational approximation with the smallest error found during the iterations is
+  returned, rather than the final one; this only differs when ``max_terms`` is
+  reached before the tolerance is met.
 - `scipy.interpolate.make_splrep` no longer requires ``y[0] == y[-1]`` for
   ``bc_type="periodic"`` when smoothing (``s > 0``).
 - Least-squares spline fits with many data points and coefficients, for example
@@ -231,7 +233,10 @@ Array API standard support improvements
   `scipy.linalg.fiedler_companion`, `scipy.linalg.companion`,
   `scipy.linalg.toeplitz`, `scipy.linalg.hankel`, `scipy.linalg.hadamard`,
   `scipy.linalg.helmert`, `scipy.linalg.hilbert`, `scipy.linalg.dft`, and
-  `scipy.linalg.convolution_matrix`.
+  `scipy.linalg.convolution_matrix`. Because `scipy.linalg.hadamard`,
+  `scipy.linalg.helmert`, `scipy.linalg.hilbert`, and `scipy.linalg.dft` take no
+  array inputs, they have gained new ``xp`` and ``device`` keyword arguments to
+  select the output array namespace and device.
 - Limited (CPU-only) array API support, transiting through core functions performed
   by NumPy and then returning in the original array namespace, is now available for
   nearly all of the remaining public functions in `scipy.linalg`, including the
@@ -273,6 +278,8 @@ Array API standard support improvements
   `scipy.interpolate.make_lsq_ndbspline`.
 - Array API support was added for `scipy.integrate.newton_cotes`,
   `scipy.integrate.lebedev_rule`, and (CPU-only) `scipy.integrate.quad_vec`.
+  `scipy.integrate.lebedev_rule` has gained new ``xp`` and ``device`` keyword
+  arguments to select the output array namespace and device.
 - PyTorch support was enabled for `scipy.integrate.nsum` and
   `scipy.optimize.elementwise.bracket_minimum`.
 - Array API support was added for `scipy.optimize.fixed_point` and (excluding
@@ -370,6 +377,13 @@ Backwards incompatible changes
   consistent dtype rules. For example, `scipy.spatial.distance.cityblock` now
   returns a floating point result for integer input, and complex input no longer
   produces complex output.
+- The `scipy.io.arff` and `scipy.io.wavfile` submodules are no longer imported
+  implicitly by ``import scipy.io``, and are no longer included in
+  ``from scipy.io import *``. Import them explicitly instead, e.g.
+  ``from scipy.io import wavfile``.
+- ``LinearOperator.ndim`` is now a read-only property computed from ``shape``.
+  `scipy.sparse.linalg.LinearOperator` subclasses that assign ``self.ndim`` will
+  now raise an ``AttributeError``.
 
 *************
 Other changes
