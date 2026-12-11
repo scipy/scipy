@@ -1270,6 +1270,55 @@ class TestAttributes:
         Y.mu[0] = 10
         assert Y.mu[0] == 2
 
+    @pytest.mark.parametrize('method, kwargs', [
+        ('mean', {}), ('median', {}), ('mode', {}), ('variance', {}),
+        ('skewness', {}), ('kurtosis', {}),
+        ('moment', dict(order=0)), ('moment', dict(order=1)),
+        ('moment', dict(order=2, kind='central')),
+        ('moment', dict(order=3, kind='standardized')),
+        ('lmoment', dict(order=1))])
+    @pytest.mark.parametrize('shape', [(), (2,)])
+    @pytest.mark.parametrize('cache_policy', [None, 'no_cache'])
+    def test_result_is_a_copy(self, method, kwargs, shape, cache_policy, xp):
+        # Modifying a result in place must not change the distribution or the
+        # arrays that were passed as parameters.
+        def parameters():
+            if shape == ():
+                return xp.asarray(1.), xp.asarray(2.)
+            return xp.asarray([1., 2.]), xp.asarray([1., 2.])
+
+        mu, sigma = parameters()
+        mu_ref, sigma_ref = parameters()
+        X = stats.Normal(mu=mu, sigma=sigma, cache_policy=cache_policy)
+        Y = stats.Normal(mu=mu_ref, sigma=sigma_ref)
+        x = xp.asarray(1.5)
+
+        res = getattr(X, method)(**kwargs)
+        res += 100
+
+        xp_assert_equal(getattr(X, method)(**kwargs), getattr(Y, method)(**kwargs))
+        xp_assert_equal(X.cdf(x), Y.cdf(x))
+        xp_assert_equal(X.mu, Y.mu)
+        assert xp.all(mu == mu_ref)
+        assert xp.all(sigma == sigma_ref)
+
+
+@make_xp_test_case(stats.Uniform)
+@pytest.mark.parametrize('cache_policy', [None, 'no_cache'])
+def test_support_is_a_copy(cache_policy, xp):
+    # The endpoints of the support of `Uniform` are its parameters. Modifying
+    # them in place must not change the distribution or the input arrays.
+    a, b = xp.asarray([0., 1.]), xp.asarray([2., 5.])
+    X = stats.Uniform(a=a, b=b, cache_policy=cache_policy)
+    for res in X.support():
+        res += 100
+
+    low, high = X.support()
+    xp_assert_equal(low, xp.asarray([0., 1.]))
+    xp_assert_equal(high, xp.asarray([2., 5.]))
+    xp_assert_equal(a, xp.asarray([0., 1.]))
+    xp_assert_equal(b, xp.asarray([2., 5.]))
+
 
 @make_xp_test_case(TransformedDistribution)
 class TestTransforms:

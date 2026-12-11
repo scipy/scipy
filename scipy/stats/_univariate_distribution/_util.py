@@ -765,6 +765,7 @@ def _set_invalid_nan_property(f):
     def filtered(self, *args, **kwargs):
         xp = self._xp
         if self.validation_policy == _SKIP_ALL:
+            # no validation and no copy: the raw result is returned as is
             return f(self, *args, **kwargs)
 
         res = f(self, *args, **kwargs)
@@ -775,19 +776,17 @@ def _set_invalid_nan_property(f):
         # TODO: this should convert to desired dtype, and only once
         # In principle, this could lose precision if default dtype is < self._dtype
         res = xp.asarray(res, device=self._device)
-        needs_copy = False
         dtype = res.dtype
 
         if dtype != self._dtype:  # this won't work for logmoments (complex)
             dtype = xp.result_type(dtype, self._dtype)
-            needs_copy = True
 
         if res.shape != self._shape:  # faster to check first
             res = xp.broadcast_to(res, self._shape)
-            needs_copy = needs_copy or self._any_invalid
 
-        if needs_copy:
-            res = xp.astype(res, dtype, copy=True)
+        # `res` may be a parameter array or a cached result. Always copy so
+        # that modifying the returned array cannot change the distribution.
+        res = xp.astype(res, dtype, copy=True)
 
         # Ensure invalid shape parameters produce NaN result
         if self._any_invalid:
@@ -862,7 +861,7 @@ def _cdf2_input_validation(f):
         xp = self._xp
         func_name = f.__name__
 
-        low, high = self.support()
+        low, high = self._cached_support()
         x, y, low, high = xp.broadcast_arrays(x, y, low, high)
         dtype = xp.result_type(x.dtype, y.dtype, self._dtype)
         # yes, copy to avoid modifying input arrays
