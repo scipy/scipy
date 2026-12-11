@@ -32,8 +32,8 @@ import scipy._external.array_api_extra as xpx
 from scipy._lib._array_api import (
     xp_assert_close, xp_assert_equal, is_numpy, is_torch, is_jax, is_cupy,
     assert_array_almost_equal, assert_almost_equal,
-    xp_copy, xp_size, array_namespace, make_xp_test_case,
-    make_xp_pytest_param, SCIPY_DEVICE, xp_copy_to_numpy, xp_device
+    xp_copy, xp_size, make_xp_test_case, make_xp_pytest_param,
+    SCIPY_DEVICE, xp_copy_to_numpy, xp_device
 )
 
 skip_xp_backends = pytest.mark.skip_xp_backends
@@ -4824,18 +4824,23 @@ class TestUniqueRoots:
         p = xp.asarray([-1.0, -0.95, -0.89, -0.8, 0.5, 1.0, 1.05], dtype=xp.float64)
 
         unique, multiplicity = unique_roots(p, tol=1e-1, rtype='min')
-        assert_almost_equal(unique, xp.asarray([-1.0, -0.89, 0.5, 1.0], dtype=xp.float64),
-                            decimal=15)
+        assert_almost_equal(
+            unique, xp.asarray([-1.0, -0.89, 0.5, 1.0], dtype=xp.float64), decimal=15
+        )
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 1, 2]))
 
         unique, multiplicity = unique_roots(p, tol=1e-1, rtype='max')
-        assert_almost_equal(unique, xp.asarray([-0.95, -0.8, 0.5, 1.05], dtype=xp.float64),
-                            decimal=15)
+        assert_almost_equal(
+            unique, xp.asarray([-0.95, -0.8, 0.5, 1.05], dtype=xp.float64), decimal=15
+        )
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 1, 2]))
 
         unique, multiplicity = unique_roots(p, tol=1e-1, rtype='avg')
-        assert_almost_equal(unique, xp.asarray([-0.975, -0.845, 0.5, 1.025], dtype=xp.float64),
-                            decimal=15)
+        assert_almost_equal(
+            unique,
+            xp.asarray([-0.975, -0.845, 0.5, 1.025], dtype=xp.float64),
+            decimal=15,
+        )
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 1, 2]))
 
     def test_complex_no_repeat(self, xp):
