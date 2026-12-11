@@ -12,7 +12,7 @@ import scipy.sparse.linalg as ssl
 from scipy.sparse import csr_array, diags_array
 from scipy._lib._array_api import (
     array_namespace, enter_numpy_sandwich_with_sequence_args, xp_capabilities,
-    xp_result_device, tuple_aware_to_xp, is_numpy,
+    xp_result_device, tuple_aware_to_xp, is_numpy, scipy_namespace_for,
 )
 
 from ._bsplines import (
@@ -34,76 +34,14 @@ def _get_dtype(dtype):
         return np.float64
 
 
-@xp_capabilities(
-    cpu_only=True, jax_jit=False,
-    skip_backends=[
-        ("dask.array",
-         "https://github.com/scipy/scipy/issues/24205")
-    ]
-)
-class NdBSpline:
-    """Tensor product spline object.
-
-    The value at point ``xp = (x1, x2, ..., xN)`` is evaluated as a linear
-    combination of products of one-dimensional b-splines in each of the ``N``
-    dimensions::
-
-       c[i1, i2, ..., iN] * B(x1; i1, t1) * B(x2; i2, t2) * ... * B(xN; iN, tN)
-
-
-    Here ``B(x; i, t)`` is the ``i``-th b-spline defined by the knot vector
-    ``t`` evaluated at ``x``.
-
-    Parameters
-    ----------
-    t : tuple of 1D ndarrays
-        knot vectors in directions 1, 2, ... N,
-        ``len(t[i]) == n[i] + k + 1``
-    c : ndarray, shape (n1, n2, ..., nN, ...)
-        b-spline coefficients
-    k : int or length-d tuple of integers
-        spline degrees.
-        A single integer is interpreted as having this degree for
-        all dimensions.
-    extrapolate : bool, optional
-        Whether to extrapolate out-of-bounds inputs, or return `nan`.
-        Default is to extrapolate.
-
-    Attributes
-    ----------
-    t : tuple of ndarrays
-        Knots vectors.
-    c : ndarray
-        Coefficients of the tensor-product spline.
-    k : tuple of integers
-        Degrees for each dimension.
-    extrapolate : bool, optional
-        Whether to extrapolate or return nans for out-of-bounds inputs.
-        Defaults to true.
-
-    Methods
-    -------
-    __call__
-    derivative
-    design_matrix
-
-    See Also
-    --------
-    BSpline : a one-dimensional B-spline object
-    NdPPoly : an N-dimensional piecewise tensor product polynomial
-
-    """
+class _NdBSpline:
+    """NumPy backend for NdBSpline."""
 
     # generic type compatibility with scipy-stubs
     __class_getitem__: classmethod = classmethod(GenericAlias)
 
     def __init__(self, t, c, k, *, extrapolate=None):
         self._k, self._indices_k1d, (self._t, self._len_t) = _preprocess_inputs(k, t)
-
-        # the NumPy round-trip must return results on the inputs' device
-        device = xp_result_device(c, *t)
-        self._asarray = functools.partial(
-            array_namespace(c, *t).asarray, device=device)
 
         if extrapolate is None:
             extrapolate = True
@@ -138,34 +76,14 @@ class NdBSpline:
     def t(self):
         # repack the knots into a tuple
         return tuple(
-            self._asarray(self._t[d, :self._len_t[d]]) for d in range(self._t.shape[0])
+            self._t[d, :self._len_t[d]] for d in range(self._t.shape[0])
         )
 
     @property
     def c(self):
-        return self._asarray(self._c)
+        return self._c
 
     def __call__(self, xi, *, nu=None, extrapolate=None):
-        """Evaluate the tensor product b-spline at ``xi``.
-
-        Parameters
-        ----------
-        xi : array_like, shape(..., ndim)
-            The coordinates to evaluate the interpolator at.
-            This can be a list or tuple of ndim-dimensional points
-            or an array with the shape (num_points, ndim).
-        nu : sequence of length ``ndim``, optional
-            Orders of derivatives to evaluate. Each must be non-negative.
-            Defaults to the zeroth derivivative.
-        extrapolate : bool, optional
-            Whether to exrapolate based on first and last intervals in each
-            dimension, or return `nan`. Default is to ``self.extrapolate``.
-
-        Returns
-        -------
-        values : ndarray, shape ``xi.shape[:-1] + self.c.shape[ndim:]``
-            Interpolated values at ``xi``
-        """
         ndim = self._t.shape[0]  # == len(self.t)
 
         if extrapolate is None:
@@ -222,33 +140,10 @@ class NdBSpline:
                                  self._indices_k1d,
         )
         out = out.view(self._c.dtype)
-        out = out.reshape(xi_shape[:-1] + self._c.shape[ndim:])
-        return self._asarray(out)
+        return out.reshape(xi_shape[:-1] + self._c.shape[ndim:])
 
     @classmethod
     def design_matrix(cls, xvals, t, k, extrapolate=True):
-        """Construct the design matrix as a CSR format sparse array.
-
-        Parameters
-        ----------
-        xvals :  ndarray, shape(npts, ndim)
-            Data points. ``xvals[j, :]`` gives the ``j``-th data point as an
-            ``ndim``-dimensional array.
-        t : tuple of 1D ndarrays, length-ndim
-            Knot vectors in directions 1, 2, ... ndim,
-        k : int
-            B-spline degree.
-        extrapolate : bool, optional
-            Whether to extrapolate out-of-bounds values of raise a `ValueError`
-
-        Returns
-        -------
-        design_matrix : a CSR array
-            Each row of the design matrix corresponds to a value in `xvals` and
-            contains values of b-spline basis elements which are non-zero
-            at this value.
-
-        """
         xvals = np.asarray(xvals, dtype=float)
         npts, ndim = xvals.shape
         if len(t) != ndim:
@@ -307,20 +202,6 @@ class NdBSpline:
         return new_c, new_t
 
     def derivative(self, nu):
-        """
-        Construct a new NdBSpline representing the partial derivative.
-
-        Parameters
-        ----------
-        nu : array_like of shape (ndim,)
-            Orders of the partial derivatives to compute along each dimension.
-
-        Returns
-        -------
-        NdBSpline
-            A new NdBSpline representing the partial derivative of the original spline.
-
-        """
         nu_arr = np.asarray(nu, dtype=np.int64)
         ndim = len(self.t)
 
@@ -346,11 +227,254 @@ class NdBSpline:
             )
             k_new[axis] = max(k_new[axis] - n, 0)
 
-        return NdBSpline(tuple(self._asarray(t) for t in t_new),
-                         self._asarray(c_new),
-                         tuple(k_new),
-                         extrapolate=self.extrapolate
+        return _NdBSpline(tuple(t_new), c_new, tuple(k_new),
+                          extrapolate=self.extrapolate)
+
+
+@functools.lru_cache(16)
+def _get_xp_ndbspline_cls(xp):
+    """Returns ndbspline class to delegate to for xp along with internal namespace.
+
+    Parameters
+    ----------
+    xp : module
+
+    Returns
+    -------
+    cls : type
+        The ndbspline class to delegate to for namespace `xp`.
+    namespace : module
+        The internal namespace that calculations are performed with
+        (may differ from `xp`, e.g. numpy delegation for torch on CPU).
+    """
+    if is_numpy(xp):
+        return _NdBSpline, xp
+    spx = scipy_namespace_for(xp)
+    cls = getattr(getattr(spx, "interpolate", None), "NdBSpline", None)
+    if cls is not None:
+        return cls, xp
+    return _NdBSpline, np
+
+
+_ndbspline_extra_note = (
+    """If an NdBSpline object is called on input arrays ``xi`` with namespace
+    different from the namespace ``xp`` of the knots and coefficients with
+    which the object was instantiated, an attempt will be made to coerce ``xi``
+    to the ``xp`` namespace. If the conversion succeeds, the output will be an
+    array from the ``xp`` namespace. Mixing namespaces in this way is not
+    recommended.
+
+    With CuPy, the work is delegated to ``cupyx.scipy.interpolate.NdBSpline``,
+    which does not provide ``derivative``.
+
+    """
+)
+
+
+@xp_capabilities(
+    cpu_only=True, jax_jit=False,
+    exceptions=["cupy"],
+    skip_backends=[
+        ("dask.array",
+         "https://github.com/scipy/scipy/issues/24205")
+    ],
+    extra_note=_ndbspline_extra_note,
+)
+class NdBSpline:
+    """Tensor product spline object.
+
+    The value at point ``xp = (x1, x2, ..., xN)`` is evaluated as a linear
+    combination of products of one-dimensional b-splines in each of the ``N``
+    dimensions::
+
+       c[i1, i2, ..., iN] * B(x1; i1, t1) * B(x2; i2, t2) * ... * B(xN; iN, tN)
+
+
+    Here ``B(x; i, t)`` is the ``i``-th b-spline defined by the knot vector
+    ``t`` evaluated at ``x``.
+
+    Parameters
+    ----------
+    t : tuple of 1D ndarrays
+        knot vectors in directions 1, 2, ... N,
+        ``len(t[i]) == n[i] + k + 1``
+    c : ndarray, shape (n1, n2, ..., nN, ...)
+        b-spline coefficients
+    k : int or length-d tuple of integers
+        spline degrees.
+        A single integer is interpreted as having this degree for
+        all dimensions.
+    extrapolate : bool, optional
+        Whether to extrapolate out-of-bounds inputs, or return `nan`.
+        Default is to extrapolate.
+
+    Attributes
+    ----------
+    t : tuple of ndarrays
+        Knots vectors.
+    c : ndarray
+        Coefficients of the tensor-product spline.
+    k : tuple of integers
+        Degrees for each dimension.
+    extrapolate : bool, optional
+        Whether to extrapolate or return nans for out-of-bounds inputs.
+        Defaults to true.
+
+    Methods
+    -------
+    __call__
+    derivative
+    design_matrix
+
+    See Also
+    --------
+    BSpline : a one-dimensional B-spline object
+    NdPPoly : an N-dimensional piecewise tensor product polynomial
+
+    """
+
+    # generic type compatibility with scipy-stubs
+    __class_getitem__: classmethod = classmethod(GenericAlias)
+
+    def __init__(self, t, c, k, *, extrapolate=None):
+        xp = array_namespace(c, *t)
+        xp_ndbspline_cls, xp_internal = _get_xp_ndbspline_cls(xp)
+        # a NumPy round-trip in the delegate must return results on the
+        # device of the inputs, not on the backend's default device
+        device = xp_result_device(c, *t)
+        if not is_numpy(xp):
+            c = xp_internal.asarray(c)
+            t = tuple(xp_internal.asarray(ti) for ti in t)
+        self._delegate_to = xp_ndbspline_cls(t, c, k, extrapolate=extrapolate)
+        self._xp = xp
+        self._xp_internal = xp_internal
+        self._device = device
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_xp"] = state["_xp"].empty(0)
+        state.pop("_xp_internal")
+        return state
+
+    def __setstate__(self, state):
+        self._xp = array_namespace(state.pop("_xp"))
+        _, xp_internal = _get_xp_ndbspline_cls(self._xp)
+        self._xp_internal = xp_internal
+        self.__dict__.update(state)
+
+    @classmethod
+    def _construct_from_xp(cls, xp_ndbspline, *, xp_external, device=None):
+        self = object.__new__(cls)
+        self._delegate_to = xp_ndbspline
+        self._xp = xp_external
+        self._xp_internal = array_namespace(xp_ndbspline.c)
+        self._device = device
+        return self
+
+    @property
+    def k(self):
+        return self._delegate_to.k
+
+    @property
+    def t(self):
+        return tuple(
+            self._xp.asarray(ti, device=self._device) for ti in self._delegate_to.t
         )
+
+    @property
+    def c(self):
+        return self._xp.asarray(self._delegate_to.c, device=self._device)
+
+    @property
+    def extrapolate(self):
+        return self._delegate_to.extrapolate
+
+    @extrapolate.setter
+    def extrapolate(self, extrapolate):
+        self._delegate_to.extrapolate = extrapolate
+
+    def __call__(self, xi, *, nu=None, extrapolate=None):
+        """Evaluate the tensor product b-spline at ``xi``.
+
+        Parameters
+        ----------
+        xi : array_like, shape(..., ndim)
+            The coordinates to evaluate the interpolator at.
+            This can be a list or tuple of ndim-dimensional points
+            or an array with the shape (num_points, ndim).
+        nu : sequence of length ``ndim``, optional
+            Orders of derivatives to evaluate. Each must be non-negative.
+            Defaults to the zeroth derivivative.
+        extrapolate : bool, optional
+            Whether to exrapolate based on first and last intervals in each
+            dimension, or return `nan`. Default is to ``self.extrapolate``.
+
+        Returns
+        -------
+        values : ndarray, shape ``xi.shape[:-1] + self.c.shape[ndim:]``
+            Interpolated values at ``xi``
+        """
+        device = xp_result_device(xi)
+        xi = self._xp_internal.asarray(xi)
+        if device is None:
+            device = self._device
+        return self._xp.asarray(
+            self._delegate_to(xi, nu=nu, extrapolate=extrapolate),
+            device=device,
+        )
+
+    @classmethod
+    def design_matrix(cls, xvals, t, k, extrapolate=True):
+        """Construct the design matrix as a CSR format sparse array.
+
+        Parameters
+        ----------
+        xvals :  ndarray, shape(npts, ndim)
+            Data points. ``xvals[j, :]`` gives the ``j``-th data point as an
+            ``ndim``-dimensional array.
+        t : tuple of 1D ndarrays, length-ndim
+            Knot vectors in directions 1, 2, ... ndim,
+        k : int
+            B-spline degree.
+        extrapolate : bool, optional
+            Whether to extrapolate out-of-bounds values of raise a `ValueError`
+
+        Returns
+        -------
+        design_matrix : a CSR array
+            Each row of the design matrix corresponds to a value in `xvals` and
+            contains values of b-spline basis elements which are non-zero
+            at this value.
+
+        """
+        xp = array_namespace(xvals, *t)
+        xp_ndbspline_cls, xp_internal = _get_xp_ndbspline_cls(xp)
+        if not is_numpy(xp):
+            xvals = xp_internal.asarray(xvals)
+            t = tuple(xp_internal.asarray(ti) for ti in t)
+        return xp_ndbspline_cls.design_matrix(xvals, t, k, extrapolate=extrapolate)
+
+    def derivative(self, nu):
+        """
+        Construct a new NdBSpline representing the partial derivative.
+
+        Parameters
+        ----------
+        nu : array_like of shape (ndim,)
+            Orders of the partial derivatives to compute along each dimension.
+
+        Returns
+        -------
+        NdBSpline
+            A new NdBSpline representing the partial derivative of the original spline.
+
+        """
+        return self._construct_from_xp(
+            self._delegate_to.derivative(nu),
+            xp_external=self._xp,
+            device=self._device,
+        )
+
 
 def _preprocess_inputs(k, t_tpl):
     """Helpers: validate and preprocess NdBSpline inputs.
