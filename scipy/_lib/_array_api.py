@@ -56,7 +56,7 @@ __all__ = [
     'is_array_api_strict', 'is_complex', 'is_numeric_scalar_or_ndarray',
     'is_cupy', 'is_dask', 'is_jax', 'is_numpy', 'is_torch',
     'np_compat', 'get_native_namespace_name',
-    'SCIPY_ARRAY_API', 'SCIPY_DEVICE', 'scipy_namespace_for',
+    'SCIPY_DEVICE', 'scipy_namespace_for',
     'xp_assert_close', 'xp_assert_equal', 'xp_assert_less',
     'xp_compat_namespace', 'xp_copy', 'xp_copy_to_numpy', 'xp_device',
     'xp_ravel', 'xp_size',
@@ -69,8 +69,6 @@ __all__ = [
 
 
 # For use in the test suite only:
-# To enable array API and strict array-like input validation
-SCIPY_ARRAY_API: str | bool = os.environ.get("SCIPY_ARRAY_API", False)
 # To control the default device
 SCIPY_DEVICE = os.environ.get("SCIPY_DEVICE", "cpu")
 
