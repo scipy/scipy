@@ -2487,121 +2487,124 @@ class TestRelfreq(HistFunctionsTest):
         xp_assert_equal(res, ref)
 
 
+@make_xp_test_case(stats.scoreatpercentile)
 class TestScoreatpercentile:
-    def setup_method(self):
-        self.a1 = [3, 4, 5, 10, -3, -5, 6]
-        self.a2 = [3, -6, -2, 8, 7, 4, 2, 1]
-        self.a3 = [3., 4, 5, 10, -3, -5, -6, 7.0]
+    def test_basic(self, xp):
+        x = xp.arange(8.) * 0.5
+        xp_assert_close(stats.scoreatpercentile(x, 0), xp.asarray(0.))
+        xp_assert_close(stats.scoreatpercentile(x, 100), xp.asarray(3.5))
+        xp_assert_close(stats.scoreatpercentile(x, 50), xp.asarray(1.75))
 
-    def test_basic(self):
-        x = arange(8) * 0.5
-        assert_equal(stats.scoreatpercentile(x, 0), 0.)
-        assert_equal(stats.scoreatpercentile(x, 100), 3.5)
-        assert_equal(stats.scoreatpercentile(x, 50), 1.75)
+        a = xp.asarray([3., 4., 5., 10., -3., -5., -6., 7.])
+        xp_assert_close(stats.scoreatpercentile(a, 0), xp.asarray(-6.))
+        xp_assert_close(stats.scoreatpercentile(a, 100), xp.asarray(10.))
+        xp_assert_close(stats.scoreatpercentile(a, 50), xp.asarray(3.5))
 
-    def test_fraction(self):
-        scoreatperc = stats.scoreatpercentile
+    def test_interpolation_methods(self, xp):
+        a10 = xp.arange(10)
+        a100 = xp.arange(100)
+        a_pow = xp.asarray([1, 10, 100])
+        cases = [
+            (a10, None, 4.5, 4., 5.),
+            (a10, (2, 7), 4.5, 4., 5.),
+            (a100, (1, 8), 4.5, 4., 5.),
+            (a_pow, (10, 100), 55., 10., 100.),
+            (a_pow, (1, 10), 5.5, 1., 10.),
+        ]
+        for a, lim, frac, low, high in cases:
+            kw = {} if lim is None else {'limit': lim}
+            xp_assert_close(stats.scoreatpercentile(a, 50, **kw), xp.asarray(frac))
+            for method, ref in [('fraction', frac), ('lower', low), ('higher', high)]:
+                xp_assert_close(
+                    stats.scoreatpercentile(a, 50, interpolation_method=method, **kw),
+                    xp.asarray(ref))
 
-        # Test defaults
-        assert_equal(scoreatperc(list(range(10)), 50), 4.5)
-        assert_equal(scoreatperc(list(range(10)), 50, (2,7)), 4.5)
-        assert_equal(scoreatperc(list(range(100)), 50, limit=(1, 8)), 4.5)
-        assert_equal(scoreatperc(np.array([1, 10,100]), 50, (10,100)), 55)
-        assert_equal(scoreatperc(np.array([1, 10,100]), 50, (1,10)), 5.5)
-
-        # explicitly specify interpolation_method 'fraction' (the default)
-        assert_equal(scoreatperc(list(range(10)), 50, interpolation_method='fraction'),
-                     4.5)
-        assert_equal(scoreatperc(list(range(10)), 50, limit=(2, 7),
-                                 interpolation_method='fraction'),
-                     4.5)
-        assert_equal(scoreatperc(list(range(100)), 50, limit=(1, 8),
-                                 interpolation_method='fraction'),
-                     4.5)
-        assert_equal(scoreatperc(np.array([1, 10,100]), 50, (10, 100),
-                                 interpolation_method='fraction'),
-                     55)
-        assert_equal(scoreatperc(np.array([1, 10,100]), 50, (1,10),
-                                 interpolation_method='fraction'),
-                     5.5)
-
-    def test_lower_higher(self):
-        scoreatperc = stats.scoreatpercentile
-
-        # interpolation_method 'lower'/'higher'
-        assert_equal(scoreatperc(list(range(10)), 50,
-                                 interpolation_method='lower'), 4)
-        assert_equal(scoreatperc(list(range(10)), 50,
-                                 interpolation_method='higher'), 5)
-        assert_equal(scoreatperc(list(range(10)), 50, (2,7),
-                                 interpolation_method='lower'), 4)
-        assert_equal(scoreatperc(list(range(10)), 50, limit=(2,7),
-                                 interpolation_method='higher'), 5)
-        assert_equal(scoreatperc(list(range(100)), 50, (1,8),
-                                 interpolation_method='lower'), 4)
-        assert_equal(scoreatperc(list(range(100)), 50, (1,8),
-                                 interpolation_method='higher'), 5)
-        assert_equal(scoreatperc(np.array([1, 10, 100]), 50, (10, 100),
-                                 interpolation_method='lower'), 10)
-        assert_equal(scoreatperc(np.array([1, 10, 100]), 50, limit=(10, 100),
-                                 interpolation_method='higher'), 100)
-        assert_equal(scoreatperc(np.array([1, 10, 100]), 50, (1, 10),
-                                 interpolation_method='lower'), 1)
-        assert_equal(scoreatperc(np.array([1, 10, 100]), 50, limit=(1, 10),
-                                 interpolation_method='higher'), 10)
-
-    def test_sequence_per(self):
-        x = arange(8) * 0.5
-        expected = np.array([0, 3.5, 1.75])
+    def test_sequence_per(self, xp):
+        x = xp.arange(8.) * 0.5
+        expected = xp.asarray([0., 3.5, 1.75])
         res = stats.scoreatpercentile(x, [0, 100, 50])
-        assert_allclose(res, expected)
-        assert_(isinstance(res, np.ndarray))
-        # Test with ndarray.  Regression test for gh-2861
-        assert_allclose(stats.scoreatpercentile(x, np.array([0, 100, 50])),
+        xp_assert_close(res, expected)
+        # Test with array `per` (gh-2861)
+        xp_assert_close(stats.scoreatpercentile(x, xp.asarray([0, 100, 50])),
                         expected)
-        # Also test combination of 2-D array, axis not None and array-like per
-        res2 = stats.scoreatpercentile(np.arange(12).reshape((3,4)),
-                                       np.array([0, 1, 100, 100]), axis=1)
-        expected2 = array([[0, 4, 8],
-                           [0.03, 4.03, 8.03],
-                           [3, 7, 11],
-                           [3, 7, 11]])
-        assert_allclose(res2, expected2)
+        # Combination of 2-D array, axis not None and array `per`
+        res2 = stats.scoreatpercentile(xp.reshape(xp.arange(12), (3, 4)),
+                                       xp.asarray([0, 1, 100, 100]), axis=1)
+        expected2 = xp.asarray([[0., 4., 8.],
+                                [0.03, 4.03, 8.03],
+                                [3., 7., 11.],
+                                [3., 7., 11.]])
+        xp_assert_close(res2, expected2)
 
-    def test_axis(self):
+    def test_axis(self, xp):
         scoreatperc = stats.scoreatpercentile
-        x = arange(12).reshape(3, 4)
+        x = xp.reshape(xp.arange(12), (3, 4))
 
-        assert_equal(scoreatperc(x, (25, 50, 100)), [2.75, 5.5, 11.0])
+        xp_assert_close(scoreatperc(x, (25, 50, 100)),
+                        xp.asarray([2.75, 5.5, 11.0]))
 
-        r0 = [[2, 3, 4, 5], [4, 5, 6, 7], [8, 9, 10, 11]]
-        assert_equal(scoreatperc(x, (25, 50, 100), axis=0), r0)
+        r0 = xp.asarray([[2., 3., 4., 5.],
+                         [4., 5., 6., 7.],
+                         [8., 9., 10., 11.]])
+        xp_assert_close(scoreatperc(x, (25, 50, 100), axis=0), r0)
 
-        r1 = [[0.75, 4.75, 8.75], [1.5, 5.5, 9.5], [3, 7, 11]]
-        assert_equal(scoreatperc(x, (25, 50, 100), axis=1), r1)
+        r1 = xp.asarray([[0.75, 4.75, 8.75],
+                         [1.5, 5.5, 9.5],
+                         [3., 7., 11.]])
+        xp_assert_close(scoreatperc(x, (25, 50, 100), axis=1), r1)
 
-        x = array([[1, 1, 1],
-                   [1, 1, 1],
-                   [4, 4, 3],
-                   [1, 1, 1],
-                   [1, 1, 1]])
+        x = xp.asarray([[1, 1, 1],
+                        [1, 1, 1],
+                        [4, 4, 3],
+                        [1, 1, 1],
+                        [1, 1, 1]])
         score = stats.scoreatpercentile(x, 50)
-        assert_equal(score.shape, ())
-        assert_equal(score, 1.0)
+        xp_assert_close(score, xp.asarray(1.0))
         score = stats.scoreatpercentile(x, 50, axis=0)
-        assert_equal(score.shape, (3,))
-        assert_equal(score, [1, 1, 1])
+        xp_assert_close(score, xp.asarray([1., 1., 1.]))
 
-    def test_exception(self):
-        assert_raises(ValueError, stats.scoreatpercentile, [1, 2], 56,
-                      interpolation_method='foobar')
-        assert_raises(ValueError, stats.scoreatpercentile, [1], 101)
-        assert_raises(ValueError, stats.scoreatpercentile, [1], -1)
+    def test_exception(self, xp):
+        with pytest.raises(ValueError):
+            stats.scoreatpercentile(xp.asarray([1, 2]), 56,
+                                    interpolation_method='foobar')
+        with pytest.raises(ValueError):
+            stats.scoreatpercentile(xp.asarray([1]), 101)
+        with pytest.raises(ValueError):
+            stats.scoreatpercentile(xp.asarray([1]), -1)
 
-    def test_empty(self):
-        assert_equal(stats.scoreatpercentile([], 50), np.nan)
-        assert_equal(stats.scoreatpercentile(np.array([[], []]), 50), np.nan)
-        assert_equal(stats.scoreatpercentile([], [50, 99]), [np.nan, np.nan])
+    def test_empty(self, xp):
+        xp_assert_equal(stats.scoreatpercentile(xp.asarray([]), 50),
+                        xp.asarray(xp.nan))
+        xp_assert_equal(stats.scoreatpercentile(xp.asarray([[], []]), 50),
+                        xp.asarray(xp.nan))
+        xp_assert_equal(stats.scoreatpercentile(xp.asarray([]), [50, 99]),
+                        xp.asarray([xp.nan, xp.nan]))
+        xp_assert_equal(
+            stats.scoreatpercentile(xp.asarray([]), xp.asarray([50, 99])),
+            xp.asarray([xp.nan, xp.nan]))
+        xp_assert_equal(stats.scoreatpercentile(xp.asarray([1., 2.]), []),
+                        xp.asarray([]))
+        xp_assert_equal(
+            stats.scoreatpercentile(xp.asarray([1., 2., 3.]), 50,
+                                    limit=(10, 20)),
+            xp.asarray(xp.nan))
+
+    @pytest.mark.parametrize('dtype', [None, 'float32', 'float64', 'int64'])
+    def test_dtypes(self, dtype, xp):
+        dt = None if dtype is None else getattr(xp, dtype)
+        out_dt = xpx.default_dtype(xp) if dtype in (None, 'int64') else dt
+        a = xp.asarray([1, 2, 3, 4], dtype=dt)
+        xp_assert_close(stats.scoreatpercentile(a, 50),
+                        xp.asarray(2.5, dtype=out_dt))
+        xp_assert_close(stats.scoreatpercentile(a, 0),
+                        xp.asarray(1.0, dtype=out_dt))
+        xp_assert_equal(
+            stats.scoreatpercentile(xp.asarray([], dtype=dt), 50),
+            xp.asarray(xp.nan, dtype=out_dt))
+
+    def test_array_like(self):  # array_like is np only
+        assert stats.scoreatpercentile(list(range(10)), 50) == 4.5
+        assert np.isnan(stats.scoreatpercentile([], 50))
 
 
 @make_xp_test_case(stats.mode)
@@ -4141,82 +4144,86 @@ class TestTTest_1samp:
         xp_assert_close(res.pvalue, ref)
 
 
+@make_xp_test_case(stats.percentileofscore)
 class TestPercentileOfScore:
 
     def f(self, *args, **kwargs):
         return stats.percentileofscore(*args, **kwargs)
 
-    @pytest.mark.parametrize("kind, result", [("rank", 40),
-                                              ("mean", 35),
-                                              ("strict", 30),
-                                              ("weak", 40)])
-    def test_unique(self, kind, result):
-        a = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        assert_equal(self.f(a, 4, kind=kind), result)
+    @pytest.mark.parametrize("kind, result", [("rank", 40.),
+                                              ("mean", 35.),
+                                              ("strict", 30.),
+                                              ("weak", 40.)])
+    def test_unique(self, kind, result, xp):
+        a = xp.asarray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+        xp_assert_close(self.f(a, 4, kind=kind), xp.asarray(result))
 
-    @pytest.mark.parametrize("kind, result", [("rank", 45),
-                                              ("mean", 40),
-                                              ("strict", 30),
-                                              ("weak", 50)])
-    def test_multiple2(self, kind, result):
-        a = [1, 2, 3, 4, 4, 5, 6, 7, 8, 9]
-        assert_equal(self.f(a, 4, kind=kind), result)
+    @pytest.mark.parametrize("kind, result", [("rank", 45.),
+                                              ("mean", 40.),
+                                              ("strict", 30.),
+                                              ("weak", 50.)])
+    def test_multiple2(self, kind, result, xp):
+        a = xp.asarray([1, 2, 3, 4, 4, 5, 6, 7, 8, 9])
+        xp_assert_close(self.f(a, 4, kind=kind), xp.asarray(result))
 
-    @pytest.mark.parametrize("kind, result", [("rank", 50),
-                                              ("mean", 45),
-                                              ("strict", 30),
-                                              ("weak", 60)])
-    def test_multiple3(self, kind, result):
-        a = [1, 2, 3, 4, 4, 4, 5, 6, 7, 8]
-        assert_equal(self.f(a, 4, kind=kind), result)
+    @pytest.mark.parametrize("kind, result", [("rank", 50.),
+                                              ("mean", 45.),
+                                              ("strict", 30.),
+                                              ("weak", 60.)])
+    def test_multiple3(self, kind, result, xp):
+        a = xp.asarray([1, 2, 3, 4, 4, 4, 5, 6, 7, 8])
+        xp_assert_close(self.f(a, 4, kind=kind), xp.asarray(result))
 
-    @pytest.mark.parametrize("kind, result", [("rank", 30),
-                                              ("mean", 30),
-                                              ("strict", 30),
-                                              ("weak", 30)])
-    def test_missing(self, kind, result):
-        a = [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]
-        assert_equal(self.f(a, 4, kind=kind), result)
+    @pytest.mark.parametrize("kind, result", [("rank", 30.),
+                                              ("mean", 30.),
+                                              ("strict", 30.),
+                                              ("weak", 30.)])
+    def test_missing(self, kind, result, xp):
+        a = xp.asarray([1, 2, 3, 5, 6, 7, 8, 9, 10, 11])
+        xp_assert_close(self.f(a, 4, kind=kind), xp.asarray(result))
 
-    @pytest.mark.parametrize("kind, result", [("rank", 40),
-                                              ("mean", 35),
-                                              ("strict", 30),
-                                              ("weak", 40)])
-    def test_large_numbers(self, kind, result):
-        a = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-        assert_equal(self.f(a, 40, kind=kind), result)
+    @pytest.mark.parametrize("kind, result", [("rank", 40.),
+                                              ("mean", 35.),
+                                              ("strict", 30.),
+                                              ("weak", 40.)])
+    def test_large_numbers(self, kind, result, xp):
+        a = xp.asarray([10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
+        xp_assert_close(self.f(a, 40, kind=kind), xp.asarray(result))
 
-    @pytest.mark.parametrize("kind, result", [("rank", 50),
-                                              ("mean", 45),
-                                              ("strict", 30),
-                                              ("weak", 60)])
-    def test_large_numbers_multiple3(self, kind, result):
-        a = [10, 20, 30, 40, 40, 40, 50, 60, 70, 80]
-        assert_equal(self.f(a, 40, kind=kind), result)
+    @pytest.mark.parametrize("kind, result", [("rank", 50.),
+                                              ("mean", 45.),
+                                              ("strict", 30.),
+                                              ("weak", 60.)])
+    def test_large_numbers_multiple3(self, kind, result, xp):
+        a = xp.asarray([10, 20, 30, 40, 40, 40, 50, 60, 70, 80])
+        xp_assert_close(self.f(a, 40, kind=kind), xp.asarray(result))
 
-    @pytest.mark.parametrize("kind, result", [("rank", 30),
-                                              ("mean", 30),
-                                              ("strict", 30),
-                                              ("weak", 30)])
-    def test_large_numbers_missing(self, kind, result):
-        a = [10, 20, 30, 50, 60, 70, 80, 90, 100, 110]
-        assert_equal(self.f(a, 40, kind=kind), result)
+    @pytest.mark.parametrize("kind, result", [("rank", 30.),
+                                              ("mean", 30.),
+                                              ("strict", 30.),
+                                              ("weak", 30.)])
+    def test_large_numbers_missing(self, kind, result, xp):
+        a = xp.asarray([10, 20, 30, 50, 60, 70, 80, 90, 100, 110])
+        xp_assert_close(self.f(a, 40, kind=kind), xp.asarray(result))
 
-    @pytest.mark.parametrize("kind, result", [("rank", [0, 10, 100, 100]),
-                                              ("mean", [0, 5, 95, 100]),
-                                              ("strict", [0, 0, 90, 100]),
-                                              ("weak", [0, 10, 100, 100])])
-    def test_boundaries(self, kind, result):
-        a = [10, 20, 30, 50, 60, 70, 80, 90, 100, 110]
-        assert_equal(self.f(a, [0, 10, 110, 200], kind=kind), result)
+    @pytest.mark.parametrize("kind, result", [("rank", [0., 10., 100., 100.]),
+                                              ("mean", [0., 5., 95., 100.]),
+                                              ("strict", [0., 0., 90., 100.]),
+                                              ("weak", [0., 10., 100., 100.])])
+    def test_boundaries(self, kind, result, xp):
+        a = xp.asarray([10, 20, 30, 50, 60, 70, 80, 90, 100, 110])
+        xp_assert_close(self.f(a, xp.asarray([0, 10, 110, 200]), kind=kind),
+                        xp.asarray(result))
 
-    @pytest.mark.parametrize("kind, result", [("rank", [0, 10, 100]),
-                                              ("mean", [0, 5, 95]),
-                                              ("strict", [0, 0, 90]),
-                                              ("weak", [0, 10, 100])])
-    def test_inf(self, kind, result):
-        a = [1, 2, 3, 4, 5, 6, 7, 8, 9, +np.inf]
-        assert_equal(self.f(a, [-np.inf, 1, +np.inf], kind=kind), result)
+    @pytest.mark.parametrize("kind, result", [("rank", [0., 10., 100.]),
+                                              ("mean", [0., 5., 95.]),
+                                              ("strict", [0., 0., 90.]),
+                                              ("weak", [0., 10., 100.])])
+    def test_inf(self, kind, result, xp):
+        a = xp.asarray([1., 2., 3., 4., 5., 6., 7., 8., 9., +xp.inf])
+        xp_assert_close(
+            self.f(a, xp.asarray([-xp.inf, 1., +xp.inf]), kind=kind),
+            xp.asarray(result))
 
     cases = [("propagate", [], 1, np.nan),
              ("propagate", [np.nan], 1, np.nan),
@@ -4227,8 +4234,11 @@ class TestPercentileOfScore:
              ("omit", [np.nan, np.nan], [0, 1, 2], [np.nan, np.nan, np.nan])]
 
     @pytest.mark.parametrize("policy, a, score, result", cases)
-    def test_nans_ok(self, policy, a, score, result):
-        assert_equal(self.f(a, score, nan_policy=policy), result)
+    def test_nans_ok(self, policy, a, score, result, xp):
+        score_in = xp.asarray(score) if isinstance(score, list) else score
+        xp_assert_equal(
+            self.f(xp.asarray(a), score_in, nan_policy=policy),
+            xp.asarray(result, dtype=xpx.default_dtype(xp)))
 
     cases = [
         ("raise", [1, 2, 3, np.nan], [1, 2, 3],
@@ -4237,10 +4247,12 @@ class TestPercentileOfScore:
          "The input contains nan values"),
     ]
 
+    @skip_xp_backends(eager_only=True,
+                      reason="lazy -> reduced nan_policy capabilities")
     @pytest.mark.parametrize("policy, a, score, message", cases)
-    def test_nans_fail(self, policy, a, score, message):
+    def test_nans_fail(self, policy, a, score, message, xp):
         with assert_raises(ValueError, match=message):
-            self.f(a, score, nan_policy=policy)
+            self.f(xp.asarray(a), xp.asarray(score), nan_policy=policy)
 
     @pytest.mark.parametrize("shape", [
         (6, ),
@@ -4248,19 +4260,36 @@ class TestPercentileOfScore:
         (2, 1, 3),
         (2, 1, 1, 3),
     ])
-    def test_nd(self, shape):
-        a = np.array([0, 1, 2, 3, 4, 5])
-        scores = a.reshape(shape)
-        results = scores*10
-        a = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        assert_equal(self.f(a, scores, kind="rank"), results)
+    def test_nd(self, shape, xp):
+        scores = xp.reshape(xp.arange(6), shape)
+        results = xp.astype(scores, xpx.default_dtype(xp)) * 10.
+        a = xp.asarray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+        xp_assert_close(self.f(a, scores, kind="rank"), results)
 
-    def test_multidimensional_error(self):
+    @pytest.mark.parametrize('dtype', [None, 'float32', 'float64', 'int64'])
+    def test_dtypes(self, dtype, xp):
+        dt = None if dtype is None else getattr(xp, dtype)
+        out_dt = xpx.default_dtype(xp) if dtype in (None, 'int64') else dt
+        a = xp.asarray([1, 2, 3, 4], dtype=dt)
+        xp_assert_close(self.f(a, 2.5), xp.asarray(50.0, dtype=out_dt))
+        xp_assert_close(self.f(a, xp.asarray(2, dtype=dt)),
+                        xp.asarray(50.0, dtype=out_dt))
+        xp_assert_close(self.f(a, xp.asarray(2, dtype=dt), kind='mean'),
+                        xp.asarray(37.5, dtype=out_dt))
+        xp_assert_equal(
+            self.f(xp.asarray([], dtype=dt), 1.),
+            xp.asarray(xp.nan, dtype=out_dt))
+
+    def test_array_like(self):  # array_like is np only
+        assert self.f([1, 2, 3, 4], 3) == 75.0
+        assert_equal(self.f([], [1, 2]), [np.nan, np.nan])
+
+    def test_multidimensional_error(self, xp):
         # gh-21563 reported that `percentileofscore` accepted multidimensional
         # arrays but did not produce meaningful results.
         message = "`a` must be 1-dimensional."
         with pytest.raises(ValueError, match=message):
-            stats.percentileofscore(np.ones((3, 3)), 1)
+            stats.percentileofscore(xp.ones((3, 3)), 1)
 
 
 PowerDivCase = namedtuple('Case',
