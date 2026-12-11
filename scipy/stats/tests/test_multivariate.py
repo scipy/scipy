@@ -18,6 +18,7 @@ import numpy as np
 import scipy.linalg
 from scipy._lib._array_api import (xp_assert_close, xp_assert_equal, is_numpy,
                                    is_dask, make_xp_test_case)
+from scipy._lib._testutils import IS_WASM
 
 from scipy.stats._multivariate import (_PSD,
                                        _lnB,
@@ -59,6 +60,7 @@ def _to_xp(arg, xp):
     return arg if isinstance(arg, _PSD) else xp.asarray(arg, dtype=xp.float64)
 
 
+@pytest.mark.skipif(IS_WASM, reason="linear algebra is problematic")
 class TestCovariance:
 
     def test_input_validation(self):
