@@ -4818,7 +4818,7 @@ class TestUniqueRoots:
         p = xp.asarray([-1.0, -0.5, 0.3, 1.2, 10.0], dtype=xp.float64)
         unique, multiplicity = unique_roots(p)
         assert_almost_equal(unique, p, decimal=15)
-        xp_assert_equal(multiplicity, xp.ones(p.shape[0], dtype=xp.int64))
+        xp_assert_equal(multiplicity, xp.asarray(np.ones(p.shape[0], dtype=int)))
 
     def test_real_repeat(self, xp):
         p = xp.asarray([-1.0, -0.95, -0.89, -0.8, 0.5, 1.0, 1.05], dtype=xp.float64)
@@ -4847,7 +4847,7 @@ class TestUniqueRoots:
         p = xp.asarray([-1.0, 1.0j, 0.5 + 0.5j, -1.0 - 1.0j, 3.0 + 2.0j])
         unique, multiplicity = unique_roots(p)
         assert_almost_equal(unique, p, decimal=15)
-        xp_assert_equal(multiplicity, xp.ones(p.shape[0], dtype=xp.int64))
+        xp_assert_equal(multiplicity, xp.asarray(np.ones(p.shape[0], dtype=int)))
 
     def test_complex_repeat(self, xp):
         p = xp.asarray([-1.0, -1.0 + 0.05j, -0.95 + 0.15j, -0.90 + 0.15j, 0.0,
