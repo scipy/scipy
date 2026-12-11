@@ -267,6 +267,19 @@ def test_zero_norms_from_quat(xp):
             Rotation.from_quat(x)
 
 
+@pytest.mark.parametrize(
+    "scale", [1e200, 1e-200, np.finfo(np.float64).smallest_subnormal]
+)
+def test_from_quat_extreme_values(xp, scale):
+    unit_quat = xp.asarray([0.0, 0, 0, 1], dtype=xp.float64)
+    quat = unit_quat * xp.asarray(float(scale), dtype=unit_quat.dtype)
+    rotation = Rotation.from_quat(quat)
+
+    expected = xp.eye(3)
+    xp_assert_close(rotation.as_matrix(), expected)
+    xp_assert_close(rotation.as_quat(), unit_quat)
+
+
 @make_xp_test_case((Rotation, "as_matrix"))
 @pytest.mark.parametrize("ndim", list(range(1, 6)))
 def test_as_matrix_single_nd_quaternion(xp, ndim: int):
