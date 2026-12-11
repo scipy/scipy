@@ -5022,22 +5022,18 @@ with warnings.catch_warnings():
     TestCSCMatrix.init_class()
 
 
-@pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
-@pytest.mark.parametrize("container", [dok_array, dok_matrix, lil_array, lil_matrix])
-@pytest.mark.parametrize(
-    "dtype, divisor",
-    [(np.bool_, 2), (np.int64, 2), (np.uint8, np.array(2, dtype=np.uint8)),
-     (np.int8, 256), (np.float32, 2), (np.complex64, 2j)],
-)
-def test_scalar_true_division_dtype(container, dtype, divisor):
-    dense = np.array([[0, 3], [1, 0]], dtype=dtype)
-    expected = dense / divisor
+def _check_scalar_true_division_dtype(container):
+    cases = [(np.bool_, 2), (np.int64, 3), (np.uint8, np.array(3, dtype=np.uint8)),
+             (np.int8, 256), (np.float32, 3), (np.complex64, 2j)]
+    for dtype, divisor in cases:
+        dense = np.array([[0, 5], [1, 0]], dtype=dtype)
+        expected = dense / divisor
 
-    result = container(dense) / divisor
+        result = container(dense) / divisor
 
-    assert isinstance(result, container)
-    assert_array_equal(result.toarray(), expected)
-    assert result.dtype == expected.dtype
+        assert isinstance(result, container)
+        assert_array_equal(result.toarray(), expected)
+        assert result.dtype == expected.dtype
 
 
 class TestDOK(sparse_test_class(minmax=False, nnz_axis=False)):
@@ -5071,6 +5067,9 @@ class TestDOK(sparse_test_class(minmax=False, nnz_axis=False)):
 
         assert_array_equal((A/1j).toarray(), A.toarray()/1j)
         assert_array_equal((A/9).toarray(), A.toarray()/9)
+
+    def test_scalar_true_division_dtype(self):
+        _check_scalar_true_division_dtype(self.spcreator)
 
     def test_convert(self):
         # Test provided by Andrew Straw.  Fails in SciPy <= r1477.
@@ -5185,6 +5184,14 @@ class TestLIL(sparse_test_class(minmax=False)):
 
         assert_array_equal((A / 1j).toarray(), A.toarray() / 1j)
         assert_array_equal((A / 9).toarray(), A.toarray() / 9)
+
+    def test_scalar_true_division_dtype(self):
+        _check_scalar_true_division_dtype(self.spcreator)
+
+    def test_scalar_true_division_unsupported_dtype(self):
+        A = self.spcreator(np.array([[0, 1]], dtype=np.int8))
+        with assert_raises(ValueError, match="does not support dtype float16"):
+            A / np.float16(2)
 
     def test_inplace_ops(self):
         A = self.lil_container([[0, 2, 3], [4, 0, 6]])
