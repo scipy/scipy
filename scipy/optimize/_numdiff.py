@@ -594,8 +594,10 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
         f0 = fun_wrapped(x0)
         nfev = 1
     else:
-        xpf = array_namespace(x0, f0)
-        f0 = xpx.atleast_nd(xpf.asarray(f0), ndim=1, xp=xpf)
+        # check namespaces are compatible
+        array_namespace(x0, f0)
+        fun_wrapped._chk_ns_compat = True
+        f0 = xpx.atleast_nd(xpf.asarray(f0), ndim=1, xp=xp)
         if f0.ndim > 1:
             raise ValueError("`f0` passed has more than 1 dimension.")
 
@@ -964,31 +966,24 @@ class _Fun_Wrapper:
         self.args = args
         self.kwargs = kwargs
         self._xp = array_namespace(x0)
-        self._xpf = None
+        self._chk_ns_compat = False
         self._atleast_1d = None
 
     def __call__(self, x):
         # send user function same fp type as x0. (but only if cs is not being
         # used
         xp = self._xp
-        xpf = self._xpf
 
         if xp.isdtype(x.dtype, "real floating"):
             x = xp.astype(x, self.x0.dtype)
 
         f = self.fun(x, *self.args, **self.kwargs)
-        if xpf is None:
-            xpf = self._xpf = array_namespace(self.x0, f)
-            # `xpx.atleast_nd` re-derives this same `atleast_1d` dispatch
-            # (a handful of `is_*_namespace` checks) on every call. Cache it
-            # once per instance instead, since the namespace never changes.
-            self._atleast_1d = getattr(xpf, "atleast_1d", None)
+        if not self._chk_ns_compat:
+            array_namespace(x, f)
+            self._chk_ns_compat = True
 
-        f = xpf.asarray(f)
-        if self._atleast_1d is not None:
-            f = self._atleast_1d(f)
-        else:
-            f = xpx.atleast_nd(f, ndim=1, xp=xpf)
+        f = xp.asarray(f)
+        f = xpx.atleast_nd(f, ndim=1, xp=xp)
         if f.ndim > 1:
             raise RuntimeError("`fun` return value has "
                                "more than 1 dimension.")
@@ -999,15 +994,11 @@ class _Fun_Wrapper:
         # so drop it from the pickled state and recompute it on unpickling.
         state = self.__dict__.copy()
         state.pop("_xp")
-        state.pop("_xpf")
-        state.pop("_atleast_1d")
         return state
 
     def __setstate__(self, state):
         self.__dict__.update(state)
         self._xp = array_namespace(self.x0)
-        self._atleast_1d = None
-        self._xpf = None
 
 
 def check_derivative(fun, jac, x0, bounds=(-np.inf, np.inf), args=(),
