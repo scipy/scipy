@@ -2031,6 +2031,14 @@ class TestGamesHowell:
     # because games_howell leverage _tukey_hsd_iv()
 
 class TestPoissonMeansTest:
+    def test_xp_capabilities_registered(self):
+        # The gh-18798 helper `_tie_tolerance` must not take over the
+        # decorator that registers `poisson_means_test`.
+        from scipy._lib._array_api import xp_capabilities_table
+        from scipy.stats._hypotests import _tie_tolerance
+        assert stats.poisson_means_test in xp_capabilities_table
+        assert _tie_tolerance not in xp_capabilities_table
+
     @pytest.mark.parametrize("c1, n1, c2, n2, p_expect", (
         # example from [1], 6. Illustrative examples: Example 1
         [0, 100, 3, 100, 0.0884],

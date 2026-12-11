@@ -197,7 +197,6 @@ def epps_singleton_2samp(x, y, t=(0.4, 0.8), *, axis=0):
     return Epps_Singleton_2sampResult(w, p)
 
 
-@xp_capabilities(np_only=True)
 def _tie_tolerance(observed):
     # Relative tolerance for treating numerically distinct but theoretically
     # equal statistics as ties, as in `permutation_test` (gh-18798).
@@ -207,6 +206,7 @@ def _tie_tolerance(observed):
     return observed * np.finfo(np.float64).eps * 100
 
 
+@xp_capabilities(np_only=True)
 def poisson_means_test(k1, n1, k2, n2, *, diff=0, alternative='two-sided'):
     r"""
     Performs the Poisson means test, AKA the "E-test".
