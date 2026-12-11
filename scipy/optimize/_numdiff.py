@@ -6,7 +6,10 @@ from numpy.linalg import norm
 from scipy.sparse.linalg import LinearOperator
 from ..sparse import issparse, spmatrix, find, csc_array, csr_array, csr_matrix
 from ._group_columns import group_dense, group_sparse
-from scipy._lib._array_api import array_namespace, xp_result_type
+from scipy._lib._array_api import (
+    array_namespace, xp_result_type, xp_float_to_complex, xp_copy, is_numpy,
+    xp_device, xp_result_device
+)
 from scipy._lib._util import MapWrapper
 from scipy._external import array_api_extra as xpx
 
@@ -42,19 +45,21 @@ def _adjust_scheme_to_bounds(x0, h, num_steps, scheme, lb, ub):
         Whether to switch to one-sided scheme. Informative only for
         ``scheme='2-sided'``.
     """
+    xp = array_namespace(x0, h, lb, ub)
+
     if scheme == '1-sided':
-        use_one_sided = np.ones_like(h, dtype=bool)
+        use_one_sided = xp.ones_like(h, dtype=xp.bool)
     elif scheme == '2-sided':
-        h = np.abs(h)
-        use_one_sided = np.zeros_like(h, dtype=bool)
+        h = xp.abs(h)
+        use_one_sided = xp.zeros_like(h, dtype=xp.bool)
     else:
         raise ValueError("`scheme` must be '1-sided' or '2-sided'.")
 
-    if np.all((lb == -np.inf) & (ub == np.inf)):
+    if xp.all((lb == -xp.inf) & (ub == xp.inf)):
         return h, use_one_sided
 
     h_total = h * num_steps
-    h_adjusted = h.copy()
+    h_adjusted = xp_copy(h, xp=xp)
 
     lower_dist = x0 - lb
     upper_dist = ub - x0
@@ -62,36 +67,38 @@ def _adjust_scheme_to_bounds(x0, h, num_steps, scheme, lb, ub):
     if scheme == '1-sided':
         x = x0 + h_total
         violated = (x < lb) | (x > ub)
-        fitting = np.abs(h_total) <= np.maximum(lower_dist, upper_dist)
-        h_adjusted[violated & fitting] *= -1
+        fitting = xp.abs(h_total) <= xp.maximum(lower_dist, upper_dist)
+        h_adjusted = xpx.at(h_adjusted)[violated & fitting].multiply(-1)
 
         forward = (upper_dist >= lower_dist) & ~fitting
-        h_adjusted[forward] = upper_dist[forward] / num_steps
+        h_adjusted = xpx.at(h_adjusted)[forward].set(upper_dist[forward] / num_steps)
         backward = (upper_dist < lower_dist) & ~fitting
-        h_adjusted[backward] = -lower_dist[backward] / num_steps
+        h_adjusted = xpx.at(h_adjusted)[backward].set(-lower_dist[backward] / num_steps)
     elif scheme == '2-sided':
         central = (lower_dist >= h_total) & (upper_dist >= h_total)
 
         forward = (upper_dist >= lower_dist) & ~central
-        h_adjusted[forward] = np.minimum(
-            h[forward], 0.5 * upper_dist[forward] / num_steps)
-        use_one_sided[forward] = True
+        h_adjusted = xpx.at(h_adjusted)[forward].set(
+            xp.minimum(h[forward], 0.5 * upper_dist[forward] / num_steps))
+        use_one_sided = xpx.at(use_one_sided)[forward].set(True)
 
         backward = (upper_dist < lower_dist) & ~central
-        h_adjusted[backward] = -np.minimum(
-            h[backward], 0.5 * lower_dist[backward] / num_steps)
-        use_one_sided[backward] = True
+        h_adjusted = xpx.at(h_adjusted)[backward].set(
+            -xp.minimum(h[backward], 0.5 * lower_dist[backward] / num_steps))
+        use_one_sided = xpx.at(use_one_sided)[backward].set(True)
 
-        min_dist = np.minimum(upper_dist, lower_dist) / num_steps
-        adjusted_central = (~central & (np.abs(h_adjusted) <= min_dist))
-        h_adjusted[adjusted_central] = min_dist[adjusted_central]
-        use_one_sided[adjusted_central] = False
+        min_dist = xp.minimum(upper_dist, lower_dist) / num_steps
+        adjusted_central = (~central & (xp.abs(h_adjusted) <= min_dist))
+        h_adjusted = xpx.at(h_adjusted)[adjusted_central].set(
+            min_dist[adjusted_central]
+        )
+        use_one_sided = xpx.at(use_one_sided)[adjusted_central].set(False)
 
     return h_adjusted, use_one_sided
 
 
 @functools.lru_cache
-def _eps_for_method(x0_dtype, f0_dtype, method):
+def _eps_for_method(x0_dtype, f0_dtype, method, xp=None):
     """
     Calculates relative EPS step to use for a given data type
     and numdiff step method.
@@ -100,13 +107,16 @@ def _eps_for_method(x0_dtype, f0_dtype, method):
 
     Parameters
     ----------
-    f0_dtype: np.dtype
+    f0_dtype: dtype
         dtype of function evaluation
 
-    x0_dtype: np.dtype
+    x0_dtype: dtype
         dtype of parameter vector
 
     method: {'2-point', '3-point', 'cs'}
+
+    xp: array namespace, optional
+        The array namespace `x0_dtype`/`f0_dtype` belong to. Defaults to numpy.
 
     Returns
     -------
@@ -119,21 +129,24 @@ def _eps_for_method(x0_dtype, f0_dtype, method):
     smaller floating point types (np.float16, np.float32), then the smallest
     floating point type is chosen.
     """
+    xp = np if xp is None else xp
+    inexact = ("real floating", "complex floating")
+
     # the default EPS value
-    EPS = np.finfo(np.float64).eps
+    EPS = xp.finfo(xp.float64).eps
 
     x0_is_fp = False
-    if np.issubdtype(x0_dtype, np.inexact):
+    if xp.isdtype(x0_dtype, inexact):
         # if you're a floating point type then over-ride the default EPS
-        EPS = np.finfo(x0_dtype).eps
-        x0_itemsize = np.dtype(x0_dtype).itemsize
+        EPS = xp.finfo(x0_dtype).eps
         x0_is_fp = True
 
-    if np.issubdtype(f0_dtype, np.inexact):
-        f0_itemsize = np.dtype(f0_dtype).itemsize
-        # choose the smallest itemsize between x0 and f0
-        if x0_is_fp and f0_itemsize < x0_itemsize:
-            EPS = np.finfo(f0_dtype).eps
+    if xp.isdtype(f0_dtype, inexact):
+        f0_eps = xp.finfo(f0_dtype).eps
+        # choose the eps of whichever of x0/f0 has the smallest itemsize,
+        # i.e. whichever has the larger eps
+        if x0_is_fp and f0_eps > EPS:
+            EPS = f0_eps
 
     if method in ["2-point", "cs"]:
         return EPS**0.5
@@ -172,14 +185,21 @@ def _compute_absolute_step(rel_step, x0, f0, method):
     smallest floating point type of `x0` and `f0`, see _eps_for_method.
 
     """
-    # this is used instead of np.sign(x0) because we need
-    # sign_x0 to be 1 when x0 == 0.
-    sign_x0 = (x0 >= 0).astype(x0.dtype) * 2 - 1
+    xp = array_namespace(x0)
 
-    rstep = _eps_for_method(x0.dtype, f0.dtype, method)
-    default_abs_step = (
-        rstep * sign_x0 * np.maximum(1.0, np.abs(x0))
-    ).astype(x0.dtype)
+    # this is used instead of xp.sign(x0) because we need
+    # sign_x0 to be 1 when x0 == 0.
+    sign_x0 = xp.astype(x0 >= 0, x0.dtype) * 2 - 1
+
+    rstep = _eps_for_method(x0.dtype, f0.dtype, method, xp=xp)
+    # `one`/`rel_step` are built from scalars/host data, which carry no
+    # device of their own, so without an explicit `device=` they would be
+    # created on the backend's default device instead of `x0`'s (gh-22680).
+    device = xp_device(x0)
+    one = xp.asarray(1.0, dtype=x0.dtype, device=device)
+    default_abs_step = xp.astype(
+        rstep * sign_x0 * xp.maximum(one, xp.abs(x0)), x0.dtype
+    )
 
     if rel_step is None:
         abs_step = default_abs_step
@@ -187,39 +207,41 @@ def _compute_absolute_step(rel_step, x0, f0, method):
         # User has requested specific relative steps.
         # Don't multiply by max(1, abs(x0) because if x0 < 1 then their
         # requested step is not used.
-        abs_step = (
-            rel_step * sign_x0 * np.abs(x0)
-        ).astype(x0.dtype)
+        rel_step = xp.asarray(rel_step, dtype=x0.dtype, device=device)
+        abs_step = xp.astype(rel_step * sign_x0 * xp.abs(x0), x0.dtype)
 
         # however we don't want an abs_step of 0, which can happen if
         # rel_step is 0, or x0 is 0. Instead, substitute a realistic step
         dx = ((x0 + abs_step) - x0)
-        abs_step = np.where(
-            dx == 0,
-            default_abs_step,
-            abs_step
-        )
+        abs_step = xp.where(dx == 0, default_abs_step, abs_step)
 
     return abs_step
 
 
-def _prepare_bounds(bounds, x0):
+def _prepare_bounds(bounds, x0, xp):
     """
     Prepares new-style bounds from a two-tuple specifying the lower and upper
     limits for values in x0. If a value is not bound then the lower/upper bound
     will be expected to be -np.inf/np.inf.
 
+    `lb`/`ub` are returned in the array namespace `xp`, with `x0.dtype`, so that
+    they can be compared against and combined with `x0` regardless of backend.
+
     Examples
     --------
-    >>> _prepare_bounds([(0, 1, 2), (1, 2, np.inf)], [0.5, 1.5, 2.5])
+    >>> import numpy as np
+    >>> _prepare_bounds([(0, 1, 2), (1, 2, np.inf)], np.asarray([0.5, 1.5, 2.5]), np)
     (array([0., 1., 2.]), array([ 1.,  2., inf]))
     """
-    lb, ub = (np.asarray(b, dtype=float) for b in bounds)
+    # bounds are scalars/host data and carry no device of their own; anchor
+    # them explicitly to `x0`'s device instead of the backend default
+    # (gh-22680).
+    lb, ub = (xp.asarray(b, dtype=x0.dtype, device=xp_device(x0)) for b in bounds)
     if lb.ndim == 0:
-        lb = np.resize(lb, x0.shape)
+        lb = xp.broadcast_to(lb, x0.shape)
 
     if ub.ndim == 0:
-        ub = np.resize(ub, x0.shape)
+        ub = xp.broadcast_to(ub, x0.shape)
 
     return lb, ub
 
@@ -525,6 +547,14 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
     info_dict = {'nfev': None}
 
     xp = array_namespace(x0)
+    if not is_numpy(xp) and (as_linear_operator or sparsity is not None):
+        raise NotImplementedError(
+            "`as_linear_operator=True` and `sparsity` are only supported "
+            "when `x0` is a NumPy array; they rely on `scipy.sparse`, which "
+            "is NumPy-only. Use the default dense `sparsity=None`, "
+            "`as_linear_operator=False` behaviour for other array API "
+            "backends."
+        )
     _x = xpx.atleast_nd(xp.asarray(x0), ndim=1, xp=xp)
     _dtype = xp.float64
     if xp.isdtype(_x.dtype, "real floating"):
@@ -536,13 +566,13 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
     if x0.ndim > 1:
         raise ValueError("`x0` must have at most 1 dimension.")
 
-    lb, ub = _prepare_bounds(bounds, x0)
+    lb, ub = _prepare_bounds(bounds, x0, xp)
 
     if lb.shape != x0.shape or ub.shape != x0.shape:
         raise ValueError("Inconsistent shapes between bounds and `x0`.")
 
-    if as_linear_operator and not (np.all(np.isinf(lb))
-                                   and np.all(np.isinf(ub))):
+    if as_linear_operator and not (xp.all(xp.isinf(lb))
+                                   and xp.all(xp.isinf(ub))):
         raise ValueError("Bounds not supported when "
                          "`as_linear_operator` is True.")
 
@@ -564,11 +594,14 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
         f0 = fun_wrapped(x0)
         nfev = 1
     else:
-        f0 = np.atleast_1d(f0)
+        # check namespaces are compatible
+        array_namespace(x0, f0)
+        fun_wrapped._chk_ns_compat = True
+        f0 = xpx.atleast_nd(xp.asarray(f0), ndim=1, xp=xp)
         if f0.ndim > 1:
             raise ValueError("`f0` passed has more than 1 dimension.")
 
-    if np.any((x0 < lb) | (x0 > ub)):
+    if xp.any((x0 < lb) | (x0 > ub)):
         raise ValueError("`x0` violates bound constraints.")
 
     if as_linear_operator:
@@ -583,17 +616,19 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
             h = _compute_absolute_step(rel_step, x0, f0, method)
         else:
             # user specifies an absolute step
-            sign_x0 = (x0 >= 0).astype(x0.dtype) * 2 - 1
-            h = abs_step
+            device = xp_device(x0)
+            sign_x0 = xp.astype(x0 >= 0, x0.dtype) * 2 - 1
+            h = xp.asarray(abs_step, dtype=x0.dtype, device=device)
 
             # cannot have a zero step. This might happen if x0 is very large
             # or small. In which case fall back to relative step.
             dx = ((x0 + h) - x0)
-            h = np.where(dx == 0,
-                         _eps_for_method(x0.dtype, f0.dtype, method) *
-                         sign_x0 * np.maximum(1.0, np.abs(x0)),
+            one = xp.asarray(1.0, dtype=x0.dtype, device=device)
+            h = xp.where(dx == 0,
+                         _eps_for_method(x0.dtype, f0.dtype, method, xp=xp) *
+                         sign_x0 * xp.maximum(one, xp.abs(x0)),
                          h)
-            h = h.astype(x0.dtype)
+            h = xp.astype(h, x0.dtype)
 
         if method == '2-point':
             h, use_one_sided = _adjust_scheme_to_bounds(
@@ -681,26 +716,39 @@ def _linear_operator_difference(fun, x0, f0, h, method):
 
 
 def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
-    m = f0.size
-    n = x0.size
+    xp = array_namespace(x0, f0, h)
+    # numpy arrays are mutable, so plain copy + item assignment is both
+    # correct and much cheaper than routing every element through
+    # `array_api_extra`'s backend-generic (and therefore immutable-array
+    # safe) `xpx.at(...).set()` machinery.
+    numpy_fast_path = is_numpy(xp)
+    m = f0.shape[0]
+    n = x0.shape[0]
     nfev = 0
 
     # h should have same dtype as x0
-    result_type = xp_result_type(x0, f0, force_floating=True, xp=np)
-    # output dtype should be the same as df_dx
-    J_transposed = np.empty((n, m), dtype=result_type)
+    result_type = xp_result_type(x0, f0, force_floating=True, xp=xp)
+    # output dtype should be the same as df_dx. `empty` creates from a shape,
+    # not an existing array, so it needs an explicit device anchor too.
+    J_transposed = xp.empty(
+        (n, m), dtype=result_type, device=xp_result_device(x0, f0, h)
+    )
 
     if method == '2-point':
         def x_generator2(x0, h):
             for i in range(n):
-                # If copying isn't done then it's possible for different workers
-                # to see the same values of x1. (At least that's what happened
-                # when I used `multiprocessing.dummy.Pool`).
+                # Each perturbed vector is its own copy of x0, so that
+                # different workers don't see each other's perturbations.
+                # (At least that's what happened when I used
+                # `multiprocessing.dummy.Pool`).
                 # I also considered creating all the vectors at once, but that
                 # means assembling a very large N x N array. It's therefore a
                 # trade-off between N array copies or creating an NxN array.
-                x1 = np.copy(x0)
-                x1[i] = x0[i] + h[i]
+                if numpy_fast_path:
+                    x1 = np.copy(x0)
+                    x1[i] = x0[i] + h[i]
+                else:
+                    x1 = xpx.at(x0)[i].set(x0[i] + h[i], copy=True)
                 yield x1
 
         # only f_evals (numerator) needs parallelization, the denominator
@@ -713,15 +761,23 @@ def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
 
     elif method == '3-point':
         def x_generator3(x0, h, use_one_sided):
-            for i, one_sided in enumerate(use_one_sided):
-                x1 = np.copy(x0)
-                x2 = np.copy(x0)
-                if one_sided:
-                    x1[i] = x0[i] + h[i]
-                    x2[i] = x0[i] + 2*h[i]
+            for i in range(n):
+                one_sided = use_one_sided[i]
+                if numpy_fast_path:
+                    x1 = np.copy(x0)
+                    x2 = np.copy(x0)
+                    if one_sided:
+                        x1[i] = x0[i] + h[i]
+                        x2[i] = x0[i] + 2*h[i]
+                    else:
+                        x1[i] = x0[i] - h[i]
+                        x2[i] = x0[i] + h[i]
+                elif one_sided:
+                    x1 = xpx.at(x0)[i].set(x0[i] + h[i], copy=True)
+                    x2 = xpx.at(x0)[i].set(x0[i] + 2*h[i], copy=True)
                 else:
-                    x1[i] = x0[i] - h[i]
-                    x2[i] = x0[i] + h[i]
+                    x1 = xpx.at(x0)[i].set(x0[i] - h[i], copy=True)
+                    x2 = xpx.at(x0)[i].set(x0[i] + h[i], copy=True)
                 yield x1
                 yield x2
 
@@ -731,7 +787,8 @@ def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
         gen = x_generator3(x0, h, use_one_sided)
         dx = list()
         df = list()
-        for i, one_sided in enumerate(use_one_sided):
+        for i in range(n):
+            one_sided = use_one_sided[i]
             l = next(gen)
             u = next(gen)
 
@@ -747,22 +804,30 @@ def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
         nfev += 2 * len(df_dx)
     elif method == 'cs':
         def x_generator_cs(x0, h):
-            for i in range(n):
-                xc = x0.astype(complex, copy=True)
-                xc[i] += h[i] * 1.j
-                yield xc
+            if numpy_fast_path:
+                for i in range(n):
+                    xc = x0.astype(complex, copy=True)
+                    xc[i] += h[i] * 1.j
+                    yield xc
+            else:
+                xc = xp_float_to_complex(x0, xp=xp)
+                for i in range(n):
+                    yield xpx.at(xc)[i].add(h[i] * 1.j, copy=True)
 
         f_evals = iter(workers(fun, x_generator_cs(x0, h)))
-        df_dx = [f1.imag / hi for f1, hi in zip(f_evals, h)]
+        df_dx = [xp.imag(f1) / hi for f1, hi in zip(f_evals, h)]
         nfev += len(df_dx)
     else:
         raise RuntimeError("Never be here.")
 
     for i, v in enumerate(df_dx):
-        J_transposed[i] = v
+        if numpy_fast_path:
+            J_transposed[i] = v
+        else:
+            J_transposed = xpx.at(J_transposed)[i, :].set(v)
 
     if m == 1:
-        J_transposed = np.ravel(J_transposed)
+        return xp.reshape(J_transposed, (-1,)), nfev
 
     return J_transposed.T, nfev
 
@@ -900,18 +965,40 @@ class _Fun_Wrapper:
         self.x0 = x0
         self.args = args
         self.kwargs = kwargs
+        self._xp = array_namespace(x0)
+        self._chk_ns_compat = False
+        self._atleast_1d = None
 
     def __call__(self, x):
         # send user function same fp type as x0. (but only if cs is not being
         # used
-        if np.isdtype(x.dtype, "real floating"):
-            x = np.astype(x, self.x0.dtype)
+        xp = self._xp
 
-        f = np.atleast_1d(self.fun(x, *self.args, **self.kwargs))
+        if xp.isdtype(x.dtype, "real floating"):
+            x = xp.astype(x, self.x0.dtype)
+
+        f = self.fun(x, *self.args, **self.kwargs)
+        if not self._chk_ns_compat:
+            array_namespace(x, f)
+            self._chk_ns_compat = True
+
+        f = xp.asarray(f)
+        f = xpx.atleast_nd(f, ndim=1, xp=xp)
         if f.ndim > 1:
             raise RuntimeError("`fun` return value has "
                                "more than 1 dimension.")
         return f
+
+    def __getstate__(self):
+        # xp (an array namespace/module) isn't reliably picklable on its own,
+        # so drop it from the pickled state and recompute it on unpickling.
+        state = self.__dict__.copy()
+        state.pop("_xp")
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._xp = array_namespace(self.x0)
 
 
 def check_derivative(fun, jac, x0, bounds=(-np.inf, np.inf), args=(),

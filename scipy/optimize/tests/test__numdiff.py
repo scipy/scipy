@@ -10,7 +10,8 @@ from scipy._lib._testutils import IS_WASM
 
 from scipy._lib._util import MapWrapper, _ScalarFunctionWrapper
 from scipy.sparse import csr_array, csc_array, lil_array
-from scipy._lib._array_api import xp_result_type
+from scipy._lib._array_api import xp_result_type, array_namespace, xp_device
+from scipy._lib._array_api_no_0d import xp_assert_close
 
 from scipy.optimize._numdiff import (
     _adjust_scheme_to_bounds, approx_derivative, check_derivative,
@@ -945,3 +946,110 @@ def test__compute_absolute_step():
     x0 = np.array([1e-3, 0, 1, 10], dtype=np.float16)
     abs_step = _compute_absolute_step(rel_step, x0, f0, '2-point')
     assert abs_step.dtype == np.float16
+
+
+@pytest.mark.uses_xp_capabilities(False)
+class TestApproxDerivativeArrayAPI:
+    # `approx_derivative`'s dense differencing (the default: no `sparsity`,
+    # `as_linear_operator=False`) accepts any array-API compatible `x0`, not
+    # just numpy arrays, and the returned Jacobian stays in that same array
+    # namespace instead of silently falling back to numpy.
+
+    def f(self, x):
+        return x**2
+
+    def f_scalar(self, x):
+        return x[0]**2 + x[1]**2 + x[2]**2
+
+    @pytest.mark.parametrize('method', ['2-point', '3-point', 'cs'])
+    def test_dense(self, xp, method):
+        x0_np = np.asarray([1.0, 2.0, 3.0])
+        ref = approx_derivative(self.f, x0_np, method=method)
+
+        x0 = xp.asarray(x0_np)
+        J = approx_derivative(self.f, x0, method=method)
+
+        assert array_namespace(J) == xp
+        xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
+
+    def test_scalar_output(self, xp):
+        # m == 1 (gradient) case
+        x0_np = np.asarray([1.0, 2.0, 3.0])
+        ref = approx_derivative(self.f_scalar, x0_np)
+
+        x0 = xp.asarray(x0_np)
+        J = approx_derivative(self.f_scalar, x0)
+
+        assert J.shape == (3,)
+        assert array_namespace(J) == xp
+        xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
+
+    @pytest.mark.fail_slow(5.0)
+    @pytest.mark.skip_xp_backends(
+        'jax.numpy',
+        reason="jax's x64 configuration isn't inherited by spawned "
+               'multiprocessing workers, so results come back in float32'
+    )
+    def test_workers(self, xp):
+        # `_Fun_Wrapper` (used to evaluate `fun` for each perturbed point)
+        # must stay picklable, via its __getstate__/__setstate__ which drop
+        # and then recompute the array namespace, so that `workers=` keeps
+        # working with a real multiprocessing pool across backends.
+        x0_np = np.asarray([1.0, 2.0, 3.0])
+        ref = approx_derivative(self.f, x0_np)
+
+        x0 = xp.asarray(x0_np)
+        n_workers = 1 if IS_WASM else 2
+        with MapWrapper(n_workers) as mapper:
+            J = approx_derivative(self.f, x0, workers=mapper)
+
+        assert array_namespace(J) == xp
+        xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
+
+    @pytest.mark.skip_xp_backends(
+        'dask.array',
+        reason='boolean-mask writes used to adjust steps near bounds '
+               'produce unknown chunk sizes'
+    )
+    def test_bounds(self, xp):
+        x0_np = np.asarray([1.0, 2.0, 2.9])
+        ref = approx_derivative(self.f, x0_np, bounds=(0, 3))
+
+        x0 = xp.asarray(x0_np)
+        J = approx_derivative(self.f, x0, bounds=(0, 3))
+
+        assert array_namespace(J) == xp
+        xp_assert_close(J, xp.asarray(ref), rtol=1e-5)
+
+    @pytest.mark.skip_xp_backends(
+        'dask.array',
+        reason='boolean-mask writes used to adjust steps near bounds '
+               'produce unknown chunk sizes'
+    )
+    def test_device_propagation(self, xp, devices):
+        # `one`/`rel_step` (in `_compute_absolute_step`), `lb`/`ub` (in
+        # `_prepare_bounds`), and the output `J_transposed` buffer (in
+        # `_dense_difference`) are all created from scalars/shapes rather
+        # than from an existing array, so each needs an explicit `device=`
+        # anchored on `x0` or it silently lands on the backend's default
+        # device instead. See gh-22680.
+        for device in devices:
+            x0 = xp.asarray([1.0, 2.0, 3.0], device=device)
+            J = approx_derivative(self.f, x0, bounds=(0, 10))
+            assert xp_device(J) == xp_device(x0)
+
+    @pytest.mark.skip_xp_backends(
+        'numpy', reason='only non-NumPy backends are rejected'
+    )
+    @pytest.mark.parametrize(
+        'kwargs', [{'as_linear_operator': True}, {'sparsity': np.ones((3, 3))}]
+    )
+    def test_sparse_and_linear_operator_require_numpy(self, xp, kwargs):
+        # `as_linear_operator` and `sparsity` are implemented in terms of
+        # `scipy.sparse`, which is NumPy-only; they are not array-API generic,
+        # so non-NumPy `x0` must be rejected rather than silently
+        # mishandled (some backends raised confusing internal errors, and
+        # others ran to completion without actually being supported).
+        x0 = xp.asarray([1.0, 2.0, 3.0])
+        with pytest.raises(NotImplementedError):
+            approx_derivative(self.f, x0, **kwargs)
