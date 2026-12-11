@@ -61,6 +61,8 @@ jobs:
         - [ubuntu-24.04, musllinux, x86_64, "", ""]
         - [ubuntu-24.04-arm, manylinux, aarch64, "", ""]
         - [ubuntu-24.04-arm, musllinux, aarch64, "", ""]
+        - [ubuntu-24.04-riscv, manylinux, riscv64, "", ""]
+        - [ubuntu-24.04-riscv, musllinux, riscv64, "", ""]
         - [macos-15-intel, macosx, x86_64, openblas, "10.15"]
         - [macos-15-intel, macosx, x86_64, accelerate, "14.0"]
         - [macos-15, macosx, arm64, openblas, "12.3"]
