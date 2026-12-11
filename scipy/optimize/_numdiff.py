@@ -597,7 +597,7 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
         # check namespaces are compatible
         array_namespace(x0, f0)
         fun_wrapped._chk_ns_compat = True
-        f0 = xpx.atleast_nd(xpf.asarray(f0), ndim=1, xp=xp)
+        f0 = xpx.atleast_nd(xp.asarray(f0), ndim=1, xp=xp)
         if f0.ndim > 1:
             raise ValueError("`f0` passed has more than 1 dimension.")
 
