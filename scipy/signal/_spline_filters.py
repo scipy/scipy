@@ -13,16 +13,53 @@ from scipy._lib._array_api import (
 from scipy._lib._util import normalize_axis_index
 
 # From splinemodule.c
-from ._spline import sepfir2d, symiirorder1_ic, symiirorder2_ic_fwd, symiirorder2_ic_bwd
+from ._spline import (
+    sepfir2d as _sepfir2d, symiirorder1_ic, symiirorder2_ic_fwd, symiirorder2_ic_bwd
+)
 from ._signaltools import lfilter, sosfilt, lfiltic
 from ._arraytools import axis_slice, axis_reverse
 
 from scipy.interpolate import BSpline
 
 
-__all__ = ['spline_filter', 'gauss_spline',
+__all__ = ['sepfir2d', 'spline_filter', 'gauss_spline',
            'cspline1d', 'qspline1d', 'qspline2d', 'cspline2d',
            'cspline1d_eval', 'qspline1d_eval', 'symiirorder1', 'symiirorder2']
+
+
+def sepfir2d(input, hrow, hcol):
+    """
+    Convolve with a 2-D separable FIR filter.
+
+    Convolve the rank-2 input array with the separable filter defined by the
+    rank-1 arrays hrow, and hcol. Mirror symmetric boundary conditions are
+    assumed. This function can be used to find an image given its B-spline
+    representation.
+
+    Parameters
+    ----------
+    input : ndarray
+        The input signal. Must be a rank-2 array.
+    hrow : ndarray
+        A rank-1 array defining the row direction of the filter.
+        Must be odd-length, and no longer than ``input.shape[1] + 1``.
+    hcol : ndarray
+        A rank-1 array defining the column direction of the filter.
+        Must be odd-length, and no longer than ``input.shape[0] + 1``.
+
+    Returns
+    -------
+    output : ndarray
+        The filtered signal.
+
+    Examples
+    --------
+    Examples are given :ref:`in the tutorial <tutorial-signal-bsplines>`.
+
+    """
+    (input, hrow, hcol), xp, device = enter_numpy_sandwich(input, hrow, hcol)
+    out = _sepfir2d(input, hrow, hcol)
+    return exit_numpy_sandwich(out, xp, device)
 
 
 def spline_filter(Iin, lmbda=5.0):
@@ -478,7 +515,7 @@ def qspline2d(signal, lamb=0.0, precision=-1.0):
 
     out = symiirorder_nd(symiirorder1, signal, c0, z1, precision, axis=-1)
     out = symiirorder_nd(symiirorder1, out, c0, z1, precision, axis=0)
-    return exit_numpy_sandwich(out)
+    return exit_numpy_sandwich(out, xp, device)
 
 
 def cspline2d(signal, lamb=0.0, precision=-1.0):
@@ -504,6 +541,7 @@ def cspline2d(signal, lamb=0.0, precision=-1.0):
         The filtered signal.
     """
     (signal,), xp, device = enter_numpy_sandwich(signal)
+    signal = np.asarray(signal)
 
     if precision < 0.0 or precision >= 1.0:
         if signal.dtype in [np.float32, np.complex64]:
