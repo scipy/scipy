@@ -1494,16 +1494,16 @@ class TestDifferentialEvolutionSolver:
         # with integrality constraints
         solver = DifferentialEvolutionSolver(f, bounds=bounds, polish=False,
                                              integrality=integrality)
-        assert_allclose(solver.limits[0], [0.5, 0.9, 3.5])
-        assert_allclose(solver.limits[1], [1.5, 2.2, 4.5])
+        assert_allclose(solver.limits[0], [1.0, 0.9, 4.0])
+        assert_allclose(solver.limits[1], [1.0, 2.2, 4.0])
         assert_equal(solver.integrality, [True, False, True])
         assert solver.polish is False
 
         bounds = [(-1.2, -0.9), (0.9, 2.2), (-10.3, 4.1)]
         solver = DifferentialEvolutionSolver(f, bounds=bounds, polish=False,
                                              integrality=integrality)
-        assert_allclose(solver.limits[0], [-1.5, 0.9, -10.5])
-        assert_allclose(solver.limits[1], [-0.5, 2.2, 4.5])
+        assert_allclose(solver.limits[0], [-1.0, 0.9, -10.5])
+        assert_allclose(solver.limits[1], [-1.0, 2.2, 4.5])
 
         # A lower bound of -1.2 is converted to
         # np.nextafter(np.ceil(-1.2) - 0.5, np.inf)
@@ -1515,13 +1515,105 @@ class TestDifferentialEvolutionSolver:
         bounds = [(-10.2, -8.1), (0.9, 2.2), (-10.9, -9.9999)]
         solver = DifferentialEvolutionSolver(f, bounds=bounds, polish=False,
                                              integrality=integrality)
-        assert_allclose(solver.limits[0], [-10.5, 0.9, -10.5])
-        assert_allclose(solver.limits[1], [-8.5, 2.2, -9.5])
+        assert_allclose(solver.limits[0], [-10.5, 0.9, -10.])
+        assert_allclose(solver.limits[1], [-8.5, 2.2, -10.0])
 
         bounds = [(-10.2, -10.1), (0.9, 2.2), (-10.9, -9.9999)]
         with pytest.raises(ValueError, match='One of the integrality'):
             DifferentialEvolutionSolver(f, bounds=bounds, polish=False,
                                         integrality=integrality)
+
+        # first bound admits two integers, second bound only admits one.
+        # limits for first are widened to give each integer equal probability
+        # limits for second are changed to the single integer.
+        # This test exercises gh26886
+        bounds = [(1, 2.99), (1, 1.99)]
+        solver = DifferentialEvolutionSolver(f, bounds=bounds, polish=False,
+                                             integrality=True)
+        assert_allclose(solver.limits[0], [0.5, 1.0])
+        assert_allclose(solver.limits[1], [2.5, 1.0])
+        assert_allclose(solver._scale_parameters(np.array([0.99, 0.99])), [2, 1])
+
+    def test_gh26886(self):
+        for upper in (1.99, 1.0):
+            samples = []
+
+            def objective(x):
+                samples.append(x)
+                return np.sum(self.quadratic(x))
+
+            differential_evolution(
+                objective, [(1, upper)], integrality=True,
+                init="random", popsize=5, rng=74, polish=False
+            )
+
+            assert (np.array(samples) <= upper).all()
+
+        def quad(x, *args):
+            assert x[0] in np.arange(args[0], args[1])
+            return np.sum(x ** 2)
+
+        solver = DifferentialEvolutionSolver(
+            quad,
+            [(1, 2), (-10, 10)],
+            integrality=[True, False],
+            init=np.ones((10, 2)),
+            polish=False,
+            args=(1, 3),
+            rng=12093
+        )
+        p = solver._scale_parameters(solver.population)
+        assert_equal(p[..., 0], 1)
+
+        solver = DifferentialEvolutionSolver(
+            quad,
+            [(1, 2), (-10, 10)],
+            integrality=[True, False],
+            init=np.ones((10, 2)) * 2,
+            args=(1, 3),
+            polish=False,
+            rng=12093
+        )
+        p = solver._scale_parameters(solver.population)
+        assert_equal(p[..., 0], 2)
+
+        # if there are any floating point values lying outside the permitted values
+        # then they should be asserted in quad.
+        solver.solve()
+        # the limits for the integral parameter shouldn't be exactly equal.
+        with pytest.raises(AssertionError):
+            np.testing.assert_equal(solver.limits[0, 0], 0.5)
+        np.testing.assert_allclose(solver.limits[0, 0], 0.5)
+        with pytest.raises(AssertionError):
+            np.testing.assert_equal(solver.limits[1, 0], 2.5)
+        np.testing.assert_allclose(solver.limits[1, 0], 2.5)
+
+        maxint = np.finfo(np.float64).nmant + 1
+        solver = DifferentialEvolutionSolver(
+            quad,
+            [(-2 + 2**maxint, 2**maxint), (-10, 10)],
+            integrality=[True, False],
+            init=np.ones((10, 2)) * 2**maxint - 2,
+            polish=False,
+            args=(-2 + 2**maxint, 1 + 2**maxint),
+            rng=12093
+        )
+        p = solver._scale_parameters(solver.population)
+        assert_equal(p[..., 0], -2 + 2**maxint)
+        solver.solve()
+
+        solver = DifferentialEvolutionSolver(
+            quad,
+            [(-2 + 2**maxint, 2**maxint), (-10, 10)],
+            integrality=[True, False],
+            init=np.ones((10, 2)) * 2**maxint,
+            polish=False,
+            args=(-2 + 2**maxint, 1 + 2**maxint),
+            rng=12093
+        )
+        p = solver._scale_parameters(solver.population)
+        assert_equal(p[..., 0], 2**maxint)
+        solver.solve()
 
     @pytest.mark.fail_slow(10)
     def test_vectorized(self):
