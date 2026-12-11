@@ -629,10 +629,10 @@ class TestDotTests:
 
 class TestAsLinearOperator:
     def make_cases(self, original, dtype, xp=None):
+        # list of (LinOp, reference as ndarray, testR), where testR is a bool for
+        # whether at least one of rmatvec/rmatmat is present
         cases = []
 
-        # Test default implementations of _adjoint and _rmatvec, which
-        # refer to each other.
         _xp = xp if xp is not None else np
         def mv(x):
             y = original @ x
@@ -643,6 +643,50 @@ class TestAsLinearOperator:
         def rmv(x):
             return _xp.conj(original.T) @ x
 
+        def mm(x):
+            return original @ x
+
+        def rmm(x):
+            return _xp.conj(original.T) @ x
+
+        class _Base:
+            args = ()
+            def __init__(self, dtype):
+                self.dtype = np.dtype(dtype)
+                self.shape = original.shape
+
+        class Matvec(_Base):
+            def matvec(self, x):
+                return mv(x)
+        class Rmatvec(_Base):
+            def rmatvec(self,x):
+                return rmv(x)
+        class Matmat(_Base):
+            def matmat(self, x):
+                return mm(x)
+        class Rmatmat(_Base):
+            def rmatmat(self, x):
+                return rmm(x)
+
+        class MatvecMatmat(Matvec, Matmat):
+            pass
+
+        class RmatvecRmatmat(Rmatvec, Rmatmat):
+            pass
+
+        def duck_cases():
+            # duck-typed objects; `aslinearoperator` does not infer `xp` for
+            # these, so they only support NumPy
+            for Mat in [Matvec, Matmat, MatvecMatmat]:
+                cases.append((Mat(dtype), original, False))
+                for Rmat in [Rmatvec, Rmatmat, RmatvecRmatmat]:
+                    class MatRmat(Mat, Rmat):
+                        pass
+
+                    cases.append((MatRmat(dtype), original, True))
+
+        # Test default implementations of _adjoint and _rmatvec, which
+        # refer to each other.
         class BaseMatlike(interface.LinearOperator):
             args = ()
 
@@ -683,31 +727,45 @@ class TestAsLinearOperator:
                 return _xp.conj(original.T) @ x
 
         if xp:
-            cases.append((original, original))
+            cases.append((original, original, True))
+            cases.append((
+                interface.MatrixLinearOperator(original, xp=xp),
+                original,
+                True
+            ))
 
-            cases.append((HasRmatvec(dtype), original))
-            cases.append((HasAdjoint(dtype), original))
-            cases.append((HasRmatmat(dtype), original))
+            cases.append((HasRmatvec(dtype), original, True))
+            cases.append((HasAdjoint(dtype), original, True))
+            cases.append((HasRmatmat(dtype), original, True))
 
-            cases.append((interface.aslinearoperator(original.T).T, original))
+            if is_numpy(xp):
+                duck_cases()
+
+            cases.append((interface.aslinearoperator(original.T).T, original, True))
             cases.append((
                 interface.aslinearoperator(original.T).H,
                 xp.conj(original),
+                True,
             ))
             cases.append((
                 interface.aslinearoperator(original.T).adjoint(),
-                xp.conj(original)),
-            )
+                xp.conj(original),
+                True,
+            ))
 
             return cases
 
-        cases.append((matrix(original, dtype=dtype), original))
-        cases.append((np.array(original, dtype=dtype), original))
-        cases.append((sparse.csr_array(original, dtype=dtype), original))
+        cases.append((matrix(original, dtype=dtype), original, True))
+        cases.append((np.array(original, dtype=dtype), original, True))
+        cases.append((sparse.csr_array(original, dtype=dtype), original, True))
+        cases.append((interface.MatrixLinearOperator(original), original, True))
 
-        cases.append((HasRmatvec(dtype), original))
-        cases.append((HasAdjoint(dtype), original))
-        cases.append((HasRmatmat(dtype), original))
+        cases.append((HasRmatvec(dtype), original, True))
+        cases.append((HasAdjoint(dtype), original, True))
+        cases.append((HasRmatmat(dtype), original, True))
+
+        duck_cases()
+
         return cases
 
     def setup_method(self):
@@ -717,26 +775,29 @@ class TestAsLinearOperator:
         self.cases += make_cases(original, np.int32)
         self.cases += make_cases(original, np.float32)
         self.cases += make_cases(original, np.float64)
-        self.cases += [(interface.aslinearoperator(M).T, A.T)
-                       for M, A in make_cases(original.T, np.float64)]
-        self.cases += [(interface.aslinearoperator(M).H, A.T.conj())
-                       for M, A in make_cases(original.T, np.float64)]
-        self.cases += [(interface.aslinearoperator(M).adjoint(), A.T.conj())
-                       for M, A in make_cases(original.T, np.float64)]
+        self.cases += [(interface.aslinearoperator(M).T, A.T, testR)
+                       for M, A, testR in make_cases(original.T, np.float64) if testR]
+        self.cases += [(interface.aslinearoperator(M).H, A.T.conj(), testR)
+                       for M, A, testR in make_cases(original.T, np.float64) if testR]
+        self.cases += [(interface.aslinearoperator(M).adjoint(), A.T.conj(), testR)
+                       for M, A, testR in make_cases(original.T, np.float64) if testR]
 
         original = np.array([[1, 2j, 3j], [4j, 5j, 6]])
         self.cases += make_cases(original, np.complex128)
-        self.cases += [(interface.aslinearoperator(M).T, A.T)
-                       for M, A in make_cases(original.T, np.complex128)]
-        self.cases += [(interface.aslinearoperator(M).H, A.T.conj())
-                       for M, A in make_cases(original.T, np.complex128)]
-        self.cases += [(interface.aslinearoperator(M).adjoint(), A.T.conj())
-                       for M, A in make_cases(original.T, np.complex128)]
+        self.cases += [(interface.aslinearoperator(M).T, A.T, testR)
+                       for M, A, testR in make_cases(original.T, np.complex128)
+                       if testR]
+        self.cases += [(interface.aslinearoperator(M).H, A.T.conj(), testR)
+                       for M, A, testR in make_cases(original.T, np.complex128)
+                       if testR]
+        self.cases += [(interface.aslinearoperator(M).adjoint(), A.T.conj(), testR)
+                       for M, A, testR in make_cases(original.T, np.complex128)
+                       if testR]
 
     @pytest.mark.skip_xp_backends(np_only=True)
     def test_basic(self, xp):
 
-        for M, A_array in self.cases:
+        for M, A_array, testR in self.cases:
             A = interface.aslinearoperator(M)
 
             xs = [np.array([1, 2, 3]),
@@ -764,25 +825,26 @@ class TestAsLinearOperator:
             assert_equal(A.matmat(x2), A_array.dot(x2))
             assert_equal(A @ x2, A_array.dot(x2))
 
-            for y in ys:
-                ctx = (
-                    pytest.warns(FutureWarning, match="column vectors")
-                    if y.shape[-1] == 1
-                    else contextlib.nullcontext()
-                )
-                with ctx:
-                    assert_equal(A.rmatvec(y), A_array.T.conj().dot(y))
-                    assert_equal(A.T.matvec(y), A_array.T.dot(y))
-                    assert_equal(A.H.matvec(y), A_array.T.conj().dot(y))
-                    assert_equal(A.adjoint().matvec(y), A_array.T.conj().dot(y))
+            if testR:
+                for y in ys:
+                    ctx = (
+                        pytest.warns(FutureWarning, match="column vectors")
+                        if y.shape[-1] == 1
+                        else contextlib.nullcontext()
+                    )
+                    with ctx:
+                        assert_equal(A.rmatvec(y), A_array.T.conj().dot(y))
+                        assert_equal(A.T.matvec(y), A_array.T.dot(y))
+                        assert_equal(A.H.matvec(y), A_array.T.conj().dot(y))
+                        assert_equal(A.adjoint().matvec(y), A_array.T.conj().dot(y))
 
-            for y in ys:
-                if y.ndim < 2:
-                    continue
-                assert_equal(A.rmatmat(y), A_array.T.conj().dot(y))
-                assert_equal(A.T.matmat(y), A_array.T.dot(y))
-                assert_equal(A.H.matmat(y), A_array.T.conj().dot(y))
-                assert_equal(A.adjoint().matmat(y), A_array.T.conj().dot(y))
+                for y in ys:
+                    if y.ndim < 2:
+                        continue
+                    assert_equal(A.rmatmat(y), A_array.T.conj().dot(y))
+                    assert_equal(A.T.matmat(y), A_array.T.dot(y))
+                    assert_equal(A.H.matmat(y), A_array.T.conj().dot(y))
+                    assert_equal(A.adjoint().matmat(y), A_array.T.conj().dot(y))
 
             if hasattr(M,'dtype'):
                 assert_equal(A.dtype, M.dtype)
@@ -792,7 +854,7 @@ class TestAsLinearOperator:
     @pytest.mark.skip_xp_backends(np_only=True)
     def test_dot(self, xp):
 
-        for M, A_array in self.cases:
+        for M, A_array, _ in self.cases:
             A = interface.aslinearoperator(M)
 
             x0 = np.array([1, 2, 3])
@@ -813,7 +875,7 @@ class TestAsLinearOperator:
             pytest.skip("\"addmm_cuda\" not implemented for 'Long'")
         dtype = getattr(xp, dtype)
         original = xp.asarray([[1, 2, 3], [4, 5, 6]], dtype=dtype)
-        for M, A_array in self.make_cases(original, dtype, xp=xp):
+        for M, A_array, testR in self.make_cases(original, dtype, xp=xp):
             A = interface.aslinearoperator(M)
 
             xs = [xp.asarray([1, 2, 3]),
@@ -835,7 +897,7 @@ class TestAsLinearOperator:
             xp_assert_equal(A @ x2, A_array @ x2)
 
             for y in ys:
-                if y.ndim < 2:
+                if not testR or y.ndim < 2:
                     continue
                 y = xp.astype(y, dtype)
                 xp_assert_equal(A.rmatmat(y), xp.conj(A_array.T) @ y)
@@ -1203,7 +1265,7 @@ def test_sparse_matmat_exception():
     xp_assert_equal((A @ B).toarray(), np.eye(2))
     xp_assert_equal((B @ A).toarray(), np.eye(2))
     # ill-defined matmat via default fallback to matvec
-    A = interface.LinearOperator((2, 2), matvec=lambda x: x)
+    A = interface.LinearOperator((2, 2), matvec=lambda x: x, rmatvec=lambda x: x)
     msg = "Try wrapping the matrix with `aslinearoperator` first."
     with assert_raises(TypeError, match=msg):
         A @ B
@@ -1293,9 +1355,10 @@ def test_batch(left, operator_definition, batch_A, batch_x, dtype, xp):
             xp=xp,
         )
     elif operator_definition == "__init__matmat":
-        # A = interface.LinearOperator(shape=A_.shape, dtype=A_.dtype,
-        #                              matmat=lambda X: matmat(A_, X))
-        pytest.skip("should work but doesn't - see gh-24510")
+        A = interface.LinearOperator(shape=A_.shape, dtype=A_.dtype,
+                                     matmat=lambda X: matmat(A_, X),
+                                     rmatmat=lambda X: matmat(xp.conj(A_.mT), X),
+                                     xp=xp)
     elif operator_definition == "subclass_matvec":
         class MyLinearOperator(interface.LinearOperator):
             def _matvec(self, x):
@@ -1393,3 +1456,130 @@ def test_batch(left, operator_definition, batch_A, batch_x, dtype, xp):
         # c. with matrix (or batch of matrices)
         xp_assert_close(xp.conj(x_mat.mT) @ A, xp.conj(x_mat.mT) @ A_)
         xp_assert_close(A.rdot(xp.conj(x_mat.mT)), xp.conj(x_mat.mT) @ A_)
+
+
+def test_neither_matvec_nor_matmat():
+    with pytest.raises(ValueError, match="At least one of matvec and matmat"):
+        interface.LinearOperator((2, 2), dtype=np.float64)
+
+
+@pytest.mark.skip_xp_backends(np_only=True,
+                              reason="dtype probe relies on mixed-kind promotion")
+def test_matmat_only_dtype_inference(xp):
+    A = xp.asarray([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    seen = []
+
+    def matmat(X):
+        seen.append(X.shape)
+        return A @ X
+
+    op = interface.LinearOperator(A.shape, matmat=matmat, xp=xp)
+    assert seen == [(2, 1)]  # dtype probe goes through `matmat` with 2-D input
+    assert op.dtype == xp.float64
+    x = xp.asarray([1.0, 2.0])
+    xp_assert_close(op.matvec(x), A @ x)
+    xp_assert_close(op @ x, A @ x)
+
+
+@pytest.mark.skip_xp_backends("dask.array", reason="https://github.com/dask/dask/issues/11711")
+@pytest.mark.parametrize("forward", ["matvec", "matmat"])
+def test_rmatmat_only(forward, xp):
+    A = xp.asarray([[1 + 1j, 2], [3j, 4], [5, 6 - 2j]])
+    AH = xp.conj(A.T)
+    kwargs = ({"matvec": lambda x: A @ x} if forward == "matvec"
+              else {"matmat": lambda X: A @ X})
+    op = interface.LinearOperator(A.shape, rmatmat=lambda Y: AH @ Y,
+                                  dtype=A.dtype, xp=xp, **kwargs)
+    y = xp.asarray([1, 2j, 3], dtype=A.dtype)
+    Y = xp.stack([y, 2 * y], axis=-1)
+    xp_assert_close(op.rmatvec(y), AH @ y)
+    xp_assert_close(op.H @ y, AH @ y)
+    xp_assert_close(op.T @ y, A.T @ y)
+    xp_assert_close(op.H @ Y, AH @ Y)
+    xp_assert_close(op.T @ Y, A.T @ Y)
+    x = xp.asarray([1, 2j], dtype=A.dtype)
+    xp_assert_close(op.H.H @ x, A @ x)
+
+
+def test_aslinearoperator_type_error():
+    class RmatvecOnly:
+        shape = (2, 2)
+        def rmatvec(self, x):
+            return x
+
+    with pytest.raises(TypeError, match="`matvec` and/or `matmat`"):
+        interface.aslinearoperator(RmatvecOnly())
+
+
+def test_aslinearoperator_no_dtype():
+    A = np.array([[1.0, 2.0], [3.0, 4.0]])
+
+    class MatmatNoDtype:
+        shape = A.shape
+        def matmat(self, X):
+            return A @ X
+
+    op = interface.aslinearoperator(MatmatNoDtype())
+    assert op.dtype == np.float64
+    xp_assert_close(op @ np.ones(2), A @ np.ones(2))
+
+
+@pytest.mark.skip_xp_backends("dask.array", reason="https://github.com/dask/dask/issues/11711")
+@pytest.mark.parametrize("forward", ["matvec", "matmat"])
+def test_no_adjoint(forward, xp):
+    # Without `rmatvec`/`rmatmat`, the adjoint and transpose can still be
+    # constructed, and support the operations that only need `matvec`/`matmat`;
+    # operations that need the adjoint raise as soon as they are attempted.
+    A = xp.asarray([[1 + 1j, 2], [3j, 4], [5, 6 - 2j]])
+    kwargs = ({"matvec": lambda x: A @ x} if forward == "matvec"
+              else {"matmat": lambda X: A @ X})
+    op = interface.LinearOperator(A.shape, dtype=A.dtype, xp=xp, **kwargs)
+    x = xp.asarray([1, 2j], dtype=A.dtype)
+    X = xp.stack([x, 2 * x], axis=-1)
+    y = xp.asarray([1, 2j, 3], dtype=A.dtype)
+    Y = xp.stack([y, 2 * y], axis=-1)
+
+    adjoint_msg = "neither `rmatvec` nor `rmatmat` was provided"
+    forward_msg = "operator defined without `rmatvec` or `rmatmat`"
+
+    for H in [op.H, op.adjoint(), op.H.H.H]:
+        assert H.shape == (2, 3)
+        assert H.dtype == A.dtype
+        xp_assert_close(H.rmatvec(x), A @ x)
+        xp_assert_close(H.rmatmat(X), A @ X)
+        xp_assert_close(H.H @ x, A @ x)
+        with pytest.raises(NotImplementedError, match=forward_msg):
+            H @ y
+        with pytest.raises(NotImplementedError, match=forward_msg):
+            H.matmat(Y)
+
+    T = op.T
+    assert T.shape == (2, 3)
+    xp_assert_close(T.rmatvec(x), xp.conj(A) @ x)
+    xp_assert_close(T.rmatmat(X), xp.conj(A) @ X)
+    xp_assert_close(T.T @ x, A @ x)
+    with pytest.raises(NotImplementedError, match=adjoint_msg):
+        T @ y
+    xp_assert_close(op.H.T @ x, xp.conj(A) @ x)  # (A^H)^T = conj(A)
+
+    for f, arg in [(op.rmatvec, y), (op.rmatmat, Y),
+                   (op.H.matvec, y), (op.T.matvec, y)]:
+        with pytest.raises(NotImplementedError):
+            f(arg)
+    with pytest.raises(NotImplementedError, match=adjoint_msg):
+        op.rmatvec(y)
+    with pytest.raises(NotImplementedError, match=adjoint_msg):
+        op.rdot(y)  # i.e. `y @ op`
+
+    # composite operators can be constructed and partially used too
+    xp_assert_close((2 * op).H.rmatvec(x), 2 * (A @ x))
+    xp_assert_close((op + op).H.rmatvec(x), 2 * (A @ x))
+    with pytest.raises(NotImplementedError):
+        (op + op).rmatvec(y)
+
+
+def test_no_adjoint_sparse():
+    # missing adjoint is reported, rather than a misleading sparse-input error
+    A = interface.LinearOperator((2, 2), matvec=lambda x: x)
+    with pytest.raises(NotImplementedError, match="neither `rmatvec` nor"):
+        sparse.eye_array(2) @ A
