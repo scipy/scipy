@@ -5,6 +5,9 @@ from numpy import (array, eye, zeros, empty_like, empty, tril_indices_from,
                    complex64, complex128)
 from numpy.exceptions import ComplexWarning
 from scipy.linalg import ldl
+from scipy._lib._array_api import (
+    make_xp_test_case, tuple_aware_to_xp, tuple_aware_xp_assert_close
+)
 import pytest
 
 
@@ -134,3 +137,19 @@ def test_ldl_type_size_combinations_complex(n, dtype):
     u, d2, p = ldl(x, lower=0, hermitian=0)
     assert_allclose(l.dot(d1).dot(l.T), x, rtol=rtol, err_msg=msg2)
     assert_allclose(u.dot(d2).dot(u.T), x, rtol=rtol, err_msg=msg2)
+
+
+@make_xp_test_case(ldl)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(batch_shape, xp):
+    a_np = np.array([[0., 2., 1.],
+                     [2., 0., 0.],
+                     [1., 0., 3.]])
+    a_np = np.broadcast_to(a_np, batch_shape + a_np.shape).copy()
+
+    ref = ldl(a_np)
+    a = xp.asarray(a_np)
+    res = ldl(a)
+    ref = tuple_aware_to_xp(ref, xp)
+
+    tuple_aware_xp_assert_close(res, ref)

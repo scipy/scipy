@@ -24,6 +24,14 @@ class TestNNLS:
         assert res == np.linalg.norm(y)
         assert x.size == 0
 
+    def test_nnls_zero_rows(self):
+        # gh-26860
+        a = np.zeros((0, 3))
+        y = np.zeros((0,))
+        x, res = nnls(a, y)
+        assert_allclose(x, np.zeros(3))
+        assert res == 0.0
+
     def test_nnls_tall(self):
         a = self.rng.uniform(low=-10, high=10, size=[50, 10])
         x = np.abs(self.rng.uniform(low=-2, high=2, size=[10]))

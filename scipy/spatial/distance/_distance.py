@@ -51,13 +51,6 @@ from scipy.special import rel_entr
 from . import _hausdorff, _distance_pybind, _distance_wrap
 
 
-def _copy_array_if_base_present(a):
-    """Copy the array if its base points to a parent array."""
-    if a.base is not None:
-        return a.copy()
-    return a
-
-
 def _promote(*args, xp, order=None):
     """Promote array to float64 for numpy, else according to the Array API spec.
 
@@ -110,48 +103,43 @@ def _convert_to_type(X, out_type):
     return np.ascontiguousarray(X, dtype=out_type)
 
 
-def _nbool_correspond_all(u, v, w=None):
-    if u.dtype == v.dtype == bool and w is None:
-        not_u = ~u
-        not_v = ~v
-        nff = (not_u & not_v).sum(axis=-1)
-        nft = (not_u & v).sum(axis=-1)
-        ntf = (u & not_v).sum(axis=-1)
-        ntt = (u & v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        not_u = 1.0 - u
-        not_v = 1.0 - v
-        if w is not None:
-            not_u = w * not_u
-            u = w * u
-        nff = (not_u * not_v).sum(axis=-1)
-        nft = (not_u * v).sum(axis=-1)
-        ntf = (u * not_v).sum(axis=-1)
-        ntt = (u * v).sum(axis=-1)
-    return (nff, nft, ntf, ntt)
+def _bool_inputs(u, v, w, xp):
+    """Prepare the inputs of a boolean dissimilarity.
+
+    Returns `u` and `v` cast to bool, the validated weights, the total weight along the
+    last axis, the result dtype, and a mask of the rows where `u` or `v` contain NaNs.
+    """
+    u, v = xp.asarray(u), xp.asarray(v)
+    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
+    if xp.isdtype(dtype, 'complex floating'):
+        raise TypeError("Inputs must be real.")
+    if not broadcastable(u.shape, v.shape):
+        raise ValueError("Array shapes are incompatible for broadcasting.")
+    shape = np.broadcast_shapes(u.shape, v.shape)
+    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
+    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
+    u_b = u if u.dtype == xp.bool else u != 0
+    v_b = v if v.dtype == xp.bool else v != 0
+    if w is None:
+        return u_b, v_b, w, shape[-1], dtype, u_nan | v_nan
+    w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
+    if not broadcastable(w.shape, shape):
+        raise ValueError("Weight shape is incompatible for broadcasting.")
+    n = xp.sum(xp.broadcast_to(w, np.broadcast_shapes(w.shape, shape)), axis=-1)
+    return u_b, v_b, w, n, dtype, u_nan | v_nan
 
 
-def _nbool_correspond_ft_tf(u, v, w=None):
-    if u.dtype == v.dtype == bool and w is None:
-        not_u = ~u
-        not_v = ~v
-        nft = (not_u & v).sum(axis=-1)
-        ntf = (u & not_v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        not_u = 1.0 - u
-        not_v = 1.0 - v
-        if w is not None:
-            not_u = w * not_u
-            u = w * u
-        nft = (not_u * v).sum(axis=-1)
-        ntf = (u * not_v).sum(axis=-1)
-    return (nft, ntf)
+def _bool_count(mask, w, dtype, xp):
+    """Count the true values of `mask` along the last axis, weighted by `w` if given."""
+    if w is None:
+        return xp.astype(xp.count_nonzero(mask, axis=-1), dtype)
+    return xp.sum(xp.astype(mask, dtype) * w, axis=-1)
+
+
+def _bool_result(res, nan, xp):
+    """Set the dissimilarities of rows with NaN inputs to NaN and unwrap 0-D results."""
+    res = xp.where(xp.asarray(nan, device=xp_device(res)), xp.nan, res)
+    return res if res.ndim > 0 else res[()]
 
 
 def _validate_cdist_input(XA, XB, mA, mB, n, metric_info, **kwargs):
@@ -258,8 +246,6 @@ def _validate_seuclidean_kwargs(X, m, n, **kwargs):
                              'are computed.')
     kwargs['V'] = _convert_to_double(V)
     return kwargs
-
-
 
 
 @_transition_to_rng('seed', position_num=2, replace_doc=False)
@@ -843,30 +829,13 @@ def jaccard(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v = xp.asarray(u), xp.asarray(v)
-    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
-    u_b, v_b = xp.asarray(u, dtype=xp.bool), xp.asarray(v, dtype=xp.bool)
-    if not broadcastable(u.shape, v.shape):
-        raise ValueError("Array shapes are incompatible for broadcasting.")
-    zero = xp.zeros((), dtype=xp.bool, device=xp_device(u))
-    unequal = xp.astype(xp.bitwise_xor(u_b != zero, v_b != zero), dtype)
-    nonzero = xp.astype(xp.bitwise_or(u_b != zero, v_b != zero), dtype)
-    if w is not None:
-        w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
-        if not broadcastable(w.shape, unequal.shape):
-            raise ValueError("Array shapes are incompatible for broadcasting.")
-        unequal = w * unequal
-        nonzero = w * nonzero
-    a = xp.sum(unequal, axis=-1)
-    b = xp.sum(nonzero, axis=-1)
-    # We must avoid division by zero where b is 0. To make this work with arrays, we
-    # add 1 to b where b is 0. Because b must be larger than a, and a is non-negative,
-    # this does not change the result, because 0 / (0 + 1) = 0, which is the fallback
-    res = a / (b + xp.astype(b == 0, b.dtype))
-    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
-    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
-    res = xp.where(xp.asarray(u_nan | v_nan, device=xp_device(res)), xp.nan, res)
-    return res if res.ndim > 0 else res[()]
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    n_nonzero = _bool_count(u | v, w, dtype, xp)
+    # We must avoid division by zero. Because the nominator must be 0 if the
+    # denominator is 0, we can safely add 1 to the denominator in that case.
+    res = n_unequal / (n_nonzero + xp.astype(n_nonzero == 0, dtype))
+    return _bool_result(res, nan, xp)
 
 
 @xp_capabilities()
@@ -1280,6 +1249,7 @@ def jensenshannon(p, q, base=None, *, axis=_NoValue, keepdims=False):
     return xp.sqrt(js / 2.0)
 
 
+@xp_capabilities()
 def yule(u, v, w=None):
     """
     Compute the Yule dissimilarity between two boolean vectors.
@@ -1306,7 +1276,7 @@ def yule(u, v, w=None):
 
     Returns
     -------
-    yule : double
+    yule : float or array
         The Yule dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1318,16 +1288,20 @@ def yule(u, v, w=None):
     0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    (nff, nft, ntf, ntt) = _nbool_correspond_all(u, v, w=w)
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    ntf = _bool_count(u & ~v, w, dtype, xp)
+    nft = _bool_count(~u & v, w, dtype, xp)
+    nff = _bool_count(~u & ~v, w, dtype, xp)
     half_R = ntf * nft
-    with np.errstate(divide='ignore', invalid='ignore'):
-        res = np.where(half_R == 0, 0.0, 2.0 * half_R / (ntt * nff + half_R))
-    return res if res.ndim > 0 else res[()]
+    # Inputs with half_R = 0 have a dissimilarity of 0. Adding 1 to their denominator
+    # keeps the result at 0 and avoids dividing by zero.
+    res = 2 * half_R / (ntt * nff + half_R + xp.astype(half_R == 0, dtype))
+    return _bool_result(res, nan, xp)
 
 
+@xp_capabilities()
 def dice(u, v, w=None):
     """
     Compute the Dice dissimilarity between boolean vectors.
@@ -1355,7 +1329,7 @@ def dice(u, v, w=None):
 
     Returns
     -------
-    dice : double
+    dice : float or array
         The Dice dissimilarity between 1-D arrays `u` and `v`.
 
     Notes
@@ -1372,26 +1346,17 @@ def dice(u, v, w=None):
     >>> distance.dice([1, 0, 0], [1, 1, 0])
     0.3333333333333333
     >>> distance.dice([1, 0, 0], [2, 0, 0])
-    -0.3333333333333333
+    0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        if w is None:
-            ntt = (u * v).sum(axis=-1)
-        else:
-            ntt = (u * v * w).sum(axis=-1)
-    (nft, ntf) = _nbool_correspond_ft_tf(u, v, w=w)
-    return (ntf + nft) / (2.0 * ntt + ntf + nft)
+    xp = array_namespace(u, v, w)
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    return _bool_result(n_unequal / (2 * ntt + n_unequal), nan, xp)
 
 
+@xp_capabilities()
 def rogerstanimoto(u, v, w=None):
     """
     Compute the Rogers-Tanimoto dissimilarity between two boolean 1-D arrays.
@@ -1419,7 +1384,7 @@ def rogerstanimoto(u, v, w=None):
 
     Returns
     -------
-    rogerstanimoto : double
+    rogerstanimoto : float or array
         The Rogers-Tanimoto dissimilarity between vectors
         `u` and `v`.
 
@@ -1431,14 +1396,15 @@ def rogerstanimoto(u, v, w=None):
     >>> distance.rogerstanimoto([1, 0, 0], [1, 1, 0])
     0.5
     >>> distance.rogerstanimoto([1, 0, 0], [2, 0, 0])
-    -1.0
+    0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    (nff, nft, ntf, ntt) = _nbool_correspond_all(u, v, w=w)
-    return (2.0 * (ntf + nft))/(ntt + nff + (2.0 * (ntf + nft)))
+    xp = array_namespace(u, v, w)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    # nominator: R = 2 (c_TF + c_FT)
+    # denominator: c_TT + c_FF + R = c_TT + c_FF + 2 (c_TF + c_FT) = n + (c_TF + c_FT)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    return _bool_result(2 * n_unequal / (n + n_unequal), nan, xp)
 
 
 @xp_capabilities()
@@ -1485,31 +1451,15 @@ def russellrao(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v = xp.asarray(u), xp.asarray(v)
-    dtype = xp_result_type(u, v, w, force_floating=True, xp=xp)
-    u_b, v_b = xp.asarray(u, dtype=xp.bool), xp.asarray(v, dtype=xp.bool)
-    if not broadcastable(u.shape, v.shape):
-        raise ValueError("Array shapes are incompatible for broadcasting.")
-    tt = u_b & v_b
-    if w is None:
-        ntt = xp.astype(xp.count_nonzero(tt, axis=-1), dtype)
-        n = tt.shape[-1]
-    else:
-        w = xp.asarray(_validate_weights(w, xp=xp), dtype=dtype)
-        if not broadcastable(w.shape, tt.shape):
-            raise ValueError("Weight shape is incompatible for broadcasting.")
-        ntt = xp.sum(xp.astype(tt, dtype) * w, axis=-1)
-        n = xp.sum(xp.broadcast_arrays(w, tt)[0], axis=-1)
-    res = (n - ntt) / n
-    u_nan = False if u.dtype == xp.bool else xp.any(xp.isnan(u), axis=-1)
-    v_nan = False if v.dtype == xp.bool else xp.any(xp.isnan(v), axis=-1)
-    res = xp.where(xp.asarray(u_nan | v_nan, device=xp_device(res)), xp.nan, res)
-    return res if res.ndim > 0 else res[()]
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    return _bool_result((n - ntt) / n, nan, xp)
 
 
+@xp_capabilities()
 def sokalsneath(u, v, w=None):
     """
-    Compute the Sokal-Sneath dissimilarity between two boolean 1-D arrays.
+    Compute the Sokal-Sneath dissimilarity between two boolean arrays.
 
     The Sokal-Sneath dissimilarity between `u` and `v`,
 
@@ -1534,7 +1484,7 @@ def sokalsneath(u, v, w=None):
 
     Returns
     -------
-    sokalsneath : double
+    sokalsneath : float or array
         The Sokal-Sneath dissimilarity between vectors `u` and `v`.
 
     Examples
@@ -1544,30 +1494,22 @@ def sokalsneath(u, v, w=None):
     1.0
     >>> distance.sokalsneath([1, 0, 0], [1, 1, 0])
     0.66666666666666663
-    >>> distance.sokalsneath([1, 0, 0], [2, 1, 0])
+    >>> distance.sokalsneath([1, 0, 0], [2, 0, 0])
     0.0
-    >>> distance.sokalsneath([1, 0, 0], [3, 1, 0])
-    -2.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-    elif w is None:
-        ntt = (u * v).sum(axis=-1)
-    else:
-        w = _validate_weights(w)
-        ntt = (u * v * w).sum(axis=-1)
-    (nft, ntf) = _nbool_correspond_ft_tf(u, v, w=w)
-    denom = np.array(ntt + 2.0 * (ntf + nft))
-    if not denom.any():
+    xp = array_namespace(u, v, w)
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    r = 2 * _bool_count(u ^ v, w, dtype, xp)
+    denom = ntt + r
+    if not is_lazy_array(denom) and not xp.any(denom != 0):
         raise ValueError('Sokal-Sneath dissimilarity is not defined for '
                          'vectors that are entirely false.')
-    return (2.0 * (ntf + nft)) / denom
+    return _bool_result(r / denom, nan, xp)
 
 
 _convert_to_double = partial(_convert_to_type, out_type=np.float64)
-_convert_to_bool = partial(_convert_to_type, out_type=bool)
 
 # adding python-only wrappers to _distance_wrap module
 _distance_wrap.pdist_correlation_double_wrap = _correlation_pdist_wrap
@@ -2145,6 +2087,7 @@ def _np_pdist(X, out, w, V, VI, metric='euclidean', **kwargs):
                         'or a function.')
 
 
+@xp_capabilities()
 def squareform(X, force="no", checks=True):
     """
     Convert a vector-form distance vector to a square-form distance
@@ -2164,6 +2107,7 @@ def squareform(X, force="no", checks=True):
         ``X - X.T1`` is small and ``diag(X)`` is close to zero.
         These values are ignored any way so they do not disrupt the
         squareform transformation.
+        Not supported for lazy arrays.
 
     Returns
     -------
@@ -2231,10 +2175,8 @@ def squareform(X, force="no", checks=True):
     array([2.23606798, 6.40312424, 7.34846923, 2.82842712, 4.89897949,
            6.40312424, 1.        , 5.38516481, 4.58257569, 5.47722558])
     """
-    X = np.ascontiguousarray(X)
-    if X.dtype.hasobject:
-        # the C code copies raw bytes, which breaks the refcounts of objects
-        raise TypeError("squareform does not support object arrays")
+    xp = array_namespace(X)
+    X = np.ascontiguousarray(X) if is_numpy(xp) else xp.asarray(X)
 
     s = X.shape
 
@@ -2250,7 +2192,7 @@ def squareform(X, force="no", checks=True):
     # X = squareform(v)
     if len(s) == 1:
         if s[0] == 0:
-            return np.zeros((1, 1), dtype=X.dtype)
+            return xp.zeros((1, 1), dtype=X.dtype, device=xp_device(X))
 
         # Grab the closest value to the square root of the number
         # of elements times 2 to see if the number of elements
@@ -2262,14 +2204,13 @@ def squareform(X, force="no", checks=True):
             raise ValueError('Incompatible vector size. It must be a binomial '
                              'coefficient n choose 2 for some integer n >= 2.')
 
+        if not is_numpy(xp):
+            return _squareform_vec2mat(X, d, xp)
+
         # Allocate memory for the distance matrix.
         M = np.zeros((d, d), dtype=X.dtype)
 
-        # Since the C code does not support striding using strides.
-        # The dimensions are used instead.
-        X = _copy_array_if_base_present(X)
-
-        # Fill in the values of the distance matrix.
+        # X is already C-contiguous, as the C code requires
         _distance_wrap.to_squareform_from_vector_wrap(M, X)
 
         # Return the distance matrix.
@@ -2284,16 +2225,15 @@ def squareform(X, force="no", checks=True):
         d = s[0]
 
         if d <= 1:
-            return np.array([], dtype=X.dtype)
+            return xp.zeros((0,), dtype=X.dtype, device=xp_device(X))
+
+        if not is_numpy(xp):
+            return _squareform_mat2vec(X, d, xp)
 
         # Create a vector.
         v = np.zeros((d * (d - 1)) // 2, dtype=X.dtype)
 
-        # Since the C code does not support striding using strides.
-        # The dimensions are used instead.
-        X = _copy_array_if_base_present(X)
-
-        # Convert the vector to squareform.
+        # X is already C-contiguous, as the C code requires
         _distance_wrap.to_vector_from_squareform_wrap(X, v)
         return v
     else:
@@ -2301,12 +2241,33 @@ def squareform(X, force="no", checks=True):
                          f"array. A {len(s)}-dimensional array is not permitted")
 
 
+def _squareform_vec2mat(v, d, xp):
+    r = xp.arange(d, device=xp_device(v))
+    # Map each matrix entry (row, col) to its upper-triangle pair
+    # (min(row, col), max(row, col))
+    lo = xp.minimum(r[:, None], r[None, :])
+    hi = xp.maximum(r[:, None], r[None, :])
+    # Map each pair to its vector index by summing up how many upper triangle entries
+    # precede the current row, and adding the offset within the current row
+    # The formula uses D * row - gauss sum from 1 to row, plus the offset within the row
+    k = xp.where(lo == hi, 0, d * lo - lo * (lo + 1) // 2 + hi - lo - 1)
+    M = xp.reshape(xp.take(v, xp.reshape(k, (-1,))), (d, d))
+    return xp.where(lo == hi, xp.zeros_like(M), M)
+
+
+def _squareform_mat2vec(M, d, xp):
+    i, j = xpx.triu_indices(d, offset=1, device = xp_device(M), xp=xp)
+    # Dask does not support advanced indexing, so we manually flatten and take instead
+    return xp.take(xp.reshape(M, (-1,)), i*d + j)
+
+
+@xp_capabilities()
 def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     """
     Return True if input array satisfies basic distance matrix properties
     (symmetry and zero diagonal).
 
-    This function checks whether the input is a 2-dimensional square NumPy array
+    This function checks whether the input is a 2-dimensional square array
     with a zero diagonal and symmetry within a specified tolerance. These are
     necessary properties for a distance matrix but not sufficient -- in particular,
     this function does **not** check the triangle inequality, which is required
@@ -2325,21 +2286,24 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
         tolerance is used to determine whether diagonal entries are effectively zero.
     throw : bool, optional
         If True, raises an exception when the input is invalid.
+        Not supported for lazy arrays.
     name : str, optional
         The name of the variable to check. This is used in exception messages when
         `throw` is True to identify the offending variable.
     warning : bool, optional
         If True, a warning message is raised instead of throwing an exception.
+        Not supported for lazy arrays.
 
     Returns
     -------
-    valid : bool
+    valid : bool or scalar array
         True if the input satisfies the symmetry and zero-diagonal conditions.
 
     Raises
     ------
     ValueError
-        If `throw` is True and `D` is not a valid distance matrix.
+        If `throw` is True and `D` is not a valid distance matrix, or if
+        `throw` or `warning` is True and `D` is a lazy array.
     UserWarning
         If `warning` is True and `D` is not a valid distance matrix.
 
@@ -2382,50 +2346,42 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     False
 
     """
-    D = np.asarray(D, order='c')
-    valid = True
-    try:
-        s = D.shape
-        if len(D.shape) != 2:
-            if name:
-                raise ValueError(f"Distance matrix '{name}' must have shape=2 "
-                                 "(i.e. be two-dimensional).")
-            else:
-                raise ValueError('Distance matrix must have shape=2 (i.e. '
-                                 'be two-dimensional).')
+    xp = array_namespace(D)
+    D = _asarray(D, order='C', xp=xp)
+    report_error = throw or warning
+    if report_error and is_lazy_array(D):
+        raise ValueError("`throw` and `warning` cannot be used with lazy arrays.")
+    valid = False
+    message = None
+    if D.ndim != 2:
+        message = "must have shape=2 (i.e. be two-dimensional)"
+    elif D.shape[0] != D.shape[1]:
+        message = "must be square"
+    else:
         if tol == 0.0:
-            if not (D == D.T).all():
-                if name:
-                    raise ValueError(f"Distance matrix '{name}' must be symmetric.")
-                else:
-                    raise ValueError('Distance matrix must be symmetric.')
-            if not (D[range(0, s[0]), range(0, s[0])] == 0).all():
-                if name:
-                    raise ValueError(f"Distance matrix '{name}' diagonal must be zero.")
-                else:
-                    raise ValueError('Distance matrix diagonal must be zero.')
+            symmetric = xp.all(D == D.T)
+            zero_diagonal = ~xp.any(xp.linalg.diagonal(D))
         else:
-            if not (D - D.T <= tol).all():
-                if name:
-                    raise ValueError(f'Distance matrix \'{name}\' must be '
-                                     f'symmetric within tolerance {tol:5.5f}.')
-                else:
-                    raise ValueError('Distance matrix must be symmetric within '
-                                     f'tolerance {tol:5.5f}.')
-            if not (D[range(0, s[0]), range(0, s[0])] <= tol).all():
-                if name:
-                    raise ValueError(f'Distance matrix \'{name}\' diagonal must be '
-                                     f'close to zero within tolerance {tol:5.5f}.')
-                else:
-                    raise ValueError(('Distance matrix \'{}\' diagonal must be close '
-                                      'to zero within tolerance {:5.5f}.').format(*tol))
-    except Exception as e:
+            symmetric = xp.all(xp.abs(D - D.T) <= tol)
+            zero_diagonal = xp.all(xp.abs(xp.linalg.diagonal(D)) <= tol)
+        valid = symmetric & zero_diagonal
+
+        if report_error and not valid:
+            if not symmetric:
+                message = "must be symmetric"
+            else:
+                zero = "zero" if tol == 0.0 else "close to zero"
+                message = f"diagonal must be {zero}"
+            if tol != 0.0:
+                message += f" within tolerance {tol:5.5f}"
+
+    if report_error and message is not None:
+        name_str = f"'{name}' " if name else ""
+        message = f"Distance matrix {name_str}{message}."
         if throw:
-            raise
-        if warning:
-            warnings.warn(str(e), stacklevel=2)
-        valid = False
-    return valid
+            raise ValueError(message)
+        warnings.warn(message, stacklevel=2)
+    return valid if is_lazy_array(D) else bool(valid)
 
 
 @xp_capabilities()
@@ -2499,6 +2455,12 @@ def is_valid_y(y, warning=False, throw=False, name=None):
     return True
 
 
+@xp_capabilities(
+    skip_backends=[
+        ("dask.array", "distance matrix validation requires eager arrays"),
+        ("jax.numpy", "distance matrix validation requires eager arrays"),
+    ],
+)
 def num_obs_dm(d):
     """
     Return the number of original observations that correspond to a
@@ -2524,8 +2486,9 @@ def num_obs_dm(d):
     >>> num_obs_dm(d)
     3
     """
-    d = np.asarray(d, order='c')
-    is_valid_dm(d, tol=np.inf, throw=True, name='d')
+    xp = array_namespace(d)
+    d = xp.asarray(d)
+    is_valid_dm(d, tol=xp.inf, throw=True, name='d')
     return d.shape[0]
 
 

@@ -2072,8 +2072,7 @@ class TestTruncnorm:
 
     def test_rvs_Generator(self):
         # check that rvs can use a Generator
-        if hasattr(np.random, "default_rng"):
-            stats.truncnorm.rvs(-10, -5, size=5, random_state=self.rng)
+        stats.truncnorm.rvs(-10, -5, size=5, random_state=self.rng)
 
     def test_logcdf_gh17064(self):
         # regression test for gh-17064 - avoid roundoff error for logcdfs ~0
@@ -2216,6 +2215,14 @@ class TestHypergeom:
         res2 = stats.hypergeom.sf(quantiles, oranges + pears, oranges, 4.2e4)
         expected2 = [1, 0.1237904, 6.511452e-34, 3.277667e-69]
         assert_allclose(res2, expected2, atol=0, rtol=5e-7)
+
+    @pytest.mark.parametrize("method", ["cdf", "sf", "logcdf", "logsf"])
+    def test_fractional_threshold(self, method):
+        # gh-26740: X is integer-valued, so X <= x iff X <= floor(x).
+        dist = stats.hypergeom(30, 12, 6)
+        probability = getattr(dist, method)
+        x = np.array([1, 1.5, 2, 2.5, 3.75])
+        assert_allclose(probability(x), probability(np.floor(x)), rtol=1e-13)
 
     def test_entropy(self):
         # Simple tests of entropy.
@@ -5125,17 +5132,7 @@ class TestBeta:
         # return a value.  We'll accept either behavior (and not care about
         # the value), because our goal here is to verify that the call does
         # not trigger a segmentation fault.
-        try:
-            method(p, a, b)
-        except OverflowError:
-            # The OverflowError exception occurs with Boost 1.80 or earlier
-            # when Boost's double promotion policy is false; see
-            #   https://github.com/boostorg/math/issues/882
-            # and
-            #   https://github.com/boostorg/math/pull/883
-            # Once we have vendored the fixed version of Boost, we can drop
-            # this try-except wrapper and just call the function.
-            pass
+        method(p, a, b)
 
     # Reference values computed with mpmath.
     @pytest.mark.parametrize('x, a, b, ref',

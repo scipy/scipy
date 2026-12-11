@@ -16,7 +16,7 @@ depends_on = ["scipy._lib"]
 
 [[modules]]
 path = "scipy._lib"
-depends_on = ["scipy", "scipy._external"]
+depends_on = ["scipy", "scipy._external", "scipy.sparse.linalg"]
 
 [[modules]]
 path = "scipy.cluster"
@@ -72,7 +72,7 @@ depends_on = ["scipy._lib", "scipy.sparse"]
 
 [[modules]]
 path = "scipy.io.wavfile"
-depends_on = []
+depends_on = ["scipy._lib"]
 
 [[modules]]
 path = "scipy.linalg"
@@ -80,11 +80,11 @@ depends_on = ["scipy._lib", "scipy.fft", "scipy.linalg.blas", "scipy.linalg.lapa
 
 [[modules]]
 path = "scipy.linalg.blas"
-depends_on = ["scipy.linalg"]
+depends_on = ["scipy._lib", "scipy.linalg"]
 
 [[modules]]
 path = "scipy.linalg.interpolative"
-depends_on = ["scipy.linalg", "scipy.sparse.linalg"]
+depends_on = ["scipy.linalg", "scipy.sparse.linalg", "scipy._lib"]
 
 [[modules]]
 path = "scipy.linalg.lapack"
@@ -124,7 +124,7 @@ depends_on = ["scipy._lib", "scipy.linalg", "scipy.sparse", "scipy._external"]
 
 [[modules]]
 path = "scipy.spatial"
-depends_on = ["scipy", "scipy._lib", "scipy.linalg", "scipy.spatial.distance", "scipy.spatial.transform"]
+depends_on = ["scipy", "scipy._lib", "scipy.linalg", "scipy.spatial.distance", "scipy.spatial.transform", "scipy._external"]
 
 [[modules]]
 path = "scipy.spatial.distance"
@@ -230,7 +230,6 @@ exclude = [
     "pkg_resources",
     "pooch",
     "psutil",
-    "pyfftw",
     "_pytest",
     "pytest",
     "pytest_fail_slow",
