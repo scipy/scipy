@@ -3329,6 +3329,8 @@ def bartlett(*samples, axis=0):
     if k < 2:
         raise ValueError("Must enter at least two input sample vectors.")
 
+    samples = xp_promote(*samples, force_floating=True, xp=xp)
+
     if axis is None:
         samples = [xp_ravel(sample) for sample in samples]
     else:
