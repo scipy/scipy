@@ -43,7 +43,6 @@ account and then create your local repository via::
 
     git clone git@github.com:YOURUSERNAME/scipy.git scipy
     cd scipy
-    git submodule update --init
     git remote add upstream https://github.com/scipy/scipy.git
 
 Next, set up your development environment,

@@ -36,12 +36,6 @@ just once before you start modifying SciPy.
    a "pull request" asking SciPy to "pull" your changes from your fork into
    the official repository.
 
-#. Initialize git submodules::
-
-      git submodule update --init
-
-   This fetches and updates any submodules that SciPy needs (such as `Boost`).
-
 Basic workflow
 ##############
 

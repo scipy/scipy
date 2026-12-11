@@ -15,8 +15,8 @@ though*).
 
 - :ref:`building-contributor` - how to set up a development environment,
   including installing compilers and SciPy dependencies, cloning the SciPy
-  repository on GitHub and updating git submodules, and using the ``spin``
-  interface for building and running tests.
+  repository on GitHub, and using the ``spin`` interface for building and
+  running tests.
 - :ref:`editing-scipy` - how to edit SciPy Python code, with tips on finding
   which module contains SciPy functionality to be edited, adding new modules to
   SciPy, and complying with PEP8 style standards

@@ -73,7 +73,6 @@ jobs:
       - name: Checkout scipy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true
           persist-credentials: false
 
       # the version of python we'll run cibuildwheel with

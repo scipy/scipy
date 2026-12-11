@@ -45,7 +45,6 @@ Overview
    git clone https://github.com/your-user-name/scipy.git
    cd scipy
    git remote add upstream https://github.com/scipy/scipy.git
-   git submodule update --init
 
 In detail
 =========
@@ -117,15 +116,6 @@ Your config file should now look something like (from
            remote = upstream
            merge = refs/heads/main
 
-
-Update submodules
------------------
-
-Initialize git submodules::
-
-   git submodule update --init
-
-This fetches and updates any submodules that SciPy needs (such as `Boost`).
 
 Next steps
 ==========
