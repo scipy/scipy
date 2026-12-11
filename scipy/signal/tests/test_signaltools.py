@@ -3871,15 +3871,17 @@ class TestPartialFractionExpansion:
     @staticmethod
     def assert_rp_almost_equal(r, p, r_true, p_true, decimal=7):
         xp = array_namespace(r, p)
-        r_true = xp.asarray(r_true)
-        p_true = xp.asarray(p_true)
+        r_np = xp_copy_to_numpy(r)
+        p_np = xp_copy_to_numpy(p)
+        r_true = np.asarray(r_true)
+        p_true = np.asarray(p_true)
 
-        distance = xp.hypot(abs(p[:, None] - p_true),
-                            abs(r[:, None] - r_true))
+        distance = np.hypot(abs(p_np[:, None] - p_true),
+                            abs(r_np[:, None] - r_true))
 
-        rows, cols = linear_sum_assignment(xp_copy_to_numpy(distance))
-        assert_almost_equal(p[rows], p_true[cols], decimal=decimal)
-        assert_almost_equal(r[rows], r_true[cols], decimal=decimal)
+        rows, cols = linear_sum_assignment(distance)
+        assert_almost_equal(p, xp.asarray(p_true[cols]), decimal=decimal)
+        assert_almost_equal(r, xp.asarray(r_true[cols]), decimal=decimal)
 
     def test_compute_factors(self):
         factors, poly = _compute_factors([1, 2, 3], [3, 2, 1])
@@ -3918,24 +3920,24 @@ class TestPartialFractionExpansion:
         r, p, k = residue(xp.asarray([-4, 8]), xp.asarray([1, 6, 8]))
         assert_almost_equal(r, xp.asarray([8, -12]))
         assert_almost_equal(p, xp.asarray([-2, -4]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([4, 1]), xp.asarray([1, -1, -2]))
         assert_almost_equal(r, xp.asarray([1, 3]))
         assert_almost_equal(p, xp.asarray([-1, 2]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([4, 3]),
                           xp.asarray([2, -3.4, 1.98, -0.406]))
         self.assert_rp_almost_equal(
             r, p, [-18.125 - 13.125j, -18.125 + 13.125j, 36.25],
             [0.5 - 0.2j, 0.5 + 0.2j, 0.7])
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([2, 1]), xp.asarray([1, 5, 8, 4]))
         self.assert_rp_almost_equal(r, p, [-1, 1, 3],
                                     [-1, -2, -2])
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([3, -1.1, 0.88, -2.396, 1.348]),
                           xp.asarray([1, -0.7, -0.14, 0.048]))
@@ -3946,23 +3948,23 @@ class TestPartialFractionExpansion:
         r, p, k = residue(xp.asarray([1]), xp.asarray([1, 2, -3]))
         assert_almost_equal(r, xp.asarray([0.25, -0.25]))
         assert_almost_equal(p, xp.asarray([1, -3]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([1, 0, -5]), xp.asarray([1, 0, 0, 0, -1]))
         self.assert_rp_almost_equal(r, p,
                                     [1, 1.5j, -1.5j, -1],
                                     [-1, -1j, 1j, 1])
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([3, 8, 6]), xp.asarray([1, 3, 3, 1]))
         self.assert_rp_almost_equal(r, p, [1, 2, 3],
                                     [-1, -1, -1])
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([3, -1]), xp.asarray([1, -3, 2]))
         assert_almost_equal(r, xp.asarray([-2, 5]))
         assert_almost_equal(p, xp.asarray([1, 2]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([2, 3, -1]), xp.asarray([1, -3, 2]))
         assert_almost_equal(r, xp.asarray([-4, 13]))
@@ -3977,7 +3979,7 @@ class TestPartialFractionExpansion:
         r, p, k = residue(xp.asarray([2, 3, -1]), xp.asarray([1, -3, 4, -2]))
         self.assert_rp_almost_equal(r, p, [4, -1 + 3.5j, -1 - 3.5j],
                                     [1, 1 - 1j, 1 + 1j])
-        assert k.size == 0
+        assert xp_size(k) == 0
 
     @make_xp_test_case(residue)
     def test_residue_leading_zeros(self, xp):
@@ -4003,12 +4005,12 @@ class TestPartialFractionExpansion:
         r, p, k = residue(xp.asarray([0, 0]), xp.asarray([1, 6, 8]))
         assert_almost_equal(r, xp.asarray([0, 0]))
         assert_almost_equal(p, xp.asarray([-2, -4]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray(0), xp.asarray(1))
-        assert r.size == 0
-        assert p.size == 0
-        assert k.size == 0
+        assert xp_size(r) == 0
+        assert xp_size(p) == 0
+        assert xp_size(k) == 0
 
         with pytest.raises(ValueError, match="Denominator `a` is zero."):
             residue(1, 0)
@@ -4031,11 +4033,11 @@ class TestPartialFractionExpansion:
         r, p, k = residuez(xp.asarray([1, -1]), xp.asarray([1, -5, 6]))
         assert_almost_equal(r, xp.asarray([-1, 2]))
         assert_almost_equal(p, xp.asarray([2, 3]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([2, 3, 4]), xp.asarray([1, 3, 3, 1]))
         self.assert_rp_almost_equal(r, p, [4, -5, 3], [-1, -1, -1])
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([1, -10, -4, 4]), xp.asarray([2, -2, -4]))
         assert_almost_equal(r, xp.asarray([0.5, -1.5]))
@@ -4045,13 +4047,13 @@ class TestPartialFractionExpansion:
         r, p, k = residuez(xp.asarray([18]), xp.asarray([18, 3, -4, -1]))
         self.assert_rp_almost_equal(r, p,
                                     [0.36, 0.24, 0.4], [0.5, -1/3, -1/3])
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([2, 3]),
                            xp.asarray(np.polymul([1, -1/2], [1, 1/4])))
         assert_almost_equal(r, xp.asarray([-10/3, 16/3]))
         assert_almost_equal(p, xp.asarray([-0.25, 0.5]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([1, -2, 1]), xp.asarray([1, -1]))
         assert_almost_equal(r, xp.asarray([0]))
@@ -4061,17 +4063,17 @@ class TestPartialFractionExpansion:
         r, p, k = residuez(xp.asarray(1), xp.asarray([1, -1j]))
         assert_almost_equal(r, xp.asarray([1]))
         assert_almost_equal(p, xp.asarray([1j]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray(1), xp.asarray([1, -1, 0.25]))
         assert_almost_equal(r, xp.asarray([0, 1]))
         assert_almost_equal(p, xp.asarray([0.5, 0.5]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray(1), xp.asarray([1, -0.75, .125]))
         assert_almost_equal(r, xp.asarray([-1, 2]))
         assert_almost_equal(p, xp.asarray([0.25, 0.5]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([1, 6, 2]), xp.asarray([1, -2, 1]))
         assert_almost_equal(r, xp.asarray([-10, 9]))
@@ -4081,7 +4083,7 @@ class TestPartialFractionExpansion:
         r, p, k = residuez(xp.asarray([6, 2]), xp.asarray([1, -2, 1]))
         assert_almost_equal(r, xp.asarray([-2, 8]))
         assert_almost_equal(p, xp.asarray([1, 1]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([1, 6, 6, 2]), xp.asarray([1, -2, 1]))
         assert_almost_equal(r, xp.asarray([-24, 15]))
@@ -4095,7 +4097,7 @@ class TestPartialFractionExpansion:
                                     [-0.8090 + 0.5878j, -0.8090 - 0.5878j,
                                      1.0, 0.3090 + 0.9511j, 0.3090 - 0.9511j],
                                     decimal=4)
-        assert k.size == 0
+        assert xp_size(k) == 0
 
     @make_xp_test_case(residuez)
     def test_residuez_trailing_zeros(self, xp):
@@ -4124,12 +4126,12 @@ class TestPartialFractionExpansion:
         r, p, k = residuez(xp.asarray([0, 0]), xp.asarray([1, 6, 8]))
         assert_almost_equal(r, xp.asarray([0, 0]))
         assert_almost_equal(p, xp.asarray([-2, -4]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray(0), xp.asarray(1))
-        assert r.size == 0
-        assert p.size == 0
-        assert k.size == 0
+        assert xp_size(r) == 0
+        assert xp_size(p) == 0
+        assert xp_size(k) == 0
 
         with pytest.raises(ValueError, match="Denominator `a` is zero."):
             residuez(xp.asarray(1), xp.asarray(0))
@@ -4807,7 +4809,7 @@ class TestUniqueRoots:
         p = xp.asarray([-1.0, -0.5, 0.3, 1.2, 10.0])
         unique, multiplicity = unique_roots(p)
         assert_almost_equal(unique, p, decimal=15)
-        xp_assert_equal(multiplicity, xp.ones(len(p), dtype=int))
+        xp_assert_equal(multiplicity, xp.ones(p.shape[0], dtype=xp.int64))
 
     def test_real_repeat(self, xp):
         p = xp.asarray([-1.0, -0.95, -0.89, -0.8, 0.5, 1.0, 1.05])
@@ -4829,7 +4831,7 @@ class TestUniqueRoots:
         p = xp.asarray([-1.0, 1.0j, 0.5 + 0.5j, -1.0 - 1.0j, 3.0 + 2.0j])
         unique, multiplicity = unique_roots(p)
         assert_almost_equal(unique, p, decimal=15)
-        xp_assert_equal(multiplicity, xp.ones(len(p), dtype=int))
+        xp_assert_equal(multiplicity, xp.ones(p.shape[0], dtype=xp.int64))
 
     def test_complex_repeat(self, xp):
         p = xp.asarray([-1.0, -1.0 + 0.05j, -0.95 + 0.15j, -0.90 + 0.15j, 0.0,
@@ -4860,15 +4862,17 @@ class TestUniqueRoots:
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 1, 2]))
 
     def test_gh_4915(self, xp):
-        p = xp.asarray(np.roots(np.convolve(np.ones(5), np.ones(5))))
-        true_roots = xp.asarray(
+        p = np.roots(np.convolve(np.ones(5), np.ones(5)))
+        true_roots = np.asarray(
             [-(-1)**(1/5), (-1)**(4/5), -(-1)**(3/5), (-1)**(2/5)]
         )
 
-        unique, multiplicity = unique_roots(p)
-        unique = xp.sort(unique)
+        unique, multiplicity = unique_roots(xp.asarray(p))
 
-        assert_almost_equal(xp.sort(unique), true_roots, decimal=7)
+        distance = abs(xp_copy_to_numpy(unique)[:, None] - true_roots)
+        _, cols = linear_sum_assignment(distance)
+
+        assert_almost_equal(unique, xp.asarray(true_roots[cols]), decimal=7)
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 2, 2]))
 
     def test_complex_roots_extra(self, xp):
@@ -4883,9 +4887,10 @@ class TestUniqueRoots:
         xp_assert_equal(multiplicity, xp.asarray([2, 1]))
 
     def test_single_unique_root(self, xp):
-        p = xp.asarray(np.random.rand(100) + 1j * np.random.rand(100))
+        p_np = np.random.rand(100) + 1j * np.random.rand(100)
+        p = xp.asarray(p_np)
         unique, multiplicity = unique_roots(p, 2)
-        assert_almost_equal(unique, xp.asarray([np.min(p)]), decimal=15)
+        assert_almost_equal(unique, xp.asarray([np.min(p_np)]), decimal=15)
         xp_assert_equal(multiplicity, xp.asarray([100]))
 
 
