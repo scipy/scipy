@@ -2567,6 +2567,7 @@ def _cdist_callable(XA, XB, *, out, metric, **kwargs):
     return dm
 
 
+@xp_capabilities()
 def cdist(XA, XB, metric='euclidean', *, out=None, **kwargs):
     """
     Compute distance between each pair of the two collections of inputs.
@@ -2860,9 +2861,9 @@ def cdist(XA, XB, metric='euclidean', *, out=None, **kwargs):
     # between all pairs of vectors in XA and XB using the distance metric 'abc'
     # but with a more succinct, verifiable, but less efficient implementation.
 
-    XA = np.asarray(XA)
-    XB = np.asarray(XB)
-
+    xp = array_namespace(XA, XB)
+    XA = xp.asarray(XA)
+    XB = xp.asarray(XB)
     s = XA.shape
     sB = XB.shape
 
@@ -2879,6 +2880,8 @@ def cdist(XA, XB, metric='euclidean', *, out=None, **kwargs):
     n = s[1]
 
     if callable(metric):
+        if not is_numpy(xp):
+            return _cdist_xp(XA, XB, fn=metric, **kwargs)
         mstr = getattr(metric, '__name__', 'Unknown')
         metric_info = _METRIC_ALIAS.get(mstr, None)
         if metric_info is not None:
@@ -2889,6 +2892,8 @@ def cdist(XA, XB, metric='euclidean', *, out=None, **kwargs):
         mstr = metric.lower()
         metric_info = _METRIC_ALIAS.get(mstr, None)
         if metric_info is not None:
+            if not is_numpy(xp):
+                return _cdist_xp(XA, XB, fn=metric_info.dist_func, **kwargs)
             cdist_fn = metric_info.cdist_func
             return cdist_fn(XA, XB, out=out, **kwargs)
         elif mstr.startswith("test_"):
@@ -2904,3 +2909,7 @@ def cdist(XA, XB, metric='euclidean', *, out=None, **kwargs):
     else:
         raise TypeError('2nd argument metric must be a string identifier '
                         'or a function.')
+
+
+def _cdist_xp(XA, XB, fn, **kwargs):
+    return fn(XA[:, None, :], XB[None, :, :], **kwargs)
