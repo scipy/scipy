@@ -1276,8 +1276,7 @@ const char *elliprd_doc = R"(
     .. math::
 
         R_{\mathrm{D}}(x, y, z) =
-           \frac{3}{2} \int_0^{+\infty} [(t + x) (t + y)]^{-1/2} (t + z)^{-3/2}
-           dt
+           \frac{3}{2} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-3/2} dt
 
     Parameters
     ----------
@@ -1367,7 +1366,7 @@ const char *elliprf_doc = R"(
     .. math::
 
         R_{\mathrm{F}}(x, y, z) =
-           \frac{1}{2} \int_0^{+\infty} [(t + x) (t + y) (t + z)]^{-1/2} dt
+           \frac{1}{2} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-1/2} dt
 
     Parameters
     ----------
@@ -1456,7 +1455,7 @@ const char *elliprg_doc = R"(
     .. math::
 
         R_{\mathrm{G}}(x, y, z) =
-           \frac{1}{4} \int_0^{+\infty} [(t + x) (t + y) (t + z)]^{-1/2}
+           \frac{1}{4} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-1/2}
            \left(\frac{x}{t + x} + \frac{y}{t + y} + \frac{z}{t + z}\right) t
            dt
 
@@ -1564,7 +1563,7 @@ const char *elliprj_doc = R"(
     .. math::
 
         R_{\mathrm{J}}(x, y, z, p) =
-           \frac{3}{2} \int_0^{+\infty} [(t + x) (t + y) (t + z)]^{-1/2}
+           \frac{3}{2} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-1/2}
            (t + p)^{-1} dt
 
     .. warning::
@@ -1962,20 +1961,20 @@ const char *erfcinv_doc = R"(
     Computes the inverse of the complementary error function.
 
     In the complex domain, there is no unique complex number :math:`w` satisfying
-    :math:`\\operatorname{erfc}(w) = z`. This indicates a true inverse function
+    :math:`\operatorname{erfc}(w) = z`. This indicates a true inverse function
     would be multivalued.
     When the domain restricts to the real interval :math:`0 < x < 2`, there is
     a unique real number satisfying
 
     .. math::
 
-        \\operatorname{erfc}(\\operatorname{erfcinv}(x)) = x
+        \operatorname{erfc}(\operatorname{erfcinv}(x)) = x
 
     It is related to the inverse of the error function by
 
     .. math::
 
-        \\operatorname{erfcinv}(1 - x) = \\operatorname{erfinv}(x)
+        \operatorname{erfcinv}(1 - x) = \operatorname{erfinv}(x)
 
     Parameters
     ----------
@@ -1987,7 +1986,7 @@ const char *erfcinv_doc = R"(
     Returns
     -------
     erfcinv : scalar or ndarray
-        The inverse of :math:`\\operatorname{erfc}` of :math:`y`, element-wise
+        The inverse of :math:`\operatorname{erfc}` of :math:`y`, element-wise
 
     See Also
     --------
@@ -2128,7 +2127,7 @@ const char *eval_chebyc_doc = R"(
     roots_chebyc : roots and quadrature weights of Chebyshev
                    polynomials of the first kind on [-2, 2]
     chebyc : Chebyshev polynomial object
-    numpy.polynomial.chebyshev.Chebyshev : Chebyshev series
+    :class:`numpy.polynomial.chebyshev.Chebyshev` : Chebyshev series
     eval_chebyt : evaluate Chebycshev polynomials of the first kind
 
     References
@@ -2292,7 +2291,7 @@ const char *eval_chebyt_doc = R"(
     chebyu : Chebychev polynomial object
     eval_chebyu : evaluate Chebyshev polynomials of the second kind
     hyp2f1 : Gauss hypergeometric function
-    numpy.polynomial.chebyshev.Chebyshev : Chebyshev series
+    :class:`numpy.polynomial.chebyshev.Chebyshev` : Chebyshev series
 
     Notes
     -----
@@ -2603,7 +2602,7 @@ const char *eval_hermite_doc = R"(
     roots_hermite : roots and quadrature weights of physicist's
                     Hermite polynomials
     hermite : physicist's Hermite polynomial object
-    numpy.polynomial.hermite.Hermite : Physicist's Hermite series
+    :class:`numpy.polynomial.hermite.Hermite` : Physicist's Hermite series
     eval_hermitenorm : evaluate Probabilist's Hermite polynomials
 
     References
@@ -2675,7 +2674,7 @@ const char *eval_hermitenorm_doc = R"(
     roots_hermitenorm : roots and quadrature weights of probabilist's
                         Hermite polynomials
     hermitenorm : probabilist's Hermite polynomial object
-    numpy.polynomial.hermite_e.HermiteE : Probabilist's Hermite series
+    :class:`numpy.polynomial.hermite_e.HermiteE` : Probabilist's Hermite series
     eval_hermite : evaluate physicist's Hermite polynomials
 
     References
@@ -2833,7 +2832,7 @@ const char *eval_laguerre_doc = R"(
     roots_laguerre : roots and quadrature weights of Laguerre
                      polynomials
     laguerre : Laguerre polynomial object
-    numpy.polynomial.laguerre.Laguerre : Laguerre series
+    :class:`numpy.polynomial.laguerre.Laguerre` : Laguerre series
     eval_genlaguerre : evaluate generalized Laguerre polynomials
 
     References
@@ -2910,7 +2909,7 @@ const char *eval_legendre_doc = R"(
                      polynomials
     legendre : Legendre polynomial object
     hyp2f1 : Gauss hypergeometric function
-    numpy.polynomial.legendre.Legendre : Legendre series
+    :class:`numpy.polynomial.legendre.Legendre` : Legendre series
 
     References
     ----------
@@ -2993,7 +2992,7 @@ const char *eval_sh_chebyt_doc = R"(
                       Chebyshev polynomials of the first kind
     sh_chebyt : shifted Chebyshev polynomial object
     eval_chebyt : evaluate Chebyshev polynomials of the first kind
-    numpy.polynomial.chebyshev.Chebyshev : Chebyshev series
+    :class:`numpy.polynomial.chebyshev.Chebyshev` : Chebyshev series
 
     References
     ----------
@@ -3218,7 +3217,7 @@ const char *eval_sh_legendre_doc = R"(
                         Legendre polynomials
     sh_legendre : shifted Legendre polynomial object
     eval_legendre : evaluate Legendre polynomials
-    numpy.polynomial.legendre.Legendre : Legendre series
+    :class:`numpy.polynomial.legendre.Legendre` : Legendre series
 
     References
     ----------

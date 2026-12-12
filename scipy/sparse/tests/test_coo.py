@@ -124,6 +124,7 @@ def test_1d_tuple_constructor_with_shape():
     assert res.shape == (4,)
     assert_equal(res.toarray(), np.array([0, 9, 8, 0]))
 
+
 def test_reshape_overflow():
     # see gh-22353 : new idx_dtype can need to be int64 instead of int32
     M, N = (1045507, 523266)
@@ -139,6 +140,7 @@ def test_reshape_overflow():
     C = A.reshape(N, M)
     assert C.coords[0].dtype == np.dtype('int32')
     assert C.coords[0][0] == N - 1
+
 
 def test_reshape():
     arr1d = coo_array([1, 0, 3])
@@ -338,6 +340,16 @@ def test_1d_matmul_vector():
     res = coo_array(den_a) @ den_b
     assert np.ndim(res) == 0
     assert_equal(res, exp)
+
+
+@pytest.mark.parametrize("shape", [(3,), (1, 3)])
+def test_coo_matvec_single_result(shape):
+    dense = np.array([1, 2, 3]).reshape(shape)
+    sparse = coo_array(dense)
+    vector = np.array([4, 5, 6])
+
+    assert_equal(sparse @ vector, dense @ vector, strict=True)
+    assert_equal(vector @ sparse.T, vector @ dense.T, strict=True)
 
 
 def test_1d_matmul_multivector():
@@ -833,6 +845,13 @@ def test_broadcast_to(actual_shape, broadcast_shape):
     res = arr._broadcast_to(broadcast_shape)
     exp = np.broadcast_to(arr.toarray(), broadcast_shape)
     assert_equal(res.toarray(), exp)
+
+
+def test_broadcast_to_incompatible_shape():
+    arr = coo_array(np.ones((2, 3)))
+    msg = r"shape \(2, 3\) cannot be broadcast to new shape \(4, 3\)"
+    with pytest.raises(ValueError, match=msg):
+        arr._broadcast_to((4, 3))
 
 
 @pytest.mark.parametrize(('shape'), [(4,5,6,7,8), (6,4),

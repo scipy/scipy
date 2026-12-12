@@ -1,6 +1,6 @@
 from types import GenericAlias
 import numpy as np
-
+from scipy._lib._array_api import xp_capabilities
 
 def _validate_1d(a, name, allow_inf=False):
     if np.ndim(a) != 1:
@@ -58,6 +58,7 @@ def _validate_x_censored(x, censored):
     return x, censored.astype(bool)
 
 
+@xp_capabilities(np_only=True)
 class CensoredData:
     """
     Instances of this class represent censored data.

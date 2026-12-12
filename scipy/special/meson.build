@@ -194,6 +194,7 @@ python_sources = [
   '_add_newdocs.py',
   '_basic.py',
   '_ellip_harm.py',
+  '_fastgl.py',
   '_input_validation.py',
   '_lambertw.py',
   '_logsumexp.py',
@@ -204,12 +205,14 @@ python_sources = [
   '_spfun_stats.py',
   '_spherical_bessel.py',
   '_support_alternative_backends.py',
+  '_support_alternative_backends.pyi',
   '_testutils.py',
   '_ufuncs.pyi',
   'cython_special.pxd',
   'cython_special.pyi',
   '_ufunc_tools.py',
-  '_mathieu.py'
+  '_mathieu.py',
+  '_polygamma.py'
 ]
 
 py3.install_sources(

@@ -924,7 +924,7 @@ class Rotation:
         """  # noqa: E501
         xp = array_namespace(axes)
         axes, angles = _promote(axes, angles, xp=xp)
-        cython_compatible = axes.ndim < 3 and angles.ndim < 2  # type:ignore[union-attr]
+        cython_compatible = axes.ndim < 3 and angles.ndim < 3  # type:ignore[union-attr]
         backend = select_backend(xp, cython_compatible=cython_compatible)
         quat = backend.from_davenport(axes, order, angles, degrees)
         return Rotation._from_raw_quat(quat, xp=xp, backend=backend)
@@ -1383,8 +1383,8 @@ class Rotation:
             - Second angle belongs to a set of size 180°,
               given by:
 
-                - :math:`[-\lambda,\ 180° {-\lambda}]`, if :math:`\lambda ≥ 0`
-                - :math:`[-180° - \lambda,\ {-\lambda}]`, if :math:`\lambda < 0`
+              - :math:`[-\lambda,\ 180° {-\lambda}]`, if :math:`\lambda ≥ 0`
+              - :math:`[-180° - \lambda,\ {-\lambda}]`, if :math:`\lambda < 0`
 
               Here :math:`\lambda` is the angle in :math:`[-180°,\ 180°]` that rotates
               axis 3 onto axis 1 using axis 2 as the rotation vector

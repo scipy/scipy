@@ -962,8 +962,7 @@ def _nsum_iv(f, a, b, step, args, kwargs, log, maxterms, tolerances):
     return f, a, b, step, valid_abstep, args, kwargs, log, maxterms_int, atol, rtol, xp
 
 
-@xp_capabilities(skip_backends=[('torch', 'data-apis/array-api-compat#271'),
-                                ('array_api_strict', 'No fancy indexing.'),
+@xp_capabilities(skip_backends=[('array_api_strict', 'No fancy indexing.'),
                                 ('jax.numpy', 'No mutation.'),
                                 ('dask.array',
                                  'Data-dependent shapes in boolean index assignment')])
@@ -1182,7 +1181,7 @@ def nsum(f, a, b, *, step=1, args=(), kwargs=None,
 
     # Define constants
     eps = xp.finfo(dtype).eps
-    zero = xp.asarray(-xp.inf if log else 0, dtype=dtype)[()]
+    zero = xp.asarray(-xp.inf if log else 0, dtype=dtype, device=xp_device(a))[()]
     if rtol is None:
         rtol = 0.5*math.log(eps) if log else eps**0.5
     constants = (dtype, log, eps, zero, rtol, atol, maxterms)

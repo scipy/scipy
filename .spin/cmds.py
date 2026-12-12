@@ -723,7 +723,6 @@ def check(ctx, xp_markers, installed_files, symbol_hiding, loaded_sharedlibs, no
     os.environ['PYTHONPATH'] = install_dir
 
     if xp_markers:
-        os.environ['SCIPY_ARRAY_API'] = '1'
         cmd = [sys.executable, os.path.join('tools', 'linting', 'check_xp_untested.py')]
         util.run(cmd)
 

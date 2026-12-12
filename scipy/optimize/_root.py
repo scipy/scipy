@@ -62,6 +62,9 @@ def root(fun, x0, args=(), method='hybr', jac=None, tol=None, callback=None,
         Jacobian will be estimated numerically.
         `jac` can also be a callable returning the Jacobian of `fun`. In
         this case, it must accept the same arguments as `fun`.
+        Only methods ``'hybr'`` and ``'lm'`` use `jac`, and both require a
+        dense Jacobian. Other methods issue a ``RuntimeWarning`` if `jac`
+        is provided.
     tol : float, optional
         Tolerance for termination. For detailed control, use solver-specific
         options.
@@ -251,7 +254,7 @@ def root(fun, x0, args=(), method='hybr', jac=None, tol=None, callback=None,
             options.setdefault('fatol', np.inf)
 
     if meth == 'hybr':
-        sol = _root_hybr(_wrapped_fun, x0, args=args, jac=jac, **options)
+        sol = _root_hybr(_wrapped_fun, x0, 'root', args=args, jac=jac, **options)
     elif meth == 'lm':
         sol = _root_leastsq(_wrapped_fun, x0, args=args, jac=jac, **options)
     elif meth == 'df-sane':

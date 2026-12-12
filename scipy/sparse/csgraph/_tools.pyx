@@ -613,7 +613,7 @@ def construct_dist_matrix(graph,
     from ._validation import validate_graph
     graph = validate_graph(graph, directed, dtype=DTYPE,
                            csr_output=False,
-                           copy_if_dense=not directed)
+                           copy_if_dense=True)
     predecessors = np.asarray(predecessors)
 
     if predecessors.dtype != ITYPE:

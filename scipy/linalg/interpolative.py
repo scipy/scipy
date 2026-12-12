@@ -359,6 +359,9 @@ backend routine.
 
 import scipy.linalg._decomp_interpolative as _backend
 import numpy as np
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
+)
 
 __all__ = [
     'estimate_rank',
@@ -400,6 +403,7 @@ def _is_real(A):
         raise _TYPE_ERROR from e
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def interp_decomp(A, eps_or_k, rand=True, rng=None):
     """
     Compute ID of a matrix.
@@ -482,6 +486,7 @@ def interp_decomp(A, eps_or_k, rand=True, rng=None):
         Interpolation coefficients.
     """  # numpy/numpydoc#87  # noqa: E501
     from scipy.sparse.linalg import LinearOperator
+    (A, eps_or_k), xp, device = enter_numpy_sandwich(A, eps_or_k, linop_ok=True)
     rng = np.random.default_rng(rng)
     real = _is_real(A)
 
@@ -499,7 +504,7 @@ def interp_decomp(A, eps_or_k, rand=True, rng=None):
                     k, idx, proj = _backend.iddp_id(A, eps)
                 else:
                     k, idx, proj = _backend.idzp_id(A, eps)
-            return k, idx, proj
+            return exit_numpy_sandwich((k, idx, proj), xp, device)
         else:
             k = int(eps_or_k)
             if rand:
@@ -512,7 +517,7 @@ def interp_decomp(A, eps_or_k, rand=True, rng=None):
                     idx, proj = _backend.iddr_id(A, k)
                 else:
                     idx, proj = _backend.idzr_id(A, k)
-            return idx, proj
+            return exit_numpy_sandwich((idx, proj), xp, device)
     elif isinstance(A, LinearOperator):
 
         if eps_or_k < 1:
@@ -521,18 +526,19 @@ def interp_decomp(A, eps_or_k, rand=True, rng=None):
                 k, idx, proj = _backend.iddp_rid(A, eps, rng=rng)
             else:
                 k, idx, proj = _backend.idzp_rid(A, eps, rng=rng)
-            return k, idx, proj
+            return exit_numpy_sandwich((k, idx, proj), xp, device)
         else:
             k = int(eps_or_k)
             if real:
                 idx, proj = _backend.iddr_rid(A, k, rng=rng)
             else:
                 idx, proj = _backend.idzr_rid(A, k, rng=rng)
-            return idx, proj
+            return exit_numpy_sandwich((idx, proj), xp, device)
     else:
         raise _TYPE_ERROR
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def reconstruct_matrix_from_id(B, idx, proj):
     """
     Reconstruct matrix from its ID.
@@ -563,13 +569,16 @@ def reconstruct_matrix_from_id(B, idx, proj):
     :class:`numpy.ndarray`
         Reconstructed matrix.
     """
+    (B, idx, proj), xp, device = enter_numpy_sandwich(B, idx, proj)
     B = np.atleast_2d(_C_contiguous_copy(B))
     if _is_real(B):
-        return _backend.idd_reconid(B, idx, proj)
+        res = _backend.idd_reconid(B, idx, proj)
     else:
-        return _backend.idz_reconid(B, idx, proj)
+        res = _backend.idz_reconid(B, idx, proj)
+    return exit_numpy_sandwich(res, xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def reconstruct_interp_matrix(idx, proj):
     """
     Reconstruct interpolation matrix from ID.
@@ -601,6 +610,7 @@ def reconstruct_interp_matrix(idx, proj):
     :class:`numpy.ndarray`
         Interpolation matrix.
     """
+    (idx, proj), xp, device = enter_numpy_sandwich(idx, proj)
     n, krank = len(idx), proj.shape[0]
     if _is_real(proj):
         p = np.zeros([krank, n], dtype=np.float64)
@@ -611,9 +621,10 @@ def reconstruct_interp_matrix(idx, proj):
         p[ci, idx[ci]] = 1.0
     p[:, idx[krank:]] = proj[:, :]
 
-    return p
+    return exit_numpy_sandwich(p, xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def reconstruct_skel_matrix(A, k, idx):
     """
     Reconstruct skeleton matrix from ID.
@@ -648,9 +659,11 @@ def reconstruct_skel_matrix(A, k, idx):
     :class:`numpy.ndarray`
         Skeleton matrix.
     """
-    return A[:, idx[:k]]
+    (A, k, idx), xp, device = enter_numpy_sandwich(A, k, idx, sparse_ok=True)
+    return exit_numpy_sandwich(A[:, idx[:k]], xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def id_to_svd(B, idx, proj):
     """
     Convert ID to SVD.
@@ -685,15 +698,17 @@ def id_to_svd(B, idx, proj):
     V : :class:`numpy.ndarray`
         Right singular vectors.
     """
+    (B, idx, proj), xp, device = enter_numpy_sandwich(B, idx, proj)
     B = _C_contiguous_copy(B)
     if _is_real(B):
         U, S, V = _backend.idd_id2svd(B, idx, proj)
     else:
         U, S, V = _backend.idz_id2svd(B, idx, proj)
 
-    return U, S, V
+    return exit_numpy_sandwich((U, S, V), xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def estimate_spectral_norm(A, its=20, rng=None):
     """
     Estimate spectral norm of a matrix by the randomized power method.
@@ -720,17 +735,39 @@ def estimate_spectral_norm(A, its=20, rng=None):
     -------
     float
         Spectral norm estimate.
+
+    Examples
+    --------
+    For a diagonal matrix, the spectral norm is the largest absolute value on
+    the diagonal.  This makes a small example easy to check:
+
+    >>> import numpy as np
+    >>> from scipy.sparse.linalg import aslinearoperator
+    >>> from scipy.linalg.interpolative import estimate_spectral_norm
+    >>> A = aslinearoperator(np.diag([10.0, 2.0, 1.0]))
+    >>> snorm = estimate_spectral_norm(A, rng=0)
+    >>> np.testing.assert_allclose(snorm, 10.0)
+
     """
-    from scipy.sparse.linalg import aslinearoperator
+    from scipy.sparse.linalg import LinearOperator, aslinearoperator
+
+    # Preserve duck-typed operators accepted by aslinearoperator.
+    if hasattr(A, "matvec") and not isinstance(A, LinearOperator):
+        A = aslinearoperator(A)
+    (A, its), xp, device = enter_numpy_sandwich(
+        A, its, sparse_ok=True, linop_ok=True
+    )
     rng = np.random.default_rng(rng)
     A = aslinearoperator(A)
 
     if _is_real(A):
-        return _backend.idd_snorm(A, its=its, rng=rng)
+        res = _backend.idd_snorm(A, its=its, rng=rng)
     else:
-        return _backend.idz_snorm(A, its=its, rng=rng)
+        res = _backend.idz_snorm(A, its=its, rng=rng)
+    return exit_numpy_sandwich(res, xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def estimate_spectral_norm_diff(A, B, its=20, rng=None):
     """
     Estimate spectral norm of the difference of two matrices by the randomized
@@ -762,17 +799,28 @@ def estimate_spectral_norm_diff(A, B, its=20, rng=None):
     float
         Spectral norm estimate of matrix difference.
     """
-    from scipy.sparse.linalg import aslinearoperator
+    from scipy.sparse.linalg import LinearOperator, aslinearoperator
+
+    # Preserve duck-typed operators accepted by aslinearoperator.
+    if hasattr(A, "matvec") and not isinstance(A, LinearOperator):
+        A = aslinearoperator(A)
+    if hasattr(B, "matvec") and not isinstance(B, LinearOperator):
+        B = aslinearoperator(B)
+    (A, B, its), xp, device = enter_numpy_sandwich(
+        A, B, its, sparse_ok=True, linop_ok=True
+    )
     rng = np.random.default_rng(rng)
     A = aslinearoperator(A)
     B = aslinearoperator(B)
 
     if _is_real(A):
-        return _backend.idd_diffsnorm(A, B, its=its, rng=rng)
+        res = _backend.idd_diffsnorm(A, B, its=its, rng=rng)
     else:
-        return _backend.idz_diffsnorm(A, B, its=its, rng=rng)
+        res = _backend.idz_diffsnorm(A, B, its=its, rng=rng)
+    return exit_numpy_sandwich(res, xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def svd(A, eps_or_k, rand=True, rng=None):
     """
     Compute SVD of a matrix via an ID.
@@ -845,6 +893,7 @@ def svd(A, eps_or_k, rand=True, rng=None):
 
     """
     from scipy.sparse.linalg import LinearOperator
+    (A, eps_or_k), xp, device = enter_numpy_sandwich(A, eps_or_k, linop_ok=True)
     rng = np.random.default_rng(rng)
 
     real = _is_real(A)
@@ -897,9 +946,10 @@ def svd(A, eps_or_k, rand=True, rng=None):
                 U, S, V = _backend.idzr_rsvd(A, k, rng=rng)
     else:
         raise _TYPE_ERROR
-    return U, S, V
+    return exit_numpy_sandwich((U, S, V), xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def estimate_rank(A, eps, rng=None):
     """
     Estimate matrix rank to a specified relative precision using randomized
@@ -937,6 +987,7 @@ def estimate_rank(A, eps, rng=None):
     """
     from scipy.sparse.linalg import LinearOperator
 
+    (A, eps), xp, device = enter_numpy_sandwich(A, eps, linop_ok=True)
     rng = np.random.default_rng(rng)
     real = _is_real(A)
 
@@ -949,11 +1000,11 @@ def estimate_rank(A, eps, rng=None):
         if rank == 0:
             # special return value for nearly full rank
             rank = min(A.shape)
-        return rank
     elif isinstance(A, LinearOperator):
         if real:
-            return _backend.idd_findrank(A, eps, rng=rng)[0]
+            rank = _backend.idd_findrank(A, eps, rng=rng)[0]
         else:
-            return _backend.idz_findrank(A, eps, rng=rng)[0]
+            rank = _backend.idz_findrank(A, eps, rng=rng)[0]
     else:
         raise _TYPE_ERROR
+    return exit_numpy_sandwich(rank, xp, device)

@@ -41,12 +41,8 @@ def test_angular_rate_nonlinear_term():
 
 
 def test_create_block_3_diagonal_matrix():
-    np.random.seed(0)
-    A = np.empty((4, 3, 3))
-    A[:] = np.arange(1, 5)[:, None, None]
-
-    B = np.empty((4, 3, 3))
-    B[:] = -np.arange(1, 5)[:, None, None]
+    A = np.arange(1, 37).reshape(4, 3, 3)
+    B = -A
     d = 10 * np.arange(10, 15)
 
     banded = _create_block_3_diagonal_matrix(A, B, d)

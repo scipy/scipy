@@ -124,7 +124,7 @@ def _angular_acceleration_nonlinear_term(rotvecs, rotvecs_dot):
     ndarray, shape (n, 3)
     """
     norm = np.linalg.norm(rotvecs, axis=1)
-    dp = np.sum(rotvecs * rotvecs_dot, axis=1)
+    dp = np.vecdot(rotvecs, rotvecs_dot, keepdims=True)
     cp = np.cross(rotvecs, rotvecs_dot)
     ccp = np.cross(rotvecs, cp)
     dccp = np.cross(rotvecs_dot, cp)
@@ -145,7 +145,6 @@ def _angular_acceleration_nonlinear_term(rotvecs, rotvecs_dot):
     k2[mask] = -1/60 + nm ** 2 / 12604
     k3[mask] = 1/6 - nm ** 2 / 120
 
-    dp = dp[:, None]
     k1 = k1[:, None]
     k2 = k2[:, None]
     k3 = k3[:, None]
@@ -220,33 +219,13 @@ def _create_block_3_diagonal_matrix(A, B, d):
         Matrix in the banded form as used by `scipy.linalg.solve_banded`.
     """
     ind = np.arange(3)
-    ind_blocks = np.arange(len(A))
+    band = 5 + ind[:, None] - ind  # solve_banded stores (i, j) at (5 + i - j, j)
+    cols = 3 * np.arange(len(A))[:, None, None] + ind
 
-    A_i = np.empty_like(A, dtype=int)
-    A_i[:] = ind[:, None]
-    A_i += 3 * (1 + ind_blocks[:, None, None])
-
-    A_j = np.empty_like(A, dtype=int)
-    A_j[:] = ind
-    A_j += 3 * ind_blocks[:, None, None]
-
-    B_i = np.empty_like(B, dtype=int)
-    B_i[:] = ind[:, None]
-    B_i += 3 * ind_blocks[:, None, None]
-
-    B_j = np.empty_like(B, dtype=int)
-    B_j[:] = ind
-    B_j += 3 * (1 + ind_blocks[:, None, None])
-
-    diag_i = diag_j = np.arange(3 * len(d))
-    i = np.hstack((A_i.ravel(), B_i.ravel(), diag_i))
-    j = np.hstack((A_j.ravel(), B_j.ravel(), diag_j))
-    values = np.hstack((A.ravel(), B.ravel(), np.repeat(d, 3)))
-
-    u = 5
-    l = 5
-    result = np.zeros((u + l + 1, 3 * len(d)))
-    result[u + i - j, j] = values
+    result = np.zeros((11, 3 * len(d)))
+    result[band + 3, cols] = A
+    result[band - 3, cols + 3] = B
+    result[5] = np.repeat(d, 3)
     return result
 
 
@@ -370,7 +349,7 @@ class RotationSpline:
         if rotations.single:
             raise ValueError("`rotations` must be a sequence of rotations.")
 
-        if rotations.as_quat().ndim > 2:
+        if len(rotations.shape) > 1:
             raise ValueError(
                 "Rotations with more than 1 leading dimension are not supported."
             )
@@ -425,9 +404,9 @@ class RotationSpline:
         order : {0, 1, 2}, optional
             Order of differentiation:
 
-                * 0 (default) : return Rotation
-                * 1 : return the angular rate in rad/sec
-                * 2 : return the angular acceleration in rad/sec/sec
+            * 0 (default) : return Rotation
+            * 1 : return the angular rate in rad/sec
+            * 2 : return the angular acceleration in rad/sec/sec
 
         Returns
         -------
@@ -446,10 +425,7 @@ class RotationSpline:
         rotvecs = self.interpolator(times)
         if order == 0:
             index = np.searchsorted(self.times, times, side='right')
-            index -= 1
-            index[index < 0] = 0
-            n_segments = len(self.times) - 1
-            index[index > n_segments - 1] = n_segments - 1
+            index = np.clip(index - 1, 0, len(self.times) - 2)
             result = self.rotations[index] * Rotation.from_rotvec(rotvecs)
         elif order == 1:
             rotvecs_dot = self.interpolator(times, 1)

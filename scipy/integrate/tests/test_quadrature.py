@@ -1,9 +1,11 @@
+import math
+
 import pytest
 import numpy as np
 from numpy.testing import assert_equal, assert_almost_equal, assert_allclose
-from hypothesis import given
-import hypothesis.strategies as st
-import hypothesis.extra.numpy as hyp_num
+from scipy._lib._hypothesis_helpers import (
+    HAS_HYPOTHESIS, given, st, npst as hyp_num
+)
 
 from scipy.integrate import (romb, newton_cotes,
                              cumulative_trapezoid, trapezoid,
@@ -94,22 +96,26 @@ class TestNewtonCotes:
         assert_almost_equal(wts, n*np.array([7.0, 32.0, 12.0, 32.0, 7.0])/90.0)
         assert_almost_equal(errcoff, -n**7/1935360.0)
 
-    def test_newton_cotes2(self):
-        """Test newton_cotes with points that are not evenly spaced."""
+        n = np.int64(4)
+        wts_, errcoff_ = newton_cotes(n, 1)
+        assert_equal(wts_, wts)
+        assert_equal(errcoff_, errcoff)
 
-        x = np.array([0.0, 1.5, 2.0])
+    def test_newton_cotes2(self, xp):
+        """Test newton_cotes with points that are not evenly spaced."""
+        x = xp.asarray([0.0, 1.5, 2.0], dtype=xp.float64)
         y = x**2
         wts, errcoff = newton_cotes(x)
         exact_integral = 8.0/3
-        numeric_integral = np.dot(wts, y)
-        assert_almost_equal(numeric_integral, exact_integral)
+        numeric_integral = wts @ y
+        assert math.isclose(numeric_integral, exact_integral, abs_tol=1e-14)
 
-        x = np.array([0.0, 1.4, 2.1, 3.0])
+        x = xp.asarray([0.0, 1.4, 2.1, 3.0], dtype=xp.float64)
         y = x**2
         wts, errcoff = newton_cotes(x)
         exact_integral = 9.0
-        numeric_integral = np.dot(wts, y)
-        assert_almost_equal(numeric_integral, exact_integral)
+        numeric_integral = wts @ y
+        assert math.isclose(numeric_integral, exact_integral, abs_tol=1e-14)
 
 
 @make_xp_test_case(simpson)
@@ -673,6 +679,7 @@ class TestCumulativeSimpson:
 
     @pytest.mark.fail_slow(10)
     @pytest.mark.slow
+    @pytest.mark.skipif(not HAS_HYPOTHESIS, reason="hypothesis is not installed")
     @given(
         y=hyp_num.arrays(
             np.float64,
@@ -705,6 +712,7 @@ class TestCumulativeSimpson:
 
     @pytest.mark.fail_slow(10)
     @pytest.mark.slow
+    @pytest.mark.skipif(not HAS_HYPOTHESIS, reason="hypothesis is not installed")
     @given(
         y=hyp_num.arrays(
             np.float64,
@@ -742,23 +750,23 @@ class TestCumulativeSimpson:
 
 @make_xp_test_case(integrate.lebedev_rule)
 class TestLebedev:
-    def test_input_validation(self):
+    def test_input_validation(self, xp):
         # only certain rules are available
         message = "Order n=-1 not available..."
         with pytest.raises(NotImplementedError, match=message):
             integrate.lebedev_rule(-1)
 
-    def test_quadrature(self):
+    def test_quadrature(self, xp):
         # Test points/weights to integrate an example function
 
         def f(x):
-            return np.exp(x[0])
+            return xp.exp(x[0, ...])
 
-        x, w = integrate.lebedev_rule(15)
+        x, w = integrate.lebedev_rule(15, xp=xp)
         res = w @ f(x)
         ref = 14.7680137457653  # lebedev_rule reference [3]
-        assert_allclose(res, ref, rtol=1e-14)
-        assert_allclose(np.sum(w), 4 * np.pi)
+        assert math.isclose(res, ref, rel_tol=1e-14)
+        assert math.isclose(xp.sum(w), 4 * xp.pi, abs_tol=1e-14)
 
     @pytest.mark.parametrize('order', list(range(3, 32, 2)) + list(range(35, 132, 6)))
     def test_properties(self, order):
@@ -766,6 +774,6 @@ class TestLebedev:
         # dispersion should be maximal; no clear spherical mean
         with np.errstate(divide='ignore', invalid='ignore'):
             res = stats.directional_stats(x.T, axis=0)
-            assert_allclose(res.mean_resultant_length, 0, atol=1e-15)
+            xp_assert_close(res.mean_resultant_length, 0.0, atol=1e-15, check_0d=False)
         # weights should sum to 4*pi (surface area of unit sphere)
-        assert_allclose(np.sum(w), 4*np.pi)
+        xp_assert_close(np.sum(w), 4*np.pi, atol=1e-12, check_0d=False)

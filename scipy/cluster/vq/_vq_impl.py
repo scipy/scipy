@@ -438,12 +438,12 @@ def kmeans(obs, k_or_guess, iter=20, thresh=1e-5, check_finite=True,
     rng = check_random_state(rng)
 
     # initialize best distance value to a large value
-    best_dist = xp.inf
+    best_book, best_dist = None, xp.inf
     for i in range(iter):
         # the initial code book is randomly selected from observations
         guess = _kpoints(obs, k, rng, xp)
         book, dist = _kmeans(obs, guess, thresh=thresh, xp=xp)
-        if dist < best_dist:
+        if best_book is None or dist < best_dist:
             best_book = book
             best_dist = dist
     return best_book, best_dist

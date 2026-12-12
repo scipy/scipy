@@ -189,6 +189,33 @@ class TestVq:
         # codes1.dtype varies between int32 and int64 over platforms
         xp_assert_equal(codes1, xp.asarray(codes0, dtype=xp.int64), check_dtype=False)
 
+    # _vq uses different code for nfeat < 5 and nfeat >= 5; test both.
+    @pytest.mark.parametrize("nfeat", [2, 5])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test__vq_overflow_codes_in_range(self, nfeat, dtype):
+        # Regression test for gh-24216. Every distance overflows to INF.
+        big = np.sqrt(np.finfo(dtype).max) * dtype(10)
+        obs = np.full((100, nfeat), big, dtype=dtype)
+        code_book = np.stack([-obs[0], -2 * obs[0]])
+        # Free memory holding invalid codes, so uninitialized output reuses it.
+        garbage = [np.full(100, -1, dtype=np.int32) for _ in range(4)]
+        del garbage
+        codes, _ = _vq.vq(obs, code_book)
+        assert np.all((codes >= 0) & (codes < code_book.shape[0]))
+
+    @pytest.mark.parametrize("label", [-1, 2])
+    def test__update_cluster_means_label_out_of_range(self, label):
+        obs = np.ones((3, 2))
+        labels = np.asarray([0, label, 0], dtype=np.int32)
+        with pytest.raises(ValueError, match="out of range"):
+            _vq.update_cluster_means(obs, labels, 2)
+
+    def test__update_cluster_means_too_few_labels(self):
+        obs = np.ones((3, 2))
+        labels = np.zeros(2, dtype=np.int32)
+        with pytest.raises(ValueError, match="one entry per observation"):
+            _vq.update_cluster_means(obs, labels, 2)
+
     def test_vq_large_features(self, xp):
         X = np.random.rand(10, 5) * 1000000
         code_book = np.random.rand(2, 5) * 1000000
@@ -352,6 +379,15 @@ class TestKMeans:
 
         _, dists = vq(wh, codebook, check_finite=False)
         xp_assert_close(distortion, xp.mean(dists, axis=-1), rtol=1e-12, atol=1e-12)
+
+    # NumPy warns when computing the change in distortion, inf - inf.
+    @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
+    def test_kmeans_inf_distortion(self, xp):
+        # gh-24216: squared distances overflow, so every distortion is inf.
+        obs = xp.asarray([[1.28e2, 3.2767e4, 8.388224e6,
+                           3.13740168e57, 1.12357916e164]], dtype=xp.float64)
+        book, _ = kmeans(obs, 1)
+        xp_assert_close(book, obs)
 
 
     def test_kmeans2_kpp_low_dim(self, xp):

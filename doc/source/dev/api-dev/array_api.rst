@@ -3,10 +3,6 @@
 Support for the array API standard
 ==================================
 
-.. note:: Array API standard support is still experimental and hidden behind an
-          environment variable. Only a small part of the public API is covered
-          right now.
-
 This guide describes how to **use** and **add support for** the
 `Python array API standard <https://data-apis.org/array-api/latest/index.html>`_.
 This standard allows users to use any array API compatible array library
@@ -130,15 +126,14 @@ as ``xp.concat`` (which, for numpy, mapped to ``np.concatenate`` before NumPy ad
 ``np.concat`` in NumPy 2.0). This allows using a uniform API across NumPy, PyTorch,
 CuPy and JAX (with other libraries, such as Dask, being worked on).
 
-When the environment variable isn't set and hence array API standard support in
-SciPy is disabled, we still use the wrapped version of the NumPy namespace,
-which is ``array_api_compat.numpy``. That should not change behavior of SciPy
-functions, as it's effectively the existing ``numpy`` namespace with a number of
-aliases added and a handful of functions amended/added for array API standard
-support. When support is enabled, ``xp = array_namespace(input)`` will
-be the standard-compatible namespace matching the input array type to a
-function (e.g., if the input to `cluster.vq.kmeans` is a PyTorch tensor, then
-``xp`` is ``array_api_compat.torch``).
+For NumPy inputs, SciPy uses the wrapped NumPy namespace,
+``array_api_compat.numpy``. This is effectively the existing ``numpy`` namespace
+with a number of aliases added and a handful of functions amended/added for
+array API standard support. For other array types,
+``xp = array_namespace(input)`` returns the standard-compatible namespace
+matching the input array type to a function (e.g., if the input to
+`cluster.vq.kmeans` is a PyTorch tensor, then ``xp`` is
+``array_api_compat.torch``).
 
 .. _dev-arrayapi_adding_support:
 
@@ -1074,9 +1069,9 @@ equivalents, or directly,
 
   spin test -b numpy -b torch -s cluster
 
-This automatically sets ``SCIPY_ARRAY_API`` appropriately and will cause
-tests with the ``xp`` fixture to run only for the selected backends to be
-collected. Valid backends are ``numpy``, ``array_api_strict``, ``cupy``,
+This sets ``SCIPY_ARRAY_API`` to select which backends are used by tests with the
+``xp`` fixture.
+Valid backends are ``numpy``, ``array_api_strict``, ``cupy``,
 ``dask.array``, ``jax.numpy``, and ``torch``. One may also use the
 ``-m array_api_backends`` option to restrict collection to only tests using
 the ``xp`` fixture. For instance the following command causes pytest to only
@@ -1371,128 +1366,37 @@ helped during the development phase:
 
 API Coverage
 ------------
-The below tables show the current state of alternative backend support across
-SciPy's modules. Public functions, function-like callables, and classes are
-included in the tables. Parts of the public API which are deemed out-of-scope
-are excluded from consideration when calculating coverage percentages. If a
-module or submodule contains no in-scope functions, it is excluded from the
-tables. For example, `scipy.datasets` is excluded because its contents are
-considered out-of-scope.
 
-.. toctree::
-   :hidden:
+The state of alternative backend support across SciPy's modules is summarized in the
+following tables: :ref:`array-api`.
 
-   array_api_modules_tables/cluster_vq
-   array_api_modules_tables/cluster_hierarchy
-   array_api_modules_tables/constants
-   array_api_modules_tables/differentiate
-   array_api_modules_tables/fft
-   array_api_modules_tables/integrate
-   array_api_modules_tables/interpolate
-   array_api_modules_tables/linalg
-   array_api_modules_tables/linalg_interpolative
-   array_api_modules_tables/ndimage
-   array_api_modules_tables/optimize
-   array_api_modules_tables/optimize_elementwise
-   array_api_modules_tables/signal
-   array_api_modules_tables/signal_windows
-   array_api_modules_tables/sparse
-   array_api_modules_tables/sparse_linalg
-   array_api_modules_tables/sparse_csgraph
-   array_api_modules_tables/spatial
-   array_api_modules_tables/spatial_distance
-   array_api_modules_tables/spatial_transform
-   array_api_modules_tables/special
-   array_api_modules_tables/stats
-   array_api_modules_tables/stats_contingency
-   array_api_modules_tables/stats_qmc
 
-Support on CPU
-``````````````
+.. _array_api_support_signal_caveats:
 
-.. array-api-support-per-module::
-   :backend_type: cpu
-   :cluster.vq: array_api_support_cluster_vq_cpu
-   :cluster.hierarchy: array_api_support_cluster_hierarchy_cpu
-   :constants: array_api_support_constants_cpu
-   :differentiate: array_api_support_differentiate_cpu
-   :fft: array_api_support_fft_cpu
-   :integrate: array_api_support_integrate_cpu
-   :interpolate: array_api_support_interpolate_cpu
-   :linalg: array_api_support_linalg_cpu
-   :linalg.interpolative: array_api_support_linalg_interpolative_cpu
-   :ndimage: array_api_support_ndimage_cpu
-   :optimize: array_api_support_optimize_cpu
-   :optimize.elementwise: array_api_support_optimize_elementwise_cpu
-   :signal: array_api_support_signal_cpu
-   :signal.windows: array_api_support_signal_windows_cpu
-   :sparse: array_api_support_sparse_cpu
-   :sparse.linalg: array_api_support_sparse_linalg_cpu
-   :sparse.csgraph: array_api_support_sparse_csgraph_cpu
-   :spatial: array_api_support_spatial_cpu
-   :spatial.distance: array_api_support_spatial_distance_cpu
-   :spatial.transform: array_api_support_spatial_transform_cpu
-   :special: array_api_support_special_cpu
-   :stats: array_api_support_stats_cpu
-   :stats.contingency: array_api_support_stats_contingency_cpu
-   :stats.qmc: array_api_support_stats_qmc_cpu
+``scipy.signal`` specific caveats
+---------------------------------
 
-Support on GPU
-``````````````
+`JAX <https://docs.jax.dev/en/latest/jax.scipy.html>`__ and `CuPy
+<https://docs.cupy.dev/en/stable/reference/scipy_signal.html>`__ provide alternative
+implementations for some `~scipy.signal` functions. When such a function is called, a
+decorator decides which implementation to use by inspecting the `xp` parameter.
 
-.. array-api-support-per-module::
-   :backend_type: gpu
-   :cluster.vq: array_api_support_cluster_vq_gpu
-   :cluster.hierarchy: array_api_support_cluster_hierarchy_gpu
-   :constants: array_api_support_constants_gpu
-   :differentiate: array_api_support_differentiate_gpu
-   :fft: array_api_support_fft_gpu
-   :integrate: array_api_support_integrate_gpu
-   :interpolate: array_api_support_interpolate_gpu
-   :linalg: array_api_support_linalg_gpu
-   :linalg.interpolative: array_api_support_linalg_interpolative_gpu
-   :ndimage: array_api_support_ndimage_gpu
-   :optimize: array_api_support_optimize_gpu
-   :optimize.elementwise: array_api_support_optimize_elementwise_gpu
-   :signal: array_api_support_signal_gpu
-   :signal.windows: array_api_support_signal_windows_gpu
-   :sparse: array_api_support_sparse_gpu
-   :sparse.linalg: array_api_support_sparse_linalg_gpu
-   :sparse.csgraph: array_api_support_sparse_csgraph_gpu
-   :spatial: array_api_support_spatial_gpu
-   :spatial.distance: array_api_support_spatial_distance_gpu
-   :spatial.transform: array_api_support_spatial_transform_gpu
-   :special: array_api_support_special_gpu
-   :stats: array_api_support_stats_gpu
-   :stats.contingency: array_api_support_stats_contingency_gpu
-   :stats.qmc: array_api_support_stats_qmc_gpu
+Hence, there can be, especially during CI testing, discrepancies in behavior between
+the default NumPy-based implementation and the JAX and CuPy backends. Skipping the
+incompatible backends in unit tests, as described in the
+:ref:`dev-arrayapi_adding_tests` section, is the currently recommended workaround.
 
-Support with JIT
-````````````````
+The functions are decorated by the code in file
+``scipy/signal/_support_alternative_backends.py``:
 
-.. array-api-support-per-module::
-   :backend_type: jit
-   :cluster.vq: array_api_support_cluster_vq_jit
-   :cluster.hierarchy: array_api_support_cluster_hierarchy_jit
-   :constants: array_api_support_constants_jit
-   :differentiate: array_api_support_differentiate_jit
-   :fft: array_api_support_fft_jit
-   :integrate: array_api_support_integrate_jit
-   :interpolate: array_api_support_interpolate_jit
-   :linalg: array_api_support_linalg_jit
-   :linalg.interpolative: array_api_support_linalg_interpolative_jit
-   :ndimage: array_api_support_ndimage_jit
-   :optimize: array_api_support_optimize_jit
-   :optimize.elementwise: array_api_support_optimize_elementwise_jit
-   :signal: array_api_support_signal_jit
-   :signal.windows: array_api_support_signal_windows_jit
-   :sparse: array_api_support_sparse_jit
-   :sparse.linalg: array_api_support_sparse_linalg_jit
-   :sparse.csgraph: array_api_support_sparse_csgraph_jit
-   :spatial: array_api_support_spatial_jit
-   :spatial.distance: array_api_support_spatial_distance_jit
-   :spatial.transform: array_api_support_spatial_transform_jit
-   :special: array_api_support_special_jit
-   :stats: array_api_support_stats_jit
-   :stats.contingency: array_api_support_stats_contingency_jit
-   :stats.qmc: array_api_support_stats_qmc_jit
+.. literalinclude:: ../../../../scipy/signal/_support_alternative_backends.py
+    :lineno-match:
+
+Note that a function will only be decorated if its signature is listed in the file
+``scipy/signal/_delegators.py``. E.g., for `~scipy.signal.firwin`, the signature
+function looks like this:
+
+.. literalinclude:: ../../../../scipy/signal/_delegators.py
+    :pyobject: firwin_signature
+    :lineno-match:
+
