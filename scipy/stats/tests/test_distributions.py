@@ -4073,6 +4073,22 @@ class TestF:
         k2 = k2num / k2den
         assert_allclose(k, k2)
 
+    @pytest.mark.parametrize("q, dfn, dfd, ref",
+                             [(1e-15, 10, 10, 2629.0500174866489125),
+                              (1e-20, 10, 10, 26305.501967818312969),
+                              (1e-20, 5, 10, 32723.510758602601376)])
+    def test_isf_extreme_tail(self, q, dfn, dfd, ref):
+        # gh-26692: isf inverted the CDF at 1 - q, which rounds to 1.0 for
+        # q < 1e-16 and made isf return inf.  Reference values are from mpmath.
+        assert_allclose(stats.f.isf(q, dfn, dfd), ref, rtol=1e-13)
+
+    def test_isf_extreme_tail_roundtrip(self):
+        q = np.logspace(-300, -4, 400)
+        x = stats.f.isf(q, 5, 10)
+        assert np.all(np.isfinite(x))
+        assert np.all(np.diff(x) < 0)
+        assert_allclose(stats.f.logsf(x, 5, 10), np.log(q), rtol=1e-12)
+
 
 class TestStudentT:
     def test_rvgeneric_std(self):
