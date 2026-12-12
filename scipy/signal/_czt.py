@@ -7,10 +7,9 @@ import math
 import numbers
 import warnings
 import numpy as np
-from numpy import pi, arange
 from scipy._lib._array_api import (
     array_namespace, xp_arange, xp_compat_namespace, xp_result_device,
-    xp_result_type, is_numpy, xp_capabilities
+    xp_result_type, is_numpy, xp_capabilities, xp_promote
 )
 import scipy._external.array_api_extra as xpx
 from scipy.fft import fft, ifft, next_fast_len
@@ -181,6 +180,16 @@ class CZT:
         Defaults to equally spaced points around the entire unit circle.
     a : complex, optional
         The starting point in the complex plane.  Default is 1+0j.
+    xp : array_namespace, optional
+        The namespace in which to construct the chirps. Default is None,
+        signifying NumPy.
+    device : device, optional
+        The device on which to construct the chirps. Default is None.
+    dtype : dtype, optional
+        Complex floating-point dtype of the precomputed chirps. Defaults to
+        the complex dtype resulting from promotion of `a`, `w`, and the
+        default complex dtype of `xp`. The dtype of the transform result
+        is determined by promotion of the input signal with the chirps.
 
     Returns
     -------
@@ -259,13 +268,13 @@ class CZT:
     """
 
     def __init__(self, n, m=None, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
+        m = _validate_sizes(n, m)
         xp = xp_compat_namespace(xp)
-        m = int(_validate_sizes(n, m))
-        n = int(n)
-
         a, w = _prepare_czt_args(a, w, xp=xp, device=device, dtype=dtype)
+
         real_dtype = xp.real(a).dtype
-        k = xp_arange(max(m, n), dtype=xp.int64, device=device, xp=xp)
+        self.m, self.n = m, n
+        k = self._chirp_indices(xp, device)
         k2 = k**2
 
         if w is None:
@@ -275,15 +284,10 @@ class CZT:
             wk2 = xp.exp(-(1j * math.pi * phase) / m)
         else:
             # w specified
-            w_array = xp.asarray(w, dtype=dtype, device=device)
-            wk2 = w_array**(xp.astype(k2, real_dtype) / 2)
+            wk2 = w**(xp.astype(k2, real_dtype) / 2)
 
+        ak = a**-xp.astype(k[:n], real_dtype)
         self.w, self.a = w, a
-        self.m, self.n = m, n
-
-        a_array = xp.asarray(a, dtype=dtype, device=device)
-        ak = a_array**-xp.astype(k[:n], real_dtype)
-
         self._init_chirps(ak, wk2, xp)
 
     def _init_chirps(self, ak, wk2, xp):
@@ -297,6 +301,12 @@ class CZT:
         )
         self._wk2 = wk2[:m]
         self._yidx = slice(n-1, n+m-1)
+
+    def _chirp_indices(self, xp, device):
+        N = int(max(self.m, self.n))
+        # Choose an integer dtype large enough to square the indices.
+        dtype = xp.int32 if N**2 <= 2**31 - 1 else xp.int64
+        return xp.arange(N, dtype=dtype, device=device)
 
     def __call__(self, x, *, axis=-1):
         """
@@ -339,7 +349,7 @@ class CZT:
         Returns
         -------
         ndarray
-            The points in the Z plane at which `CZT` samples the z-transform.        
+            The points in the Z plane at which `CZT` samples the z-transform.
         """
         xp = array_namespace(self._wk2)
         device = xp_result_device(self._wk2)
@@ -348,6 +358,11 @@ class CZT:
         )
 
 
+@xp_capabilities(
+    method_capabilities={
+        "__init__": dict(jax_jit=False),
+    },
+)
 class ZoomFFT(CZT):
     """
     Create a callable zoom FFT transform function.
@@ -434,37 +449,39 @@ class ZoomFFT(CZT):
 
     def __init__(self, n, fn, m=None, *, fs=2, endpoint=False):
         m = _validate_sizes(n, m)
+        xp = array_namespace(fn, fs)
+        device = xp_result_device(fn, fs)
+        fn, fs = xp_promote(fn, fs, force_floating=True, xp=xp)
+        dtype = xp.result_type(fn.dtype, xpx.default_dtype(xp, device=device))
+        fn = xp.astype(fn, dtype, copy=False)
+        fs = xp.astype(fs, dtype, copy=False)
 
-        k = arange(max(m, n), dtype=np.min_scalar_type(-max(m, n)**2))
-
-        if np.size(fn) == 2:
-            f1, f2 = fn
-        elif np.size(fn) == 1:
+        if fn.ndim == 0:
             f1, f2 = 0.0, fn
+        elif fn.shape == (1,):
+            f1, f2 = 0.0, fn[0]
+        elif fn.shape == (2,):
+            f1, f2 = fn[0], fn[1]
         else:
             raise ValueError('fn must be a scalar or 2-length sequence')
 
         self.f1, self.f2, self.fs = f1, f2, fs
 
+        self.m, self.n = m, n
+        k = self._chirp_indices(xp, device)
+        k2 = k**2
+
         if endpoint:
             scale = ((f2 - f1) * m) / (fs * (m - 1))
         else:
             scale = (f2 - f1) / fs
-        a = cmath.exp(2j * pi * f1/fs)
-        wk2 = np.exp(-(1j * pi * scale * k**2) / m)
 
-        self.w = cmath.exp(-2j*pi/m * scale)
-        self.a = a
-        self.m, self.n = m, n
+        self.w = xp.exp(-2j * math.pi / m * scale)
+        self.a = xp.exp(2j * math.pi * f1 / fs)
 
-        ak = np.exp(-2j * pi * f1/fs * k[:n])
-        self._Awk2 = ak * wk2[:n]
-
-        nfft = next_fast_len(n + m - 1)
-        self._nfft = nfft
-        self._Fwk2 = fft(1/np.hstack((wk2[n-1:0:-1], wk2[:m])), nfft)
-        self._wk2 = wk2[:m]
-        self._yidx = slice(n-1, n+m-1)
+        wk2 = xp.exp(-(1j * math.pi * scale * xp.astype(k2, dtype)) / m)
+        ak = xp.exp(-2j * math.pi * f1 / fs * xp.astype(k[:n], dtype))
+        self._init_chirps(ak, wk2, xp)
 
 
 def czt(x, m=None, w=None, a=1+0j, *, axis=-1):
