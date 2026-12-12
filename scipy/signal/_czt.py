@@ -3,11 +3,13 @@
 """Chirp z-transform and zoom-FFT implementations. """
 
 import cmath
+import math
 import numbers
 import numpy as np
 from numpy import pi, arange
-from scipy._lib._array_api import xp_result_type
+from scipy._lib._array_api import xp_arange, xp_compat_namespace, xp_result_type
 from scipy._external.array_api_compat import numpy as np_compat
+import scipy._external.array_api_extra as xpx
 from scipy.fft import fft, ifft, next_fast_len
 
 __all__ = ['czt', 'zoom_fft', 'CZT', 'ZoomFFT', 'czt_points']
@@ -29,7 +31,7 @@ def _validate_sizes(n, m):
     return m
 
 
-def czt_points(m, w=None, a=1+0j, *, xp=None, device=None):
+def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
     """
     Return the points at which the chirp z-transform is computed.
 
@@ -40,12 +42,22 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None):
     w : complex, optional
         The ratio between points in each step.
         Defaults to equally spaced points around the entire unit circle.
+        .. deprecated:: 2.0.0
+            Passing non-scalar `w` is deprecated and will raise an error
+            in SciPy 2.1.0.
     a : complex, optional
         The starting point in the complex plane.  Default is 1+0j.
+        .. deprecated:: 2.0.0
+            Passing non-scalar `a` is deprecated and will raise an error
+            in SciPy 2.1.0.
     xp : array_namespace, optional
         The namespace for the return array. Default is None, where NumPy is used.
     device : device, optional
         The device for the return array. Default is None.
+    dtype : dtype, optional
+        The dtype of the output array. Must be a complex floating-point dtype.
+        Default is None, in which case the default complex floating-point dtype
+        for `xp` is used.
 
     Returns
     -------
@@ -80,21 +92,47 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None):
     >>> plt.axis('equal')
     >>> plt.show()
     """
-    if xp is None:
-        xp = np_compat
-
+    xp = xp_compat_namespace(xp)
     m = _validate_sizes(1, m)
 
     a = xp.asarray(a, device=device)
     w = xp.asarray(w, device=device) if w is not None else None
-    dtype = xp_result_type(a, w, force_floating=True, xp=xp)
-    a = xp.astype(a, dtype)
-    w = xp.astype(w, dtype) if w is not None else None
-    k = xp.arange(m, device=device, dtype=xp.float64)
+    if not xp.isdtype(a.dtype, ("numeric", "bool")):
+        raise ValueError("`a` must be numerical.")
+    if w is not None and not xp.isdtype(w.dtype, ("numeric", "bool")):
+        raise ValueError("`w` must be numerical or None.")
+    if a.ndim != 0:
+        if is_numpy(xp):
+            warnings.warn(
+                "Passing non-scalar `a` is deprecated as of SciPy 2.0.0 "
+                "and will raise an error in SciPy 2.1.0.",
+                DeprecationWarning, stacklevel=2,
+            )
+        else:
+            raise ValueError("`a` must be a scalar.")
+    if w is not None and w.ndim != 0:
+        if is_numpy(xp):
+            warnings.warn(
+                "Passing non-scalar `w` is deprecated as of SciPy 2.0.0 "
+                "and will raise an error in SciPy 2.1.0.",
+                DeprecationWarning, stacklevel=2,
+            )
+        else:
+            raise ValueError("`w` must be a scalar or None.")
+
+    if dtype is None:
+        dtype = xpx.default_dtype(xp, kind="complex floating", device=device)
+    if not xp.isdtype(dtype, "complex floating"):
+        raise ValueError("`dtype` must be a complex floating-point dtype.")
+
+    a = xp.astype(a, dtype, copy=False)
+    w = xp.astype(w, dtype, copy=False) if w is not None else None
+    real_dtype = xp.real(xp.empty((), dtype=dtype, device=device)).dtype
+    k = xp_arange(m, dtype=real_dtype, device=device, xp=xp)
 
     if w is None:
         # Nothing specified, default to FFT
-        return a * xp.exp(2j * xp.pi * k / m)
+        return a * xp.exp(2j * math.pi * k / m)
     else:
         # w specified
         return a * w**-k
