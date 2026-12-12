@@ -57,7 +57,7 @@ def _to_xp(arg, xp):
     # convert the (array, tuple of arrays, or `_PSD`) input of a `CovVia*` class
     if isinstance(arg, tuple):
         return tuple(_to_xp(a, xp) for a in arg)
-    return arg if isinstance(arg, _PSD) else xp.asarray(arg, dtype=xp.float64)
+    return arg if isinstance(arg, _PSD) else xp.asarray(arg, copy=True)
 
 
 @pytest.mark.skipif(IS_WASM, reason="linear algebra is problematic")
@@ -111,9 +111,11 @@ class TestCovariance:
 
     @make_xp_test_case(Covariance)
     @pytest.mark.parametrize("cov_type_name", _all_covariance_types[:-1])
-    def test_factories(self, cov_type_name, xp):
-        A = xp.asarray(np.diag([1, 2, 3]))
-        x = xp.asarray([-4., 2., 5.], dtype=xp.float64)
+    @pytest.mark.parametrize("A_dtype", ["int32", "float32", "float64"])
+    @pytest.mark.parametrize("x_dtype", ["int32", "float32", "float64"])
+    def test_factories(self, cov_type_name, A_dtype, x_dtype, xp):
+        A = np.diag([1, 2, 3]).astype(A_dtype)
+        x = xp.asarray([-4., 2., 5.], dtype=getattr(xp, x_dtype))
 
         if cov_type_name == 'Eigendecomposition' and is_dask(xp):
              pytest.xfail("dask lacks eigh")
@@ -126,6 +128,7 @@ class TestCovariance:
         ref = cov_type(_to_xp(preprocessing(A), xp))
         assert type(res) is type(ref)
         xp_assert_close(res.whiten(x), ref.whiten(x))
+        xp_assert_close(res.colorize(x), ref.colorize(x))
 
     @make_xp_test_case(Covariance)
     @pytest.mark.parametrize("matrix_type", list(_matrices))
