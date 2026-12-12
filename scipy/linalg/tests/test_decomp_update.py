@@ -232,7 +232,9 @@ class BaseQRdelete(BaseQRdeltas):
         self.base_economic_p_row_xxx(7)
 
     def test_economic_row_in_span_of_q(self):
-        # row k of Q is a unit vector, as column 0 of A is a multiple of e_k
+        # row k of Q is a unit vector, as column 0 of A is a multiple of e_k, so e_k
+        # lies in the span of Q and the downdate takes its fallback reorthogonalization,
+        # which once overwrote the coefficients of e_k and returned wrong factors
         a, q, r = self.generate('tall', 'economic')
         k = 4
         a[:, 0] = 0
@@ -316,7 +318,8 @@ class BaseQRdelete(BaseQRdeltas):
         assert_equal((q1.shape, r1.shape), ((0, 11, 11), (0, 11, 7)))
 
     def test_Mx1_economic_zero_rows_left(self):
-        # the rows left after the deletion are zero
+        # the rows left after the deletion are zero, so normalizing them divides by
+        # zero: Q must be a unit vector and R zero, where NaN was once returned
         a = np.zeros((6, 1), self.dtype)
         a[2, 0] = 3
         q, r = linalg.qr(a, mode='economic')
