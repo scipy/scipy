@@ -2376,6 +2376,13 @@ class TestKstat:
         res = stats.kstat(xp.asarray(x_kstat), n)
         xp_assert_close(res, xp.asarray(ref))
 
+    @pytest.mark.parametrize('n, ref', [(2, 12.7), (3, 62.7), (4, 287.7)])
+    def test_large_mean(self, n, ref, xp):
+        # gh-27022 reported loss of precision for data with a large mean.
+        # `ref` is the exact value, which does not depend on the offset.
+        x = xp.asarray([0., 1., 2., 4., 9.], dtype=xp.float64) + 1e15
+        xp_assert_close(stats.kstat(x, n), xp.asarray(ref, dtype=xp.float64))
+
 
 @make_xp_test_case(stats.kstatvar)
 class TestKstatVar:
@@ -2417,6 +2424,11 @@ class TestKstatVar:
         # *unbiased estimator* for var(k2)
         ref = (2*k2**2*n + (n-1)*k4) / (n * (n+1))
         xp_assert_close(res, xp.asarray(ref))
+
+    def test_large_mean(self, xp):
+        # see `TestKstat.test_large_mean`
+        x = xp.asarray([0., 1., 2., 4., 9.], dtype=xp.float64) + 1e15
+        xp_assert_close(stats.kstatvar(x), xp.asarray(27637/300, dtype=xp.float64))
 
 
 class TestPpccPlot:
