@@ -29,7 +29,6 @@ ignore-missing-imports = [
     "scipy.interpolate._dierckx",
     "scipy.interpolate._fitpack",
     "scipy.linalg._batched_linalg",
-    "scipy.linalg._decomp_update",
     "scipy.linalg._fblas",
     "scipy.linalg._fblas_64",
     "scipy.linalg._flapack",

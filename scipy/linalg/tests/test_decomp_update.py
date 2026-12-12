@@ -7,7 +7,6 @@ from pytest import raises as assert_raises
 from scipy._lib._array_api import (make_xp_pytest_param, tuple_aware_to_xp,
                                    tuple_aware_xp_assert_close)
 from scipy import linalg
-import scipy.linalg._decomp_update as _decomp_update
 from scipy.linalg._decomp_update import qr_delete, qr_update, qr_insert
 
 def assert_unitary(a, rtol=None, atol=None, assert_sqr=True):
@@ -232,6 +231,18 @@ class BaseQRdelete(BaseQRdeltas):
         # (12, 7) - (7,7) = (5, 7) --> becomes fat
         self.base_economic_p_row_xxx(7)
 
+    def test_economic_row_in_span_of_q(self):
+        # row k of Q is a unit vector, as column 0 of A is a multiple of e_k
+        a, q, r = self.generate('tall', 'economic')
+        k = 4
+        a[:, 0] = 0
+        a[k, 0] = 3
+        q, r = linalg.qr(a, mode='economic')
+        for start, p in [(k, 1), (k, 2), (k - 1, 2)]:
+            q1, r1 = qr_delete(q, r, start, p, 'row', False)
+            a1 = np.delete(a, slice(start, start + p), 0)
+            check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
     def test_economic_1_col(self):
         a, q, r = self.generate('tall', 'economic')
         for col in range(r.shape[1]):
@@ -284,6 +295,34 @@ class BaseQRdelete(BaseQRdeltas):
         for row in range(r.shape[0]):
             q1, r1 = qr_delete(q, r, row, overwrite_qr=False)
             a1 = np.delete(a, row, 0)
+            check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
+    def test_empty_result(self):
+        # the factors that qr returns for the matrix left after the deletion
+        a, q, r = self.generate('tall')
+        qe, re = linalg.qr(a, mode='economic')
+        a1, q1x, r1x = self.generate('Mx1', 'economic')
+        cases = [(a, q, r, 'full', 'row', 12), (a, q, r, 'full', 'col', 7),
+                 (a, qe, re, 'economic', 'row', 12), (a, qe, re, 'economic', 'col', 7),
+                 (a1, q1x, r1x, 'economic', 'row', 8)]
+        for a0, q0, r0, mode, which, p in cases:
+            q1, r1 = qr_delete(q0, r0, 0, p, which)
+            a2 = np.delete(a0, slice(0, p), 0 if which == 'row' else 1)
+            q2, r2 = linalg.qr(a2, mode=mode)
+            assert_equal(q1, q2)
+            assert_equal(r1.shape, r2.shape)
+        # a batch without slices
+        q1, r1 = qr_delete(q, r, np.zeros(0, np.int64), 1)
+        assert_equal((q1.shape, r1.shape), ((0, 11, 11), (0, 11, 7)))
+
+    def test_Mx1_economic_zero_rows_left(self):
+        # the rows left after the deletion are zero
+        a = np.zeros((6, 1), self.dtype)
+        a[2, 0] = 3
+        q, r = linalg.qr(a, mode='economic')
+        for k, p in [(2, 1), (1, 2), (2, 4)]:
+            q1, r1 = qr_delete(q, r, k, p, 'row', False)
+            a1 = np.delete(a, slice(k, k + p), 0)
             check_qr(q1, r1, a1, self.rtol, self.atol, False)
 
     def test_Mx1_economic_p_row(self):
@@ -380,7 +419,8 @@ class BaseQRdelete(BaseQRdeltas):
 
             # for each variable, q, r we try with it strided and
             # overwrite=False. Then we try with overwrite=True, and make
-            # sure that q and r are still overwritten.
+            # sure that contiguous q and r are overwritten while strided
+            # ones are copied and left unchanged.
 
             q = q0.copy('F')
             r = r0.copy('F')
@@ -389,7 +429,7 @@ class BaseQRdelete(BaseQRdeltas):
             q1o, r1o = qr_delete(qs, r, k, p, which, True)
             check_qr(q1o, r1o, a1, self.rtol, self.atol)
             if overwritable:
-                assert_allclose(q1o, qs[qind], rtol=self.rtol, atol=self.atol)
+                assert_allclose(qs, q0, rtol=self.rtol, atol=self.atol)
                 assert_allclose(r1o, r[rind], rtol=self.rtol, atol=self.atol)
 
             q = q0.copy('F')
@@ -400,7 +440,7 @@ class BaseQRdelete(BaseQRdeltas):
             check_qr(q2o, r2o, a1, self.rtol, self.atol)
             if overwritable:
                 assert_allclose(q2o, q[qind], rtol=self.rtol, atol=self.atol)
-                assert_allclose(r2o, rs[rind], rtol=self.rtol, atol=self.atol)
+                assert_allclose(rs, r0, rtol=self.rtol, atol=self.atol)
 
             q = q0.copy('F')
             r = r0.copy('F')
@@ -411,8 +451,8 @@ class BaseQRdelete(BaseQRdeltas):
             q3o, r3o = qr_delete(qs, rs, k, p, which, True)
             check_qr(q3o, r3o, a1, self.rtol, self.atol)
             if overwritable:
-                assert_allclose(q2o, qs[qind], rtol=self.rtol, atol=self.atol)
-                assert_allclose(r3o, rs[rind], rtol=self.rtol, atol=self.atol)
+                assert_allclose(qs, q0, rtol=self.rtol, atol=self.atol)
+                assert_allclose(rs, r0, rtol=self.rtol, atol=self.atol)
 
     def test_non_unit_strides_1_row(self):
         self.base_non_simple_strides(make_strided, [0], 1, 'row', True)
@@ -511,24 +551,24 @@ class BaseQRdelete(BaseQRdeltas):
             assert_allclose(r3, r[rind], rtol=self.rtol, atol=self.atol)
 
     def test_overwrite_qr_1_row(self):
-        # any positively strided q and r.
+        # C- and F-contiguous q and r are overwritten.
         self.base_overwrite_qr('row', 1, True, True)
 
     def test_overwrite_economic_qr_1_row(self):
-        # Any contiguous q and positively strided r.
+        # C- and F-contiguous q and r are overwritten.
         self.base_overwrite_qr('row', 1, True, True, 'economic')
 
     def test_overwrite_qr_1_col(self):
-        # any positively strided q and r.
+        # C- and F-contiguous q and r are overwritten.
         # full and eco share code paths
         self.base_overwrite_qr('col', 1, True, True)
 
     def test_overwrite_qr_p_row(self):
-        # any positively strided q and r.
+        # C- and F-contiguous q and r are overwritten.
         self.base_overwrite_qr('row', 3, True, True)
 
     def test_overwrite_economic_qr_p_row(self):
-        # any contiguous q and positively strided r
+        # C- and F-contiguous q and r are overwritten.
         self.base_overwrite_qr('row', 3, True, True, 'economic')
 
     def test_overwrite_qr_p_col(self):
@@ -547,6 +587,11 @@ class BaseQRdelete(BaseQRdeltas):
         assert_raises(ValueError, qr_delete, q, r, r.shape[0], 1, 'col')
         assert_raises(ValueError, qr_delete, q, r, -r.shape[0]-1, 1, 'col')
 
+        # also beyond 64 bits, as Python integers and as uint64
+        for k in [2**70, -2**70, 2**63, np.uint64(2**63)]:
+            with pytest.raises(ValueError, match="'k' is out of bounds"):
+                qr_delete(q, r, k, 1)
+
     def test_bad_p(self):
         a, q, r = self.generate('tall')
         # p must be positive
@@ -560,6 +605,10 @@ class BaseQRdelete(BaseQRdeltas):
         # must have at least k+p rows or cols, depending.
         assert_raises(ValueError, qr_delete, q, r, 3, q.shape[0]-2)
         assert_raises(ValueError, qr_delete, q, r, 3, r.shape[1]-2, 'col')
+
+        # also where k+p does not fit in 64 bits
+        for which in ['row', 'col']:
+            assert_raises(ValueError, qr_delete, q, r, 1, 2**63 - 1, which)
 
     def test_empty_q(self):
         a, q, r = self.generate('tall')
@@ -810,6 +859,58 @@ class BaseQRinsert(BaseQRdeltas):
         u = np.array([1, 0, 0, 0, 0], self.dtype)
         assert_raises(linalg.LinAlgError, qr_insert, q, r, u, 0, 'col')
 
+    def test_empty_result(self):
+        # the factors that qr returns for the matrix after the insertion
+        cases = [((0, 7), 'full', 'col', (0,)), ((0, 7), 'full', 'col', (0, 2)),
+                 ((12, 0), 'full', 'row', (0,)), ((12, 0), 'full', 'row', (2, 0)),
+                 ((12, 0), 'economic', 'row', (2, 0))]
+        for (m, n), mode, which, u_shape in cases:
+            q, r = linalg.qr(np.empty((m, n), self.dtype), mode=mode)
+            u = np.empty(u_shape, self.dtype)
+            q1, r1 = qr_insert(q, r, u, 0, which)
+            p = 1 if u.ndim == 1 else u_shape[0 if which == 'row' else 1]
+            shape = (m + p, n) if which == 'row' else (m, n + p)
+            q2, r2 = linalg.qr(np.empty(shape, self.dtype), mode=mode)
+            assert_equal(q1, q2)
+            assert_equal(r1.shape, r2.shape)
+        # a batch without slices
+        a, q, r, u = self.generate('sqr')
+        q1, r1 = qr_insert(q, r, u, np.zeros(0, np.int64))
+        assert_equal((q1.shape, r1.shape), ((0, 9, 9), (0, 9, 8)))
+
+    def test_economic_col_in_span_without_rcond_check(self):
+        # with the check off, a column in the span of Q adds a unit vector orthogonal
+        # to Q to Q and a zero to the diagonal of R
+        a, q, r, u = self.generate('tall', 'economic', which='col')
+        q0 = np.eye(5, 3, dtype=self.dtype)
+        r0 = np.eye(3, dtype=self.dtype)
+        cases = [(q0, r0, q0 @ r0, np.array([1, 0, 0, 0, 0], self.dtype)),
+                 (q0, r0, q0 @ r0, np.zeros(5, self.dtype)),
+                 (q, r, a, a[:, 0] + 2 * a[:, 2]),
+                 (q, r, a, np.column_stack([u, u]))]
+        for q, r, a, u in cases:
+            for rcond in [0, -1]:
+                q1, r1 = qr_insert(q, r, u, 1, 'col', rcond=rcond)
+                u2 = u.reshape(u.shape[0], -1)
+                a1 = np.insert(a, np.full(u2.shape[1], 1, np.intp), u2, 1)
+                check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
+    def test_economic_col_into_1x0(self):
+        # the economic decomposition of a 1x0 matrix: Q is 1x0, R is 0x0
+        q = np.zeros((1, 0), self.dtype)
+        r = np.zeros((0, 0), self.dtype)
+        for u in [np.array([5], self.dtype), np.array([[5, -2]], self.dtype)]:
+            q1, r1 = qr_insert(q, r, u, 0, 'col')
+            check_qr(q1, r1, u.reshape(1, -1), self.rtol, self.atol)
+
+    def test_economic_col_zero_u(self):
+        # a zero column lies in the span of Q
+        a, q, r, u = self.generate('tall', 'economic', which='col', p=2)
+        assert_raises(linalg.LinAlgError, qr_insert, q, r, np.zeros_like(u[:, 0]), 0,
+                      'col')
+        u[:, 1] = 0
+        assert_raises(linalg.LinAlgError, qr_insert, q, r, u, 0, 'col')
+
     # for column adds to economic matrices there are three cases to test
     # eco + pcol --> eco
     # eco + pcol --> sqr
@@ -1055,9 +1156,8 @@ class BaseQRinsert(BaseQRdeltas):
 
     def test_overwrite_qu_rank_1(self):
         # when inserting rows, the size of both Q and R change, so only
-        # column inserts can overwrite q. Only complex column inserts
-        # with C ordered Q overwrite u. Any contiguous Q is overwritten
-        # when inserting 1 column
+        # column inserts can overwrite q, C- or F-contiguous. u is never
+        # modified.
         a, q0, r, u, = self.generate('sqr', which='col', p=1)
         q = q0.copy('C')
         u0 = u.copy()
@@ -1072,7 +1172,7 @@ class BaseQRinsert(BaseQRdeltas):
         check_qr(q2, r2, a1, self.rtol, self.atol)
         # verify the overwriting
         assert_allclose(q2, q, rtol=self.rtol, atol=self.atol)
-        assert_allclose(u, u0.conj(), self.rtol, self.atol)
+        assert_allclose(u, u0, self.rtol, self.atol)
 
         # now try with a fortran ordered Q
         qF = q0.copy('F')
@@ -1233,6 +1333,18 @@ class BaseQRupdate(BaseQRdeltas):
             a1 = a + np.dot(u, v.T.conj())
             check_qr(q1, r1, a1, self.rtol, self.atol)
 
+    def test_tall_rank_p_above_m_minus_n(self):
+        # 12x7, so ranks above 12 - 7 = 5
+        for p in [6, 7]:
+            a, q, r, u, v = self.generate('tall', p=p)
+            q1, r1 = qr_update(q, r, u, v, False)
+            a1 = a + np.dot(u, v.T.conj())
+            check_qr(q1, r1, a1, self.rtol, self.atol)
+            # and with C-ordered Q and R, which take the transposed ?ormqr
+            qc, rc = np.ascontiguousarray(q), np.ascontiguousarray(r)
+            q1, r1 = qr_update(qc, rc, u, v, False)
+            check_qr(q1, r1, a1, self.rtol, self.atol)
+
     def test_fat_rank_1(self):
         a, q, r, u, v = self.generate('fat')
         q1, r1 = qr_update(q, r, u, v, False)
@@ -1348,8 +1460,8 @@ class BaseQRupdate(BaseQRdeltas):
 
             # for each variable, q, r, u, v we try with it strided and
             # overwrite=False. Then we try with overwrite=True, and make
-            # sure that if p == 1, r and v are still overwritten.
-            # a strided q and u must always be copied.
+            # sure that an F-contiguous r is overwritten while strided
+            # arrays are copied; u and v are never modified.
 
             q = q0.copy('F')
             r = r0.copy('F')
@@ -1361,7 +1473,7 @@ class BaseQRupdate(BaseQRdeltas):
             check_qr(q1o, r1o, aup, self.rtol, self.atol, assert_sqr)
             if overwritable:
                 assert_allclose(r1o, r, rtol=self.rtol, atol=self.atol)
-                assert_allclose(v, v0.conj(), rtol=self.rtol, atol=self.atol)
+                assert_allclose(v, v0, rtol=self.rtol, atol=self.atol)
 
             q = q0.copy('F')
             r = r0.copy('F')
@@ -1372,8 +1484,8 @@ class BaseQRupdate(BaseQRdeltas):
             q2o, r2o = qr_update(q, rs, u, v, True)
             check_qr(q2o, r2o, aup, self.rtol, self.atol, assert_sqr)
             if overwritable:
-                assert_allclose(r2o, rs, rtol=self.rtol, atol=self.atol)
-                assert_allclose(v, v0.conj(), rtol=self.rtol, atol=self.atol)
+                assert_allclose(rs, r0, rtol=self.rtol, atol=self.atol)
+                assert_allclose(v, v0, rtol=self.rtol, atol=self.atol)
 
             q = q0.copy('F')
             r = r0.copy('F')
@@ -1385,7 +1497,7 @@ class BaseQRupdate(BaseQRdeltas):
             check_qr(q3o, r3o, aup, self.rtol, self.atol, assert_sqr)
             if overwritable:
                 assert_allclose(r3o, r, rtol=self.rtol, atol=self.atol)
-                assert_allclose(v, v0.conj(), rtol=self.rtol, atol=self.atol)
+                assert_allclose(v, v0, rtol=self.rtol, atol=self.atol)
 
             q = q0.copy('F')
             r = r0.copy('F')
@@ -1397,7 +1509,7 @@ class BaseQRupdate(BaseQRdeltas):
             check_qr(q4o, r4o, aup, self.rtol, self.atol, assert_sqr)
             if overwritable:
                 assert_allclose(r4o, r, rtol=self.rtol, atol=self.atol)
-                assert_allclose(vs, v0.conj(), rtol=self.rtol, atol=self.atol)
+                assert_allclose(vs, v0, rtol=self.rtol, atol=self.atol)
 
             q = q0.copy('F')
             r = r0.copy('F')
@@ -1410,8 +1522,8 @@ class BaseQRupdate(BaseQRdeltas):
             q5o, r5o = qr_update(qs, rs, us, vs, True)
             check_qr(q5o, r5o, aup, self.rtol, self.atol, assert_sqr)
             if overwritable:
-                assert_allclose(r5o, rs, rtol=self.rtol, atol=self.atol)
-                assert_allclose(vs, v0.conj(), rtol=self.rtol, atol=self.atol)
+                assert_allclose(rs, r0, rtol=self.rtol, atol=self.atol)
+                assert_allclose(vs, v0, rtol=self.rtol, atol=self.atol)
 
     def test_non_unit_strides_rank_1(self):
         self.base_non_simple_strides(make_strided, 'full', 1, True)
@@ -1462,8 +1574,7 @@ class BaseQRupdate(BaseQRdeltas):
         self.base_non_simple_strides(make_nonnative, 'economic', 3, False)
 
     def test_overwrite_qruv_rank_1(self):
-        # Any positive strided q, r, u, and v can be overwritten for a rank 1
-        # update, only checking C and F contiguous.
+        # C- and F-contiguous q and r are overwritten for a rank 1 update.
         a, q0, r0, u0, v0 = self.generate('sqr')
         a1 = a + np.outer(u0, v0.conj())
         q = q0.copy('F')
@@ -1492,9 +1603,8 @@ class BaseQRupdate(BaseQRdeltas):
         assert_allclose(r3, r, rtol=self.rtol, atol=self.atol)
 
     def test_overwrite_qruv_rank_1_economic(self):
-        # updating economic decompositions can overwrite any contiguous r,
-        # and positively strided r and u. V is only ever read.
-        # only checking C and F contiguous.
+        # updating economic decompositions overwrites C- and F-contiguous q
+        # and r. u and v are only ever read.
         a, q0, r0, u0, v0 = self.generate('tall', 'economic')
         a1 = a + np.outer(u0, v0.conj())
         q = q0.copy('F')
@@ -1637,6 +1747,43 @@ class BaseQRupdate(BaseQRdeltas):
         a1 = np.dot(q, r) + np.outer(u, v.conj())
         check_qr(q1, r1, a1, self.rtol, self.atol, False)
 
+    def test_empty_result(self):
+        q, r = linalg.qr(np.empty((12, 0), self.dtype))
+        # a rank-1 update needs a row and a column
+        assert_raises(ValueError, qr_update, q, r, np.ones(12, self.dtype),
+                      np.ones(0, self.dtype))
+        u, v = np.ones((12, 0), self.dtype), np.ones((0, 0), self.dtype)
+        q1, r1 = qr_update(q, r, u, v)
+        assert_equal(q1, np.identity(12))
+        assert_equal(r1.shape, (12, 0))
+        # a batch without slices
+        a, q, r, u, v = self.generate('tall')
+        q1, r1 = qr_update(np.broadcast_to(q, (0,) + q.shape), r, u, v)
+        assert_equal((q1.shape, r1.shape), ((0, 12, 12), (0, 12, 7)))
+
+    def test_economic_zero_column_in_u(self):
+        # a zero column of u adds nothing, wherever it is
+        a, q, r, u, v = self.generate('tall', 'economic', p=3)
+        q1, r1 = qr_update(q, r, np.zeros_like(u[:, 0]), v[:, 0], False)
+        check_qr(q1, r1, a, self.rtol, self.atol, False)
+        for j in range(3):
+            u0 = u.copy()
+            u0[:, j] = 0
+            q1, r1 = qr_update(q, r, u0, v, False)
+            a1 = a + np.dot(u0, v.T.conj())
+            check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
+    def test_u_and_v_without_columns(self):
+        # a rank-0 update leaves Q and R unchanged
+        for type, mode in [('sqr', 'full'), ('tall', 'full'), ('fat', 'full'),
+                           ('tall', 'economic'), ('1xN', 'full')]:
+            a, q, r, u, v = self.generate(type, mode)
+            u = np.zeros((q.shape[0], 0), self.dtype)
+            v = np.zeros((r.shape[1], 0), self.dtype)
+            q1, r1 = qr_update(q, r, u, v)
+            assert_equal(q1, q)
+            assert_equal(r1, r)
+
 class TestQRupdate_f(BaseQRupdate):
     dtype = np.dtype('f')
 
@@ -1648,63 +1795,6 @@ class TestQRupdate_d(BaseQRupdate):
 
 class TestQRupdate_D(BaseQRupdate):
     dtype = np.dtype('D')
-
-def test_form_qTu():
-    # We want to ensure that all of the code paths through this function are
-    # tested. Most of them should be hit with the rest of test suite, but
-    # explicit tests make clear precisely what is being tested.
-    #
-    # This function expects that Q is either C or F contiguous and square.
-    # Economic mode decompositions (Q is (M, N), M != N) do not go through this
-    # function. U may have any positive strides.
-    #
-    # Some of these test are duplicates, since contiguous 1d arrays are both C
-    # and F.
-
-    q_order = ['F', 'C']
-    q_shape = [(8, 8), ]
-    u_order = ['F', 'C', 'A']  # here A means is not F not C
-    u_shape = [1, 3]
-    dtype = ['f', 'd', 'F', 'D']
-
-    for qo, qs, uo, us, d in \
-            itertools.product(q_order, q_shape, u_order, u_shape, dtype):
-        if us == 1:
-            check_form_qTu(qo, qs, uo, us, 1, d)
-            check_form_qTu(qo, qs, uo, us, 2, d)
-        else:
-            check_form_qTu(qo, qs, uo, us, 2, d)
-
-def check_form_qTu(q_order, q_shape, u_order, u_shape, u_ndim, dtype):
-    rng = np.random.default_rng(47)
-    if u_shape == 1 and u_ndim == 1:
-        u_shape = (q_shape[0],)
-    else:
-        u_shape = (q_shape[0], u_shape)
-    dtype = np.dtype(dtype)
-
-    if dtype.char in 'fd':
-        q = rng.random(q_shape)
-        u = rng.random(u_shape)
-    elif dtype.char in 'FD':
-        q = rng.random(q_shape) + 1j*rng.random(q_shape)
-        u = rng.random(u_shape) + 1j*rng.random(u_shape)
-    else:
-        raise ValueError("form_qTu doesn't support this dtype")
-
-    q = np.require(q, dtype, q_order)
-    if u_order != 'A':
-        u = np.require(u, dtype, u_order)
-    else:
-        u, = make_strided((u.astype(dtype),))
-
-    rtol = 10.0 ** -(np.finfo(dtype).precision-2)
-    atol = 2*np.finfo(dtype).eps
-
-    expected = np.dot(q.T.conj(), u)
-    res = _decomp_update._form_qTu(q, u)
-    assert_allclose(res, expected, rtol=rtol, atol=atol)
-
 
 _ALTERNATIVE_BACKEND_CASES = {
     qr_delete: (1,),

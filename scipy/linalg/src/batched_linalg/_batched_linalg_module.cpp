@@ -16,6 +16,7 @@
 #include "numpy/npy_math.h"
 
 #include "scipy_blas_defines.h"
+#include "blas_calls.hpp"
 #include "lapack_calls.hpp"
 #include "wrapper_types.hpp"
 #include "_linalg_bandwidth.h"
@@ -27,6 +28,7 @@
 #include "_linalg_lstsq.hpp"
 #include "_linalg_lu_det.hpp"
 #include "_linalg_qr.hpp"
+#include "_linalg_qr_update.hpp"
 #include "_linalg_solve.hpp"
 #include "_linalg_svd.hpp"
 
@@ -1100,6 +1102,529 @@ _linalg_bandwidth(PyObject* Py_UNUSED(dummy), PyObject* args) {
 }
 
 
+/*
+ * QR updates: qr_delete, qr_insert, qr_update
+ *
+ * The Python layer (scipy/linalg/_decomp_update.py) converts the arguments to aligned
+ * native-byte-order arrays, checks finiteness, shapes and dtypes and broadcasts the batch
+ * dimensions; k comes as an int64 array of the batch shape. Checked here: the per-slice k and p,
+ * the dimensions BLAS and LAPACK can take, and the consistency of the arrays.
+ */
+
+
+/**
+ * @brief Geometry of the Q and R of a QR update call: Q is m-by-o and R is o-by-n.
+ */
+struct QRCall {
+    int typenum = 0;
+    int nbatch = 0;                         ///< Number of batch dimensions.
+    const npy_intp *batch_shape = nullptr;  ///< The shape of Q; its first nbatch entries.
+    npy_intp batch_size = 1;                ///< Number of slices.
+    npy_intp m = 0, o = 0, n = 0;
+    bool economic = false;                  ///< Q is m-by-n with m > n and R is n-by-n.
+};
+
+
+/// Whether the slices of @p ap are C-contiguous with more than one row and column.
+static bool
+qr_c_slices(PyArrayObject *ap, const int nbatch)
+{
+    const npy_intp rows = PyArray_DIM(ap, nbatch), cols = PyArray_DIM(ap, nbatch + 1);
+    const npy_intp item = PyArray_ITEMSIZE(ap);
+    return rows > 1 && cols > 1 && PyArray_STRIDE(ap, nbatch + 1) == item && PyArray_STRIDE(ap, nbatch) == cols * item;
+}
+
+
+/**
+ * @brief New array of shape batch + (rows, cols) whose slices are C- or F-contiguous.
+ *
+ * @param call     The call, for the batch shape.
+ * @param rows     Rows of a slice.
+ * @param cols     Columns of a slice.
+ * @param typenum  NumPy type number.
+ * @param zeros    Zero-fill the array.
+ * @param c_order  C-contiguous slices, else F-contiguous.
+ * @return A new reference, or NULL with an exception set.
+ */
+static PyArrayObject*
+qr_new_slices(const QRCall &call, const npy_intp rows, const npy_intp cols, const int typenum, const bool zeros, const bool c_order)
+{
+    const int nb = call.nbatch;
+    npy_intp dims[NPY_MAXDIMS];
+    std::copy(call.batch_shape, call.batch_shape + nb, dims);
+    if (nb == 0 || c_order) {
+        dims[nb] = rows;
+        dims[nb + 1] = cols;
+        const int fortran = (nb == 0 && !c_order);
+        return (PyArrayObject *)(zeros ? PyArray_ZEROS(nb + 2, dims, typenum, fortran) : PyArray_EMPTY(nb + 2, dims, typenum, fortran));
+    }
+    // a C-ordered batch of transposed slices, viewed with the last two axes swapped
+    dims[nb] = cols;
+    dims[nb + 1] = rows;
+    PyObject *c = zeros ? PyArray_ZEROS(nb + 2, dims, typenum, 0) : PyArray_EMPTY(nb + 2, dims, typenum, 0);
+    if (!c) { return NULL; }
+    PyObject *f = PyArray_SwapAxes((PyArrayObject *)c, nb, nb + 1);
+    Py_DECREF(c);
+    return (PyArrayObject *)f;
+}
+
+
+/**
+ * @brief A view of a block of @p base.
+ *
+ * @param base   The array viewed.
+ * @param data   First element of the block.
+ * @param nd     Number of dimensions of the block.
+ * @param dims   Shape of the block; its strides are those of the last @p nd dimensions of @p base.
+ * @param flags  NPY_ARRAY_WRITEABLE, or 0 for a read-only view.
+ * @return A new reference, or NULL with an exception set.
+ */
+static PyArrayObject*
+qr_view(PyArrayObject *base, char *data, const int nd, const npy_intp *dims, const int flags)
+{
+    PyArray_Descr *descr = PyArray_DESCR(base);
+    Py_INCREF(descr);
+    OwnedArray v((PyArrayObject *)PyArray_NewFromDescr(&PyArray_Type, descr, nd, dims, PyArray_STRIDES(base) + PyArray_NDIM(base) - nd,
+                                                       data, flags, NULL));
+    if (!v) { return NULL; }
+    Py_INCREF(base);
+    if (PyArray_SetBaseObject(v.get(), (PyObject *)base) < 0) { return NULL; }
+    return v.release();
+}
+
+
+/**
+ * @brief Copy a block of @p src into a block of @p dst with NumPy.
+ *
+ * @param dst       Destination array.
+ * @param dst_data  First element of the destination block.
+ * @param src       Source array, of the dtype of @p dst.
+ * @param src_data  First element of the source block.
+ * @param nd        Number of dimensions of the blocks.
+ * @param dims      Shape of the blocks; their strides are those of the last @p nd dimensions of
+ *                  their arrays.
+ * @return true on success; false with an exception set.
+ */
+static bool
+qr_copy_block(PyArrayObject *dst, char *dst_data, PyArrayObject *src, char *src_data, const int nd, const npy_intp *dims)
+{
+    OwnedArray d(qr_view(dst, dst_data, nd, dims, NPY_ARRAY_WRITEABLE));
+    OwnedArray s(d ? qr_view(src, src_data, nd, dims, 0) : NULL);
+    return s && PyArray_CopyInto(d.get(), s.get()) == 0;
+}
+
+
+/**
+ * @brief Check Q or R with _check_dtype_and_flags; on failure, raise the error for the failed
+ *        condition with the array named.
+ *
+ * @param ap    The array.
+ * @param name  "Q" or "R".
+ * @param func  Public function name for messages.
+ * @return true on success; false with an exception set.
+ */
+static bool
+qr_check_factor(PyArrayObject *ap, const char *name, const char *func)
+{
+    if (_check_dtype_and_flags(ap, func)) { return true; }
+    PyErr_Clear();
+    const int typenum = PyArray_TYPE(ap);
+    if (typenum != NPY_FLOAT32 && typenum != NPY_FLOAT64 && typenum != NPY_COMPLEX64 && typenum != NPY_COMPLEX128) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: %s is not a float32, float64, complex64 or complex128 array.",
+                     func, name);
+    } else if (!PyArray_ISBEHAVED_RO(ap)) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: %s is not an aligned array in native byte order.", func, name);
+    } else {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: %s has %d dimensions, expected at least 2.",
+                     func, name, PyArray_NDIM(ap));
+    }
+    return false;
+}
+
+
+/**
+ * @brief Check Q and R of a QR update call and fill in its geometry.
+ *
+ * @param ap_Q, ap_R  The arrays.
+ * @param nbatch      Number of batch dimensions, leading in both.
+ * @param func        Public function name for messages.
+ * @param call        Receives the geometry.
+ * @return true on success; false with an exception set.
+ */
+static bool
+qr_check_q_and_r(PyArrayObject *ap_Q, PyArrayObject *ap_R, const int nbatch, const char *func, QRCall *call)
+{
+    if (!qr_check_factor(ap_Q, "Q", func) || !qr_check_factor(ap_R, "R", func)) { return false; }
+    if (PyArray_TYPE(ap_Q) != PyArray_TYPE(ap_R)) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: Q and R have different dtypes.", func);
+        return false;
+    }
+    if (nbatch < 0) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: the number of batch dimensions, %d, is negative.", func, nbatch);
+        return false;
+    }
+    if (PyArray_NDIM(ap_Q) != nbatch + 2 || PyArray_NDIM(ap_R) != nbatch + 2) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: Q has %d dimensions and R has %d, expected %d.",
+                     func, PyArray_NDIM(ap_Q), PyArray_NDIM(ap_R), nbatch + 2);
+        return false;
+    }
+    const npy_intp *sq = PyArray_SHAPE(ap_Q), *sr = PyArray_SHAPE(ap_R);
+    if (!std::equal(sq, sq + nbatch, sr)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: Q and R have different batch shapes.", func);
+        return false;
+    }
+    // either Q is square, or Q is m-by-n with m > n and R is n-by-n
+    const npy_intp m = sq[nbatch], o = sq[nbatch + 1], n = sr[nbatch + 1];
+    if (sr[nbatch] != o || (m != o && (n != o || m < o))) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: Q is %zd-by-%zd and R is %zd-by-%zd, expected (M,M) (M,N) "
+                     "or (M,N) (N,N) with M > N.", func, m, o, sr[nbatch], n);
+        return false;
+    }
+    if (m > CBLAS_INT_MAX || n > CBLAS_INT_MAX || o > CBLAS_INT_MAX) {
+        set_batch_error({BatchCode::too_large, nullptr, std::max(std::max(m, n), o)}, func, PyArray_TYPE(ap_Q));
+        return false;
+    }
+    call->typenum = PyArray_TYPE(ap_Q);
+    call->nbatch = nbatch;
+    call->batch_shape = sq;
+    call->batch_size = 1;
+    for (int i = 0; i < nbatch; i++) { call->batch_size *= sq[i]; }
+    call->m = m;
+    call->o = o;
+    call->n = n;
+    call->economic = (m != o);
+    return true;
+}
+
+
+/**
+ * @brief Check that an operand has the dtype of Q, is aligned in native byte order, has the
+ *        batch shape of Q and one or two core dimensions.
+ *
+ * @param ap    The operand.
+ * @param name  Its name for messages.
+ * @param call  The call.
+ * @param func  Public function name for messages.
+ * @return The number of core dimensions, or -1 with an exception set.
+ */
+static int
+qr_check_operand(PyArrayObject *ap, const char *name, const QRCall &call, const char *func)
+{
+    if (PyArray_TYPE(ap) != call.typenum) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: %s and Q have different dtypes.", func, name);
+        return -1;
+    }
+    if (!PyArray_ISBEHAVED_RO(ap)) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: %s is not an aligned array in native byte order.", func, name);
+        return -1;
+    }
+    const int core = PyArray_NDIM(ap) - call.nbatch;
+    if (core < 1 || core > 2) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: %s has %d dimensions, expected %d or %d.",
+                     func, name, PyArray_NDIM(ap), call.nbatch + 1, call.nbatch + 2);
+        return -1;
+    }
+    if (!std::equal(call.batch_shape, call.batch_shape + call.nbatch, PyArray_SHAPE(ap))) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: %s and Q have different batch shapes.", func, name);
+        return -1;
+    }
+    return core;
+}
+
+
+/**
+ * @brief The per-slice k: an int64 C-contiguous array of the batch shape.
+ *
+ * @return The values, or NULL with an exception set.
+ */
+static const int64_t*
+qr_check_k(PyArrayObject *ap_k, const QRCall &call, const char *func)
+{
+    if (PyArray_TYPE(ap_k) != NPY_INT64) {
+        PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: k is not an int64 array.", func);
+        return NULL;
+    }
+    if (!PyArray_IS_C_CONTIGUOUS(ap_k) || !PyArray_ISALIGNED(ap_k)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: k is not a C-contiguous aligned array.", func);
+        return NULL;
+    }
+    if (PyArray_NDIM(ap_k) != call.nbatch || !std::equal(call.batch_shape, call.batch_shape + call.nbatch, PyArray_SHAPE(ap_k))) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: k does not have the batch shape of Q.", func);
+        return NULL;
+    }
+    return static_cast<const int64_t *>(PyArray_DATA(ap_k));
+}
+
+
+/**
+ * @brief The output of a QR update call that has the shape of the input @p ap.
+ *
+ * @param ap         The input, Q or R.
+ * @param call       The call.
+ * @param overwrite  The input may be updated in place.
+ * @return The input itself, if the call is unbatched and the input 2-D C- or F-contiguous and
+ *         writeable; else a new array whose slices have the layout of those of the input,
+ *         holding a copy of it. A new reference, or NULL with an exception set.
+ */
+static PyArrayObject*
+qr_output(PyArrayObject *ap, const QRCall &call, const bool overwrite)
+{
+    if (overwrite && call.nbatch == 0 && usable_in_place(ap, true)) {
+        Py_INCREF(ap);
+        return ap;
+    }
+    const int nb = call.nbatch;
+    OwnedArray out(qr_new_slices(call, PyArray_DIM(ap, nb), PyArray_DIM(ap, nb + 1), call.typenum, false, qr_c_slices(ap, nb)));
+    if (!out || PyArray_CopyInto(out.get(), ap) < 0) { return NULL; }
+    return out.release();
+}
+
+
+static PyObject*
+_linalg_qr_delete(PyObject* Py_UNUSED(dummy), PyObject* args) {
+    const char *func = "qr_delete";
+    PyArrayObject *ap_Q = NULL, *ap_R = NULL, *ap_k = NULL;
+    int nbatch = 0, cols = 0, overwrite = 0;
+    Py_ssize_t p_in = 0;
+
+    if (!PyArg_ParseTuple(args, "O!O!O!inpp", &PyArray_Type, (PyObject **)&ap_Q, &PyArray_Type, (PyObject **)&ap_R,
+                          &PyArray_Type, (PyObject **)&ap_k, &nbatch, &p_in, &cols, &overwrite)) {
+        return NULL;
+    }
+    QRCall call;
+    if (!qr_check_q_and_r(ap_Q, ap_R, nbatch, func, &call)) { return NULL; }
+    const int64_t *k = qr_check_k(ap_k, call, func);
+    if (!k) { return NULL; }
+
+    // the first slice, in C order, that fails a check raises
+    const npy_intp lim = cols ? call.n : call.m;
+    for (npy_intp idx = 0; idx < call.batch_size; idx++) {
+        if (k[idx] < -lim || k[idx] >= lim) {
+            PyErr_SetString(PyExc_ValueError, "'k' is out of bounds");
+            return NULL;
+        }
+        const int64_t kk = k[idx] < 0 ? k[idx] + lim : k[idx];
+        // p_in > lim - kk rather than kk + p_in > lim, which can overflow
+        if (p_in <= 0 || p_in > lim - kk) {
+            PyErr_SetString(PyExc_ValueError, "'p' is out of range");
+            return NULL;
+        }
+    }
+
+    OwnedArray ap_Qout(qr_output(ap_Q, call, overwrite));
+    OwnedArray ap_Rout(ap_Qout ? qr_output(ap_R, call, overwrite) : NULL);
+    if (!ap_Rout) { return NULL; }
+
+    npy_intp failed = -1;
+    BatchStatus status;
+    Py_BEGIN_ALLOW_THREADS
+    status = dispatch_dtype(call.typenum, [&](auto tag) {
+        using T = decltype(tag);
+        return _qr_delete<T>(ap_Qout.get(), ap_Rout.get(), k, (CBLAS_INT)p_in, cols,
+                             (CBLAS_INT)call.m, (CBLAS_INT)call.o, (CBLAS_INT)call.n, &failed);
+    });
+    Py_END_ALLOW_THREADS
+    if (status.code != BatchCode::ok) { return set_batch_error(status, func, call.typenum); }
+
+    return Py_BuildValue("NNn", PyArray_Return(ap_Qout.release()), PyArray_Return(ap_Rout.release()), failed);
+}
+
+
+static PyObject*
+_linalg_qr_insert(PyObject* Py_UNUSED(dummy), PyObject* args) {
+    const char *func = "qr_insert";
+    PyArrayObject *ap_Q = NULL, *ap_R = NULL, *ap_u = NULL, *ap_k = NULL;
+    PyObject *ob_rcond = NULL;
+    int nbatch = 0, cols = 0, overwrite = 0;
+
+    if (!PyArg_ParseTuple(args, "O!O!O!O!ipOp", &PyArray_Type, (PyObject **)&ap_Q, &PyArray_Type, (PyObject **)&ap_R,
+                          &PyArray_Type, (PyObject **)&ap_u, &PyArray_Type, (PyObject **)&ap_k, &nbatch, &cols,
+                          &ob_rcond, &overwrite)) {
+        return NULL;
+    }
+    QRCall call;
+    if (!qr_check_q_and_r(ap_Q, ap_R, nbatch, func, &call)) { return NULL; }
+    const int u_core = qr_check_operand(ap_u, "u", call, func);
+    if (u_core < 0) { return NULL; }
+    const int64_t *k = qr_check_k(ap_k, call, func);
+    if (!k) { return NULL; }
+
+    const npy_intp m = call.m, o = call.o, n = call.n;
+    const npy_intp lim = cols ? n : m;
+    for (npy_intp idx = 0; idx < call.batch_size; idx++) {
+        if (k[idx] < -lim || k[idx] > lim) {
+            PyErr_SetString(PyExc_ValueError, "'k' is out of bounds");
+            return NULL;
+        }
+    }
+
+    // u: p new rows of length n, or p new columns of length m
+    const npy_intp *su = PyArray_SHAPE(ap_u) + nbatch;
+    const char *what = cols ? "columns" : "rows";
+    const npy_intp u_len = (u_core == 1 || cols) ? su[0] : su[1];
+    const npy_intp p = (u_core == 1) ? 1 : (cols ? su[1] : su[0]);
+    if (u_len != (cols ? m : n)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: the new %s in u have length %zd, expected %zd.",
+                     func, what, u_len, cols ? m : n);
+        return NULL;
+    }
+    if (p < 1) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: u holds no new %s.", func, what);
+        return NULL;
+    }
+    if (p > CBLAS_INT_MAX - std::max(m, n)) {
+        return set_batch_error({BatchCode::too_large, nullptr, p}, func, call.typenum);
+    }
+
+    // the bound for the reciprocal condition number of economic column inserts; by default the
+    // machine epsilon of the precision
+    double rcond = (call.typenum == NPY_FLOAT32 || call.typenum == NPY_COMPLEX64)
+                   ? (double)std::numeric_limits<float>::epsilon() : std::numeric_limits<double>::epsilon();
+    if (ob_rcond != Py_None) {
+        rcond = PyFloat_AsDouble(ob_rcond);
+        if (rcond == -1.0 && PyErr_Occurred()) { return NULL; }
+    }
+
+    // outputs; see _qr_insert for their shapes
+    npy_intp q_rows, q_cols, r_rows, r_cols;
+    bool q_zeros = true, r_zeros = false;
+    if (!cols) {
+        q_rows = m + p;
+        q_cols = call.economic ? n + p : m + p;
+        r_rows = call.economic ? n : m + p;
+        r_cols = n;
+    } else {
+        const npy_intp p_eco = call.economic ? ((n + p <= m) ? p : m - n) : 0;
+        q_rows = m;
+        q_cols = call.economic ? n + p_eco : m;
+        r_rows = call.economic ? n + p_eco : m;
+        r_cols = n + p;
+        q_zeros = call.economic;
+        r_zeros = true;
+    }
+    // The outputs of the input shape (Q of full column inserts, R of economic row inserts) are
+    // made like those of qr_delete and qr_update. The others are new F-ordered arrays: the old
+    // factors go to their top left corner, but for the columns of R, which go around the p
+    // columns starting at k.
+    const bool q_same = cols && !call.economic, r_same = !cols && call.economic;
+    OwnedArray ap_Qout;
+    if (q_same) {
+        ap_Qout.reset(qr_output(ap_Q, call, overwrite));
+        if (!ap_Qout) { return NULL; }
+    } else {
+        ap_Qout.reset(qr_new_slices(call, q_rows, q_cols, call.typenum, q_zeros, false));
+        if (!ap_Qout || !qr_copy_block(ap_Qout.get(), PyArray_BYTES(ap_Qout.get()), ap_Q, PyArray_BYTES(ap_Q),
+                                       nbatch + 2, PyArray_SHAPE(ap_Q))) {
+            return NULL;
+        }
+    }
+    OwnedArray ap_Rout;
+    if (r_same) {
+        ap_Rout.reset(qr_output(ap_R, call, overwrite));
+        if (!ap_Rout) { return NULL; }
+    } else {
+        ap_Rout.reset(qr_new_slices(call, r_rows, r_cols, call.typenum, r_zeros, false));
+        if (!ap_Rout) { return NULL; }
+        PyArrayObject *Rout = ap_Rout.get();
+        if (!cols) {
+            if (!qr_copy_block(Rout, PyArray_BYTES(Rout), ap_R, PyArray_BYTES(ap_R), nbatch + 2, PyArray_SHAPE(ap_R))) { return NULL; }
+        } else {
+            // slice by slice, as k may differ between slices
+            const npy_intp in_col = PyArray_STRIDE(ap_R, nbatch + 1), out_col = PyArray_STRIDE(Rout, nbatch + 1);
+            for (npy_intp idx = 0; idx < call.batch_size; idx++) {
+                const npy_intp kk = qr_k(k, idx, (CBLAS_INT)n);
+                char *rin = compute_slice_ptr<char>(idx, PyArray_BYTES(ap_R), nbatch + 2, PyArray_SHAPE(ap_R), PyArray_STRIDES(ap_R));
+                char *rout = compute_slice_ptr<char>(idx, PyArray_BYTES(Rout), nbatch + 2, PyArray_SHAPE(Rout), PyArray_STRIDES(Rout));
+                const npy_intp before[2] = {o, kk}, after[2] = {o, n - kk};
+                if (!qr_copy_block(Rout, rout, ap_R, rin, 2, before)
+                    || !qr_copy_block(Rout, rout + (kk + p) * out_col, ap_R, rin + kk * in_col, 2, after)) {
+                    return NULL;
+                }
+            }
+        }
+    }
+
+    npy_intp failed = -1;
+    double rc_found = 0.0;
+    BatchStatus status;
+    Py_BEGIN_ALLOW_THREADS
+    status = dispatch_dtype(call.typenum, [&](auto tag) {
+        using T = decltype(tag);
+        return _qr_insert<T>(ap_u, u_core == 1, ap_Qout.get(), ap_Rout.get(), k, cols,
+                             (CBLAS_INT)m, (CBLAS_INT)o, (CBLAS_INT)n, (CBLAS_INT)p, rcond,
+                             &failed, &rc_found);
+    });
+    Py_END_ALLOW_THREADS
+    if (status.code != BatchCode::ok) { return set_batch_error(status, func, call.typenum); }
+
+    return Py_BuildValue("NNnd", PyArray_Return(ap_Qout.release()), PyArray_Return(ap_Rout.release()),
+                         failed, rc_found);
+}
+
+
+static PyObject*
+_linalg_qr_update(PyObject* Py_UNUSED(dummy), PyObject* args) {
+    const char *func = "qr_update";
+    PyArrayObject *ap_Q = NULL, *ap_R = NULL, *ap_u = NULL, *ap_v = NULL;
+    int nbatch = 0, overwrite = 0;
+
+    if (!PyArg_ParseTuple(args, "O!O!O!O!ip", &PyArray_Type, (PyObject **)&ap_Q, &PyArray_Type, (PyObject **)&ap_R,
+                          &PyArray_Type, (PyObject **)&ap_u, &PyArray_Type, (PyObject **)&ap_v, &nbatch, &overwrite)) {
+        return NULL;
+    }
+    QRCall call;
+    if (!qr_check_q_and_r(ap_Q, ap_R, nbatch, func, &call)) { return NULL; }
+    const int u_core = qr_check_operand(ap_u, "u", call, func);
+    if (u_core < 0) { return NULL; }
+    const int v_core = qr_check_operand(ap_v, "v", call, func);
+    if (v_core < 0) { return NULL; }
+    // u is m or m-by-p, v is n or n-by-p; u and v with one column are a rank-1 update
+    const npy_intp *su = PyArray_SHAPE(ap_u) + nbatch, *sv = PyArray_SHAPE(ap_v) + nbatch;
+    if (u_core != v_core) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: u has %d core dimensions and v has %d.", func, u_core, v_core);
+        return NULL;
+    }
+    if (su[0] != call.m) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: u has %zd rows and Q has %zd.", func, su[0], call.m);
+        return NULL;
+    }
+    if (sv[0] != call.n) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: v has %zd rows and R has %zd columns.", func, sv[0], call.n);
+        return NULL;
+    }
+    if (u_core == 2 && su[1] != sv[1]) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: u has %zd columns and v has %zd.", func, su[1], sv[1]);
+        return NULL;
+    }
+    const bool rank_1 = (u_core == 1) || (su[1] == 1);
+    const npy_intp p = rank_1 ? 1 : su[1];
+    if (p > std::min(call.m, call.n)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: the update rank, %zd, is larger than min(M, N) = %zd.",
+                     func, p, std::min(call.m, call.n));
+        return NULL;
+    }
+
+    OwnedArray ap_Qout(qr_output(ap_Q, call, overwrite));
+    OwnedArray ap_Rout(ap_Qout ? qr_output(ap_R, call, overwrite) : NULL);
+    if (!ap_Rout) { return NULL; }
+
+    // u and v without columns leave Q and R unchanged
+    BatchStatus status;
+    if (p > 0) {
+        Py_BEGIN_ALLOW_THREADS
+        status = dispatch_dtype(call.typenum, [&](auto tag) {
+            using T = decltype(tag);
+            return _qr_update<T>(ap_u, ap_v, rank_1, ap_Qout.get(), ap_Rout.get(),
+                                 (CBLAS_INT)call.m, (CBLAS_INT)call.o, (CBLAS_INT)call.n, (CBLAS_INT)p);
+        });
+        Py_END_ALLOW_THREADS
+    }
+    if (status.code != BatchCode::ok) { return set_batch_error(status, func, call.typenum); }
+
+    return Py_BuildValue("NN", PyArray_Return(ap_Qout.release()), PyArray_Return(ap_Rout.release()));
+}
+
+
 static char doc_det[] = (
     "_linalg_det(a, overwrite_a, /)\n"
     "\n"
@@ -1177,6 +1702,9 @@ static char doc_eig[] = ("eigenvalue solver.");
 static char doc_eigh[] = ("eigenvalue solver for symmetric/hermitian matrices.");
 static char doc_cholesky[] = ("Cholesky factorization.");
 static char doc_qr[] = ("Compute the qr decomposition.");
+static char doc_qr_delete[] = ("Update a QR decomposition after deleting rows or columns.");
+static char doc_qr_insert[] = ("Update a QR decomposition after inserting rows or columns.");
+static char doc_qr_update[] = ("Update a QR decomposition after a rank-p modification.");
 
 static struct PyMethodDef module_methods[] = {
   {"_bandwidth", _linalg_bandwidth, METH_VARARGS, doc_bandwidth},
@@ -1190,6 +1718,9 @@ static struct PyMethodDef module_methods[] = {
   {"_eigh", _linalg_eigh, METH_VARARGS, doc_eigh},
   {"_cholesky", _linalg_cholesky, METH_VARARGS, doc_cholesky},
   {"_qr", _linalg_qr, METH_VARARGS, doc_qr},
+  {"_qr_delete", _linalg_qr_delete, METH_VARARGS, doc_qr_delete},
+  {"_qr_insert", _linalg_qr_insert, METH_VARARGS, doc_qr_insert},
+  {"_qr_update", _linalg_qr_update, METH_VARARGS, doc_qr_update},
   {NULL, NULL, 0, NULL}
 };
 
