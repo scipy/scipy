@@ -319,7 +319,7 @@ capabilities_overrides = {
     "lti": xp_capabilities(np_only=True,
                             reason="works in CuPy but delegation isn't set up yet"),
     "max_len_seq": xp_capabilities(out_of_scope=True,
-                                   reason="not a good fit currently")
+                                   reason="not a good fit currently"),
     "medfilt": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                allow_dask_compute=True, jax_jit=False,
                                reason="uses scipy.ndimage.rank_filter"),
