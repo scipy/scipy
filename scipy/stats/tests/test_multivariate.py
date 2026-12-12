@@ -144,7 +144,7 @@ class TestCovariance:
         ):
             pytest.xfail("fails under dask")
 
-        A = self._matrices[matrix_type]
+        A = np.asarray(self._matrices[matrix_type], dtype=np.float64)
         cov_type = getattr(_covariance, f"CovVia{cov_type_name}")
         preprocessing = self._covariance_preprocessing[cov_type_name]
 
