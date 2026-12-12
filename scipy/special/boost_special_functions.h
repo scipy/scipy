@@ -2,8 +2,12 @@
 #define BOOST_SPECIAL_FUNCTIONS_H
 
 #include <cmath>
+#include <initializer_list>
+#include <limits>
+#include <new>
 #include <stdexcept>
 #include "sf_error.h"
+#include "sf_result.h"
 
 #include "boost/math/special_functions/beta.hpp"
 #include "boost/math/special_functions/erf.hpp"
@@ -15,6 +19,8 @@
 #include "boost/math/distributions.hpp"
 #include <boost/math/distributions/inverse_gaussian.hpp>
 
+// Errors follow Boost's default policies, which throw; boost_call catches
+// whatever a wrapper does not.
 typedef boost::math::policies::policy<
     boost::math::policies::promote_float<false >,
     boost::math::policies::promote_double<false >,
@@ -24,49 +30,55 @@ typedef boost::math::policies::policy<
 // Round up to achieve correct ppf(cdf) round-trips for discrete distributions
 typedef boost::math::policies::policy<
     boost::math::policies::domain_error<boost::math::policies::ignore_error >,
-    boost::math::policies::overflow_error<boost::math::policies::user_error >,
-    boost::math::policies::evaluation_error<boost::math::policies::user_error >,
     boost::math::policies::promote_float<false >,
     boost::math::policies::promote_double<false >,
     boost::math::policies::discrete_quantile<
         boost::math::policies::integer_round_up > > StatsPolicy;
 
-// Raise a RuntimeWarning making users aware that something went wrong during
-// evaluation of the function, but return the best guess
-template <class RealType>
-RealType
-boost::math::policies::user_evaluation_error(const char* function, const char* message, const RealType& val) {
-    std::string msg("Error in function ");
-    std::string haystack {function};
-    const std::string needle {"%1%"};
-    msg += haystack.replace(haystack.find(needle), needle.length(), typeid(RealType).name()) + ": ";
-    // "message" may have %1%, but arguments don't always contain all
-    // required information, so don't call boost::format for now
-    msg += message;
-    PyGILState_STATE save = PyGILState_Ensure();
-    PyErr_WarnEx(PyExc_RuntimeWarning, msg.c_str(), 1);
-    PyGILState_Release(save);
-    return val;
-}
+namespace boost_error_detail {
 
+template <auto F>
+struct boundary;
 
-template <class RealType>
-RealType
-boost::math::policies::user_overflow_error(const char* function, const char* message, const RealType& val) {
-    std::string msg("Error in function ");
-    std::string haystack {function};
-    const std::string needle {"%1%"};
-    msg += haystack.replace(haystack.find(needle), needle.length(), typeid(RealType).name()) + ": ";
-    // From Boost docs: "overflow and underflow messages do not contain this %1% specifier
-    //                   (since the value of value is immaterial in these cases)."
-    if (message) {
-        msg += message;
+template <typename T, typename... Args, T (*F)(Args...)>
+struct boundary<F> {
+    static sf_result<T> call(Args... args) noexcept {
+        constexpr T nan = std::numeric_limits<T>::quiet_NaN();
+        try {
+            return {F(args...), SF_ERROR_OK};
+        } catch (const std::bad_alloc &) {
+            return {nan, SF_ERROR_MEMORY};
+        } catch (const std::domain_error &) {
+            return {nan, SF_ERROR_DOMAIN};
+        } catch (const std::overflow_error &) {
+            return {nan, SF_ERROR_OVERFLOW};
+        } catch (const boost::math::evaluation_error &) {
+            return {nan, SF_ERROR_NO_RESULT};
+        } catch (...) {
+            return {nan, SF_ERROR_OTHER};
+        }
     }
-    PyGILState_STATE save = PyGILState_Ensure();
-    PyErr_SetString(PyExc_OverflowError, msg.c_str());
-    PyGILState_Release(save);
-    return 0;
-}
+
+    static constexpr sf_result<T> (*ptr)(Args...) = call;
+};
+
+} // namespace boost_error_detail
+
+/**
+ * @brief Boost-backed function F as a function that never throws and returns
+ * its value together with the error status.
+ *
+ * An exception escaping F becomes a NaN value with the status of its type:
+ * std::domain_error is SF_ERROR_DOMAIN, std::overflow_error SF_ERROR_OVERFLOW,
+ * boost::math::evaluation_error SF_ERROR_NO_RESULT, std::bad_alloc
+ * SF_ERROR_MEMORY, and any other SF_ERROR_OTHER.
+ *
+ * Every Boost-backed entry point is registered or called through this.
+ *
+ * @tparam F A wrapper in this file, e.g. ibeta_double.
+ */
+template <auto F>
+inline constexpr auto boost_call = boost_error_detail::boundary<F>::ptr;
 
 template<typename Real>
 static inline
@@ -122,9 +134,6 @@ Real ibeta_wrap(Real a, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("betainc", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("betainc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("betainc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -199,9 +208,6 @@ Real ibetac_wrap(Real a, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("betaincc", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("betaincc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("betaincc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -243,9 +249,6 @@ Real ibeta_inv_wrap(Real a, Real b, Real p)
     } catch (const std::overflow_error& e) {
         sf_error("betaincinv", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("betaincinv", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("betaincinv", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -286,9 +289,6 @@ Real ibeta_inva_wrap(Real p, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("btdtria", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("btdtria", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("btdtria", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -329,9 +329,6 @@ Real ibeta_invb_wrap(Real a, Real p, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("btdtrib", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("btdtrib", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("btdtrib", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -372,9 +369,6 @@ Real ibetac_inv_wrap(Real a, Real b, Real p)
     } catch (const std::overflow_error& e) {
         sf_error("betainccinv", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("betainccinv", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("betainccinv", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -415,9 +409,6 @@ Real erfinv_wrap(Real x)
     } catch (const std::overflow_error& e) {
         sf_error("erfinv", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("erfinv", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("erfinv", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -511,9 +502,6 @@ Real powm1_wrap(Real x, Real y)
                 }
             }
         }
-    } catch (const std::underflow_error& e) {
-        sf_error("powm1", SF_ERROR_UNDERFLOW, NULL);
-        z = 0;
     } catch (...) {
         sf_error("powm1", SF_ERROR_OTHER, NULL);
         z = NAN;
@@ -559,9 +547,6 @@ Real call_hypergeometric_pFq(Real a, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("hyp1f1", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("hyp1f1", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("hyp1f1", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -618,9 +603,6 @@ Real hyp1f1_boost_wrap(Real a, Real b, Real x)
     } catch (const std::overflow_error& e) {
         sf_error("hyp1f1", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("hyp1f1", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("hyp1f1", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -765,10 +747,6 @@ ncx2_pdf_wrap(const Real x, const Real k, const Real l)
             sf_error("_ncx2_pdf", SF_ERROR_OVERFLOW, NULL);
             return INFINITY;
         }
-        catch (const std::underflow_error& e) {
-            sf_error("_ncx2_pdf", SF_ERROR_UNDERFLOW, NULL);
-            return 0;
-        }
         catch (...) {
             sf_error("_ncx2_pdf", SF_ERROR_OTHER, NULL);
             return NAN;
@@ -870,9 +848,6 @@ ncx2_ppf_wrap(const Real x, const Real k, const Real l)
     } catch (const std::overflow_error& e) {
         sf_error("chndtrix", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("chndtrix", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("chndtrix", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -916,9 +891,6 @@ ncx2_find_noncentrality_wrap(const Real x, const Real k, const Real p)
     } catch (const std::overflow_error& e) {
         sf_error("chndtrinc", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("chndtrinc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("chndtrinc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -962,9 +934,6 @@ ncx2_find_degrees_of_freedom_wrap(const Real x, const Real p, const Real l)
     } catch (const std::overflow_error& e) {
         sf_error("chndtridf", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("chndtridf", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("chndtridf", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -1121,9 +1090,6 @@ ncf_ppf_wrap(const Real v1, const Real v2, const Real l, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("ncfdtri", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("ncfdtri", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("ncfdtri", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -1201,9 +1167,6 @@ ncf_find_non_centrality_wrap(const Real dfn, const Real dfd, const Real p, const
     } catch (const std::domain_error& e) {
         sf_error("ncfdtrinc", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("ncfdtrinc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (const std::overflow_error& e) {
         sf_error("ncfdtrinc", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
@@ -1380,9 +1343,6 @@ nct_ppf_wrap(const Real v, const Real l, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("nctdtrit", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("nctdtrit", SF_ERROR_UNDERFLOW, NULL);
-        y = 0; 
     } catch (...) {
         /* Boost was unable to produce a result. */
         sf_error("nctdtrit", SF_ERROR_NO_RESULT, NULL);
@@ -1461,9 +1421,6 @@ nct_find_non_centrality_wrap(const Real v, const Real p, const Real x)
     } catch (const std::domain_error& e) {
         sf_error("nctdtrinc", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("nctdtrinc", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("nctdtrinc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -1500,9 +1457,6 @@ nct_find_degrees_of_freedom_wrap(const Real p, const Real nc, const Real t)
     } catch (const std::domain_error& e) {
         sf_error("nctdtridf", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("nctdtridf", SF_ERROR_UNDERFLOW, NULL);
-        y = std::numeric_limits<Real>::min();
     } catch (...) {
         sf_error("nctdtridf", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -1648,9 +1602,6 @@ t_ppf_wrap(const Real v, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("stdtrit", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("stdtrit", SF_ERROR_UNDERFLOW, NULL);
-        y = 0; 
     } catch (...) {
         /* Boost was unable to produce a result. */
         sf_error("stdtrit", SF_ERROR_NO_RESULT, NULL);
@@ -1764,13 +1715,8 @@ binom_cdf_wrap(const Real x, const Real n, const Real p)
 {
 
     if (std::isfinite(x)) {
-        try {
-            return boost::math::cdf(
-                boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x);
-        } catch (...) {
-            /* Boost was unable to produce a result. */
-            return NAN;
-        }
+        return boost::math::cdf(
+            boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x);
     }
     if (std::isnan(x)) {
         return NAN;
@@ -1816,9 +1762,6 @@ bdtrik_wrap(const Real x, const Real n, const Real p, const Policy& policy_)
     } catch (const std::overflow_error& e) {
         sf_error("bdtrik", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("bdtrik", SF_ERROR_UNDERFLOW, NULL);
-        y = 0; 
     } catch (...) {
         sf_error("bdtrik", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -1858,13 +1801,8 @@ template<typename Real>
 Real
 binom_sf_wrap(const Real x, const Real n, const Real p)
 {
-    try {
-        return boost::math::cdf(boost::math::complement(
-            boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x));
-    } catch (...) {
-        /* Boost was unable to produce a result. */
-        return NAN;
-    }
+    return boost::math::cdf(boost::math::complement(
+        boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x));
 }
 
 float
@@ -1883,13 +1821,8 @@ template<typename Real>
 Real
 binom_isf_wrap(const Real x, const Real n, const Real p)
 {
-    try {
-        return boost::math::quantile(boost::math::complement(
-            boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x));
-    } catch (...) {
-        /* Boost was unable to produce a result. */
-        return NAN;
-    }
+    return boost::math::quantile(boost::math::complement(
+        boost::math::binomial_distribution<Real, StatsPolicy>(n, p), x));
 }
 
 float
@@ -1925,9 +1858,6 @@ bdtrin_wrap(const Real k, const Real y, const Real p)
     } catch (const std::overflow_error& e) {
         sf_error("bdtrin", SF_ERROR_OVERFLOW, NULL);
         n = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("bdtrin", SF_ERROR_UNDERFLOW, NULL);
-        n = 0;
     } catch (...) {
         sf_error("bdtrin", SF_ERROR_OTHER, NULL);
         n = NAN;
@@ -2020,9 +1950,6 @@ nbdtrik_wrap(const Real x, const Real n, const Real p, const Policy& policy_)
     } catch (const std::overflow_error& e) {
         sf_error("nbdtrik", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("nbdtrik", SF_ERROR_UNDERFLOW, NULL);
-        y = 0; 
     } catch (...) {
         sf_error("nbdtrik", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -2170,9 +2097,6 @@ Real nbinom_invn_wrap(Real k, Real y, Real p)
     } catch (const std::overflow_error& e) {
         sf_error("nbdtrin", SF_ERROR_OVERFLOW, NULL);
         n = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("nbdtrin", SF_ERROR_UNDERFLOW, NULL);
-        n = 0;
     } catch (...) {
         sf_error("nbdtrin", SF_ERROR_OTHER, NULL);
         n = NAN;
@@ -2195,10 +2119,31 @@ nbinom_invn_double(double k, double y, double p)
     return nbinom_invn_wrap(k, y, p);
 }
 
+/**
+ * @brief Whether n, N and M convert exactly to the std::uint64_t parameters of
+ * boost::math::hypergeometric_distribution.
+ *
+ * @return false for NaN, negative, non-integer, infinite or >= 2**64 values.
+ */
+template<typename Real>
+bool
+hypergeom_params_valid(const Real n, const Real N, const Real M)
+{
+    for (const Real v : {n, N, M}) {
+        if (!((v >= 0) && (v < Real(18446744073709551616.0)) && (v == std::floor(v)))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 template<typename Real>
 Real
 hypergeom_pmf_wrap(const Real k, const Real n, const Real N, const Real M)
 {
+    if (!hypergeom_params_valid(n, N, M)) {
+        return NAN;
+    }
     if (std::isfinite(k)) {
         return boost::math::pdf(
             boost::math::hypergeometric_distribution<Real, StatsPolicy>(n, N, M), k);
@@ -2222,6 +2167,9 @@ template<typename Real>
 Real
 hypergeom_cdf_wrap(const Real k, const Real n, const Real N, const Real M)
 {
+    if (!hypergeom_params_valid(n, N, M)) {
+        return NAN;
+    }
     if (std::isfinite(k)) {
         return boost::math::cdf(
             boost::math::hypergeometric_distribution<Real, StatsPolicy>(n, N, M), k);
@@ -2246,6 +2194,9 @@ template<typename Real>
 Real
 hypergeom_sf_wrap(const Real k, const Real n, const Real N, const Real M)
 {
+    if (!hypergeom_params_valid(n, N, M)) {
+        return NAN;
+    }
     return boost::math::cdf(boost::math::complement(
         boost::math::hypergeometric_distribution<Real, StatsPolicy>(n, N, M), k));
 }
@@ -2265,36 +2216,54 @@ hypergeom_sf_double(double k, double n, double N, double M)
 float
 hypergeom_mean_float(float n, float N, float M)
 {
+    if (!hypergeom_params_valid(n, N, M)) {
+        return NAN;
+    }
     return boost::math::mean(boost::math::hypergeometric_distribution<float, StatsPolicy>(n, N, M));
 }
 
 double
 hypergeom_mean_double(double n, double N, double M)
 {
+    if (!hypergeom_params_valid(n, N, M)) {
+        return NAN;
+    }
     return boost::math::mean(boost::math::hypergeometric_distribution<double, StatsPolicy>(n, N, M));
 }
 
 float
 hypergeom_variance_float(float n, float N, float M)
 {
+    if (!hypergeom_params_valid(n, N, M)) {
+        return NAN;
+    }
     return boost::math::variance(boost::math::hypergeometric_distribution<float, StatsPolicy>(n, N, M));
 }
 
 double
 hypergeom_variance_double(double n, double N, double M)
 {
+    if (!hypergeom_params_valid(n, N, M)) {
+        return NAN;
+    }
     return boost::math::variance(boost::math::hypergeometric_distribution<double, StatsPolicy>(n, N, M));
 }
 
 float
 hypergeom_skewness_float(float n, float N, float M)
 {
+    if (!hypergeom_params_valid(n, N, M)) {
+        return NAN;
+    }
     return boost::math::skewness(boost::math::hypergeometric_distribution<float, StatsPolicy>(n, N, M));
 }
 
 double
 hypergeom_skewness_double(double n, double N, double M)
 {
+    if (!hypergeom_params_valid(n, N, M)) {
+        return NAN;
+    }
     return boost::math::skewness(boost::math::hypergeometric_distribution<double, StatsPolicy>(n, N, M));
 }
 
@@ -2479,9 +2448,6 @@ f_ppf_wrap(const Real dfn, const Real dfd, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("fdtri", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("fdtri", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("fdtri", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -2570,9 +2536,6 @@ chdtriv_wrap(const Real p, const Real x)
     } catch (const std::overflow_error& e) {
         sf_error("chdtriv", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("chdtriv", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("chdtriv", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -2629,9 +2592,6 @@ poisson_ppf_wrap(const Real p, const Real n)
     } catch (const std::overflow_error&) {
         sf_error("pdtrik", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error&) {
-        sf_error("pdtrik", SF_ERROR_UNDERFLOW, NULL);
-        y = 0;
     } catch (...) {
         sf_error("pdtrik", SF_ERROR_NO_RESULT, NULL);
         y = NAN;
@@ -2699,9 +2659,6 @@ Real lgamma_p_wrap(Real a, Real z)
     } catch (const std::domain_error& e) {
         sf_error("log_gammainc", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("log_gammainc", SF_ERROR_UNDERFLOW, NULL);
-        y = -INFINITY;
     } catch (...) {
         sf_error("log_gammainc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -2758,9 +2715,6 @@ Real lgamma_q_wrap(Real a, Real z)
     } catch (const std::domain_error& e) {
         sf_error("log_gammaincc", SF_ERROR_DOMAIN, NULL);
         y = NAN;
-    } catch (const std::underflow_error& e) {
-        sf_error("log_gammaincc", SF_ERROR_UNDERFLOW, NULL);
-        y = -INFINITY;
     } catch (...) {
         sf_error("log_gammaincc", SF_ERROR_OTHER, NULL);
         y = NAN;
@@ -2805,9 +2759,6 @@ Real stdtridf_wrap(Real p, Real t)
     } catch (const std::overflow_error& e) {
         sf_error("stdtridf", SF_ERROR_OVERFLOW, NULL);
         y = INFINITY;
-    } catch (const std::underflow_error& e) {
-        sf_error("stdtridf", SF_ERROR_UNDERFLOW, NULL);
-        y = std::numeric_limits<Real>::min(); 
     } catch (...) {
         /* Boost was unable to produce a result. */
         sf_error("stdtridf", SF_ERROR_NO_RESULT, NULL);

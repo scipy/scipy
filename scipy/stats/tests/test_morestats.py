@@ -1266,11 +1266,9 @@ class TestBinomTest:
         res = stats.binomtest(3, n=10, p=xp.asarray(0.1), alternative='greater')
         xp_assert_equal(res.proportion_estimate, res.statistic)
 
-    @pytest.mark.skipif(sys.maxsize <= 2**32, reason="32-bit does not overflow")
-    def test_boost_overflow_raises(self):  # NumPy-specific
-        # Boost.Math error policy should raise exceptions in Python
-        with pytest.raises(OverflowError, match='Error in function...'):
-            stats.binomtest(5, 6, p=sys.float_info.min)
+    def test_tiny_p(self):  # NumPy-specific
+        # The p-value underflows to 0 (gh-25401)
+        assert stats.binomtest(5, 6, p=sys.float_info.min).pvalue == 0
 
     @pytest.mark.parametrize("k, n, p",
         [(-1, 10, 0.5), (11, 10, 0.5), (5.5, 10, 0.5), (np.nan, 10, 0.5),
