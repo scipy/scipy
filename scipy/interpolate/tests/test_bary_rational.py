@@ -25,6 +25,8 @@
 
 from math import factorial
 
+import pickle
+
 import numpy as np
 import pytest
 import scipy
@@ -495,3 +497,30 @@ class TestFloaterHormann:
         r = FloaterHormannInterpolator(x, y)
         pytest.raises(NotImplementedError, r.roots)
         pytest.raises(NotImplementedError, r.residues)
+
+
+@pytest.mark.parametrize("cls", [
+    make_xp_pytest_param(AAA),
+    make_xp_pytest_param(FloaterHormannInterpolator),
+])
+@pytest.mark.usefixtures("skip_unpickleable_xp")
+def test_pickle_barycentric_rational(cls, xp):
+    x = xp.linspace(0., 1., 6, dtype=xp.float64)
+    interpolator = cls(x, x**2)
+    interpolator.extra = ("interpolator", 1)
+    restored = pickle.loads(pickle.dumps(interpolator))
+    assert type(restored) is cls
+    assert restored.extra == interpolator.extra
+    assert restored._device == interpolator._device
+    xp_assert_close(restored(x), interpolator(x))
+
+
+def test_pickle_legacy_aaa_state():
+    x = np.linspace(0., 1., 6)
+    interp = AAA(x, x**2)
+    # Before Array API support AAA stored its axis, shape, arrays and caches.
+    fields = ("_shape", "_points", "_values", "errors", "_support_points",
+              "_support_values", "weights", "_poles", "_residues", "_roots")
+    restored = AAA.__new__(AAA)
+    restored.__setstate__({k: getattr(interp, k) for k in fields})
+    xp_assert_close(restored(x), x**2, atol=1e-14)

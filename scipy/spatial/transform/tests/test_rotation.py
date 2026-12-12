@@ -2607,14 +2607,29 @@ def test_rotation_within_numpy_array():
     assert_equal(array.shape, (3, 2))
 
 
-@make_xp_test_case((Rotation, "as_matrix"))
-@pytest.mark.skip_xp_backends("array_api_strict",
-                              reason="array API doesn't support pickling")
-def test_pickling(xp):
-    r = Rotation.from_quat(xp.asarray([0, 0, math.sin(np.pi/4), math.cos(np.pi/4)]))
-    pkl = pickle.dumps(r)
-    unpickled = pickle.loads(pkl)
-    xp_assert_close(r.as_matrix(), unpickled.as_matrix(), atol=1e-15)
+class _SlottedRotation(Rotation):
+    __slots__ = ("label",)
+
+
+@make_xp_test_case((Rotation, "__init__"))
+@pytest.mark.parametrize("shape", [(), (2, 3)])
+@pytest.mark.usefixtures("skip_unpickleable_xp")
+def test_pickling(xp, shape):
+    data = xp.asarray([0., 0., 1., 1.])
+    data = xp.broadcast_to(data, shape + (4,))
+    r = _SlottedRotation(data)
+    r.label = ("subclass", 1)
+    r.extra = [r._quat, r]
+    namespace = r._xp
+    restored = pickle.loads(pickle.dumps(r))
+    assert type(restored) is _SlottedRotation
+    assert restored.label == r.label
+    assert restored.extra[0] is restored._quat
+    assert restored.extra[1] is restored
+    assert r._xp is namespace
+    assert restored._xp is namespace
+    assert restored.shape == shape
+    xp_assert_close(restored.as_matrix(), r.as_matrix(), atol=1e-15)
 
 
 @make_xp_test_case((Rotation, "as_matrix"))
@@ -3226,3 +3241,12 @@ def test_rotvec_non_writeable():
     rotvec = np.array([0, 0, 1]) * np.pi / 2
     rotvec.flags.writeable = False
     Rotation.from_rotvec(rotvec)
+
+
+def test_pickle_legacy_rotation_state():
+    # The Cython Rotation stored a two-dimensional quaternion and a single flag.
+    quat = np.array([[0., 0., 1., 0.]])
+    restored = Rotation.__new__(Rotation)
+    restored.__setstate__((quat, True))
+    assert restored.single
+    xp_assert_equal(restored.apply([1., 0., 0.]), np.array([-1., 0., 0.]))

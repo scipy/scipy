@@ -14,6 +14,10 @@ from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
 from scipy.spatial import Delaunay
 
 
+class _SlottedNearestNDInterpolator(NearestNDInterpolator):
+    __slots__ = ("label",)
+
+
 parametrize_interpolators = pytest.mark.parametrize(
     "interpolator", [NearestNDInterpolator, LinearNDInterpolator,
                      CloughTocher2DInterpolator]
@@ -297,13 +301,17 @@ class TestNearestNDInterpolator:
             assert nndi.scale is None
             assert not hasattr(nndi, "offset")
 
-    @pytest.mark.skip_xp_backends("jax.numpy",
-                                  reason="JAX devices can't be pickled")
+    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_nearest_pickle(self, xp):
         rng = np.random.default_rng(1234)
         x, y = xp.asarray(rng.random((10, 2))), xp.asarray(rng.random(10))
-        nndi = NearestNDInterpolator(x, y)
+        nndi = _SlottedNearestNDInterpolator(x, y)
+        nndi.label = ("nearest", 1)
+        nndi.extra = (nndi, 1)
         nndi2 = pickle.loads(pickle.dumps(nndi))
+        assert type(nndi2) is _SlottedNearestNDInterpolator
+        assert nndi2.label == nndi.label
+        assert nndi2.extra == (nndi2, 1)
         xp_assert_equal(nndi2(x), nndi(x))
         xp_assert_equal(nndi2.values, y)
 
@@ -467,8 +475,7 @@ class TestSimplexInterpolators:
             assert not hasattr(ip, "offset")
 
     @parametrize_simplex_interpolators
-    @pytest.mark.skip_xp_backends("jax.numpy",
-                                  reason="JAX devices can't be pickled")
+    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_xp_pickle(self, interpolator, xp):
         rng = np.random.default_rng(1234)
         x, y = xp.asarray(rng.random((20, 2))), xp.asarray(rng.random(20))
@@ -485,3 +492,27 @@ class TestSimplexInterpolators:
         ip = interpolator(rng.random((20, 2)), rng.random(20))
         with pytest.raises((TypeError, ValueError)):
             ip(xp.asarray(rng.random((5, 2))))
+
+
+def test_pickle_legacy_nearest_ndinterpolator_dict():
+    from scipy.interpolate._ndgriddata import _NearestNDInterpolator
+
+    x = np.array([[1., 2.], [3., 4.], [5., 6.]])
+    y = np.array([0., 1., 2.])
+    old = _NearestNDInterpolator(x, y, rescale=True)
+    old.extra = "user state"
+    restored = NearestNDInterpolator.__new__(NearestNDInterpolator)
+    restored.__setstate__(old.__dict__)
+    assert restored.extra == "user state"
+    assert restored._delegate_to.tree is old.tree
+    xp_assert_equal(restored(x), y)
+
+
+@parametrize_interpolators
+def test_pickle_legacy_ndinterpolator_delegate(interpolator):
+    rng = np.random.default_rng(531)
+    x, y = rng.random((10, 2)), rng.random(10)
+    ip = interpolator(x, y)
+    restored = interpolator.__new__(interpolator)
+    restored.__setstate__((ip._delegate_to, np.empty(0), None))
+    xp_assert_equal(restored(x), ip(x))

@@ -1124,12 +1124,19 @@ def test_input_validation(xp):
 
 
 @make_xp_test_case(stats.Uniform)
+@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_rng_deepcopy_pickle(xp):
     # test behavior of `rng` attribute and copy behavior
     kwargs = dict(a=xp.asarray([-1, 2]), b=xp.asarray(10))
     dist1 = Uniform(**kwargs)
     dist2 = deepcopy(dist1)
+    dist1.extra = ("uniform", 1)
+    namespace, device = dist1._xp, dist1._device
     dist3 = pickle.loads(pickle.dumps(dist1))
+    assert dist3.extra == dist1.extra
+    assert dist1._xp is namespace
+    assert dist1._device == device
+    assert dist3._device == device
 
     res1, res2, res3 = dist1.sample(), dist2.sample(), dist3.sample()
     assert xp.all(res2 != res1)
@@ -1842,3 +1849,65 @@ class TestCircular:
         message = "Transformations are currently supported only for continuous..."
         with pytest.raises(NotImplementedError, match=message):
             op(X, *args)
+
+
+def test_pickle_legacy_univariate_state():
+    dist = Uniform(a=1., b=3.)
+    # NumPy-only distributions stored caches and parameters, with no namespace
+    # marker or device. The first Array API format used a scalar marker.
+    state = {key: value for key, value in dist.__dict__.items()
+             if key not in {"_xp", "_device", "_lmoment_cache"}}
+    for legacy in (state, dict(state, _xp=np.asarray(1.), _device=None)):
+        restored = type(dist).__new__(type(dist))
+        restored.__setstate__(legacy)
+        np.testing.assert_allclose(restored.cdf([1.5, 2.5]), [0.25, 0.75])
+        np.testing.assert_allclose(restored.lmoment(1), 2.)
+
+
+def test_pickle_legacy_distribution_globals():
+    # Protocol 0 GLOBAL opcodes identify these classes in released pickles.
+    assert pickle.loads(b"cscipy.stats._new_distributions\nUniform\n.") is Uniform
+    assert pickle.loads(b"cscipy.stats._distribution_infrastructure\n"
+                        b"_Parameterization\n.") is _Parameterization
+
+
+def test_pickle_parameterized_normal():
+    from scipy.stats._univariate_distribution._distributions import StandardNormal
+
+    x = np.array([1., 3.])
+    normal = stats.Normal(mu=2., sigma=3.)
+    expected = normal.cdf(x)  # Populate the dispatch cache.
+    restored = pickle.loads(pickle.dumps(normal))
+    assert type(restored) is stats.Normal
+    xp_assert_close(restored.cdf(x), expected)
+
+    # Legacy pickle allocation called __new__ without arguments, which
+    # selected StandardNormal before the parameters were restored.
+    restored = stats.Normal.__new__(stats.Normal)
+    assert type(restored) is StandardNormal
+    legacy = normal.__dict__.copy()
+    legacy.pop("_xp")
+    legacy.pop("_device")
+    legacy["_method_cache"] = {"_cdf_dispatch": restored._cdf_formula}
+    restored.__setstate__(legacy)
+    assert type(restored) is stats.Normal
+    xp_assert_close(restored.cdf(x), expected)
+
+
+class _SlottedNormal(stats.Normal):
+    __slots__ = ("label",)
+
+    def __new__(cls):
+        return object.__new__(cls)
+
+    def __init__(self):
+        super().__init__(mu=2., sigma=3.)
+
+
+def test_pickle_normal_subclass():
+    normal = _SlottedNormal()
+    normal.label = ("distribution", 1)
+    restored = pickle.loads(pickle.dumps(normal))
+    assert type(restored) is _SlottedNormal
+    assert restored.label == normal.label
+    xp_assert_close(restored.cdf(1.), normal.cdf(1.))

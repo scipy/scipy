@@ -6045,6 +6045,27 @@ class TtestResult(TtestResultBase):
         self._xp = array_namespace(statistic, pvalue) if xp is None else xp
 
 
+    def __getnewargs_ex__(self):
+        # The tuple subclass needs only the positional fields in __new__.
+        return tuple(self), {}
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_xp"]
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+
+    def __setstate__(self, state):
+        state, slots = state if isinstance(state, tuple) else (state, None)
+        self.__dict__.update(state)
+        self._xp = array_namespace(self.statistic, self.pvalue)
+        # Results predating Array API support stored only the public statistic.
+        self.__dict__.setdefault("_statistic_np", self.statistic)
+        if "_dtype" not in state:
+            self._dtype = self._xp.asarray(self.statistic).dtype
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
+
     def confidence_interval(self, confidence_level=0.95):
         """
         Parameters

@@ -1,3 +1,4 @@
+import pickle
 import math
 import os
 
@@ -925,3 +926,16 @@ class TestOrderStatistic:
         Z2 = stats.order_statistic(X2, r=r, n=n)
         xp_assert_close(Z1.cdf(xp.asarray(x)), xp.asarray(Z2.cdf(x)).tolist())
 
+
+@make_xp_test_case(stats.Mixture)
+@pytest.mark.usefixtures("skip_unpickleable_xp")
+def test_pickle_mixture(xp):
+    component = Normal(mu=xp.asarray(1.), sigma=xp.asarray(2.))
+    dist = Mixture([component, component])
+    component.extra = dist
+    restored_component = pickle.loads(pickle.dumps(component))
+    restored = restored_component.extra
+    assert type(restored) is Mixture
+    assert restored.components[0] is restored.components[1] is restored_component
+    x = xp.asarray([1., 2.])
+    xp_assert_close(restored.pdf(x), dist.pdf(x))

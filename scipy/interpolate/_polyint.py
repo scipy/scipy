@@ -6,7 +6,7 @@ import numpy as np
 from scipy.special import factorial
 from scipy._lib._util import (_asarray_validated, float_factorial, check_random_state,
                               _transition_to_rng)
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import array_namespace, xp_capabilities, xp_result_device
 
 
 __all__ = ["KroghInterpolator", "krogh_interpolate",
@@ -17,6 +17,36 @@ __all__ = ["KroghInterpolator", "krogh_interpolate",
 def _isscalar(x):
     """Check whether x is if a scalar type, or 0-dim"""
     return np.isscalar(x) or hasattr(x, 'shape') and x.shape == ()
+
+
+def _get_delegate_pickle_state(obj, array):
+    """Save the external namespace and device of a delegated interpolator."""
+    state = obj.__dict__.copy()
+    xp = state.pop("_xp")
+    device = state.pop("_device")
+    del state["_xp_internal"]
+
+    # The delegate may use NumPy internally, even for other public namespaces.
+    if array_namespace(array) != xp or xp_result_device(array) != device:
+        array = xp.empty(0, dtype=xp.bool, device=device)
+    state["_xp"] = array
+    if device is None:
+        state["_device"] = None
+
+    default_state = object.__getstate__(obj)
+    return (state, default_state[1]) if isinstance(default_state, tuple) else state
+
+
+def _set_delegate_pickle_state(obj, state, slots, array):
+    """Restore namespaces from the serialized marker and the actual delegate."""
+    state = state.copy()
+    marker = state.pop("_xp")
+    obj._xp = array_namespace(marker)
+    obj._device = state.pop("_device", xp_result_device(marker))
+    obj._xp_internal = array_namespace(array)
+    obj.__dict__.update(state)
+    for name, value in (slots or {}).items():
+        setattr(obj, name, value)
 
 
 class _Interpolator1D:

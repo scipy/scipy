@@ -6,7 +6,9 @@ import functools
 import numpy as np
 from math import inf
 
-from scipy._lib._array_api import xp_promote, xp_copy, is_cupy, xp_device
+from scipy._lib._array_api import (
+    array_namespace, is_cupy, xp_copy, xp_device, xp_promote, xp_result_device,
+)
 from scipy._external import array_api_extra as xpx
 from scipy import special, stats
 from scipy.integrate import tanhsinh as _tanhsinh
@@ -1243,6 +1245,35 @@ class Mixture(_ProbabilityDistribution):
                          if weights is None else weights)
         self._continuous = continuous
         self.validation_policy = None
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_xp"]
+        device = state.pop("_device")
+        # User-supplied weights can be on a different device from the components.
+        if device != xp_result_device(self._weights):
+            state["_device"] = (
+                None if device is None
+                else self._xp.empty(0, dtype=self._xp.bool, device=device)
+            )
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+
+    def __setstate__(self, state):
+        state, slots = state if isinstance(state, tuple) else (state, None)
+        state = state.copy()
+        if "_device" in state:
+            marker = state.pop("_device")
+            self._device = None if marker is None else xp_device(marker)
+        else:
+            self._device = xp_result_device(state["_weights"])
+        self.__dict__.update(state)
+        self._xp = array_namespace(self._weights)
+        if "_continuous" not in state:
+            self._continuous = all(isinstance(var, ContinuousDistribution)
+                                   for var in self._components)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
 
     @property
     def components(self):

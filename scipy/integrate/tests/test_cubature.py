@@ -1,3 +1,4 @@
+import pickle
 import math
 import scipy
 import itertools
@@ -1375,3 +1376,31 @@ class BadErrorRule(Rule):
     def estimate_error(self, f, a, b, args=()):
         xp = array_namespace(a, b)
         return xp.asarray(1e6, dtype=xp.float64, device=xp_device(a))
+
+
+def _exponential_integrand(x):
+    xp = array_namespace(x)
+    return xp.exp(-x[:, 0])
+
+
+@pytest.mark.uses_xp_capabilities(False, reason="private transformation")
+@pytest.mark.skip_xp_backends("dask.array", reason=boolean_index_skip_reason)
+@pytest.mark.usefixtures("skip_unpickleable_xp")
+def test_pickle_infinite_limits_transform(xp):
+    a, b = xp.asarray([0.]), xp.asarray([math.inf])
+    transform = _InfiniteLimitsTransform(_exponential_integrand, a, b, xp=xp)
+    transform.extra = {"self": transform}
+    restored = pickle.loads(pickle.dumps(transform))
+    assert restored.extra["self"] is restored
+    x = xp.asarray([[0.5]])
+    xp_assert_close(restored(x), transform(x))
+
+
+def test_parallel_cubature_infinite_limits():
+    from scipy._lib._testutils import IS_WASM
+
+    if IS_WASM:
+        pytest.skip("multiprocessing is unavailable on WASM")
+    result = cubature(_exponential_integrand, [0.], [math.inf], workers=2)
+    assert result.status == "converged"
+    assert math.isclose(result.estimate, 1., rel_tol=1e-8)

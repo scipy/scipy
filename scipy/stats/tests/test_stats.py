@@ -8,8 +8,10 @@
 """
 import math
 import os
+import pickle
 import warnings
 from collections import namedtuple
+from functools import partial
 from itertools import product
 from scipy._lib._hypothesis_helpers import HAS_HYPOTHESIS, hypothesis, npst
 import contextlib
@@ -9924,3 +9926,37 @@ def test_rename_mode_method(fun, xp):
     err = rf"{fun.__name__}\(\) got multiple values for argument"
     with pytest.raises(TypeError, match=err):
         fun(*args, method='exact', mode='exact')
+
+
+# Bind the eager function before the xp fixture wraps scipy.stats functions.
+_ttest_1samp_for_pickle = partial(stats.ttest_1samp)
+
+
+@make_xp_test_case(stats.ttest_1samp)
+@skip_xp_backends("jax.numpy", reason="Generic stdtrit mutates arrays.")
+@pytest.mark.usefixtures("skip_unpickleable_xp")
+def test_pickle_ttest_result(xp):
+    result = _ttest_1samp_for_pickle(xp.asarray([[1., 2., 4.], [2., 4., 5.]]),
+                                    0., axis=-1)
+    result.extra = ("test result", 1)
+    restored = pickle.loads(pickle.dumps(result))
+    assert type(restored) is type(result)
+    assert restored.extra == result.extra
+    xp_assert_equal(restored.statistic, result.statistic)
+    xp_assert_equal(restored.df, result.df)
+    ci, expected = (r.confidence_interval() for r in (restored, result))
+    xp_assert_close(ci.low, expected.low)
+    xp_assert_close(ci.high, expected.high)
+
+
+def test_pickle_legacy_ttest_state():
+    from scipy.stats._stats_py import TtestResult
+
+    result = stats.ttest_1samp([1., 2., 4.], 0.)
+    # Before Array API support the statistic and p-value were tuple fields
+    # and the state had no private copy of the statistic or its dtype.
+    state = dict(df=result.df, _alternative=0, _estimate=result._estimate,
+                 _standard_error=result._standard_error)
+    restored = TtestResult.__new__(TtestResult, *result)
+    restored.__setstate__(state)
+    assert_allclose(restored.confidence_interval(), result.confidence_interval())

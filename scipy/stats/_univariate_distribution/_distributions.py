@@ -79,6 +79,20 @@ class Normal(ContinuousDistribution):
     def __init__(self, *, mu=0., sigma=1., **kwargs):
         super().__init__(mu=mu, sigma=sigma, **kwargs)
 
+    def __getnewargs__(self):
+        # A non-None argument keeps __new__ from selecting StandardNormal.
+        return (0.,) if type(self).__new__ is Normal.__new__ else ()
+
+    def __setstate__(self, state):
+        dict_state = state[0] if isinstance(state, tuple) else state
+        if type(self) is StandardNormal and "mu" in dict_state.get("_parameters", ()):
+            # Older pickles called Normal.__new__ with no parameters. Any
+            # cached bound methods have already resolved against StandardNormal.
+            self.__class__ = Normal
+            dict_state = dict(dict_state, _method_cache={})
+            state = (dict_state, state[1]) if isinstance(state, tuple) else dict_state
+        super().__setstate__(state)
+
     def _logpdf_formula(self, x, *, mu, sigma, **kwargs):
         xp = self._xp
         return StandardNormal._logpdf_formula(self, (x - mu)/sigma) - xp.log(sigma)

@@ -8,11 +8,12 @@ import copy
 import pickle
 import warnings
 import sys
+from functools import partial
 
 import numpy as np
 from scipy._lib._array_api import (
     xp_assert_equal, xp_assert_close, concat_1d, make_xp_test_case,
-    xp_ravel, xp_copy_to_numpy, array_namespace, is_cupy
+    xp_ravel, xp_copy_to_numpy, array_namespace, is_cupy, xp_device
 )
 from scipy._lib._array_api_no_0d import xp_assert_close as xp_assert_close_no_0d
 import scipy._external.array_api_extra as xpx
@@ -3892,13 +3893,16 @@ class TestNdBSpline:
         xp_assert_close(bspl2(xi),
                         [bspl2_0(xp) for xp in xi], atol=1e-14)
 
-    @skip_xp_backends("jax.numpy", reason="JAX devices can't be pickled")
+    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_pickle(self, xp):
         t2, c2, k = self.make_2d_case(xp=xp)
         xi = xp.asarray([(1.5, 2.5), (2.5, 1.0), (0.5, 1.5)], dtype=xp.float64)
 
         spl = NdBSpline(t2, c2, k=k)
+        spl.extra = ["custom"]
         spl2 = pickle.loads(pickle.dumps(spl))
+        assert spl2.extra == ["custom"]
+        assert xp_device(spl2.c) == xp_device(spl.c)
         xp_assert_equal(spl2(xi), spl(xi))
         xp_assert_equal(spl2.c, spl.c)
 
@@ -6348,3 +6352,88 @@ class TestBatch:
         np.testing.assert_allclose(res(x), ref(x))
 
         np.testing.assert_allclose(res.integrate(*domain), ref.integrate(*domain))
+
+
+class _SlottedBSpline(BSpline):
+    __slots__ = ("label",)
+
+
+@make_xp_test_case(BSpline)
+@pytest.mark.usefixtures("skip_unpickleable_xp")
+def test_pickle_bspline(xp):
+    spl = _SlottedBSpline(xp.asarray([0., 0., 1., 1.]), xp.asarray([2., 3.]), 1)
+    spl.label = ("spline", 1)
+    spl.extra = {"self": spl}
+    namespace, device = spl._xp, spl._device
+    restored = pickle.loads(pickle.dumps(spl))
+    assert type(restored) is _SlottedBSpline
+    assert restored.label == spl.label
+    assert restored.extra["self"] is restored
+    assert spl._xp is namespace
+    assert spl._device == device
+    assert xp_device(restored.t) == xp_device(spl.t)
+    xp_assert_equal(restored(0.5), spl(0.5))
+
+
+def test_pickle_bspline_nondefault_device():
+    xp = pytest.importorskip("array_api_strict", minversion="2.5")
+    device = xp.Device("device1")
+    # Use an existing host delegate to isolate output-device restoration
+    # from conversion of inputs that cannot be copied directly to NumPy.
+    delegate = BSpline([0., 0., 1., 1.], [2., 3.], 1)._delegate_to
+    spline = BSpline._construct_from_xp(delegate, xp_external=xp, device=device)
+    restored = pickle.loads(pickle.dumps(spline))
+    assert restored.t.device == device
+    result = restored(0.5)
+    assert result.device == device
+    xp_assert_equal(result, xp.asarray(2.5, device=device))
+
+
+@pytest.mark.parametrize("fmt", ["dict", "asarray", "flat-tuple", "delegate", "device"])
+def test_pickle_legacy_bspline_state(fmt):
+    t = np.array([0., 0., 1., 1.])
+    # Coefficients were already transposed to put the interpolation axis first.
+    c = np.array([[2., 3., 4.], [4., 5., 6.]])
+    spl = BSpline.construct_fast(t, c, 1, axis=1)
+    marker = np.empty(0)
+    if fmt == "dict":
+        state = dict(t=t, c=c, k=1, axis=1, extrapolate=True, extra=[1])
+    elif fmt == "asarray":
+        state = dict(_t=t, _c=c, k=1, axis=1, extrapolate=True, _asarray=np.asarray)
+    elif fmt == "flat-tuple":
+        state = t, c, 1, 1, True, marker
+    elif fmt == "delegate":
+        state = spl._delegate_to, marker
+    else:
+        state = spl._delegate_to, marker, None
+
+    restored = BSpline.__new__(BSpline)
+    restored.__setstate__(state)
+    assert restored.axis == 1
+    assert restored._delegate_to.c is c
+    if fmt == "dict":
+        assert restored.extra == [1]
+    xp_assert_equal(restored(np.array([0.5, 0.75])), spl(np.array([0.5, 0.75])))
+
+
+@pytest.mark.parametrize("with_device", [False, True])
+def test_pickle_legacy_ndbspline_dict(with_device):
+    t, c = (np.array([0., 0., 1., 1.]),), np.array([2., 3.])
+    spl = NdBSpline(t, c, k=1)
+    state = spl._delegate_to.__dict__.copy()
+    state["extra"] = ["metadata"]
+    if with_device:
+        xp = pytest.importorskip("array_api_strict")
+        device = xp.Device("device1")
+        state["_asarray"] = partial(xp.asarray, device=device)
+    else:
+        xp, device = np, None
+        state["c"] = state.pop("_c")
+
+    restored = NdBSpline.__new__(NdBSpline)
+    restored.__setstate__(state)
+    assert restored.extra == ["metadata"]
+    assert restored._delegate_to._c is c
+    result = restored([[0.5]])
+    assert restored._device == device
+    xp_assert_equal(result, xp.asarray([2.5], device=device))

@@ -7,6 +7,7 @@ from math import prod
 from types import GenericAlias
 
 from . import _dierckx
+from ._polyint import _get_delegate_pickle_state, _set_delegate_pickle_state
 
 import scipy.sparse.linalg as ssl
 from scipy.sparse import csr_array, diags_array
@@ -351,16 +352,24 @@ class NdBSpline:
         self._device = device
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        state["_xp"] = state["_xp"].empty(0)
-        state.pop("_xp_internal")
-        return state
+        return _get_delegate_pickle_state(self, self._delegate_to.c)
 
     def __setstate__(self, state):
-        self._xp = array_namespace(state.pop("_xp"))
-        _, xp_internal = _get_xp_ndbspline_cls(self._xp)
-        self._xp_internal = xp_internal
-        self.__dict__.update(state)
+        state, slots = state if isinstance(state, tuple) else (state, None)
+        if "_delegate_to" not in state:
+            # The old implementation used packed NumPy arrays and optionally
+            # an asarray function (possibly with the output device bound).
+            state = state.copy()
+            asarray = state.pop("_asarray", None)
+            delegate = _NdBSpline.__new__(_NdBSpline)
+            for name in ("_k", "_indices_k1d", "_t", "_len_t", "extrapolate"):
+                setattr(delegate, name, state.pop(name))
+            # The NumPy-only implementation stored coefficients under c.
+            delegate._c = state.pop("_c" if "_c" in state else "c")
+            state["_delegate_to"] = delegate
+            state["_xp"] = (delegate.c if asarray is None
+                            else asarray(np.empty(0, dtype=bool)))
+        _set_delegate_pickle_state(self, state, slots, state["_delegate_to"].c)
 
     @classmethod
     def _construct_from_xp(cls, xp_ndbspline, *, xp_external, device=None):

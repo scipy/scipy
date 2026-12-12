@@ -165,7 +165,7 @@ class TestLinearNDInterpolation:
         with pytest.raises(ValueError, match=match):
             LinearNDInterpolator(tri, y, rescale=True)(x)
 
-    @pytest.mark.skip_xp_backends("jax.numpy", reason="JAX devices can't be pickled")
+    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_pickle(self, xp):
         # Test at single points
         rng = np.random.RandomState(1234)
@@ -415,7 +415,7 @@ class TestCloughTocher2DInterpolator:
         y = xp.asarray(np.random.randn(30))
         assert_raises(ValueError, CloughTocher2DInterpolator, x, y)
 
-    @pytest.mark.skip_xp_backends("jax.numpy", reason="JAX devices can't be pickled")
+    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_pickle(self, xp):
         # Test at single points
         rng = np.random.RandomState(1234)

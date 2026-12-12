@@ -8,6 +8,8 @@ import functools
 from types import GenericAlias
 
 import numpy as np
+
+from ._polyint import _get_delegate_pickle_state, _set_delegate_pickle_state
 from ._interpnd import (
     LinearNDInterpolator as _LinearNDInterpolator, NDInterpolatorBase,
     CloughTocher2DInterpolator as _CloughTocher2DInterpolator,
@@ -199,18 +201,31 @@ class _NDInterpolatorWrapper:
         return self._delegate_to.values_shape
 
     def __getstate__(self):
-        # need custom __getstate__ and __setstate__ methods to allow pickling
-        # while holding onto namespaces.
-        return (
-            self._delegate_to,
-            self._xp.empty(0),  # skip device check
-            self._device,
-        )
+        return _get_delegate_pickle_state(self, self._delegate_to.points)
 
     def __setstate__(self, state):
-        self._delegate_to, sentinel_array, self._device = state
-        self._xp_internal = array_namespace(self._delegate_to.points)
-        self._xp = array_namespace(sentinel_array)
+        slots = None
+        if isinstance(state, tuple):
+            if len(state) == 3:
+                delegate, marker, device = state
+                state = {"_delegate_to": delegate, "_xp": marker, "_device": device}
+            else:
+                state, slots = state
+
+        # LinearNDInterpolator and CloughTocher2DInterpolator used to live in
+        # _interpnd, where their original implementations remain importable.
+        if "_delegate_to" not in state:
+            # NearestNDInterpolator kept the same module and class name.
+            state = state.copy()
+            delegate = _NearestNDInterpolator.__new__(_NearestNDInterpolator)
+            for name in ("tri", "scale", "offset", "points", "values_shape",
+                         "values", "is_complex", "fill_value", "tree"):
+                if name in state:
+                    setattr(delegate, name, state.pop(name))
+            state["_delegate_to"] = delegate
+            state["_xp"] = delegate.points
+
+        _set_delegate_pickle_state(self, state, slots, state["_delegate_to"].points)
         self._is_numpy = is_numpy(self._xp)
 
     def _call(self, args, **kwargs):

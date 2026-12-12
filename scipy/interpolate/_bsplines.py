@@ -13,6 +13,7 @@ from scipy.linalg import (get_lapack_funcs, LinAlgError, LinAlgWarning,
 from scipy.optimize import minimize_scalar
 from . import _dierckx
 from . import _fitpack_impl
+from ._polyint import _get_delegate_pickle_state, _set_delegate_pickle_state
 from scipy.sparse import csr_array, diags_array
 from scipy.special import poch
 from itertools import combinations
@@ -1615,19 +1616,52 @@ class BSpline:
         )
 
     def __getstate__(self):
-        # need custom __getstate__ and __setstate__ methods to allow pickling
-        # while holding onto namespaces.
-        # `empty(0)` is a pickling sentinel, never combined with input data
-        return (
-            self._delegate_to,
-            self._xp.empty(0),  # skip device check
-            self._device,
-        )
+        return _get_delegate_pickle_state(self, self._delegate_to.t)
 
     def __setstate__(self, state):
-        self._delegate_to, sentinel_array, self._device = state
-        self._xp_internal = array_namespace(self._delegate_to.t)
-        self._xp = array_namespace(sentinel_array)
+        slots = None
+        if isinstance(state, tuple):
+            if len(state) in (2, 3) and not isinstance(state[0], dict):
+                # Array API delegation initially used (delegate, marker),
+                # then added an explicit output device.
+                delegate, marker, *device = state
+                state = {"_delegate_to": delegate, "_xp": marker}
+                if device:
+                    state["_device"] = device[0]
+            elif len(state) == 6:
+                # The earliest Array API implementation used a flat tuple.
+                t, c, k, axis, extrapolate, marker = state
+                state = dict(t=t, c=c, k=k, axis=axis, extrapolate=extrapolate,
+                             _xp=marker)
+            else:
+                state, slots = state
+
+        if "_xp" not in state and state.get("_delegate_to") is not None:
+            # The transitional CuPy wrapper stored both a delegate and its
+            # asarray function, with a redundant copy of its metadata.
+            state = state.copy()
+            del state["_asarray"]
+            state["_xp"] = state["_delegate_to"].t
+            for name in ("k", "axis", "extrapolate"):
+                state.pop(name, None)
+
+        if state.get("_delegate_to") is None:
+            # Before delegation, the arrays and spline parameters were
+            # stored directly. Keep the coefficients in their stored order.
+            state = state.copy()
+            asarray = state.pop("_asarray", None)
+            delegate = _BSpline.__new__(_BSpline)
+            for name in ("t", "c"):
+                key = name if name in state else "_" + name
+                setattr(delegate, name, state.pop(key))
+            for name in ("k", "axis", "extrapolate"):
+                setattr(delegate, name, state.pop(name))
+            state["_delegate_to"] = delegate
+            if "_xp" not in state:
+                state["_xp"] = (delegate.t if asarray is None
+                                else asarray(np.empty(0, dtype=bool)))
+
+        _set_delegate_pickle_state(self, state, slots, state["_delegate_to"].t)
 
 
 def _insert(xval, t, c, k, periodic=False):

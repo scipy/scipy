@@ -2592,16 +2592,24 @@ class Rotation:
             return Rotation._from_raw_quat(q, xp=xp, backend=backend), rssd, sensitivity
         return Rotation._from_raw_quat(q, xp=xp, backend=backend), rssd
 
-    def __getstate__(self) -> tuple[Array, bool]:
-        return (self._quat, self._single)
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_xp"]
+        del state["_backend"]
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
 
-    def __setstate__(self, state: tuple[Array, bool]):
-        quat, single = state
-        xp = array_namespace(quat)
-        self._xp = xp
-        self._quat = xp.asarray(quat, copy=True)
-        self._backend = select_backend(xp, cython_compatible=self._quat.ndim < 3)
-        self._single = single
+    def __setstate__(self, state):
+        if isinstance(state, tuple) and not isinstance(state[0], dict):
+            # Before the dictionary state, Rotation stored (quat, single).
+            quat, single = state
+            state = {"_quat": quat, "_single": single}
+        state, slots = state if isinstance(state, tuple) else (state, None)
+        self.__dict__.update(state)
+        self._xp = array_namespace(self._quat)
+        self._backend = select_backend(self._xp, cython_compatible=self._quat.ndim < 3)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
 
     @property
     def single(self) -> bool:

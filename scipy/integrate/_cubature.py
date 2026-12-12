@@ -637,6 +637,19 @@ class _InfiniteLimitsTransform(_VariableTransform):
             self._xp.astype(self._double_inf_pos | self._semi_inf_pos, self._xp.int64),
         ).__int__()
 
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_xp"]
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+
+    def __setstate__(self, state):
+        state, slots = state if isinstance(state, tuple) else (state, None)
+        self.__dict__.update(state)
+        self._xp = array_namespace(self._orig_a, self._orig_b)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
+
     @property
     def transformed_limits(self):
         a = xp_copy(self._orig_a)

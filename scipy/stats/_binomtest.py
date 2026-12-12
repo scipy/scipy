@@ -40,6 +40,19 @@ class BinomTestResult:
         # add alias for backward compatibility
         self.proportion_estimate = statistic
 
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_xp"]
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+
+    def __setstate__(self, state):
+        state, slots = state if isinstance(state, tuple) else (state, None)
+        self.__dict__.update(state)
+        self._xp = array_namespace(self.statistic, self.pvalue)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
+
     def __repr__(self):
         s = ("BinomTestResult("
              f"k={self.k}, "

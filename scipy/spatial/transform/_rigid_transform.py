@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from types import EllipsisType, GenericAlias, ModuleType
-from collections.abc import Callable
 
 import numpy as np
 
@@ -1930,17 +1929,22 @@ class RigidTransform:
             return ()
         return self._matrix.shape[:-2]
 
-    def __reduce__(self) -> tuple[Callable, tuple]:
-        """Reduce the RigidTransform for pickling.
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_xp"]
+        del state["_backend"]
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
 
-        We store modules inside RigidTransforms which cannot be pickled. To circumvent
-        this, we pickle only the matrix and restore the cached modules from the matrix
-        type in `from_matrix`.
-        """
-        matrix = self._matrix
-        if self._single:
-            matrix = matrix[0, ...]
-        return (self.__class__.from_matrix, (matrix,))
+    def __setstate__(self, state):
+        state, slots = state if isinstance(state, tuple) else (state, None)
+        self.__dict__.update(state)
+        self._xp = array_namespace(self._matrix)
+        self._backend = select_backend(
+            self._xp, cython_compatible=self._matrix.ndim < 4
+        )
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
 
     def __iter__(self) -> Iterator[RigidTransform]:
         """Iterate over transforms."""

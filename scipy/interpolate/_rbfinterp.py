@@ -383,29 +383,29 @@ class RBFInterpolator:
         self.powers = powers
         self._xp = xp
 
-    def __setstate__(self, state):
-        tpl1, tpl2 = state
-        (self.y, self.d, self.d_shape, self.d_dtype, self.neighbors,
-         self.smoothing, self.kernel, self.epsilon, self.powers) = tpl1
-
-        if self.neighbors is None:
-            self._shift, self._scale, self._coeffs = tpl2
-        else:
-            self._tree, = tpl2
-
-        self._xp = array_namespace(self.y, self.d, self.smoothing)
-
     def __getstate__(self):
-        tpl = (self.y, self.d, self.d_shape, self.d_dtype, self.neighbors,
-               self.smoothing, self.kernel, self.epsilon, self.powers
-        )
+        state = self.__dict__.copy()
+        del state["_xp"]
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
 
-        if self.neighbors is None:
-            tpl2 = (self._shift, self._scale, self._coeffs)
-        else:
-            tpl2 = (self._tree,)
+    def __setstate__(self, state):
+        if isinstance(state, tuple) and isinstance(state[0], tuple):
+            # Earlier Array API versions used separate tuples for the
+            # common state and the local or global interpolation data.
+            common, local = state
+            names = ("y", "d", "d_shape", "d_dtype", "neighbors",
+                     "smoothing", "kernel", "epsilon", "powers")
+            state = dict(zip(names, common))
+            names = ("_shift", "_scale", "_coeffs") if state["neighbors"] is None else (
+                "_tree",)
+            state.update(zip(names, local))
 
-        return (tpl, tpl2)
+        state, slots = state if isinstance(state, tuple) else (state, None)
+        self.__dict__.update(state)
+        self._xp = array_namespace(self.y, self.d, self.smoothing)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
 
     def _chunk_evaluator(
             self,

@@ -161,12 +161,16 @@ class Rectangle:
 
     def __getstate__(self):
         state = self.__dict__.copy()
-        state.pop("_xp")
-        return state
+        del state["_xp"]
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
 
     def __setstate__(self, state):
+        state, slots = state if isinstance(state, tuple) else (state, None)
         self.__dict__.update(state)
         self._xp = array_namespace(self.maxes, self.mins)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
 
     def __repr__(self):
         return f"<Rectangle {list(zip(self.mins, self.maxes))}>"

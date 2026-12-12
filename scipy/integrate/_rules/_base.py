@@ -197,6 +197,13 @@ class FixedRule(Rule):
     def nodes_and_weights(self):
         raise NotImplementedError
 
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        # The rule can reconstruct device-specific arrays from its host data.
+        state.pop("_nw_cache", None)
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+
     def estimate(self, f, a, b, args=()):
         r"""
         Calculate estimate of integral of `f` in rectangular region described by
@@ -299,6 +306,12 @@ class NestedFixedRule(FixedRule):
             return self.lower.nodes_and_weights
         else:
             raise NotImplementedError
+
+    def __getstate__(self):
+        state = super().__getstate__()
+        dict_state = state[0] if isinstance(state, tuple) else state
+        dict_state.pop("_error_nw_cache", None)
+        return state
 
     def estimate_error(self, f, a, b, args=()):
         r"""

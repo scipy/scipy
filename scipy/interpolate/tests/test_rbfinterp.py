@@ -456,6 +456,7 @@ class _TestRBFInterpolator:
             f = self.build(y, d, kernel='linear')(y)
             xp_assert_close(f, d)
 
+    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_pickleable(self, xp):
         # Make sure we can pickle and unpickle the interpolant without any
         # changes in the behavior.
@@ -470,7 +471,11 @@ class _TestRBFInterpolator:
         interp = self.build(x, y)
 
         yitp1 = interp(xitp)
-        yitp2 = pickle.loads(pickle.dumps(interp))(xitp)
+        interp.extra = {"self": interp}
+        restored = pickle.loads(pickle.dumps(interp))
+        assert type(restored) is type(interp)
+        assert restored.extra["self"] is restored
+        yitp2 = restored(xitp)
 
         xp_assert_close(yitp1, yitp2, atol=1e-16)
 
@@ -741,3 +746,24 @@ class TestRBFInterpolatorNeighborsInf(TestRBFInterpolatorNeighborsNone):
         yitp2 = RBFInterpolator(x, y)(xitp)
 
         xp_assert_close(yitp1, yitp2, atol=1e-8)
+
+
+@pytest.mark.parametrize("neighbors", [None, 4])
+@pytest.mark.parametrize("fmt", ["dict", "tuple"])
+def test_pickle_legacy_rbf_state(neighbors, fmt):
+    x = np.arange(6.).reshape(-1, 1)
+    interp = RBFInterpolator(x, x[:, 0] + 1j, neighbors=neighbors)
+    names = ("y", "d", "d_shape", "d_dtype", "neighbors",
+             "smoothing", "kernel", "epsilon", "powers")
+    extra = ("_shift", "_scale", "_coeffs") if neighbors is None else ("_tree",)
+    if fmt == "dict":
+        state = {name: getattr(interp, name) for name in (*names, *extra)}
+        state["custom"] = ("metadata", 1)
+    else:
+        state = (tuple(getattr(interp, name) for name in names),
+                 tuple(getattr(interp, name) for name in extra))
+    restored = RBFInterpolator.__new__(RBFInterpolator)
+    restored.__setstate__(state)
+    if fmt == "dict":
+        assert restored.custom == ("metadata", 1)
+    xp_assert_close(restored(x + 0.25), interp(x + 0.25))

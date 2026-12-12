@@ -150,13 +150,21 @@ class _BarycentricRational:
 
     def __getstate__(self):
         state = self.__dict__.copy()
-        state.pop("_xp")
-        return state
+        del state["_xp"]
+        del state["_device"]
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
 
     def __setstate__(self, state):
+        state, slots = state if isinstance(state, tuple) else (state, None)
         self.__dict__.update(state)
         self._xp = array_namespace(self._support_points, self._support_values,
                                    self.weights)
+        self._device = xp_result_device(self._support_points)
+        # AAA originally interpolated along the first axis.
+        self.__dict__.setdefault("_axis", 0)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
 
     def poles(self):
         """Compute the poles of the rational approximation.

@@ -14,7 +14,7 @@ import numpy as np
 from scipy._lib._array_api import (
     array_namespace, xp_promote, xp_size, xp_copy, xp_spacing,
     is_torch, xp_device, xp_result_device, xp_result_type,
-    xp_compat_namespace
+    xp_compat_namespace, is_numpy
 )
 from scipy._lib._docscrape import ClassDoc, NumpyDocString
 from scipy._lib._util import _rng_spawn
@@ -576,14 +576,26 @@ class UnivariateDistribution(_ProbabilityDistribution):
 
     def __getstate__(self):
         state = self.__dict__.copy()
+        device = state.get("_device")
         if "_xp" in state:
-            state["_xp"] = state["_xp"].asarray(1.)
-        return state
+            state["_xp"] = self._xp.empty(0, dtype=self._xp.bool, device=device)
+            if device is not None and not is_numpy(self._xp):
+                del state["_device"]
+        default_state = object.__getstate__(self)
+        return (state, default_state[1]) if isinstance(default_state, tuple) else state
 
     def __setstate__(self, state):
-        if "_xp" in state:
-            state["_xp"] = array_namespace(state["_xp"])
+        state, slots = state if isinstance(state, tuple) else (state, None)
+        state = state.copy()
+        marker = state.pop("_xp", None)
+        self._xp = (xp_compat_namespace(np) if marker is None
+                    else array_namespace(marker))
+        self._device = state.pop("_device", xp_result_device(marker))
         self.__dict__.update(state)
+        # Pickles before the addition of L-moments have no L-moment cache.
+        self.__dict__.setdefault("_lmoment_cache", {})
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
 
     def reset_cache(self):
         r""" Clear all cached values.
