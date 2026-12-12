@@ -144,7 +144,7 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
     m = _validate_sizes(1, m)
 
     a, w = _prepare_czt_args(a, w, xp=xp, device=device, dtype=dtype)
-    real_dtype = xp.real(xp.empty((), dtype=dtype, device=device)).dtype
+    real_dtype = xp.real(a).dtype
     k = xp_arange(m, dtype=real_dtype, device=device, xp=xp)
 
     if w is None:
@@ -264,7 +264,7 @@ class CZT:
         n = int(n)
 
         a, w = _prepare_czt_args(a, w, xp=xp, device=device, dtype=dtype)
-        real_dtype = xp.real(xp.empty((), dtype=dtype, device=device)).dtype
+        real_dtype = xp.real(a).dtype
         k = xp_arange(max(m, n), dtype=xp.int64, device=device, xp=xp)
         k2 = k**2
 
