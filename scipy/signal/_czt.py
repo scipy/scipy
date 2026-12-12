@@ -181,8 +181,14 @@ class CZT:
         The ratio between points in each step.  This must be precise or the
         accumulated error will degrade the tail of the output sequence.
         Defaults to equally spaced points around the entire unit circle.
+        .. deprecated:: 2.0.0
+            Passing non-scalar `w` is deprecated and will raise an error
+            in SciPy 2.1.0.
     a : complex, optional
         The starting point in the complex plane.  Default is 1+0j.
+        .. deprecated:: 2.0.0
+            Passing non-scalar `a` is deprecated and will raise an error
+            in SciPy 2.1.0.
     xp : array_namespace, optional
         The namespace in which to construct the chirps. Default is None,
         signifying NumPy.
@@ -506,8 +512,14 @@ def czt(x, m=None, w=None, a=1+0j, *, axis=-1):
         The ratio between points in each step.  This must be precise or the
         accumulated error will degrade the tail of the output sequence.
         Defaults to equally spaced points around the entire unit circle.
+        .. deprecated:: 2.0.0
+            Passing non-scalar `w` is deprecated and will raise an error
+            in SciPy 2.1.0.
     a : complex, optional
         The starting point in the complex plane.  Default is 1+0j.
+        .. deprecated:: 2.0.0
+            Passing non-scalar `a` is deprecated and will raise an error
+            in SciPy 2.1.0.
     axis : int, optional
         Axis over which to compute the FFT. If not given, the last axis is
         used.
