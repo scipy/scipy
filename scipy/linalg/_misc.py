@@ -241,7 +241,7 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
             mask[axis] = False
             res_shape = res_shape[mask]
 
-    if a.size == 0:
+    if a1.size == 0:
         res_dtype = np.finfo(a1.dtype).dtype if ord != 0 else (
             np.dtype("int64") if HAS_ILP64 else np.dtype("int32")
         )
@@ -254,9 +254,10 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
     if axis is None:
         a1 = a1.reshape(-1)
     else:
-        for ind, ax in enumerate(axis):
-            a1 = a1.swapaxes(ax, -ind-1)
-        a1 = a1.reshape(a1.shape[:-len(axis)] + (-1,))
+        axis = axis % a1.ndim
+        core_dims = tuple(i for i in range(a1.ndim) if i not in axis)
+        core_shape = tuple(a1.shape[i] for i in core_dims)
+        a1 = a1.transpose(core_dims + tuple(axis)).reshape(core_shape + (-1,))
 
     if ord == 0:
         res = np.sum(a1 != 0, axis=-1).astype(np.int64 if HAS_ILP64 else np.int32)

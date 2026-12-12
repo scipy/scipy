@@ -2975,7 +2975,7 @@ class TestVectorNorms:
 
     @pytest.mark.parametrize("dtype", _test_dtypes)
     @pytest.mark.parametrize("n_slices", [0, 3])
-    @pytest.mark.parametrize("axis", [None, 1, (1, 2)])
+    @pytest.mark.parametrize("axis", [None, 1, (1, 2), (0, 2)])
     @pytest.mark.parametrize("keepdims", [True, False])
     def test_axis(self, dtype, n_slices, axis, keepdims):
         rng = np.random.default_rng(seed=123456789)
