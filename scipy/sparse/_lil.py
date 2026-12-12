@@ -464,8 +464,10 @@ class _lil_base(_spbase, IndexMixin):
 
     def __truediv__(self, other):           # self / other
         if isscalarlike(other):
+            res_dtype = np.true_divide(np.empty(0, dtype=self.dtype), other).dtype
+            res_dtype = getdtype(res_dtype)
             new = self.copy()
-            new.dtype = np.result_type(self, other)
+            new.dtype = res_dtype
             # Divide every element by this scalar
             for j, rowvals in enumerate(new.data):
                 new.data[j] = [val/other for val in rowvals]
