@@ -5,10 +5,12 @@
 import cmath
 import math
 import numbers
+import warnings
 import numpy as np
 from numpy import pi, arange
-from scipy._lib._array_api import xp_arange, xp_compat_namespace, xp_result_type
-from scipy._external.array_api_compat import numpy as np_compat
+from scipy._lib._array_api import (
+    xp_arange, xp_compat_namespace, xp_result_type, is_numpy
+)
 import scipy._external.array_api_extra as xpx
 from scipy.fft import fft, ifft, next_fast_len
 
@@ -55,9 +57,9 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
     device : device, optional
         The device for the return array. Default is None.
     dtype : dtype, optional
-        The dtype of the output array. Must be a complex floating-point dtype.
-        Default is None, in which case the default complex floating-point dtype
-        for `xp` is used.
+        Complex floating-point dtype of the output. Defaults to the complex dtype
+        resulting from promotion of `a`, `w` together with the default complex
+        dtype of `xp`.
 
     Returns
     -------
@@ -95,13 +97,17 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
     xp = xp_compat_namespace(xp)
     m = _validate_sizes(1, m)
 
-    a = xp.asarray(a, device=device)
-    w = xp.asarray(w, device=device) if w is not None else None
-    if not xp.isdtype(a.dtype, ("numeric", "bool")):
+    # Convert inputs for validation and dtype inference. Retain the originals
+    # to avoid premature rounding before conversion to the target dtype.
+    a_array = xp.asarray(a, device=device)
+    w_array = xp.asarray(w, device=device) if w is not None else None
+
+    if not xp.isdtype(a_array.dtype, ("numeric", "bool")):
         raise ValueError("`a` must be numerical.")
-    if w is not None and not xp.isdtype(w.dtype, ("numeric", "bool")):
+    if w_array is not None and not xp.isdtype(w_array.dtype, ("numeric", "bool")):
         raise ValueError("`w` must be numerical or None.")
-    if a.ndim != 0:
+
+    if a_array.ndim != 0:
         if is_numpy(xp):
             warnings.warn(
                 "Passing non-scalar `a` is deprecated as of SciPy 2.0.0 "
@@ -110,7 +116,7 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
             )
         else:
             raise ValueError("`a` must be a scalar.")
-    if w is not None and w.ndim != 0:
+    if w_array is not None and w_array.ndim != 0:
         if is_numpy(xp):
             warnings.warn(
                 "Passing non-scalar `w` is deprecated as of SciPy 2.0.0 "
@@ -121,12 +127,14 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
             raise ValueError("`w` must be a scalar or None.")
 
     if dtype is None:
-        dtype = xpx.default_dtype(xp, kind="complex floating", device=device)
+        default_dtype = xpx.default_dtype(xp, kind="complex floating", device=device)
+        # if a and w were passed with an extended precision type, we want to keep that.
+        dtype = xp_result_type(a_array, w_array, default_dtype, xp=xp)
     if not xp.isdtype(dtype, "complex floating"):
         raise ValueError("`dtype` must be a complex floating-point dtype.")
 
-    a = xp.astype(a, dtype, copy=False)
-    w = xp.astype(w, dtype, copy=False) if w is not None else None
+    a = xp.asarray(a, dtype=dtype, device=device)
+    w = xp.asarray(w, dtype=dtype, device=device) if w is not None else None
     real_dtype = xp.real(xp.empty((), dtype=dtype, device=device)).dtype
     k = xp_arange(m, dtype=real_dtype, device=device, xp=xp)
 
