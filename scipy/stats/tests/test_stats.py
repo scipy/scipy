@@ -385,6 +385,15 @@ class TestPearsonrWilkinson:
 
 @make_xp_test_case(stats.pearsonr)
 class TestPearsonr:
+    def test_opposite_adjacent_values(self, xp):
+        # The midpoint is not representable in float32, but y = c - x exactly.
+        pair = np.array([0.9, 0.90000004], dtype=np.float32)
+        x = xp.asarray(np.tile(pair, 32768))
+        y = xp.asarray(np.tile(pair[::-1], 32768))
+        r, p = stats.pearsonr(x, y, alternative='greater')
+        xp_assert_close(r, xp.asarray(-1., dtype=xp.float32))
+        xp_assert_close(p, xp.asarray(1., dtype=xp.float32))
+
     def test_pearsonr_result_attributes(self, xp):
         res = stats.pearsonr(xp.asarray(X), xp.asarray(X))
         attributes = ('correlation', 'pvalue')

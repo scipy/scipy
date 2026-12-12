@@ -4755,6 +4755,11 @@ def pearsonr(x, y, *, alternative='two-sided', method=None, axis=0):
     xm = x - xmean
     ym = y - ymean
 
+    # A rounded mean can leave a common offset larger than the variation
+    # in the data. Remove it in residual coordinates before normalizing.
+    xm = xm - xp.mean(xm, axis=axis, keepdims=True)
+    ym = ym - xp.mean(ym, axis=axis, keepdims=True)
+
     # scipy.linalg.norm(xm) avoids premature overflow when xm is e.g.
     # [-5e210, 5e210, 3e200, -3e200]
     # but not when `axis` is provided, so scale manually. scipy.linalg.norm
