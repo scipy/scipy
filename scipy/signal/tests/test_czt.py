@@ -4,7 +4,8 @@
 A unit test module for czt.py
 '''
 import pytest
-from scipy._lib._array_api import is_numpy, make_xp_test_case, xp_assert_close
+from scipy._lib._array_api import is_numpy, make_xp_test_case, xp_assert_close, xp_result_type
+import scipy._external.array_api_extra as xpx
 from scipy.fft import fft
 from scipy.signal import (czt, zoom_fft, czt_points, CZT, ZoomFFT)
 import numpy as np
@@ -171,38 +172,109 @@ def test_czt_int_args():
 
 @make_xp_test_case(czt_points)
 def test_czt_points_int_args(xp):
-    xp_assert_close(czt_points(11, w=2, xp=xp),
-                    1/(2**xp.arange(11, dtype=xp.complex128)), rtol=1e-14)
+    res = czt_points(11, w=2, a=1, xp=xp, dtype=xp.complex128)
+    expected = xp.asarray(2.0**-np.arange(11), dtype=xp.complex128)
+    xp_assert_close(res, expected, rtol=1e-14)
 
 
 @make_xp_test_case(czt_points)
-def test_czt_points(xp):
-    for N in (1, 2, 3, 8, 11, 100, 101, 10007):
-        xp_assert_close(czt_points(N, xp=xp),
-                        xp.exp(2j*xp.pi*xp.arange(N, dtype=xp.float64)/N),
-                        rtol=1e-14)
+@pytest.mark.parametrize("dtype_name, rtol", [
+    ("complex64", 2e-6),
+    ("complex128", 1e-14),
+])
+def test_czt_points(xp, dtype_name, rtol):
+    dtype = getattr(xp, dtype_name)
 
-    xp_assert_close(czt_points(7, w=1, xp=xp),
-                    xp.ones(7, dtype=xp.complex128), rtol=1e-30)
-    xp_assert_close(czt_points(11, w=2, xp=xp),
-                    1/(2**xp.arange(11, dtype=xp.complex128)), rtol=1e-14)
+    for N in (1, 2, 3, 8, 11, 100, 101, 10007):
+        res = czt_points(N, xp=xp, dtype=dtype)
+        expected = np.exp(2j * np.pi * np.arange(N) / N)
+        xp_assert_close(res, xp.asarray(expected, dtype=dtype), rtol=rtol)
+
+    res = czt_points(7, w=1, xp=xp, dtype=dtype)
+    xp_assert_close(res, xp.ones(7, dtype=dtype), rtol=rtol)
+
+    a, w = 0.8 + 0.2j, 0.99 - 0.05j
+    res = czt_points(11, w=w, a=a, xp=xp, dtype=dtype)
+    expected = a * w**-np.arange(11)
+    xp_assert_close(res, xp.asarray(expected, dtype=dtype), rtol=rtol)
+
+
+@make_xp_test_case(czt_points)
+@pytest.mark.parametrize("dtype_name", [
+    "bool", "int32", "int64", "float32", "float64",
+    "complex64", "complex128",
+])
+def test_czt_points_dtype(xp, dtype_name):
+    dtype = getattr(xp, dtype_name)
+    value = xp.asarray(1, dtype=dtype)
+    default_dtype = xpx.default_dtype(xp, kind="complex floating")
+
+    expected_dtype = default_dtype
+    if dtype_name in ("float64", "complex128"):
+        expected_dtype = xp.complex128
+
+    res = czt_points(7, w=value, a=value, xp=xp)
+    xp_assert_close(res, xp.ones(7, dtype=expected_dtype))
+
+
+@make_xp_test_case(czt_points)
+def test_czt_points_default_dtype(xp):
+    dtype = xpx.default_dtype(xp, kind="complex floating")
+    assert czt_points(7, xp=xp).dtype == dtype
+
+
+@make_xp_test_case(czt_points)
+def test_czt_points_scalar_precision(xp):
+    # Check that Python scalars are not rounded to the default dtype
+    # before conversion to the explicitly requested dtype.
+    a = 1.0 + 2**-29
+    w = 1.0 + 2**-30
+    res = czt_points(7, w=w, a=a, xp=xp, dtype=xp.complex128)
+    expected = xp.asarray(a * w**-np.arange(7), dtype=xp.complex128)
+    xp_assert_close(res, expected, rtol=1e-14, atol=0)
+
+
+@make_xp_test_case(czt_points)
+@pytest.mark.parametrize("dtype_name", ["int64", "float32", "float64"])
+def test_czt_points_invalid_dtype(xp, dtype_name):
+    with pytest.raises(ValueError, match="complex floating-point dtype"):
+        czt_points(7, xp=xp, dtype=getattr(xp, dtype_name))
+
+
+@make_xp_test_case(czt_points)
+@pytest.mark.parametrize("arg", ["a", "w"])
+def test_czt_points_nonscalar(xp, arg):
+    kwargs = {arg: xp.asarray([1.0])}
 
     if is_numpy(xp):
-        func = CZT(12, m=11, w=2., a=1)
-        xp_assert_close(func.points(), 1/(2**np.arange(11)), rtol=1e-30)
+        with pytest.warns(DeprecationWarning, match=f"non-scalar `{arg}`"):
+            czt_points(7, xp=xp, **kwargs)
+    else:
+        with pytest.raises(ValueError, match=f"`{arg}` must be a scalar"):
+            czt_points(7, xp=xp, **kwargs)
 
 
-@make_xp_test_case(czt_points)
-def test_czt_points_dtype(xp):
-    for name in ("int32", "int64", "float32", "float64",
-                 "complex64", "complex128"):
-        dtype = getattr(xp, name)
-        value = xp.asarray(1, dtype=dtype)
-        expected = (xp.complex128 if xp.isdtype(dtype, "complex floating")
-                    else xp.float64)
-        assert czt_points(7, w=value, a=value, xp=xp).dtype == expected
+@pytest.mark.parametrize("dtype", [np.longdouble, np.clongdouble])
+def test_czt_points_extended_precision(dtype):
+    a = dtype(1) + dtype(4) * np.finfo(np.longdouble).eps
+    res = czt_points(7, w=1, a=a)
+    expected = np.full(7, a, dtype=np.clongdouble)
+    xp_assert_close(res, expected, rtol=0, atol=0)
 
 
+@pytest.mark.parametrize('m', [0, -11, 5.5, 4.0])
+def test_czt_points_errors(m):
+    # Invalid number of points
+    with pytest.raises(ValueError, match='Invalid number of CZT'):
+        czt_points(m)
+
+
+def test_CZT_points():
+    func = CZT(12, m=11, w=2., a=1)
+    expected = np.asarray(2.0**-np.arange(11), dtype=np.complex128)
+    xp_assert_close(func.points(), expected, rtol=1e-14)
+
+    
 @pytest.mark.parametrize('cls, args', [(CZT, (100,)), (ZoomFFT, (100, 0.2))])
 def test_CZT_size_mismatch(cls, args):
     # Data size doesn't match function's expected size
@@ -214,13 +286,6 @@ def test_CZT_size_mismatch(cls, args):
 def test_invalid_range():
     with pytest.raises(ValueError, match='2-length sequence'):
         ZoomFFT(100, [1, 2, 3])
-
-
-@pytest.mark.parametrize('m', [0, -11, 5.5, 4.0])
-def test_czt_points_errors(m):
-    # Invalid number of points
-    with pytest.raises(ValueError, match='Invalid number of CZT'):
-        czt_points(m)
 
 
 @pytest.mark.parametrize('size', [0, -5, 3.5, 4.0])
