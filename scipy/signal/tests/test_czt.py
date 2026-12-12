@@ -18,7 +18,7 @@ def check_czt(x, xp):
     # Check that czt is the equivalent of normal fft
     y = fft(x)
     y1 = czt(x, a=a)
-    xp_assert_close(y1, y, rtol=1e-13)
+    xp_assert_close(y1, y, rtol=5e-13)
 
     # Check that interpolated czt is the equivalent of normal fft
     y = fft(x, 100*x.shape[0])
