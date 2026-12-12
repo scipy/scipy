@@ -1514,8 +1514,7 @@ class TestSTFT:
             msg = '{}, {}, {}'.format(*setting)
             assert_equal(True, check_COLA(*setting), err_msg=msg)
 
-    @make_xp_test_case(check_NOLA)
-    def test_check_NOLA(self, xp):
+    def test_check_NOLA(self):
         settings_pass = [
                     ('boxcar', 10, 0),
                     ('boxcar', 10, 9),
@@ -1534,17 +1533,36 @@ class TestSTFT:
                     ]
         for setting in settings_pass:
             msg = '{}, {}, {}'.format(*setting)
-            xp_assert_equal(True, check_NOLA(*setting), check_0d=False, err_msg=msg)
+            assert_equal(True, check_NOLA(*setting), err_msg=msg)
 
-        w_fail = xp.ones(16, dtype=xp.float64)
-        w_fail = xpx.at(w_fail)[::2].set(0)
+        w_fail = np.ones(16)
+        w_fail[::2] = 0
         settings_fail = [
-                    (w_fail, w_fail.shape[0], w_fail.shape[0] // 2),
+                    (w_fail, len(w_fail), len(w_fail) // 2),
                     ('hann', 64, 0),
         ]
         for setting in settings_fail:
             msg = '{}, {}, {}'.format(*setting)
-            xp_assert_equal(False, check_NOLA(*setting), check_0d=False, err_msg=msg)
+            assert_equal(False, check_NOLA(*setting), err_msg=msg)
+
+    @make_xp_test_case(check_NOLA)
+    @pytest.mark.parametrize("window, nperseg, noverlap, expected", [
+        ('boxcar', 10, 0, True),
+        ('boxcar', 10, 7, True),
+        ('bartlett', 51, 10, True),
+        ('hann', 256, 128, True),
+        ('hann', 256, 37, True),
+        ('blackman', 300, 123, True),
+        (('tukey', 0.5), 256, 38, True),
+        ('hann', 64, 0, False),
+    ])
+    def test_check_NOLA_array_window(self, window, nperseg, noverlap, expected, xp):
+        win = xp.asarray(signal.get_window(window, nperseg))
+        xp_assert_equal(
+            check_NOLA(win, nperseg, noverlap),
+            xp.asarray(expected),
+            check_0d=False,
+        )
 
     @make_xp_test_case(check_NOLA)
     @pytest.mark.parametrize('dtype', ['bool', 'int32', 'float32', 'float64'])
