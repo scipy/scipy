@@ -2001,6 +2001,15 @@ class TestCombinatorics:
         expected = np.array([1.0, 1.0, 1.0])
         assert_equal(result, expected)
 
+    @pytest.mark.parametrize('exact', [True, False])
+    def test_comb_repetition_negative_n(self, exact):
+        # Regression test for gh-27145
+        for N, k in [(-1, 0), (-1, 1), (-2, 2), (-5, 3)]:
+            assert special.comb(N, k, exact=exact, repetition=True) == 0
+        if not exact:
+            result = special.comb([-2, -1, 0, 3], [2, 0, 0, 2], repetition=True)
+            assert_equal(result, [0.0, 0.0, 1.0, 6.0])
+
     def test_perm(self):
         assert_allclose(special.perm([10, 10], [3, 4]), [720., 5040.])
         assert_allclose(special.perm(10, 3), 720., atol=1.5e-7, rtol=0)
