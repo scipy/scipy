@@ -77,7 +77,8 @@ def _check_qr(Q, R, nb):
     """
     if Q.ndim - nb != 2 or R.ndim - nb != 2:
         raise ValueError('Q and R must be 2-D')
-    if Q.dtype != R.dtype:
+    # dtypes compare by char: where long double is double, longdouble == float64
+    if Q.dtype.char != R.dtype.char:
         raise ValueError('Q and R must have the same dtype')
     if Q.dtype.char not in 'fdFD':
         raise ValueError('Only arrays with dtypes float32, float64, complex64, and '
@@ -235,11 +236,14 @@ def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
     (Q, R), k, nb = _batched_arrays(((Q, 2), (R, 2)), k, check_finite)
     m, n = _check_qr(Q, R, nb)
     lim = m if which == 'row' else n
+    # out of range for any k, and beyond lim p need not fit in a C ssize_t
+    if p <= 0 or p > lim:
+        raise ValueError("'p' is out of range")
 
     # accommodate empty arrays, with the checks of k and p of the compiled code
     if 0 in Q.shape[:nb] or p == lim or (n if which == 'row' else m) == 0:
         _check_k(k, lim, False)
-        if p <= 0 or p > lim or np.any(p > lim - np.where(k < 0, k + lim, k)):
+        if np.any(p > lim - np.where(k < 0, k + lim, k)):
             raise ValueError("'p' is out of range")
         m1, n1 = (m - p, n) if which == 'row' else (m, n - p)
         res = _empty_qr(Q, nb, m1, n1, Q.shape[-1] != m)
@@ -414,7 +418,7 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False,
         raise ValueError("'which' must be either 'row' or 'col'")
     (Q, R, u), k, nb = _batched_arrays(((Q, 2), (R, 2), (u, '1|2')), k, check_finite)
     m, n = _check_qr(Q, R, nb)
-    if u.dtype != Q.dtype:
+    if u.dtype.char != Q.dtype.char:
         raise ValueError("'u' must have the same type as Q and R")
     u_core = u.shape[nb:]
     if len(u_core) not in (1, 2):
@@ -619,7 +623,7 @@ def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
     (Q, R, u, v), _, nb = _batched_arrays(
         ((Q, 2), (R, 2), (u, '1|2'), (v, '1|2')), None, check_finite)
     m, n = _check_qr(Q, R, nb)
-    if u.dtype != Q.dtype or v.dtype != Q.dtype:
+    if u.dtype.char != Q.dtype.char or v.dtype.char != Q.dtype.char:
         raise ValueError('u and v must have the same type as Q and R')
     u_core, v_core = u.shape[nb:], v.shape[nb:]
     if len(u_core) not in (1, 2):
