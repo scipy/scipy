@@ -8351,6 +8351,42 @@ class TestMielke:
         k, s = 2.45, 5.32
         assert_allclose(stats.burr.pdf(x, s, k/s), stats.mielke.pdf(x, k, s))
 
+    # Reference values were computed with mpmath (1000 digits), e.g.
+    # def logcdf(x, k, s):
+    #     return -(k/s) * mp.log1p(x**-s)
+    @pytest.mark.parametrize('method, x, k, s, ref', [
+        ('pdf', 1e5, 1e6, 1, 4.540174578313205e-09),
+        ('pdf', 2, 1000, 1, 1.3507957760879278e-174),
+        ('pdf', 0.25, 3, 2, 0.16113093428019354),
+        ('logpdf', 1e10, 2, 40, -943.3667409469988),
+        ('logpdf', 1e5, 1e6, 1, -19.210300372259514),
+        ('logpdf', 0.25, 3, 2, -1.8255379881127587),
+        ('cdf', 1e10, 1e6, 1, 0.9999000049998383),
+        ('cdf', 2, 1000, 1, 8.104774656527566e-177),
+        ('cdf', 1e10, 2, 40, 1.0),
+        ('cdf', 0.25, 3, 2, 0.014266801472725469),
+        ('logcdf', 1e10, 10.5, 4.5, -2.3333333333333335e-45),
+        ('logcdf', 1e10, 1e6, 1, -9.9999999995e-05),
+        ('logcdf', 1e-200, 3, 2, -1381.5510557964274),
+        ('sf', 1e10, 10.5, 4.5, 2.3333333333333335e-45),
+        ('sf', 1e10, 1e6, 1, 9.9995000161663e-05),
+        ('sf', 0.25, 3, 2, 0.9857331985272745),
+        ('logsf', 1e10, 10.5, 4.5, -102.76903132434485),
+        ('logsf', 1e10, 2, 40, -924.0297694711722),
+        ('logsf', 0.25, 3, 2, -0.014369550724438258),
+        ('ppf', 0.85, 1e6, 1, 6153128.880622048),
+        ('ppf', 1e-300, 2, 4, 1e-150),
+        ('ppf', 0.5, 2, 1, 2.414213562373095),
+        ('isf', 1e-300, 10.5, 4.5, 5.6032407856881594e+66),
+        ('isf', 0.3, 2, 1, 5.1222000884469185),
+    ])
+    def test_accuracy(self, method, x, k, s, ref):
+        assert_allclose(getattr(stats.mielke, method)(x, k, s), ref, rtol=1e-13)
+
+    def test_pdf_at_zero(self):
+        assert_equal(stats.mielke.pdf(0, [0.5, 1, 2], 3), [np.inf, 1, 0])
+        assert_equal(stats.mielke.logpdf(0, [0.5, 1, 2], 3), [np.inf, 0, -np.inf])
+
 
 class TestBurr:
     def test_endpoints_7491(self):
