@@ -2788,6 +2788,22 @@ def kerp_zeros(nt):
            Functions", John Wiley and Sons, 1996.
            https://people.sc.fsu.edu/~jburkardt/f77_src/special_functions/special_functions.html
 
+    Examples
+    --------
+    Calculate the first three positive zeros of the derivative
+    of the Kelvin function `ker`.
+
+    >>> import numpy as np
+    >>> from scipy import special
+    >>> roots = special.kerp_zeros(3)
+    >>> print(roots)
+    [ 2.66583979  7.17212212 11.63218639]
+
+    Evaluate the derivative at the computed roots to verify
+    that its values are approximately zero.
+
+    >>> np.allclose(special.kerp(roots), 0, atol=1e-12, rtol=0)
+    True
     """
     if not isscalar(nt) or (floor(nt) != nt) or (nt <= 0):
         raise ValueError("nt must be positive integer scalar.")
