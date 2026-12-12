@@ -1,9 +1,11 @@
 from multiprocessing import Pool
-from multiprocessing.pool import Pool as PWL
+from multiprocessing.pool import Pool as PWL, ThreadPool
 import re
+import sys
 import math
 import functools
 from fractions import Fraction
+from threading import get_ident as get_thread_ident
 
 import numpy as np
 from numpy.testing import assert_equal, assert_
@@ -45,8 +47,9 @@ def test_check_random_state():
 def test_getfullargspec_no_self():
     p = MapWrapper(1)
     argspec = getfullargspec_no_self(p.__init__)
-    assert_equal(argspec, FullArgSpec(['pool'], None, None, (1,), [],
-                                      None, {}))
+    assert_equal(argspec, FullArgSpec(
+        ['pool', "allow_threads"], None, None, (1, False), [], None, {})
+    )
     argspec = getfullargspec_no_self(p.__call__)
     assert_equal(argspec, FullArgSpec(['func', 'iterable'], None, None, None,
                                       [], None, {}))
@@ -93,6 +96,7 @@ def test_mapwrapper_parallel():
 
         assert_(p._own_pool is True)
         assert_(isinstance(p.pool, PWL))
+        assert not isinstance(p.pool, ThreadPool)
         assert_(p._mapfunc is not None)
 
     # the context manager should've closed the internal pool
@@ -113,6 +117,24 @@ def test_mapwrapper_parallel():
         # because it didn't create it
         out = p.map(np.sin, in_arg)
         assert_equal(list(out), out_arg)
+
+
+@pytest.mark.xfail(IS_WASM, reason="cannot create process pool in Pyodide/WASM")
+def test_mapwrapper_parallel_threads_if_no_gil():
+    has_gil = getattr(sys, "_is_gil_enabled", lambda: True)()
+
+    in_arg = np.arange(10.)
+    expected = np.sin(in_arg)
+
+    with MapWrapper(2, allow_threads=True) as mw:
+        assert isinstance(mw.pool, ThreadPool) == (not has_gil)
+        out = mw(np.sin, in_arg)
+        assert_equal(list(out), expected)
+
+        if not has_gil:
+            worker_thread_ids = set(mw(lambda _: get_thread_ident(), [None] * 200))
+            assert len(worker_thread_ids) == 2
+            assert get_thread_ident() not in worker_thread_ids
 
 
 @_workers_wrapper

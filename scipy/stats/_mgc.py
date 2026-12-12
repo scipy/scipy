@@ -78,7 +78,7 @@ def _perm_test(x, y, stat, reps=1000, workers=-1, random_state=None):
 
     # parallelizes with specified workers over number of reps and set seeds
     parallelp = _ParallelP(x=x, y=y, random_states=random_states)
-    with MapWrapper(workers) as mapwrapper:
+    with MapWrapper(workers, allow_threads=True) as mapwrapper:
         null_dist = np.array(list(mapwrapper(parallelp, range(reps))))
 
     # calculate p-value and significant permutation map through list
