@@ -115,8 +115,8 @@ def correlation_lags_signature(in1_len, in2_len, mode='full'):
     return np
 
 
-def czt_points_signature(m, w=None, a=(1+0j)):
-    return np
+def czt_points_signature(m, w=None, a=(1+0j), *, xp=None, device=None, dtype=None):
+    return np if xp is None else xp
 
 
 def gammatone_signature(
@@ -287,11 +287,16 @@ def check_NOLA_signature(window, nperseg, noverlap, tol=1e-10):
     return array_namespace(_skip_if_str_or_tuple(window))
 
 
-def czt_signature(x, *args, **kwds):
+def czt_signature(x, m=None, w=None, a=1+0j, *, axis=-1):
+    return array_namespace(x, w, a)
+
+
+def decimate_signature(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
     return array_namespace(x)
 
-decimate_signature = czt_signature
-gauss_spline_signature = czt_signature
+
+def gauss_spline_signature(x, n):
+    return array_namespace(x)
 
 
 def deconvolve_signature(signal, divisor):
@@ -584,4 +589,4 @@ def wiener_signature(im, mysize=None, noise=None):
 
 
 def zoom_fft_signature(x, fn, m=None, *, fs=2, endpoint=False, axis=-1):
-    return array_namespace(x, fn)
+    return array_namespace(x, fn, fs)
