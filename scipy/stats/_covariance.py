@@ -11,7 +11,7 @@ from scipy.stats import _multivariate
 __all__ = ["Covariance"]
 
 
-@xp_capabilities(cpu_only=True)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 class Covariance:
     """
     Representation of a covariance matrix.
