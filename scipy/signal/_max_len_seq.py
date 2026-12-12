@@ -21,7 +21,6 @@ _mls_taps = {2: [1], 3: [2], 4: [3], 5: [3], 6: [5], 7: [6], 8: [7, 6, 1],
              31: [28], 32: [31, 30, 10]}
 
 
-@xp_capabilities(out_of_scope=True)
 def max_len_seq(nbits, state=None, length=None, taps=None):
     """
     Maximum length sequence (MLS) generator.

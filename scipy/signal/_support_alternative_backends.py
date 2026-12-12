@@ -21,7 +21,7 @@ JAX_SIGNAL_FUNCS = [
 # some cupyx.scipy.signal functions are incompatible with their scipy counterparts
 CUPY_BLACKLIST = [
     'abcd_normalize', 'bessel', 'besselap', 'envelope', 'get_window', 'lfilter_zi',
-    'sosfilt_zi', 'remez', 'unit_impulse',
+    'sosfilt_zi', 'remez', 'unit_impulse', 'max_len_seq'
 ]
 
 def delegate_xp(delegator, module_name):
@@ -318,8 +318,8 @@ capabilities_overrides = {
                                  allow_dask_compute=True, jax_jit=False),
     "lti": xp_capabilities(np_only=True,
                             reason="works in CuPy but delegation isn't set up yet"),
-    "max_len_seq": xp_capabilities(cpu_only=True, exceptions=["cupy"],
-                                   jax_jit=False, allow_dask_compute=True),
+    "max_len_seq": xp_capabilities(out_of_scope=True,
+                                   reason="not a good fit currently")
     "medfilt": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                allow_dask_compute=True, jax_jit=False,
                                reason="uses scipy.ndimage.rank_filter"),
