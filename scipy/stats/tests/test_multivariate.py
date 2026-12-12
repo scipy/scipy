@@ -117,9 +117,6 @@ class TestCovariance:
         A = np.diag([1, 2, 3]).astype(A_dtype)
         x = xp.asarray([-4., 2., 5.], dtype=getattr(xp, x_dtype))
 
-        if cov_type_name == 'Eigendecomposition' and is_dask(xp):
-             pytest.xfail("dask lacks eigh")
-
         cov_type = getattr(_covariance, f"CovVia{cov_type_name}")
         preprocessing = self._covariance_preprocessing[cov_type_name]
         factory = getattr(Covariance, f"from_{cov_type_name.lower()}")
