@@ -9,7 +9,7 @@ import warnings
 import numpy as np
 from scipy._lib._array_api import (
     array_namespace, xp_arange, xp_compat_namespace, xp_result_device,
-    xp_result_type, is_numpy, xp_capabilities, xp_promote
+    xp_result_type, is_numpy, xp_capabilities, xp_promote, is_array_api_obj
 )
 import scipy._external.array_api_extra as xpx
 from scipy.fft import fft, ifft, next_fast_len
@@ -154,11 +154,7 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
         return a * w**-k
 
 
-@xp_capabilities(
-    method_capabilities={
-        "__init__": dict(jax_jit=False),
-    },
-)
+@xp_capabilities()
 class CZT:
     """
     Create a callable chirp z-transform function.
@@ -358,11 +354,7 @@ class CZT:
         )
 
 
-@xp_capabilities(
-    method_capabilities={
-        "__init__": dict(jax_jit=False),
-    },
-)
+@xp_capabilities()
 class ZoomFFT(CZT):
     """
     Create a callable zoom FFT transform function.
@@ -597,8 +589,13 @@ def czt(x, m=None, w=None, a=1+0j, *, axis=-1):
     >>> plt.margins(0, 0.1)
     >>> plt.show()
     """
-    x = np.asarray(x)
-    transform = CZT(x.shape[axis], m=m, w=w, a=a)
+    xp = array_namespace(x, w, a)
+    device = xp_result_device(x, w, a)
+    x = xp.asarray(x, device=device)
+
+    transform = CZT(
+        x.shape[axis], m=m, w=w, a=a, xp=xp, device=device
+    )
     return transform(x, axis=axis)
 
 
@@ -667,6 +664,12 @@ def zoom_fft(x, fn, m=None, *, fs=2, endpoint=False, axis=-1):
     >>> plt.plot(f, 20*np.log10(np.abs(X)))
     >>> plt.show()
     """
-    x = np.asarray(x)
+    xp = array_namespace(x, fn, fs)
+    device = xp_result_device(x, fn, fs)
+    x = xp.asarray(x, device=device)
+
+    if not is_array_api_obj(fn) and not is_array_api_obj(fs):
+        fn = xp.asarray(fn, device=device)
+
     transform = ZoomFFT(x.shape[axis], fn, m=m, fs=fs, endpoint=endpoint)
     return transform(x, axis=axis)
