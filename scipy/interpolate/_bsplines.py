@@ -3490,23 +3490,34 @@ def fpcheck(x, t, k, periodic=False):
     mesg = f"Schoenberg-Whitney condition is violated with {t = } and {x =}."
 
     if periodic:
+        # every interval (t[j], t[j+k+1]) must contain a data point.
+        # Since the spline is periodic, the first s data points may
+        # move one period up. An interval goes empty when s moves out
+        # its last plain point but moves no point into it from below.
         per = t[n - k - 1] - t[k]
-        m1 = m - 1
-        for shift in range(1, m):
-            for j in range(k, nk1):
-                tj = t[j]
-                tl = t[j + k + 1]
-                found = False
-                for i in range(shift, shift + m1 + 1):
-                    idx = i if i < m else i - m
-                    xi = x[idx] + (0 if i < m else per)
-                    if tj < xi < tl:
-                        found = True
-                        break
-                if not found:
-                    break
-            else:
-                return
+        j = np.arange(k, nk1)
+        tj = t[j]
+        tl = t[j + k + 1]
+
+        # the last plain point inside (t[j], t[j+k+1]), -1 if none
+        last = np.searchsorted(x, tl, side='left') - 1
+        last[(last < 0) | (x[np.maximum(last, 0)] <= tj)] = -1
+
+        # the first moved point inside, m-1 if none
+        xm = x + per
+        first = np.searchsorted(xm, tj, side='right')
+        first[(first >= m) | (xm[np.minimum(first, m - 1)] >= tl)] = m - 1
+
+        # so interval j goes empty for s in last+1, ..., first. Pass
+        # when some s in [1, m-1] empties no interval
+        begin = np.maximum(last + 1, 1)
+        end = np.minimum(first, m - 1)
+        keep = begin <= end
+        empty = np.zeros(m + 1, dtype=np.intp)
+        np.add.at(empty, begin[keep], 1)
+        np.add.at(empty, end[keep] + 1, -1)
+        if (np.cumsum(empty[:m])[1:] == 0).any():
+            return
         raise ValueError(mesg)
     else:
         if (x[0] >= t[k+1]) or (x[-1] <= t[n-k-2]):

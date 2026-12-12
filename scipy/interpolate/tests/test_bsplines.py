@@ -5008,6 +5008,23 @@ class TestFpchec:
         with pytest.raises(ValueError, match="Schoenberg-Whitney*"):
             _b.fpcheck(x, t, k)
 
+    @pytest.mark.parametrize("x, t, ok",
+        # all points are inside intervals as given
+        [([0.2, 0.5, 0.9], [-0.5, 0, 0.5, 1, 1.5], True),
+        # the interval (0.5, 1.5) only gets a point once x[0] counts
+        # one period later, as 0.1 + 1
+         ([0.1, 0.15, 0.2], [-0.5, 0, 0.5, 1, 1.5], True),
+        # the interval (0.4, 1) never gets a data point
+         ([0.1, 0.2, 0.3, 1.3, 1.4], [-0.5, 0, 0.4, 0.6, 1, 1.5, 2], False)])
+    def test_periodic_condition_5(self, x, t, ok):
+        # _fitpack does not expose fpchep, so no dfitpack checks here
+        k = 1
+        if ok:
+            assert _b.fpcheck(x, t, k, periodic=True) is None
+        else:
+            with pytest.raises(ValueError, match="Schoenberg-Whitney*"):
+                _b.fpcheck(x, t, k, periodic=True)
+
 
 # ### python replicas of generate_knots(...) implementation details, for testing.
 # ### see TestGenerateKnots::test_split_and_add_knot
