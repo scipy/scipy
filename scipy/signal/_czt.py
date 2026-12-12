@@ -6,7 +6,6 @@ import cmath
 import math
 import numbers
 import warnings
-import numpy as np
 from scipy._lib._array_api import (
     array_namespace, xp_arange, xp_compat_namespace, xp_result_device,
     xp_result_type, is_numpy, xp_capabilities, xp_promote, is_array_api_obj
@@ -154,7 +153,15 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
         return a * w**-k
 
 
-@xp_capabilities()
+@xp_capabilities(
+    skip_backends=[("dask.array", "FFT requires a single chunk")],
+    method_capabilities={
+        "__init__": dict(
+            jax_jit=False,
+            skip_backends=[("dask.array", "FFT requires a single chunk")],
+        ),
+    },
+)
 class CZT:
     """
     Create a callable chirp z-transform function.
@@ -354,7 +361,15 @@ class CZT:
         )
 
 
-@xp_capabilities()
+@xp_capabilities(
+    skip_backends=[("dask.array", "FFT requires a single chunk")],
+    method_capabilities={
+        "__init__": dict(
+            jax_jit=False,
+            skip_backends=[("dask.array", "FFT requires a single chunk")],
+        ),
+    },
+)
 class ZoomFFT(CZT):
     """
     Create a callable zoom FFT transform function.
