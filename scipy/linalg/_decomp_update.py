@@ -59,7 +59,7 @@ def _batched_arrays(args, k, check_finite):
             raise ValueError("'k' is out of bounds")
         batch_shapes.append(k.shape)
 
-    bshape = np.broadcast_shapes(*batch_shapes) if any(batch_shapes) else ()
+    bshape = np.broadcast_shapes(*batch_shapes)
     arrays = [a if a.shape[:len(a.shape) - len(c)] == bshape
               else np.broadcast_to(a, bshape + c)
               for a, c in zip(arrays, core_shapes)]
@@ -76,7 +76,7 @@ def _check_qr(Q, R, nb):
     Returns M and N.
     """
     if Q.ndim - nb != 2 or R.ndim - nb != 2:
-        raise ValueError('Q and R must be 2-D')
+        raise ValueError('Q and R must have at least 2 dimensions')
     # dtypes compare by char: where long double is double, longdouble == float64
     if Q.dtype.char != R.dtype.char:
         raise ValueError('Q and R must have the same dtype')
@@ -135,16 +135,17 @@ def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
         Unitary/orthogonal matrix from QR decomposition.
     R : (M, N) or (N, N) array_like
         Upper triangular matrix from QR decomposition.
-    k : int
-        Index of the first row or column to delete.
+    k : int or array_like of int
+        Index of the first row or column to delete. With batch dimensions, an
+        array of indices, one per slice, broadcast with the batch shape.
     p : int, optional
         Number of rows or columns to delete, defaults to 1.
     which : {'row', 'col'}, optional
         Determines if rows or columns will be deleted, defaults to 'row'
     overwrite_qr : bool, optional
-        If True, consume Q and R, overwriting their contents with their
-        downdated versions, and returning appropriately sized views.
-        Defaults to False.
+        If True, consume Q and R, if possible, overwriting their contents with
+        their downdated versions and returning appropriately sized views,
+        otherwise make copies as necessary. Defaults to False.
     check_finite : bool, optional
         Whether to check that the input matrix contains only finite numbers.
         Disabling may give a performance gain, but may result in problems
@@ -254,6 +255,8 @@ def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
     if failed >= 0:
         raise ValueError('Reorthogonalization Failed, unable to perform row deletion.')
 
+    # the compiled code moves what it deletes out of the way: rows to the front of a
+    # full Q and to the end of an economic one, columns to the end
     m, n = Q1.shape[-2], R1.shape[-1]
     economic = Q1.shape[-1] != m
     if which == 'row':
@@ -297,8 +300,9 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False,
         Upper triangular matrix from the QR decomposition of A.
     u : (N,), (p, N), (M,), or (M, p) array_like
         Rows or columns to insert
-    k : int
-        Index before which `u` is to be inserted.
+    k : int or array_like of int
+        Index before which `u` is to be inserted. With batch dimensions, an
+        array of indices, one per slice, broadcast with the batch shape.
     which : {'row', 'col'}, optional
         Determines if rows or columns will be inserted, defaults to 'row'
     rcond : float
