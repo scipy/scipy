@@ -5,9 +5,7 @@
 
 import numpy as np
 
-from scipy._lib._array_api import enter_numpy_sandwich, exit_numpy_sandwich
 from ._max_len_seq_inner import _max_len_seq_inner
-
 
 __all__ = ['max_len_seq']
 
@@ -21,6 +19,8 @@ _mls_taps = {2: [1], 3: [2], 4: [3], 5: [3], 6: [5], 7: [6], 8: [7, 6, 1],
              27: [26, 25, 22], 28: [25], 29: [27], 30: [29, 28, 7],
              31: [28], 32: [31, 30, 10]}
 
+
+@xp_capabilities(out_of_scope=True)
 def max_len_seq(nbits, state=None, length=None, taps=None):
     """
     Maximum length sequence (MLS) generator.
@@ -104,8 +104,6 @@ def max_len_seq(nbits, state=None, length=None, taps=None):
     >>> plt.show()
 
     """
-    (state, taps), xp, device = enter_numpy_sandwich(state, taps)
-
     taps_dtype = np.int32 if np.intp().itemsize == 4 else np.int64
     if taps is None:
         if nbits not in _mls_taps:
@@ -140,4 +138,4 @@ def max_len_seq(nbits, state=None, length=None, taps=None):
 
     seq = np.empty(length, dtype=np.int8, order='c')
     state = _max_len_seq_inner(taps, state, nbits, length, seq)
-    return exit_numpy_sandwich((seq, state), xp, device)
+    return seq, state
