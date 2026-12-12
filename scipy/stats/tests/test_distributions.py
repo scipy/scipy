@@ -8009,7 +8009,43 @@ class TestTruncWeibull:
         m4_expected, _ = quad(lambda x: xnpdf(x, 4), a, b)
         assert_allclose(m4, m4_expected)
 
+    def test_munp_large_a(self):
+        # gh-26957: _munp used the lower incomplete gamma function, whose
+        # terms both round to 1 when a**c is large, so the difference
+        # cancelled catastrophically and the mean fell outside [a, b].
+        cases = [(2., 6., 7.), (2., 7., 8.), (1., 40., 45.)]
+        for c, a, b in cases:
+            def xnpdf(x, n, c=c, a=a, b=b):
+                return x**n*stats.truncweibull_min.pdf(x, c, a, b)
+
+            for n in range(5):
+                m = stats.truncweibull_min.moment(n, c, a, b)
+                m_expected, _ = quad(lambda x: xnpdf(x, n), a, b)
+                assert_allclose(m, m_expected)
+
+            mean = stats.truncweibull_min.mean(c, a, b)
+            assert a < mean <= b
+
+    def test_munp_underflow(self):
+        # gh-26994 review: when a**c is above ~745, exp(-a**c) and both
+        # gammaincc terms underflow to 0, so the ratio in _munp is 0/0
+        # and the mean comes back nan. Reference values computed with
+        # mpmath at 50 digits of precision.
+        cases = [
+            # c, a, b, mean, moment(2)
+            (1., 750., 755., 750.96608172546848, 563950.885160281),
+            (2., 30., 31., 30.016657422796805, 901.0),
+            (1., 1000., 1001., 1000.4180232931307, 1000836.3006561407),
+        ]
+        for c, a, b, mean_expected, m2_expected in cases:
+            mean = stats.truncweibull_min.mean(c, a, b)
+            assert a < mean <= b
+            assert_allclose(mean, mean_expected)
+            assert_allclose(stats.truncweibull_min.moment(2, c, a, b),
+                            m2_expected)
+
     def test_reference_values(self):
+
         a = 1.
         b = 3.
         c = 2.
