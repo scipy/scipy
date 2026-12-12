@@ -16,7 +16,9 @@ from .test_continuous_basic import check_distribution_rvs
 import numpy as np
 
 import scipy.linalg
-from scipy._lib._array_api import xp_assert_close
+from scipy._lib._array_api import (xp_assert_close, xp_assert_equal, is_numpy,
+                                   is_dask, make_xp_test_case)
+from scipy._lib._testutils import IS_WASM
 
 from scipy.stats._multivariate import (_PSD,
                                        _lnB,
@@ -51,6 +53,14 @@ def assert_close(res, ref, *args, **kwargs):
     assert_equal(res.shape, ref.shape)
 
 
+def _to_xp(arg, xp):
+    # convert the (array, tuple of arrays, or `_PSD`) input of a `CovVia*` class
+    if isinstance(arg, tuple):
+        return tuple(_to_xp(a, xp) for a in arg)
+    return arg if isinstance(arg, _PSD) else xp.asarray(arg, dtype=xp.float64)
+
+
+@pytest.mark.skipif(IS_WASM, reason="linear algebra is problematic")
 class TestCovariance:
 
     def test_input_validation(self):
@@ -99,27 +109,40 @@ class TestCovariance:
                   "diagonal singular": _all_covariance_types[[0, -2, -1]],
                   "general singular": _all_covariance_types[-2:]}
 
+    @make_xp_test_case(Covariance)
     @pytest.mark.parametrize("cov_type_name", _all_covariance_types[:-1])
-    def test_factories(self, cov_type_name):
-        A = np.diag([1, 2, 3])
-        x = [-4, 2, 5]
+    def test_factories(self, cov_type_name, xp):
+        A = xp.asarray(np.diag([1, 2, 3]))
+        x = xp.asarray([-4., 2., 5.], dtype=xp.float64)
+
+        if cov_type_name == 'Eigendecomposition' and is_dask(xp):
+             pytest.xfail("dask lacks eigh")
 
         cov_type = getattr(_covariance, f"CovVia{cov_type_name}")
         preprocessing = self._covariance_preprocessing[cov_type_name]
         factory = getattr(Covariance, f"from_{cov_type_name.lower()}")
 
-        res = factory(preprocessing(A))
-        ref = cov_type(preprocessing(A))
+        res = factory(_to_xp(preprocessing(A), xp))
+        ref = cov_type(_to_xp(preprocessing(A), xp))
         assert type(res) is type(ref)
-        assert_allclose(res.whiten(x), ref.whiten(x))
+        xp_assert_close(res.whiten(x), ref.whiten(x))
 
+    @make_xp_test_case(Covariance)
     @pytest.mark.parametrize("matrix_type", list(_matrices))
     @pytest.mark.parametrize("cov_type_name", _all_covariance_types)
-    def test_covariance(self, matrix_type, cov_type_name):
+    def test_covariance(self, matrix_type, cov_type_name, xp):
         message = (f"CovVia{cov_type_name} does not support {matrix_type} "
                    "matrices")
         if cov_type_name not in self._cov_types[matrix_type]:
             pytest.skip(message)
+        if cov_type_name == "PSD" and not is_numpy(xp):
+            pytest.skip("`CovViaPSD` wraps a NumPy-only `_PSD` object")
+        if (
+            cov_type_name == "Precision"
+            and matrix_type == "general full rank"
+            and is_dask(xp)
+        ):
+            pytest.xfail("fails under dask")
 
         A = self._matrices[matrix_type]
         cov_type = getattr(_covariance, f"CovVia{cov_type_name}")
@@ -128,30 +151,38 @@ class TestCovariance:
         psd = _PSD(A, allow_singular=True)
 
         # test properties
-        cov_object = cov_type(preprocessing(A))
-        assert_close(cov_object.log_pdet, psd.log_pdet)
-        assert_equal(cov_object.rank, psd.rank)
+        cov_object = cov_type(_to_xp(preprocessing(A), xp))
+        xp_assert_close(cov_object.log_pdet, xp.asarray(psd.log_pdet), check_0d=False)
+        xp_assert_equal(cov_object.rank, xp.asarray(psd.rank), check_0d=False)
         assert_equal(cov_object.shape, np.asarray(A).shape)
-        assert_close(cov_object.covariance, np.asarray(A))
+        # `CovViaPSD` keeps the dtype of its input
+        xp_assert_close(cov_object.covariance, xp.asarray(A, dtype=xp.float64),
+                        check_dtype=cov_type_name != "PSD")
 
         # test whitening/coloring 1D x
         rng = np.random.default_rng(5292808890472453840)
         x = rng.random(size=3)
-        res = cov_object.whiten(x)
+        res = cov_object.whiten(xp.asarray(x))
         ref = x @ psd.U
         # res != ref in general; but res @ res == ref @ ref
-        assert_close(res @ res, ref @ ref)
+        xp_assert_close(xp.sum(res * res), xp.asarray(ref @ ref), check_0d=False)
         if hasattr(cov_object, "_colorize") and "singular" not in matrix_type:
             # CovViaPSD does not have _colorize
-            assert_close(cov_object.colorize(res), x)
+            xp_assert_close(cov_object.colorize(res), xp.asarray(x))
 
         # test whitening/coloring 3D x
         x = rng.random(size=(2, 4, 3))
-        res = cov_object.whiten(x)
+        res = cov_object.whiten(xp.asarray(x))
         ref = x @ psd.U
-        assert_close((res**2).sum(axis=-1), (ref**2).sum(axis=-1))
+        xp_assert_close(xp.sum(res**2, axis=-1), xp.asarray((ref**2).sum(axis=-1)))
         if hasattr(cov_object, "_colorize") and "singular" not in matrix_type:
-            assert_close(cov_object.colorize(res), x)
+            xp_assert_close(cov_object.colorize(res), xp.asarray(x))
+
+        # test support
+        if hasattr(cov_object, "_support_mask"):
+            for x in (x, np.asarray(A, dtype=float)):
+                xp_assert_equal(cov_object._support_mask(xp.asarray(x)),
+                                xp.asarray(psd._support_mask(x)))
 
         # gh-19197 reported that multivariate normal `rvs` produced incorrect
         # results when a singular Covariance object was produce using
@@ -159,8 +190,8 @@ class TestCovariance:
         # singular covariance matrices. Check this edge case, which is skipped
         # in the previous tests.
         if hasattr(cov_object, "_colorize"):
-            res = cov_object.colorize(np.eye(len(A)))
-            assert_close(res.T @ res, A)
+            res = cov_object.colorize(xp.eye(len(A), dtype=xp.float64))
+            xp_assert_close(res.T @ res, xp.asarray(A, dtype=xp.float64))
 
     @pytest.mark.parametrize("size", [None, tuple(), 1, (2, 4, 3)])
     @pytest.mark.parametrize("matrix_type", list(_matrices))
