@@ -391,7 +391,8 @@ class Covariance:
 
         """
         xp = array_namespace(self._log_pdet, x)
-        return self._whiten(xp_promote(x, force_floating=True, xp=xp))
+        x = xp_promote(x, force_floating=True, xp=xp)
+        return self._whiten(x, xp=xp)
 
     def colorize(self, x):
         """
@@ -443,7 +444,8 @@ class Covariance:
         True
         """
         xp = array_namespace(self._log_pdet, x)
-        return self._colorize(xp_promote(x, force_floating=True, xp=xp))
+        x = xp_promote(x, force_floating=True, xp=xp)
+        return self._colorize(x, xp=xp)
 
     @property
     def log_pdet(self):
@@ -525,8 +527,10 @@ class CovViaPrecision(Covariance):
         self._shape = precision.shape
         self._allow_singular = False
 
-    def _whiten(self, x):
-        return x @ self._chol_P
+    def _whiten(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, chol_P = xp_promote(x, self._chol_P, xp=xp)
+        return x @ chol_P
 
     @cached_property
     def _covariance(self):
@@ -537,8 +541,7 @@ class CovViaPrecision(Covariance):
                      device=xp_device(self._chol_P))
         return linalg.cho_solve((self._chol_P, True), eye)
 
-    def _colorize(self, x):
-        xp = array_namespace(x)
+    def _colorize(self, x, *, xp):
         x = xp.moveaxis(x, -1, 0)
         res = linalg.solve_triangular(self._chol_P.T,
                                       xp.reshape(x, (x.shape[0], -1)), lower=False)
@@ -574,10 +577,10 @@ class CovViaDiagonal(Covariance):
         self._shape = self._covariance.shape
         self._allow_singular = True
 
-    def _whiten(self, x):
+    def _whiten(self, x, *, xp):
         return _dot_diag(x, self._LP)
 
-    def _colorize(self, x):
+    def _colorize(self, x, *, xp):
         return _dot_diag(x, self._sqrt_diagonal)
 
     def _support_mask(self, x):
@@ -607,15 +610,16 @@ class CovViaCholesky(Covariance):
     def _covariance(self):
         return self._factor @ self._factor.T
 
-    def _whiten(self, x):
-        xp = array_namespace(x)
+    def _whiten(self, x, *, xp):
         x = xp.moveaxis(x, -1, 0)
         res = linalg.solve_triangular(self._factor,
                                       xp.reshape(x, (x.shape[0], -1)), lower=True)
         return xp.moveaxis(xp.reshape(res, x.shape), 0, -1)
 
-    def _colorize(self, x):
-        return x @ self._factor.T
+    def _colorize(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, factor = xp_promote(x, self._factor, xp=xp)
+        return x @ factor.T
 
 
 class CovViaEigendecomposition(Covariance):
@@ -656,11 +660,15 @@ class CovViaEigendecomposition(Covariance):
         self._eps = _multivariate._eigvalsh_to_eps(eigenvalues) * 10**3
         self._allow_singular = True
 
-    def _whiten(self, x):
-        return x @ self._LP
+    def _whiten(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, LP = xp_promote(x, self._LP, xp=xp)
+        return x @ LP
 
-    def _colorize(self, x):
-        return x @ self._LA.T
+    def _colorize(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, LA = xp_promote(x, self._LA, xp=xp)
+        return x @ LA.T
 
     @cached_property
     def _covariance(self):
@@ -670,7 +678,10 @@ class CovViaEigendecomposition(Covariance):
         """
         Check whether x lies in the support of the distribution.
         """
-        residual = xp_vector_norm(x @ self._null_basis, axis=-1)
+        xp = array_namespace(x, self._null_basis)
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, null_basis = xp_promote(x, self._null_basis, xp=xp)
+        residual = xp_vector_norm(x @ null_basis, axis=-1)
         in_support = residual < self._eps
         return in_support
 
@@ -691,8 +702,10 @@ class CovViaPSD(Covariance):
         self._psd = psd
         self._allow_singular = False  # by default
 
-    def _whiten(self, x):
-        return x @ self._LP
+    def _whiten(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, LP = xp_promote(x, self._LP, xp=xp)
+        return x @ LP
 
     def _support_mask(self, x):
         return self._psd._support_mask(x)
