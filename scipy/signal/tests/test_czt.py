@@ -4,7 +4,9 @@
 A unit test module for czt.py
 '''
 import pytest
-from scipy._lib._array_api import is_numpy, make_xp_test_case, xp_assert_close, xp_result_type
+from scipy._lib._array_api import (
+    is_numpy, make_xp_test_case, xp_assert_close, xp_result_device,
+)
 import scipy._external.array_api_extra as xpx
 from scipy.fft import fft
 from scipy.signal import (czt, zoom_fft, czt_points, CZT, ZoomFFT)
@@ -269,12 +271,116 @@ def test_czt_points_errors(m):
         czt_points(m)
 
 
-def test_CZT_points():
-    func = CZT(12, m=11, w=2., a=1)
-    expected = np.asarray(2.0**-np.arange(11), dtype=np.complex128)
-    xp_assert_close(func.points(), expected, rtol=1e-14)
+@make_xp_test_case((CZT, "points"))
+@pytest.mark.parametrize("dtype_name, rtol", [
+    ("complex64", 2e-6),
+    ("complex128", 1e-14),
+])
+@pytest.mark.parametrize("w", [None, 2., 0.99 - 0.05j])
+def test_CZT_points(xp, dtype_name, rtol, w):
+    dtype = getattr(xp, dtype_name)
+    a, m = 1, 11
+    func = CZT(12, m=m, w=w, a=a, xp=xp, dtype=dtype)
+    k = np.arange(m)
+    expected = np.exp(2j * np.pi * k / m) if w is None else a * w**-k
+    xp_assert_close(func.points(), xp.asarray(expected, dtype=dtype), rtol=rtol)
 
-    
+
+@make_xp_test_case((CZT, "__call__"))
+@pytest.mark.parametrize("dtype_name, rtol, atol", [
+    ("complex64", 5e-6, 5e-6),
+    ("complex128", 1e-13, 1e-13),
+])
+@pytest.mark.parametrize("axis", [0, 1, -1])
+@pytest.mark.parametrize("m", [None, 11])
+def test_CZT_vs_fft(xp, dtype_name, rtol, atol, axis, m):
+    dtype = getattr(xp, dtype_name)
+    rng = np.random.default_rng(0)
+    shape = (3, 7, 5)
+    func = None
+    for _ in range(2):
+        x = rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
+        x = x.astype(dtype_name)
+        x_array = xp.asarray(x, dtype=dtype)
+        device = xp_result_device(x_array)
+        if func is None:
+            func = CZT(shape[axis], m=m, xp=xp, device=device, dtype=dtype)
+
+        res = func(x_array, axis=axis)
+        expected = xp.asarray(fft(x, n=m, axis=axis), dtype=dtype, device=device)
+        xp_assert_close(res, expected, rtol=rtol, atol=atol)
+        assert xp_result_device(res) == device
+        assert xp_result_device(func.points()) == device
+
+
+@make_xp_test_case((CZT, "__call__"))
+@pytest.mark.parametrize("dtype_name, rtol, atol", [
+    ("complex64", 5e-6, 5e-6),
+    ("complex128", 1e-13, 1e-13),
+])
+def test_CZT_spiral(xp, dtype_name, rtol, atol):
+    dtype = getattr(xp, dtype_name)
+    a, w = 0.8 + 0.2j, 0.99 - 0.05j
+    x = np.array([1., -2., 3., -4., 5.])
+    m = 11
+    func = CZT(len(x), m=m, w=w, a=a, xp=xp, dtype=dtype)
+    real_dtype = xp.float32 if dtype_name == "complex64" else xp.float64
+    res = func(xp.asarray(x, dtype=real_dtype))
+
+    # Evaluate the z-transform directly at the sampling points.
+    z = a * w**-np.arange(m)
+    expected = np.polynomial.polynomial.polyval(1 / z, x)
+    xp_assert_close(res, xp.asarray(expected, dtype=dtype), rtol=rtol, atol=atol)
+
+
+@make_xp_test_case((CZT, "__call__"))
+@pytest.mark.parametrize("dtype_name", ["bool", "int32", "float64", "complex128"])
+def test_CZT_input_promotion(xp, dtype_name):
+    dtype = getattr(xp, dtype_name)
+    # Double-precision chirps must support integral and boolean signals, and
+    # single-precision chirps must not narrow double-precision signals.
+    chirp_dtype = (xp.complex128 if dtype_name in ("bool", "int32")
+                   else xp.complex64)
+    func = CZT(4, xp=xp, dtype=chirp_dtype)
+    x = xp.asarray([1, 0, 0, 0], dtype=dtype)
+    res = func(x)
+    xp_assert_close(res, xp.ones(4, dtype=xp.complex128), rtol=2e-6, atol=2e-6)
+    assert func.points().dtype == chirp_dtype
+
+
+@make_xp_test_case((CZT, "__init__"))
+@pytest.mark.parametrize("dtype_name", [
+    "float32", "float64", "complex64", "complex128",
+])
+def test_CZT_default_dtype(xp, dtype_name):
+    value = xp.asarray(1, dtype=getattr(xp, dtype_name))
+    expected_dtype = xpx.default_dtype(xp, kind="complex floating")
+    if dtype_name in ("float64", "complex128"):
+        expected_dtype = xp.complex128
+    func = CZT(4, w=value, a=value, xp=xp)
+    x = xp.asarray([1, 0, 0, 0], dtype=expected_dtype)
+    xp_assert_close(func(x), xp.ones(4, dtype=expected_dtype), rtol=2e-6)
+    xp_assert_close(func.points(), xp.ones(4, dtype=expected_dtype))
+
+
+@make_xp_test_case((CZT, "__call__"))
+def test_CZT_scalar_precision(xp):
+    # Do not round Python scalars to the default dtype during construction.
+    a = 1.0 + 2**-29
+    w = 1.0 + 2**-30
+    func = CZT(2, m=7, w=w, a=a, xp=xp, dtype=xp.complex128)
+    res = func(xp.asarray([0, 1], dtype=xp.float64))
+    expected = xp.asarray(w**np.arange(7) / a, dtype=xp.complex128)
+    xp_assert_close(res, expected, rtol=1e-14, atol=0)
+
+
+@make_xp_test_case((CZT, "__call__"))
+def test_CZT_backend_size_mismatch(xp):
+    func = CZT(100, xp=xp)
+    with pytest.raises(ValueError, match="CZT defined for"):
+        func(xp.zeros(5))
+
+
 @pytest.mark.parametrize('cls, args', [(CZT, (100,)), (ZoomFFT, (100, 0.2))])
 def test_CZT_size_mismatch(cls, args):
     # Data size doesn't match function's expected size
