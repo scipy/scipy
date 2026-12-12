@@ -3363,7 +3363,11 @@ def _factorialx_wrapper(fname, n, k, exact, extend):
             return np.complex128("nan+nanj") if complexify else np.float64("nan")
         elif extend == "zero" and n < 0:
             return 0 if exact else np.float64(0)
-        elif n in {0, 1}:
+        elif n in {0, 1} and (extend == "zero" or k == 1):
+            # With extend="complex" and k != 1, the gamma-function formula
+            # rescales the value at n=0 (e.g. sqrt(2/pi) for k=2), so the
+            # scalar path must not short-circuit it; fall through to the
+            # approximation below to match the array path.
             return 1 if exact else np.float64(1)
         elif exact and _is_subdtype(type(n), "i"):
             # calculate with integers; cast away other int types (like unsigned)

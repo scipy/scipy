@@ -3106,8 +3106,8 @@ class TestFactorialFunctions:
         # Reference values from mpmath for:
         # mpmath.power(2, n/2) * mpmath.gamma(n/2 + 1) * mpmath.sqrt(2 / mpmath.pi)
         _check(3, expected=3)
-        _check(4, expected=special.factorial2(4) * math.sqrt(2 / math.pi))
-        _check(20, expected=special.factorial2(20) * math.sqrt(2 / math.pi))
+        _check(4, expected=special.factorial2(4) * np.sqrt(2 / np.pi))
+        _check(20, expected=special.factorial2(20) * np.sqrt(2 / np.pi))
         # negative & complex values
         _check(-0.5, expected=0.82217895866245855122)
         _check(-0.5 + 0j, expected=0.82217895866245855122 + 0j)
@@ -3241,6 +3241,7 @@ class TestFactorialFunctions:
 
         # Reference values from mpmath for:
         # mpmath.power(k, (n-1)/k) * mpmath.gamma(n/k + 1) / mpmath.gamma(1/k + 1)
+        _check(n=0, k=2, exp=np.sqrt(2 / np.pi))  # gh-27141
         _check(n=4, k=3, exp=special.factorialk(4, k=3, exact=True))
         _check(n=5, k=3, exp=7.29011132947227083)
         _check(n=6.5, k=3, exp=19.6805080113566010)
