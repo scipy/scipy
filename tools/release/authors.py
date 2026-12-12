@@ -57,9 +57,19 @@ def main():
                     stdout_b.write((f"    - Author: {name}\n").encode())
             names.update((name,))
 
+        # Trailer names can include punctuation and non-ASCII characters.
+        m = re.match(r'Co-authored-by:\s*([^<]+)', line, re.IGNORECASE)
+        if m:
+            name = m.group(1).strip()
+            if name:
+                if disp:
+                    stdout_b.write(f"    - Log   : {line.strip().encode()}\n".encode())
+                names.update((NAME_MAP.get(name, name),))
+            return
+
         # Look for "thanks to" messages in the commit log
         m = re.search(
-            r'([Tt]hanks to|[Cc]ourtesy of|Co-authored-by:) '
+            r'([Tt]hanks to|[Cc]ourtesy of) '
             r'([A-Z][A-Za-z]*? [A-Z][A-Za-z]*? [A-Z][A-Za-z]*|[A-Z][A-Za-z]*? [A-Z]\.'
             r' [A-Z][A-Za-z]*|[A-Z][A-Za-z ]*? [A-Z][A-Za-z]*|[a-z0-9]+)($|\.| )',
             line,
