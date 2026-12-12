@@ -96,7 +96,6 @@ python_sources = [
   '_array_api_docs_tables.py',
   '_array_api_no_0d.py',
   '_array_api_override.py',
-  'array_api_compat.py',
   '_bunch.py',
   '_ccallback.py',
   '_disjoint_set.py',

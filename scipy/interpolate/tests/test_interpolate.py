@@ -2948,10 +2948,7 @@ def test_pickle_legacy_piecewise_polynomial_slots(cls, array_api):
     x, c = np.array([0., 1.]), np.array([[2.], [3.]])
     slots = {"axis": 0, "extrapolate": True, "label": "subclass"}
     if array_api:
-        # Early Array API pickles referred to the old vendored module path.
-        asarray = pickle.loads(b"cscipy._lib.array_api_compat.numpy._aliases\n"
-                               b"asarray\n.")
-        slots.update(_x=x, _c=c, _asarray=asarray)
+        slots.update(_x=x, _c=c, _asarray=np.asarray)
     else:
         slots.update(x=x, c=c)
 
