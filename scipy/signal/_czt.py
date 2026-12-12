@@ -129,7 +129,9 @@ def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
     if dtype is None:
         default_dtype = xpx.default_dtype(xp, kind="complex floating", device=device)
         # if a and w were passed with an extended precision type, we want to keep that.
-        dtype = xp_result_type(a_array, w_array, default_dtype, xp=xp)
+        dtype = xp_result_type(
+            a_array, w_array, default_dtype, force_floating=True, xp=xp
+        )
     if not xp.isdtype(dtype, "complex floating"):
         raise ValueError("`dtype` must be a complex floating-point dtype.")
 
