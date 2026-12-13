@@ -151,7 +151,43 @@ def _milp_iv(c, integrality, bounds, constraints, options):
     return c, integrality, lb, ub, indptr, indices, data, b_l, b_u, options_iv
 
 
-def milp(c, *, integrality=None, bounds=None, constraints=None, options=None):
+def _milp_callback_result(x, fun, mip_node_count, mip_dual_bound, mip_gap,
+                          status, message, success, complete):
+    # Copy so the callback can write into ``x`` without changing the result.
+    if x is not None:
+        x = np.copy(x)
+    return OptimizeResult({
+        "x": x,
+        "fun": fun,
+        "mip_node_count": mip_node_count,
+        "mip_dual_bound": mip_dual_bound,
+        "mip_gap": mip_gap,
+        "status": status,
+        "message": message,
+        "success": success,
+        "complete": complete,
+    })
+
+
+def _forward_milp_callback(callback):
+    # HiGHS events arrive as the linprog result. Report milp's fields.
+    def forward(interim):
+        return callback(_milp_callback_result(
+            interim.x,
+            interim.fun,
+            interim.get("mip_node_count"),
+            interim.get("mip_dual_bound"),
+            interim.get("mip_gap"),
+            interim.status,
+            interim.message,
+            interim.success,
+            False,
+        ))
+    return forward
+
+
+def milp(c, *, integrality=None, bounds=None, constraints=None, options=None,
+         callback=None):
     r"""
     Mixed-integer linear programming.
 
@@ -249,6 +285,37 @@ def milp(c, *, integrality=None, bounds=None, constraints=None, options=None):
             the gap between the primal objective value and the dual objective
             bound, scaled by the primal objective value, is <= mip_rel_gap.
             Default: 0.0001.
+    callback : callable, optional
+        Called with one `OptimizeResult` carrying the same fields as
+        the returned result, plus ``complete``. HiGHS calls it on
+        simplex, interior-point, or MIP events. How many of those
+        events are reported is not specified. After the solver
+        returns, `milp` calls it once more with the postsolved result
+        (``complete`` is True).
+
+        HiGHS works on a presolved model, so until that call ``x`` is
+        a NaN array of the original shape and ``fun`` is NaN. A MIP
+        incumbent instead reports that incumbent as ``x`` and ``fun``
+        as ``c @ x``. ``mip_node_count``, ``mip_dual_bound`` and
+        ``mip_gap`` are what HiGHS reports for a MIP event, and
+        ``None`` for a continuous problem. ``mip_node_count`` is 0
+        when HiGHS has no count.
+
+        Until that final call, ``success`` is False and ``message``
+        is empty. ``status`` is 0, which means the solve is still in
+        progress, not that the solution is optimal.
+
+        Return ``True`` or raise ``StopIteration`` to stop the solve.
+        The result status is 5 and ``message`` starts with
+        ``Optimization interrupted by callback.`` Any other exception
+        is raised after the solver returns. The callback is not
+        called again, and the final call is not made. ``True`` or
+        ``StopIteration`` from the final call is ignored. An
+        interrupted MIP keeps the incumbent when HiGHS has one. An
+        interrupted continuous solve reports the point HiGHS had when
+        it stopped, when HiGHS still has that point.
+
+        .. versionadded:: 2.0.0
 
     Returns
     -------
@@ -268,6 +335,8 @@ def milp(c, *, integrality=None, bounds=None, constraints=None, options=None):
             ``3`` : Problem is unbounded.
 
             ``4`` : Other; see message for details.
+
+            ``5`` : The solve was interrupted by the callback.
 
         success : bool
             ``True`` when an optimal solution is found and ``False`` otherwise.
@@ -372,8 +441,17 @@ def milp(c, *, integrality=None, bounds=None, constraints=None, options=None):
     args_iv = _milp_iv(c, integrality, bounds, constraints, options)
     c, integrality, lb, ub, indptr, indices, data, b_l, b_u, options = args_iv
 
-    highs_res = _highs_wrapper(c, indptr, indices, data, b_l, b_u,
-                               lb, ub, integrality, options)
+    # ``callback=None`` keeps the previous call, including its arguments.
+    if callback is None:
+        highs_res = _highs_wrapper(c, indptr, indices, data, b_l, b_u,
+                                   lb, ub, integrality, options)
+    else:
+        # Improving-solution events form residuals with this matrix.
+        A = csc_array((data, indices, indptr), shape=(b_l.size, c.size))
+        highs_res = _highs_wrapper(
+            c, indptr, indices, data, b_l, b_u, lb, ub, integrality,
+            options, callback=_forward_milp_callback(callback), A=A,
+            n_slack=0)
 
     res = {}
 
@@ -391,5 +469,14 @@ def milp(c, *, integrality=None, bounds=None, constraints=None, options=None):
     res['mip_node_count'] = highs_res.get('mip_node_count', None)
     res['mip_dual_bound'] = highs_res.get('mip_dual_bound', None)
     res['mip_gap'] = highs_res.get('mip_gap', None)
+
+    if callback is not None:
+        try:
+            callback(_milp_callback_result(
+                res['x'], res['fun'], res['mip_node_count'],
+                res['mip_dual_bound'], res['mip_gap'], res['status'],
+                res['message'], res['success'], True))
+        except StopIteration:
+            pass
 
     return OptimizeResult(res)
