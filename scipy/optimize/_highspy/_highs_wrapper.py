@@ -392,8 +392,12 @@ def _listen(highs, callback, c, A, rhs, n_x, n_slack, solver, is_mip):
         node: ("mip_node_count", 2),
         improv: ("mip_node_count", 2),
     }
-    # One event per count. HiGHS polls the same iteration more than once.
-    seen = {simplex: None, ipm: None, node: None}
+    # Numbered simplex and IPM polls repeat one iteration, so those
+    # are collapsed. MIP interrupt events are not. HiGHS raises them
+    # from checkLimits while a node is still open, with a new bound
+    # or gap and a chance to cancel. An improving solution is always
+    # delivered.
+    seen = {simplex: None, ipm: None}
     state = {"exc": None, "stop": False}
     n_con = int(rhs.size) - n_slack
     c = np.asarray(c, dtype=float)
@@ -420,19 +424,18 @@ def _listen(highs, callback, c, A, rhs, n_x, n_slack, solver, is_mip):
                 return
             attr, phase = kind_spec
             nit = _known_count(getattr(data_out, attr))
-            # One numbered iteration is one event. IPX passes -1 for
-            # basis, crossover and conjugate-residual checks; those
-            # are real interrupts and are reported as 0. A simplex or
-            # node count left at -1 was never filled in. An improving
-            # solution is always delivered.
+            # IPX passes -1 for basis, crossover and conjugate-residual
+            # checks. Those are real interrupts and are reported as 0.
+            # A simplex or node count left at -1 was never filled in.
+            # A repeated MIP node count is still delivered.
             if nit is None and not improving and kind != ipm:
                 return
-            if nit is None:
-                nit = 0
-            elif not improving:
+            if nit is not None and kind in seen and not improving:
                 if nit == seen[kind]:
                     return
                 seen[kind] = nit
+            if nit is None:
+                nit = 0
             x = np.full(n_x, np.nan)
             slack = np.full(n_slack, np.nan)
             con = np.full(n_con, np.nan)
