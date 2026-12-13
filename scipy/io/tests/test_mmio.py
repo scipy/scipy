@@ -863,3 +863,32 @@ def test_gh21999_file_not_exist():
     tmpdir = mkdtemp(suffix=str(threading.get_native_id()))
     wrong_fn = os.path.join(tmpdir, 'not_exist_test_file.mtx')
     assert_raises(FileNotFoundError, mmread, wrong_fn)
+
+
+@pytest.mark.parametrize('symmetry', ['symmetric', 'skew-symmetric', 'hermitian'])
+@pytest.mark.parametrize('shape_str, values', [
+    ('1 132', '0\n0\n0\n'),
+    ('2 2097152', '3\n' * 6),
+    ('2 5', '1\n'),
+    ('4 2', '1\n2\n3\n4\n'),
+])
+def test_mmread_non_square_symmetric_array(symmetry, shape_str, values):
+    field = 'complex' if symmetry == 'hermitian' else 'integer'
+    body = f'{values}' if field != 'complex' else ''.join(
+        f'{v} 0\n' for v in values.splitlines()
+    )
+    content = (
+        f'%%MatrixMarket matrix array {field} {symmetry}\n'
+        f'{shape_str}\n{body}'
+    )
+    with pytest.raises(ValueError, match='must be square'):
+        fmm.mmread(io.StringIO(content))
+
+
+@pytest.mark.parametrize('header, body', [
+    ('%%MatrixMarket matrix array integer skew-symmetric\n1 1\n', '1\n'),
+    ('%%MatrixMarket matrix array integer general\n0 3\n', '1\n'),
+])
+def test_mmread_array_too_many_values_row_oob(header, body):
+    with pytest.raises(ValueError, match='Too many values in array'):
+        fmm.mmread(io.StringIO(header + body))
