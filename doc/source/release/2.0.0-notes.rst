@@ -425,7 +425,9 @@ Other changes
   which improves performance and robustness. The knot vectors it generates may
   differ from previous versions.
 - `scipy.signal.ShortTimeFFT` now pads correctly when the padded part of the
-  input signal is longer than the signal slice in use.
+  input signal is longer than the signal slice in use. Previously, the
+  ``stft``, ``stft_detrend`` and ``spectrogram`` methods produced incorrect
+  results for such very short slices.
 - `scipy.stats` functions now respect ``nan_policy='raise'`` and
   ``nan_policy='propagate'`` for multidimensional non-NumPy arrays. For
   multidimensional input, ``nan_policy='omit'`` is supported only for NumPy arrays;
@@ -439,7 +441,9 @@ Other changes
   instead of a SciPy fork.
 - Improper optional dependencies are now declared as ``dependency-groups`` in
   ``pyproject.toml``, instead of ``project.optional-dependencies``.
-- ``hypothesis`` is now an optional test dependency.
+- ``hypothesis`` is now an optional test dependency: property-based tests are
+  skipped when it is not installed. This removes the Rust toolchain requirement
+  for running the test suite on platforms without prebuilt ``hypothesis`` wheels.
 - SciPy is now built and tested for WebAssembly (Pyodide/Emscripten) in CI.
 - Builds can now emit a portable ``scipy/__config__.py`` that omits build paths and
   host-specific details, enabling reproducible wheels. This is the default when
