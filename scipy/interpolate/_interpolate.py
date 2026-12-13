@@ -1194,23 +1194,12 @@ class _BPoly(_PPolyBase):
 
 
 def _restore_legacy_poly_state(delegate_cls, state, slots):
-    """Move the pre-delegation polynomial's slots onto its NumPy delegate."""
-    # The original NumPy implementation stored its data in slots.
-    # The first Array API implementation kept NumPy data and an
-    # asarray function to convert results to the public namespace.
-    state = (state or {}).copy()
-    slots = slots.copy()
-    asarray = slots.pop("_asarray", None)
+    """Move the original NumPy polynomial's slots onto its delegate."""
     delegate = delegate_cls.__new__(delegate_cls)
-    for name in ("c", "x"):
-        key = name if name in slots else "_" + name
-        setattr(delegate, name, slots.pop(key))
-    delegate.axis = slots.pop("axis")
-    delegate.extrapolate = slots.pop("extrapolate")
-    state["_delegate_to"] = delegate
-    state["_xp"] = (delegate.c if asarray is None
-                    else asarray(np.empty(0, dtype=bool)))
-    return state, slots
+    slots = slots.copy()
+    for name in ("c", "x", "axis", "extrapolate"):
+        setattr(delegate, name, slots.pop(name))
+    return dict(state or {}, _delegate_to=delegate), slots
 
 
 @functools.lru_cache(16)
@@ -1387,13 +1376,13 @@ class PPoly:
         self._device = device
 
     def __getstate__(self):
-        return _get_delegate_pickle_state(self, self._delegate_to.c)
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
         state, slots = state if isinstance(state, tuple) else (state, None)
         if not state or "_delegate_to" not in state:
             state, slots = _restore_legacy_poly_state(_PPoly, state, slots)
-        _set_delegate_pickle_state(self, state, slots, state["_delegate_to"].c)
+        _set_delegate_pickle_state(self, (state, slots), "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_ppoly, *, xp_external, device=None):
@@ -1934,13 +1923,13 @@ class BPoly:
         self._device = device
 
     def __getstate__(self):
-        return _get_delegate_pickle_state(self, self._delegate_to.c)
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
         state, slots = state if isinstance(state, tuple) else (state, None)
         if not state or "_delegate_to" not in state:
             state, slots = _restore_legacy_poly_state(_BPoly, state, slots)
-        _set_delegate_pickle_state(self, state, slots, state["_delegate_to"].c)
+        _set_delegate_pickle_state(self, (state, slots), "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_bpoly, *, xp_external, device=None):
@@ -2727,7 +2716,7 @@ class NdPPoly:
         self._device = device
 
     def __getstate__(self):
-        return _get_delegate_pickle_state(self, self._delegate_to.c)
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
         state, slots = state if isinstance(state, tuple) else (state, None)
@@ -2738,8 +2727,7 @@ class NdPPoly:
             for name in ("c", "x", "extrapolate"):
                 setattr(delegate, name, state.pop(name))
             state["_delegate_to"] = delegate
-            state["_xp"] = delegate.c
-        _set_delegate_pickle_state(self, state, slots, state["_delegate_to"].c)
+        _set_delegate_pickle_state(self, (state, slots), "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_ndppoly, *, xp_external, device=None):

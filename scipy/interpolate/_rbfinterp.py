@@ -8,6 +8,7 @@ from scipy.spatial import KDTree
 from . import _rbfinterp_np
 from . import _rbfinterp_xp
 
+from scipy._lib._util import get_pickle_state, set_pickle_state
 from scipy._lib._array_api import (
     _asarray, array_namespace, xp_size, is_numpy, xp_capabilities, xp_device
 )
@@ -384,10 +385,7 @@ class RBFInterpolator:
         self._xp = xp
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["_xp"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+        return get_pickle_state(self, exclude=("_xp",))
 
     def __setstate__(self, state):
         if isinstance(state, tuple) and isinstance(state[0], tuple):
@@ -401,11 +399,8 @@ class RBFInterpolator:
                 "_tree",)
             state.update(zip(names, local))
 
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
+        set_pickle_state(self, state)
         self._xp = array_namespace(self.y, self.d, self.smoothing)
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
 
     def _chunk_evaluator(
             self,

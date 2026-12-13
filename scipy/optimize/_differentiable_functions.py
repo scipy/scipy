@@ -334,19 +334,6 @@ class ScalarFunction:
     def nhev(self):
         return self._wrapped_hess.nhev
 
-    def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["xp"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
-
-    def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
-        self.xp = array_namespace(self.x)
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
-
     def _update_x(self, x):
         if isinstance(self._orig_hess, HessianUpdateStrategy):
             self._update_grad()
@@ -696,19 +683,6 @@ class VectorFunction:
             self.v = v
             self.H_updated = False
 
-    def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["xp"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
-
-    def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
-        self.xp = array_namespace(self.x)
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
-
     def _update_x(self, x):
         if not np.array_equal(x, self.x):
             if isinstance(self._orig_hess, HessianUpdateStrategy):
@@ -828,19 +802,6 @@ class LinearVectorFunction:
 
         self.v = np.zeros(self.m, dtype=float)
         self.H = sps.csr_array((self.n, self.n))
-
-    def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["xp"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
-
-    def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
-        self.xp = array_namespace(self.x)
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
 
     def _update_x(self, x):
         if not np.array_equal(x, self.x):

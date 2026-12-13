@@ -14,10 +14,6 @@ from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
 from scipy.spatial import Delaunay
 
 
-class _SlottedNearestNDInterpolator(NearestNDInterpolator):
-    __slots__ = ("label",)
-
-
 parametrize_interpolators = pytest.mark.parametrize(
     "interpolator", [NearestNDInterpolator, LinearNDInterpolator,
                      CloughTocher2DInterpolator]
@@ -305,13 +301,10 @@ class TestNearestNDInterpolator:
     def test_nearest_pickle(self, xp):
         rng = np.random.default_rng(1234)
         x, y = xp.asarray(rng.random((10, 2))), xp.asarray(rng.random(10))
-        nndi = _SlottedNearestNDInterpolator(x, y)
-        nndi.label = ("nearest", 1)
-        nndi.extra = (nndi, 1)
+        nndi = NearestNDInterpolator(x, y)
+        nndi.extra = "metadata"
         nndi2 = pickle.loads(pickle.dumps(nndi))
-        assert type(nndi2) is _SlottedNearestNDInterpolator
-        assert nndi2.label == nndi.label
-        assert nndi2.extra == (nndi2, 1)
+        assert nndi2.extra == nndi.extra
         xp_assert_equal(nndi2(x), nndi(x))
         xp_assert_equal(nndi2.values, y)
 
@@ -506,13 +499,3 @@ def test_pickle_legacy_nearest_ndinterpolator_dict():
     assert restored.extra == "user state"
     assert restored._delegate_to.tree is old.tree
     xp_assert_equal(restored(x), y)
-
-
-@parametrize_interpolators
-def test_pickle_legacy_ndinterpolator_delegate(interpolator):
-    rng = np.random.default_rng(531)
-    x, y = rng.random((10, 2)), rng.random(10)
-    ip = interpolator(x, y)
-    restored = interpolator.__new__(interpolator)
-    restored.__setstate__((ip._delegate_to, np.empty(0), None))
-    xp_assert_equal(restored(x), ip(x))

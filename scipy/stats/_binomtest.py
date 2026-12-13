@@ -1,5 +1,6 @@
 import numpy as np
 import scipy._external.array_api_extra as xpx
+from scipy._lib._util import get_pickle_state, set_pickle_state
 from scipy._lib._array_api import (xp_capabilities, array_namespace, xp_promote,
                                    is_jax, is_lazy_array)
 from scipy.optimize.elementwise import find_root
@@ -41,17 +42,11 @@ class BinomTestResult:
         self.proportion_estimate = statistic
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["_xp"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+        return get_pickle_state(self, exclude=("_xp",))
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
+        set_pickle_state(self, state)
         self._xp = array_namespace(self.statistic, self.pvalue)
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
 
     def __repr__(self):
         s = ("BinomTestResult("

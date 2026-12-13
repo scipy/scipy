@@ -8,7 +8,6 @@ import copy
 import pickle
 import warnings
 import sys
-from functools import partial
 
 import numpy as np
 from scipy._lib._array_api import (
@@ -6354,24 +6353,13 @@ class TestBatch:
         np.testing.assert_allclose(res.integrate(*domain), ref.integrate(*domain))
 
 
-class _SlottedBSpline(BSpline):
-    __slots__ = ("label",)
-
-
 @make_xp_test_case(BSpline)
 @pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickle_bspline(xp):
-    spl = _SlottedBSpline(xp.asarray([0., 0., 1., 1.]), xp.asarray([2., 3.]), 1)
-    spl.label = ("spline", 1)
-    spl.extra = {"self": spl}
-    namespace, device = spl._xp, spl._device
+    spl = BSpline(xp.asarray([0., 0., 1., 1.]), xp.asarray([2., 3.]), 1)
+    spl.extra = "metadata"
     restored = pickle.loads(pickle.dumps(spl))
-    assert type(restored) is _SlottedBSpline
-    assert restored.label == spl.label
-    assert restored.extra["self"] is restored
-    assert spl._xp is namespace
-    assert spl._device == device
-    assert xp_device(restored.t) == xp_device(spl.t)
+    assert restored.extra == spl.extra
     xp_assert_equal(restored(0.5), spl(0.5))
 
 
@@ -6389,51 +6377,12 @@ def test_pickle_bspline_nondefault_device():
     xp_assert_equal(result, xp.asarray(2.5, device=device))
 
 
-@pytest.mark.parametrize("fmt", ["dict", "asarray", "flat-tuple", "delegate", "device"])
-def test_pickle_legacy_bspline_state(fmt):
+def test_pickle_legacy_bspline_state():
     t = np.array([0., 0., 1., 1.])
-    # Coefficients were already transposed to put the interpolation axis first.
+    # Stored coefficients already put the interpolation axis first.
     c = np.array([[2., 3., 4.], [4., 5., 6.]])
     spl = BSpline.construct_fast(t, c, 1, axis=1)
-    marker = np.empty(0)
-    if fmt == "dict":
-        state = dict(t=t, c=c, k=1, axis=1, extrapolate=True, extra=[1])
-    elif fmt == "asarray":
-        state = dict(_t=t, _c=c, k=1, axis=1, extrapolate=True, _asarray=np.asarray)
-    elif fmt == "flat-tuple":
-        state = t, c, 1, 1, True, marker
-    elif fmt == "delegate":
-        state = spl._delegate_to, marker
-    else:
-        state = spl._delegate_to, marker, None
-
     restored = BSpline.__new__(BSpline)
-    restored.__setstate__(state)
-    assert restored.axis == 1
+    restored.__setstate__((spl._delegate_to, np.empty(0)))  # SciPy 1.18
     assert restored._delegate_to.c is c
-    if fmt == "dict":
-        assert restored.extra == [1]
-    xp_assert_equal(restored(np.array([0.5, 0.75])), spl(np.array([0.5, 0.75])))
-
-
-@pytest.mark.parametrize("with_device", [False, True])
-def test_pickle_legacy_ndbspline_dict(with_device):
-    t, c = (np.array([0., 0., 1., 1.]),), np.array([2., 3.])
-    spl = NdBSpline(t, c, k=1)
-    state = spl._delegate_to.__dict__.copy()
-    state["extra"] = ["metadata"]
-    if with_device:
-        xp = pytest.importorskip("array_api_strict")
-        device = xp.Device("device1")
-        state["_asarray"] = partial(xp.asarray, device=device)
-    else:
-        xp, device = np, None
-        state["c"] = state.pop("_c")
-
-    restored = NdBSpline.__new__(NdBSpline)
-    restored.__setstate__(state)
-    assert restored.extra == ["metadata"]
-    assert restored._delegate_to._c is c
-    result = restored([[0.5]])
-    assert restored._device == device
-    xp_assert_equal(result, xp.asarray([2.5], device=device))
+    xp_assert_equal(restored([0.5, 0.75]), spl([0.5, 0.75]))

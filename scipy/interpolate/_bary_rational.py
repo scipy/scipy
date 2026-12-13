@@ -30,6 +30,7 @@ import math
 
 import numpy as np
 import scipy
+from scipy._lib._util import get_pickle_state, set_pickle_state
 from scipy._lib._array_api import (array_namespace, xp_ravel, is_numpy, xp_capabilities,
                                    xp_promote, xp_result_device)
 import scipy._external.array_api_extra as xpx
@@ -149,22 +150,13 @@ class _BarycentricRational:
         return xp.moveaxis(res, 0, self._axis) if z.ndim > 0 else res
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["_xp"]
-        del state["_device"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+        return get_pickle_state(self, exclude=("_xp", "_device"))
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
-        self._xp = array_namespace(self._support_points, self._support_values,
-                                   self.weights)
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self._support_points)
         self._device = xp_result_device(self._support_points)
-        # AAA originally interpolated along the first axis.
         self.__dict__.setdefault("_axis", 0)
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
 
     def poles(self):
         """Compute the poles of the rational approximation.

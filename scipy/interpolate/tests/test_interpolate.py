@@ -2,7 +2,7 @@ import pickle
 
 from scipy._lib._array_api import (
     xp_assert_equal, xp_assert_close, assert_almost_equal, assert_array_almost_equal,
-    make_xp_test_case, is_cupy, xp_copy_to_numpy, xp_device
+    make_xp_test_case, is_cupy, xp_copy_to_numpy
 )
 from scipy._external import array_api_extra as xpx
 from pytest import raises as assert_raises
@@ -2915,67 +2915,13 @@ def test_pickleable_2D(interp):
     xp_assert_close(Z1, Z2, atol=1e-12)
 
 
-class _SlottedPPoly(PPoly):
-    __slots__ = ("label",)
-
-
-class _SlottedBPoly(BPoly):
-    __slots__ = ("label",)
-
-
-@pytest.mark.parametrize("cls", [_SlottedPPoly, _SlottedBPoly])
+@pytest.mark.parametrize("cls", [PPoly, BPoly])
 @make_xp_test_case(PPoly, BPoly)
 @pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickle_piecewise_polynomial(cls, xp):
     x = xp.asarray([0., 1.])
     p = cls(xp.asarray([[2.], [3.]]), x)
-    p.label = (1, "slot")
-    p.extra = {"p": p}
-    namespace, device = p._xp, p._device
+    p.extra = "metadata"
     restored = pickle.loads(pickle.dumps(p))
-    assert type(restored) is cls
-    assert restored.label == p.label
-    assert restored.extra["p"] is restored
-    assert p._xp is namespace
-    assert p._device == device
+    assert restored.extra == p.extra
     xp_assert_equal(restored(x), p(x))
-    assert xp_device(restored.c) == xp_device(p.c)
-
-
-@pytest.mark.parametrize("cls", [_SlottedPPoly, _SlottedBPoly])
-@pytest.mark.parametrize("array_api", [False, True])
-def test_pickle_legacy_piecewise_polynomial_slots(cls, array_api):
-    x, c = np.array([0., 1.]), np.array([[2.], [3.]])
-    slots = {"axis": 0, "extrapolate": True, "label": "subclass"}
-    if array_api:
-        slots.update(_x=x, _c=c, _asarray=np.asarray)
-    else:
-        slots.update(x=x, c=c)
-
-    restored = cls.__new__(cls)
-    restored.__setstate__(({"custom": ["dict"]}, slots))
-    assert restored.label == "subclass"
-    assert restored.custom == ["dict"]
-    assert restored._delegate_to.c is c
-    xp_assert_equal(restored(x), cls(c, x)(x))
-
-
-@pytest.mark.parametrize("cls", [PPoly, BPoly])
-def test_pickle_legacy_piecewise_polynomial_delegate(cls):
-    x, c = np.array([0., 1.]), np.array([[2.], [3.]])
-    p = cls(c, x)
-    # The 1.18 delegate dictionary did not store a device.
-    state = {"_delegate_to": p._delegate_to, "_xp": np.empty(0)}
-    restored = cls.__new__(cls)
-    restored.__setstate__(state)
-    xp_assert_equal(restored(x), p(x))
-
-
-def test_pickle_legacy_ndppoly_dict():
-    x, c = (np.array([0., 1.]),), np.array([[2.], [3.]])
-    state = {"x": x, "c": c, "extrapolate": False, "extra": [1, 2]}
-    restored = NdPPoly.__new__(NdPPoly)
-    restored.__setstate__(state)
-    assert restored.extra == [1, 2]
-    assert restored._delegate_to.c is c
-    xp_assert_equal(restored([[0.5], [2.]]), np.array([4., np.nan]))

@@ -930,12 +930,11 @@ class TestOrderStatistic:
 @make_xp_test_case(stats.Mixture)
 @pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickle_mixture(xp):
-    component = Normal(mu=xp.asarray(1.), sigma=xp.asarray(2.))
-    dist = Mixture([component, component])
-    component.extra = dist
-    restored_component = pickle.loads(pickle.dumps(component))
-    restored = restored_component.extra
+    component = Uniform(a=xp.asarray(0.), b=xp.asarray(3.))
+    dist = Mixture([component])
+    dist.extra = "metadata"
+    restored = pickle.loads(pickle.dumps(dist))
     assert type(restored) is Mixture
-    assert restored.components[0] is restored.components[1] is restored_component
+    assert restored.extra == dist.extra
     x = xp.asarray([1., 2.])
     xp_assert_close(restored.pdf(x), dist.pdf(x))

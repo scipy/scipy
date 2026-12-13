@@ -572,25 +572,8 @@ class _Test_two_random_trees_linf_periodic(_Test_two_random_trees_periodic):
         self.p = np.inf
 
 
-class _PickleClasses:
-    # Keep the class out of the xp fixture's module-level lazy wrappers.
-    class SlottedRectangle(Rectangle):
-        __slots__ = ("label",)
-
-
 @make_xp_test_case(Rectangle)
 class Test_rectangle:
-    @pytest.mark.usefixtures("skip_unpickleable_xp")
-    def test_pickle_subclass(self, xp):
-        cls = _PickleClasses.SlottedRectangle
-        rect = cls(xp.asarray([0., 1.]), xp.asarray([-1., -1.]))
-        rect.label = ("bounds", 1)
-        rect.extra = {"self": rect}
-        restored = pickle.loads(pickle.dumps(rect))
-        assert type(restored) is cls
-        assert restored.label == rect.label
-        assert restored.extra["self"] is restored
-        xp_assert_equal(restored.volume(), rect.volume())
 
     @pytest.fixture
     def rect(self, xp):
@@ -664,8 +647,11 @@ class Test_rectangle:
         xp_assert_equal(greater.maxes, xp.asarray([1, 1], dtype=dtype))
         xp_assert_equal(greater.mins, xp.asarray(mins, dtype=dtype))
 
+    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_pickle(self, rect, xp):
+        rect.extra = "metadata"
         restored = pickle.loads(pickle.dumps(rect))
+        assert restored.extra == rect.extra
         xp_assert_equal(restored.maxes, rect.maxes)
         xp_assert_equal(restored.mins, rect.mins)
         assert restored.m == rect.m

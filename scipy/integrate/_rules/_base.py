@@ -1,3 +1,4 @@
+from scipy._lib._util import get_pickle_state
 from scipy._lib._array_api import array_namespace, xp_size, xp_device
 
 from functools import cached_property
@@ -198,11 +199,8 @@ class FixedRule(Rule):
         raise NotImplementedError
 
     def __getstate__(self):
-        state = self.__dict__.copy()
         # The rule can reconstruct device-specific arrays from its host data.
-        state.pop("_nw_cache", None)
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+        return get_pickle_state(self, exclude=("_nw_cache",))
 
     def estimate(self, f, a, b, args=()):
         r"""
@@ -308,10 +306,7 @@ class NestedFixedRule(FixedRule):
             raise NotImplementedError
 
     def __getstate__(self):
-        state = super().__getstate__()
-        dict_state = state[0] if isinstance(state, tuple) else state
-        dict_state.pop("_error_nw_cache", None)
-        return state
+        return get_pickle_state(self, exclude=("_nw_cache", "_error_nw_cache"))
 
     def estimate_error(self, f, a, b, args=()):
         r"""

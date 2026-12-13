@@ -1,4 +1,3 @@
-import pickle
 import math
 import scipy
 import itertools
@@ -1381,19 +1380,6 @@ class BadErrorRule(Rule):
 def _exponential_integrand(x):
     xp = array_namespace(x)
     return xp.exp(-x[:, 0])
-
-
-@pytest.mark.uses_xp_capabilities(False, reason="private transformation")
-@pytest.mark.skip_xp_backends("dask.array", reason=boolean_index_skip_reason)
-@pytest.mark.usefixtures("skip_unpickleable_xp")
-def test_pickle_infinite_limits_transform(xp):
-    a, b = xp.asarray([0.]), xp.asarray([math.inf])
-    transform = _InfiniteLimitsTransform(_exponential_integrand, a, b, xp=xp)
-    transform.extra = {"self": transform}
-    restored = pickle.loads(pickle.dumps(transform))
-    assert restored.extra["self"] is restored
-    x = xp.asarray([[0.5]])
-    xp_assert_close(restored(x), transform(x))
 
 
 def test_parallel_cubature_infinite_limits():

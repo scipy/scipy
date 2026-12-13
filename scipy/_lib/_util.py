@@ -60,6 +60,26 @@ type _RNG = np.random.Generator | np.random.RandomState
 type SeedType = IntNumber | _RNG | None
 
 
+def get_pickle_state(obj, *, exclude=()):
+    """Copy default instance state, omitting specified dictionary attributes."""
+    state = object.__getstate__(obj)
+    attrs, slots = state if isinstance(state, tuple) else (state, None)
+    attrs = {} if attrs is None else attrs.copy()
+    for name in exclude:
+        attrs.pop(name, None)
+    return attrs if slots is None else (attrs, slots)
+
+
+def set_pickle_state(obj, state):
+    """Restore dictionary and slot state using the default pickle conventions."""
+    attrs, slots = state if isinstance(state, tuple) else (state, None)
+    if attrs:
+        obj.__dict__.update(attrs)
+    if slots:
+        for name, value in slots.items():
+            setattr(obj, name, value)
+
+
 def _lazyselect(condlist, choicelist, arrays, default=0):
     """
     Mimic `np.select(condlist, choicelist)`.

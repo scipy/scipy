@@ -19,7 +19,7 @@ import scipy.spatial.transform._rigid_transform_xp as xp_backend
 import scipy._external.array_api_extra as xpx
 from scipy._external.array_api_compat import device
 from scipy._lib._array_api import xp_promote
-from scipy._lib._util import broadcastable
+from scipy._lib._util import broadcastable, get_pickle_state, set_pickle_state
 
 
 __all__ = ["RigidTransform"]
@@ -1930,21 +1930,14 @@ class RigidTransform:
         return self._matrix.shape[:-2]
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["_xp"]
-        del state["_backend"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+        return get_pickle_state(self, exclude=("_xp", "_backend"))
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
+        set_pickle_state(self, state)
         self._xp = array_namespace(self._matrix)
         self._backend = select_backend(
             self._xp, cython_compatible=self._matrix.ndim < 4
         )
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
 
     def __iter__(self) -> Iterator[RigidTransform]:
         """Iterate over transforms."""

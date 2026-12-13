@@ -20,7 +20,9 @@ from scipy._lib._array_api import (
 )
 from scipy._external.array_api_compat import device as xp_device
 import scipy._external.array_api_extra as xpx
-from scipy._lib._util import _transition_to_rng, broadcastable
+from scipy._lib._util import (
+    _transition_to_rng, broadcastable, get_pickle_state, set_pickle_state,
+)
 
 backend_registry = {array_namespace(np.empty(0)): cython_backend}
 
@@ -2593,23 +2595,17 @@ class Rotation:
         return Rotation._from_raw_quat(q, xp=xp, backend=backend), rssd
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["_xp"]
-        del state["_backend"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+        return get_pickle_state(self, exclude=("_xp", "_backend"))
 
     def __setstate__(self, state):
         if isinstance(state, tuple) and not isinstance(state[0], dict):
-            # Before the dictionary state, Rotation stored (quat, single).
+            # The original state was (quat, single).
             quat, single = state
-            state = {"_quat": quat, "_single": single}
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
+            xp = array_namespace(quat)
+            state = {"_quat": xp.asarray(quat, copy=True), "_single": single}
+        set_pickle_state(self, state)
         self._xp = array_namespace(self._quat)
         self._backend = select_backend(self._xp, cython_compatible=self._quat.ndim < 3)
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
 
     @property
     def single(self) -> bool:

@@ -1,3 +1,5 @@
+import pickle
+
 from multiprocessing import Pool
 from multiprocessing.pool import Pool as PWL
 import re
@@ -16,13 +18,61 @@ from scipy._lib._util import (check_random_state, MapWrapper,
                               getfullargspec_no_self, FullArgSpec,
                               rng_integers, _validate_int, _rename_parameter,
                               _contains_nan, _workers_wrapper,
-                              _item_for_scalar_function)
+                              _item_for_scalar_function, get_pickle_state,
+                              set_pickle_state)
 import scipy._external.array_api_extra as xpx
 from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy import cluster, interpolate, linalg, optimize, sparse, spatial, stats
 
 
 lazy_xp_function(_contains_nan)
+
+
+class _PickleState:
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("derived",))
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+
+
+class _SlottedPickleState(_PickleState):
+    __slots__ = ("slot", "unset")
+
+
+@pytest.mark.parametrize("cls", [_PickleState, _SlottedPickleState])
+def test_pickle_state_roundtrip(cls):
+    obj = cls()
+    obj.extra = [obj]
+    obj.alias = obj.extra
+    obj.derived = np  # An excluded module would fail pickling.
+    if cls is _SlottedPickleState:
+        obj.slot = obj.extra
+
+    restored = pickle.loads(pickle.dumps(obj))
+    assert type(restored) is cls
+    assert restored.extra[0] is restored
+    assert restored.alias is restored.extra
+    assert not hasattr(restored, "derived")
+    assert obj.derived is np
+    assert obj.extra[0] is obj
+    if cls is _SlottedPickleState:
+        assert restored.slot is restored.extra
+        assert obj.slot is obj.extra
+        assert not hasattr(restored, "unset")
+
+
+def test_pickle_state_empty_and_slot_only():
+    assert get_pickle_state(_PickleState()) == {}
+
+    class SlotOnly:
+        __slots__ = ("slot",)
+
+    obj = SlotOnly()
+    obj.slot = 42
+    restored = SlotOnly()
+    set_pickle_state(restored, get_pickle_state(obj))
+    assert restored.slot == 42
 
 
 def test_check_random_state():

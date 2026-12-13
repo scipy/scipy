@@ -15,7 +15,7 @@ from scipy._lib._array_api import (
     xp_capabilities
 )
 import scipy._external.array_api_extra as xpx
-from scipy._lib._util import MapWrapper
+from scipy._lib._util import MapWrapper, get_pickle_state, set_pickle_state
 
 from scipy.integrate._rules import (
     ProductNestedFixed,
@@ -638,17 +638,11 @@ class _InfiniteLimitsTransform(_VariableTransform):
         ).__int__()
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["_xp"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+        return get_pickle_state(self, exclude=("_xp",))
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
+        set_pickle_state(self, state)
         self._xp = array_namespace(self._orig_a, self._orig_b)
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
 
     @property
     def transformed_limits(self):

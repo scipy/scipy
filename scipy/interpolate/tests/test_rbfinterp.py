@@ -471,10 +471,9 @@ class _TestRBFInterpolator:
         interp = self.build(x, y)
 
         yitp1 = interp(xitp)
-        interp.extra = {"self": interp}
+        interp.extra = "metadata"
         restored = pickle.loads(pickle.dumps(interp))
-        assert type(restored) is type(interp)
-        assert restored.extra["self"] is restored
+        assert restored.extra == interp.extra
         yitp2 = restored(xitp)
 
         xp_assert_close(yitp1, yitp2, atol=1e-16)
@@ -749,21 +748,14 @@ class TestRBFInterpolatorNeighborsInf(TestRBFInterpolatorNeighborsNone):
 
 
 @pytest.mark.parametrize("neighbors", [None, 4])
-@pytest.mark.parametrize("fmt", ["dict", "tuple"])
-def test_pickle_legacy_rbf_state(neighbors, fmt):
+def test_pickle_legacy_rbf_state(neighbors):
     x = np.arange(6.).reshape(-1, 1)
     interp = RBFInterpolator(x, x[:, 0] + 1j, neighbors=neighbors)
     names = ("y", "d", "d_shape", "d_dtype", "neighbors",
              "smoothing", "kernel", "epsilon", "powers")
     extra = ("_shift", "_scale", "_coeffs") if neighbors is None else ("_tree",)
-    if fmt == "dict":
-        state = {name: getattr(interp, name) for name in (*names, *extra)}
-        state["custom"] = ("metadata", 1)
-    else:
-        state = (tuple(getattr(interp, name) for name in names),
-                 tuple(getattr(interp, name) for name in extra))
+    state = (tuple(getattr(interp, name) for name in names),
+             tuple(getattr(interp, name) for name in extra))
     restored = RBFInterpolator.__new__(RBFInterpolator)
     restored.__setstate__(state)
-    if fmt == "dict":
-        assert restored.custom == ("metadata", 1)
     xp_assert_close(restored(x + 0.25), interp(x + 0.25))

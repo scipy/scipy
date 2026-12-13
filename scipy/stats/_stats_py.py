@@ -42,7 +42,9 @@ from scipy.spatial.distance import cdist
 
 from scipy.optimize import milp, LinearConstraint
 from scipy.optimize.elementwise import find_root
-from scipy._lib._util import _get_nan, _rename_parameter, _contains_nan
+from scipy._lib._util import (
+    _get_nan, _rename_parameter, _contains_nan, get_pickle_state, set_pickle_state,
+)
 
 import scipy.special as special
 # Import unused here but needs to stay until end of deprecation period
@@ -6046,25 +6048,19 @@ class TtestResult(TtestResultBase):
 
 
     def __getnewargs_ex__(self):
-        # The tuple subclass needs only the positional fields in __new__.
+        # The tuple base passes __dict__ here, including the namespace module.
+        # __new__ only needs the positional fields. The rest is restored as state.
         return tuple(self), {}
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        del state["_xp"]
-        default_state = object.__getstate__(self)
-        return (state, default_state[1]) if isinstance(default_state, tuple) else state
+        return get_pickle_state(self, exclude=("_xp",))
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        self.__dict__.update(state)
+        set_pickle_state(self, state)
         self._xp = array_namespace(self.statistic, self.pvalue)
-        # Results predating Array API support stored only the public statistic.
         self.__dict__.setdefault("_statistic_np", self.statistic)
-        if "_dtype" not in state:
+        if "_dtype" not in self.__dict__:
             self._dtype = self._xp.asarray(self.statistic).dtype
-        for name, value in (slots or {}).items():
-            setattr(self, name, value)
 
     def confidence_interval(self, confidence_level=0.95):
         """

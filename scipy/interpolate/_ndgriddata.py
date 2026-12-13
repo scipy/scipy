@@ -201,17 +201,10 @@ class _NDInterpolatorWrapper:
         return self._delegate_to.values_shape
 
     def __getstate__(self):
-        return _get_delegate_pickle_state(self, self._delegate_to.points)
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        slots = None
-        if isinstance(state, tuple):
-            if len(state) == 3:
-                delegate, marker, device = state
-                state = {"_delegate_to": delegate, "_xp": marker, "_device": device}
-            else:
-                state, slots = state
-
+        state, slots = state if isinstance(state, tuple) else (state, None)
         # LinearNDInterpolator and CloughTocher2DInterpolator used to live in
         # _interpnd, where their original implementations remain importable.
         if "_delegate_to" not in state:
@@ -223,9 +216,8 @@ class _NDInterpolatorWrapper:
                 if name in state:
                     setattr(delegate, name, state.pop(name))
             state["_delegate_to"] = delegate
-            state["_xp"] = delegate.points
 
-        _set_delegate_pickle_state(self, state, slots, state["_delegate_to"].points)
+        _set_delegate_pickle_state(self, (state, slots), "points")
         self._is_numpy = is_numpy(self._xp)
 
     def _call(self, args, **kwargs):

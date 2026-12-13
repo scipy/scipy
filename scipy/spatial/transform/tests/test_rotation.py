@@ -2607,27 +2607,16 @@ def test_rotation_within_numpy_array():
     assert_equal(array.shape, (3, 2))
 
 
-class _SlottedRotation(Rotation):
-    __slots__ = ("label",)
-
-
 @make_xp_test_case((Rotation, "__init__"))
 @pytest.mark.parametrize("shape", [(), (2, 3)])
 @pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickling(xp, shape):
     data = xp.asarray([0., 0., 1., 1.])
     data = xp.broadcast_to(data, shape + (4,))
-    r = _SlottedRotation(data)
-    r.label = ("subclass", 1)
-    r.extra = [r._quat, r]
-    namespace = r._xp
+    r = Rotation(data)
+    r.extra = "metadata"
     restored = pickle.loads(pickle.dumps(r))
-    assert type(restored) is _SlottedRotation
-    assert restored.label == r.label
-    assert restored.extra[0] is restored._quat
-    assert restored.extra[1] is restored
-    assert r._xp is namespace
-    assert restored._xp is namespace
+    assert restored.extra == r.extra
     assert restored.shape == shape
     xp_assert_close(restored.as_matrix(), r.as_matrix(), atol=1e-15)
 

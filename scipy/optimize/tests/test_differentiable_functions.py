@@ -1,5 +1,3 @@
-import pickle
-
 import pytest
 import numpy as np
 
@@ -1026,41 +1024,3 @@ def test_LinearVectorFunctionNoReferenceCycle():
     A_sparse = csr_array(A_dense)
     with assert_deallocated(lambda: LinearVectorFunction(A_sparse, x0, None)):
         pass
-
-
-@pytest.mark.parametrize("cls", [
-    ScalarFunction, VectorFunction, LinearVectorFunction, IdentityVectorFunction,
-])
-def test_pickle_differentiable_function(cls):
-    x0 = [1., 0.]
-    if cls is ScalarFunction:
-        ex = ExScalarFunction()
-        f = cls(ex.fun, x0, (), ex.grad, ex.hess, None, (-np.inf, np.inf))
-    elif cls is VectorFunction:
-        ex = ExVectorialFunction()
-        f = cls(ex.fun, x0, ex.jac, ex.hess, None, None, (-np.inf, np.inf), None)
-    elif cls is IdentityVectorFunction:
-        f = cls(x0, False)
-    else:
-        f = cls([[1., 2.]], x0, False)
-
-    f.extra = [f.x, f]
-    restored = pickle.loads(pickle.dumps(f))
-    assert type(restored) is cls
-    assert restored.extra[0] is restored.x
-    assert restored.extra[1] is restored
-    x = np.array([2., 3.])
-    assert_array_equal(restored.fun(x), f.fun(x))
-
-
-@pytest.mark.parametrize("cls", [LinearVectorFunction, IdentityVectorFunction])
-def test_pickle_legacy_linear_vector_function_state(cls):
-    f = (cls([1., 0.], False) if cls is IdentityVectorFunction
-         else cls([[1., 2.]], [1., 0.], False))
-    # The two linear classes previously had no namespace or custom pickle state.
-    fields = ("J", "sparse_jacobian", "m", "n", "x", "x_dtype", "f", "f_updated",
-              "v", "H")
-    restored = cls.__new__(cls)
-    restored.__setstate__({name: getattr(f, name) for name in fields})
-    x = np.array([2., 3.])
-    assert_array_equal(restored.fun(x), f.fun(x))

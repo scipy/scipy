@@ -5,7 +5,8 @@ import os
 import numpy as np
 from scipy.special import factorial
 from scipy._lib._util import (_asarray_validated, float_factorial, check_random_state,
-                              _transition_to_rng)
+                              _transition_to_rng,
+                              get_pickle_state, set_pickle_state)
 from scipy._lib._array_api import array_namespace, xp_capabilities, xp_result_device
 
 
@@ -19,34 +20,22 @@ def _isscalar(x):
     return np.isscalar(x) or hasattr(x, 'shape') and x.shape == ()
 
 
-def _get_delegate_pickle_state(obj, array):
-    """Save the external namespace and device of a delegated interpolator."""
-    state = obj.__dict__.copy()
-    xp = state.pop("_xp")
-    device = state.pop("_device")
-    del state["_xp_internal"]
-
-    # The delegate may use NumPy internally, even for other public namespaces.
-    if array_namespace(array) != xp or xp_result_device(array) != device:
-        array = xp.empty(0, dtype=xp.bool, device=device)
-    state["_xp"] = array
-    if device is None:
-        state["_device"] = None
-
-    default_state = object.__getstate__(obj)
-    return (state, default_state[1]) if isinstance(default_state, tuple) else state
+def _get_delegate_pickle_state(obj):
+    """Encode the public namespace and device independently of the delegate."""
+    state = get_pickle_state(obj, exclude=("_xp_internal", "_device"))
+    attrs = state[0] if isinstance(state, tuple) else state
+    xp = obj._xp
+    attrs["_xp"] = xp.empty(0, dtype=xp.bool, device=obj._device)
+    return state
 
 
-def _set_delegate_pickle_state(obj, state, slots, array):
-    """Restore namespaces from the serialized marker and the actual delegate."""
-    state = state.copy()
-    marker = state.pop("_xp")
-    obj._xp = array_namespace(marker)
-    obj._device = state.pop("_device", xp_result_device(marker))
+def _set_delegate_pickle_state(obj, state, array_attr):
+    set_pickle_state(obj, state)
+    marker = obj.__dict__.pop("_xp", None)
+    array = getattr(obj._delegate_to, array_attr)
     obj._xp_internal = array_namespace(array)
-    obj.__dict__.update(state)
-    for name, value in (slots or {}).items():
-        setattr(obj, name, value)
+    obj._xp = obj._xp_internal if marker is None else array_namespace(marker)
+    obj._device = xp_result_device(marker)
 
 
 class _Interpolator1D:

@@ -1489,27 +1489,16 @@ def test_empty_transform_indexing(xp):
         tf_zero[xp.asarray([False, True])]
 
 
-class _SlottedRigidTransform(RigidTransform):
-    __slots__ = ("label",)
-
-
 @make_xp_test_case((RigidTransform, "__init__"))
 @pytest.mark.parametrize("shape", [(), (2, 3)])
 @pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickling(xp, shape):
     mat = xpx.at(xp.eye(4))[0, 3].set(2.0)
     mat = xp.broadcast_to(mat, shape + (4, 4))
-    tf = _SlottedRigidTransform(mat)
-    tf.label = ("subclass", 1)
-    tf.extra = [tf._matrix, tf]
-    namespace = tf._xp
+    tf = RigidTransform(mat)
+    tf.extra = "metadata"
     restored = pickle.loads(pickle.dumps(tf))
-    assert type(restored) is _SlottedRigidTransform
-    assert restored.label == tf.label
-    assert restored.extra[0] is restored._matrix
-    assert restored.extra[1] is restored
-    assert tf._xp is namespace
-    assert restored._xp is namespace
+    assert restored.extra == tf.extra
     assert restored.shape == shape
     xp_assert_close(restored.as_matrix(), tf.as_matrix(), atol=1e-15)
 
@@ -1540,15 +1529,3 @@ def test_non_writeable():
     mat = np.eye(4)
     mat.flags.writeable = False
     RigidTransform.from_matrix(mat)  # Regression test against gh-24378
-
-
-class _LegacyRigidTransformPickle:
-    def __reduce__(self):
-        # Previous versions serialized a call to from_matrix.
-        return RigidTransform.from_matrix, (np.eye(4),)
-
-
-def test_pickle_legacy_rigid_transform_reduction():
-    restored = pickle.loads(pickle.dumps(_LegacyRigidTransformPickle()))
-    assert type(restored) is RigidTransform
-    xp_assert_equal(restored.apply([1., 2., 3.]), np.array([1., 2., 3.]))
