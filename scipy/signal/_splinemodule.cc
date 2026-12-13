@@ -21,38 +21,6 @@ static void convert_strides(npy_intp *instrides, npy_intp *convstrides, int size
   }
 }
 
-
-static char doc_FIRsepsym2d[] = "sepfir2d(input, hrow, hcol)\n"
-"--\n"  // needed to populate `__text_signature__`
-"\n"
-"    Convolve with a 2-D separable FIR filter.\n"
-"\n"
-"    Convolve the rank-2 input array with the separable filter defined by the\n"
-"    rank-1 arrays hrow, and hcol. Mirror symmetric boundary conditions are\n"
-"    assumed. This function can be used to find an image given its B-spline\n"
-"    representation.\n"
-"\n"
-"    Parameters\n"
-"    ----------\n"
-"    input : ndarray\n"
-"        The input signal. Must be a rank-2 array.\n"
-"    hrow : ndarray\n"
-"        A rank-1 array defining the row direction of the filter.\n"
-"        Must be odd-length, and no longer than ``input.shape[1] + 1``.\n"
-"    hcol : ndarray\n"
-"        A rank-1 array defining the column direction of the filter.\n"
-"        Must be odd-length, and no longer than ``input.shape[0] + 1``.\n"
-"\n"
-"    Returns\n"
-"    -------\n"
-"    output : ndarray\n"
-"        The filtered signal.\n"
-"\n"
-"    Examples\n"
-"    --------\n"
-"    Examples are given :ref:`in the tutorial <tutorial-signal-bsplines>`.\n"
-"\n";
-
 static PyObject *FIRsepsym2d(PyObject *NPY_UNUSED(dummy), PyObject *args) {
   PyObject *image=NULL, *hrow=NULL, *hcol=NULL;
   PyArrayObject *a_image=NULL, *a_hrow=NULL, *a_hcol=NULL, *out=NULL;
@@ -516,7 +484,7 @@ static PyObject *IIRsymorder2_ic_bwd(PyObject *NPY_UNUSED(dummy), PyObject *args
 
 
 static struct PyMethodDef toolbox_module_methods[] = {
-    {"sepfir2d", FIRsepsym2d, METH_VARARGS, doc_FIRsepsym2d},
+    {"sepfir2d", FIRsepsym2d, METH_VARARGS, NULL},
     {"symiirorder1_ic", IIRsymorder1_ic, METH_VARARGS, doc_IIRsymorder1_ic},
     {"symiirorder2_ic_fwd", IIRsymorder2_ic_fwd, METH_VARARGS, doc_IIRsymorder2_ic_fwd},
     {"symiirorder2_ic_bwd", IIRsymorder2_ic_bwd, METH_VARARGS, doc_IIRsymorder2_ic_bwd},

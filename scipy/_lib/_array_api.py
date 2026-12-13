@@ -56,7 +56,7 @@ __all__ = [
     'is_array_api_strict', 'is_complex', 'is_numeric_scalar_or_ndarray',
     'is_cupy', 'is_dask', 'is_jax', 'is_numpy', 'is_torch',
     'np_compat', 'get_native_namespace_name',
-    'SCIPY_ARRAY_API', 'SCIPY_DEVICE', 'scipy_namespace_for',
+    'SCIPY_DEVICE', 'scipy_namespace_for',
     'xp_assert_close', 'xp_assert_equal', 'xp_assert_less',
     'xp_compat_namespace', 'xp_copy', 'xp_copy_to_numpy', 'xp_device',
     'xp_ravel', 'xp_size',
@@ -69,8 +69,6 @@ __all__ = [
 
 
 # For use in the test suite only:
-# To enable array API and strict array-like input validation
-SCIPY_ARRAY_API: str | bool = os.environ.get("SCIPY_ARRAY_API", False)
 # To control the default device
 SCIPY_DEVICE = os.environ.get("SCIPY_DEVICE", "cpu")
 
@@ -1345,7 +1343,7 @@ def is_numeric_scalar_or_ndarray(x):
     return False
 
 
-def enter_numpy_sandwich(*args):
+def enter_numpy_sandwich(*args, sparse_ok=False, linop_ok=False):
     """Returns args converted to NumPy along with target xp backend and device.
 
     Helper for the NumPy sandwich pattern for baseline ``xp``
@@ -1357,6 +1355,11 @@ def enter_numpy_sandwich(*args):
     Parameters
     ----------
     *args : tuple, optional
+    sparse_ok : bool
+        ``True`` if function can support SciPy sparse arrays when ``xp`` is NumPy.
+    linop_ok : bool
+        ``True`` if function can accept (NumPy-backed)
+        ``scipy.sparse.linalg.LinearOperator`` instances.
 
     Returns
     -------
@@ -1368,9 +1371,17 @@ def enter_numpy_sandwich(*args):
     if all(is_numeric_scalar_or_ndarray(arg) for arg in args):
         return args, np_compat, None
 
-    xp = array_namespace(*args)
+    xp = array_namespace(*args, sparse_ok=sparse_ok, linop_ok=linop_ok)
+
     if is_numpy(xp):
         return args, xp, None
+
+    if linop_ok:
+        from scipy.sparse.linalg import LinearOperator
+        if any(isinstance(arg, LinearOperator) for arg in args):
+            raise TypeError(
+                "Only NumPy-backed LinearOperator inputs are supported."
+            )
 
     device = xp_result_device(*args)
 
@@ -1381,7 +1392,9 @@ def enter_numpy_sandwich(*args):
     return converted, xp, device
 
 
-def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
+def enter_numpy_sandwich_with_sequence_args(
+        *args, sequence_args=(), sparse_ok=False, linop_ok=False
+):
     """Like enter_numpy_sandwich but args that take sequences of arrays.
 
     Parameters
@@ -1392,6 +1405,11 @@ def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
         members must participate individually in ``array_namespace`` and
         ``xp_result_device`` and which should be converted to NumPy arrays
         if needed.
+    sparse_ok : bool
+        ``True`` if function can support SciPy sparse arrays when ``xp`` is NumPy.
+    linop_ok : bool
+        ``True`` if function can accept (NumPy-backed)
+        ``scipy.sparse.linalg.LinearOperator`` instances.
 
     Returns
     -------
@@ -1422,9 +1440,15 @@ def enter_numpy_sandwich_with_sequence_args(*args, sequence_args=()):
         else:
             array_inputs.append(arg)
 
-    xp = array_namespace(*array_inputs)
+    xp = array_namespace(*array_inputs, sparse_ok=sparse_ok, linop_ok=linop_ok)
     if is_numpy(xp):
         return args, xp, None
+    if linop_ok:
+        from scipy.sparse.linalg import LinearOperator
+        if any(isinstance(arg, LinearOperator) for arg in array_inputs):
+            raise TypeError(
+                "Only NumPy-backed LinearOperator inputs are supported."
+            )
     device = xp_result_device(*array_inputs)
 
     converted = list(args)
@@ -1452,8 +1476,20 @@ def exit_numpy_sandwich(res, xp, device):
     return tuple_aware_to_xp(res, xp, device=device)
 
 
+def _copy_if_negative_strides(x):
+    if isinstance(x, np.ndarray) and min(x.strides, default=0) < 0:
+        return x.copy()
+    return x
+
+
 def tuple_aware_to_xp(x, xp, *, device=None):
     """Convert array x to xp array and tuple of arrays to tuple of xp arrays."""
+    if is_torch(xp):
+        # Work around PyTorch's lack of support for negative strides.
+        if isinstance(x, tuple):
+            return tuple(xp.asarray(_copy_if_negative_strides(x_i), device=device)
+                         for x_i in x)
+        return xp.asarray(_copy_if_negative_strides(x), device=device)
     if isinstance(x, tuple):
         return tuple(xp.asarray(x_i, device=device) for x_i in x)
     return xp.asarray(x, device=device)
