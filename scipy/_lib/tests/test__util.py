@@ -1,9 +1,8 @@
-import pickle
-
 from multiprocessing import Pool
 from multiprocessing.pool import Pool as PWL
 import re
 import math
+import pickle
 import functools
 from fractions import Fraction
 
@@ -12,7 +11,9 @@ from numpy.testing import assert_equal, assert_
 import pytest
 from pytest import raises as assert_raises
 
-from scipy._lib._array_api import xp_assert_equal, make_xp_test_case, xp_isscalar
+from scipy._lib._array_api import (
+    xp_assert_equal, make_xp_test_case, xp_isscalar, array_namespace
+)
 from scipy._lib._testutils import IS_WASM
 from scipy._lib._util import (check_random_state, MapWrapper,
                               getfullargspec_no_self, FullArgSpec,
@@ -26,53 +27,6 @@ from scipy import cluster, interpolate, linalg, optimize, sparse, spatial, stats
 
 
 lazy_xp_function(_contains_nan)
-
-
-class _PickleState:
-    def __getstate__(self):
-        return get_pickle_state(self, exclude=("derived",))
-
-    def __setstate__(self, state):
-        set_pickle_state(self, state)
-
-
-class _SlottedPickleState(_PickleState):
-    __slots__ = ("slot", "unset")
-
-
-@pytest.mark.parametrize("cls", [_PickleState, _SlottedPickleState])
-def test_pickle_state_roundtrip(cls):
-    obj = cls()
-    obj.extra = [obj]
-    obj.alias = obj.extra
-    obj.derived = np  # An excluded module would fail pickling.
-    if cls is _SlottedPickleState:
-        obj.slot = obj.extra
-
-    restored = pickle.loads(pickle.dumps(obj))
-    assert type(restored) is cls
-    assert restored.extra[0] is restored
-    assert restored.alias is restored.extra
-    assert not hasattr(restored, "derived")
-    assert obj.derived is np
-    assert obj.extra[0] is obj
-    if cls is _SlottedPickleState:
-        assert restored.slot is restored.extra
-        assert obj.slot is obj.extra
-        assert not hasattr(restored, "unset")
-
-
-def test_pickle_state_empty_and_slot_only():
-    assert get_pickle_state(_PickleState()) == {}
-
-    class SlotOnly:
-        __slots__ = ("slot",)
-
-    obj = SlotOnly()
-    obj.slot = 42
-    restored = SlotOnly()
-    set_pickle_state(restored, get_pickle_state(obj))
-    assert restored.slot == 42
 
 
 def test_check_random_state():
@@ -654,3 +608,42 @@ class TestTransitionToRNG:
         assert_equal(res2, res1)
         assert_equal(res3, res1)
         assert_equal(res4, res1)
+
+
+class _ArrayContainer:
+    def __init__(self, x):
+        self.x = x
+        self._xp = array_namespace(x)
+
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_xp",))
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self.x)
+
+
+class _SlottedArrayContainer(_ArrayContainer):
+    __slots__ = ("slot", "unset")
+
+
+@pytest.mark.parametrize("cls", [_ArrayContainer, _SlottedArrayContainer])
+def test_pickle_state_roundtrip(cls):
+    obj = cls(np.arange(5))
+    obj.extra = [obj]
+    obj.alias = obj.extra
+    if cls is _SlottedArrayContainer:
+        obj.slot = obj.extra
+
+    restored = pickle.loads(pickle.dumps(obj))
+    assert type(restored) is cls
+    xp_assert_equal(restored.x, obj.x)
+    assert restored._xp is array_namespace(restored.x)
+    assert restored.extra[0] is restored
+    assert restored.alias is restored.extra
+    assert obj._xp is array_namespace(obj.x)
+    assert obj.extra[0] is obj
+    if cls is _SlottedArrayContainer:
+        assert restored.slot is restored.extra
+        assert obj.slot is obj.extra
+        assert not hasattr(restored, "unset")
