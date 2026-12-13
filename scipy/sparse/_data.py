@@ -10,7 +10,7 @@ import math
 import numpy as np
 
 from ._base import _spbase, sparray, _ufuncs_with_fixed_point_at_zero
-from ._sputils import isscalarlike, validateaxis
+from ._sputils import isscalarlike, validateaxis, upcast
 
 __all__ = []
 
@@ -39,8 +39,8 @@ class _data_matrix(_spbase):
 
     def __round__(self, ndigits=0):
         result = np.around(self._deduped_data(), decimals=ndigits)
-        if result.dtype == np.float16:
-            result = result.astype(np.float32)
+        # avoid float16 and other dtypes sparse does not support
+        result = result.astype(upcast(result.dtype), copy=False)
         return self._with_data(result)
 
     def _real(self):
@@ -151,8 +151,8 @@ for npfunc in _ufuncs_with_fixed_point_at_zero:
     def _create_method(op):
         def method(self):
             result = op(self._deduped_data())
-            if result.dtype == np.float16:
-                result = result.astype(np.float32)
+            # avoid float16 and other dtypes sparse does not support
+            result = result.astype(upcast(result.dtype), copy=False)
             return self._with_data(result, copy=True)
 
         method.__doc__ = (
