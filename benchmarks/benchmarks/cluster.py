@@ -73,8 +73,8 @@ class KMeans(Benchmark):
     param_names = ['k']
 
     def __init__(self):
-        self.rng = np.random.RandomState(0)
-        self.obs = self.rng.rand(1000, 5)
+        self.rng = np.random.default_rng(0)
+        self.obs = self.rng.random((1000, 5))
 
     def time_kmeans(self, k):
         kmeans(self.obs, k, iter=10, rng=self.rng)
@@ -86,7 +86,7 @@ class KMeans2(Benchmark):
 
     def __init__(self):
         self.rng = np.random.default_rng(0)
-        self.obs = self.rng.rand(1000, 5)
+        self.obs = self.rng.random((1000, 5))
 
     def time_kmeans2(self, k, init):
         with warnings.catch_warnings():

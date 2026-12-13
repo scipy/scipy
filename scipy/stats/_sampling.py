@@ -1,5 +1,6 @@
 import math
 import numbers
+import warnings
 import numpy as np
 from scipy import stats
 from scipy import special as sc
@@ -418,8 +419,14 @@ def _validate_qmc_input(qmc_engine, d, seed):
             raise ValueError(message)
         d = qmc_engine.d if d is None else d
     elif qmc_engine is None:
+        # to preserve existing output, don't change to new argument until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
         d = 1 if d is None else d
-        qmc_engine = Halton(d, rng=seed)
+        with warnings.catch_warnings():
+            message = "Use of keyword argument `seed` is deprecated"
+            warnings.filterwarnings("ignore", message=message,
+                                    category=DeprecationWarning)
+            qmc_engine = Halton(d, seed=seed)
     else:
         message = (
             "`qmc_engine` must be an instance of "
