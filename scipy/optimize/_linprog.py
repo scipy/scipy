@@ -257,34 +257,39 @@ def linprog(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None,
         version of SciPy.
     callback : callable, optional
         Called with one `OptimizeResult` of the fields below. Legacy
-        methods call it at least once per iteration. HiGHS calls it on
+        methods call it at least once per iteration. Their return value
+        is ignored, and ``StopIteration`` propagates. HiGHS calls it on
         simplex, interior-point, or MIP events. How many of those events
         are reported is not specified. A problem fully solved by
         presolve may never invoke the callback before the solve
-        returns. After the solver returns, `linprog` calls it once
-        more with the postsolved result (``complete`` is True).
+        returns. After a HiGHS solver returns, `linprog` calls the
+        callback once more with the postsolved result (``complete`` is
+        True). The legacy methods do not make that extra call.
 
-        HiGHS works on a presolved model, so until that call ``x``,
-        ``slack`` and ``con`` are NaN arrays of the original shapes,
-        and ``fun`` is a NaN float. A MIP incumbent instead reports
-        ``fun`` as ``c @ x`` and the residuals at that point. ``phase``
-        is 1 for interior point and 2 otherwise. ``method='highs-ds'``
+        Until that HiGHS call, a continuous solve reports NaN ``x``,
+        ``fun``, ``slack`` and ``con``, including when presolve is off.
+        Those callbacks can watch the iteration count or request a
+        stop. They do not report the current point. A MIP incumbent
+        instead reports ``fun`` as ``c @ x`` and the residuals at that
+        point. Other MIP events still report NaN ``x`` and ``fun``.
+        MIP interrupt events are delivered each time HiGHS offers one,
+        including more than once for the same node, so a callback can
+        read the bound and gap or stop during that node. ``phase`` is
+        1 for interior point and 2 otherwise. ``method='highs-ds'``
         listens to the simplex, ``method='highs-ipm'`` to interior
         point, and ``method='highs'`` to whichever runs. Returned
         counts are never negative; an incumbent whose node count is
         unknown is reported as 0. With `integrality`
-        (``method='highs'`` only), those events also have
-        ``mip_node_count``, ``mip_dual_bound`` and ``mip_gap``. The
-        returned result has those fields when ``x`` has a nonzero
-        entry, including a continuous solve.
+        (``method='highs'`` only), MIP events also have
+        ``mip_node_count``, ``mip_dual_bound`` and ``mip_gap``.
 
-        A truthy return, or raising ``StopIteration``, stops the
-        solve. ``None`` and other falsy returns leave it running.
-        The result status is 5 and ``message`` starts
-        with ``Optimization interrupted by callback.`` If HiGHS has
-        already proved the model optimal, the status stays 0, the
-        solve is successful, and the returned point is that optimum.
-        Status 4 remains
+        For the HiGHS methods only, a truthy return, or raising
+        ``StopIteration``, stops the solve. ``None`` and other falsy
+        returns leave it running. The result status is 5 and
+        ``message`` starts with
+        ``Optimization interrupted by callback.`` If the solve is
+        already optimal, the status stays 0, the solve is successful,
+        and the returned point is that optimum. Status 4 remains
         numerical difficulties. An interrupted MIP keeps the incumbent
         when HiGHS has one. An interrupted LP reports the point HiGHS
         had when it stopped, when HiGHS still has that point. Any other

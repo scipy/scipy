@@ -266,21 +266,18 @@ def _linprog_highs(lp, solver, time_limit=None, presolve=True,
 
             mip_node_count : int
                 The number of subproblems or "nodes" solved by the MILP
-                solver. Present when ``x`` has a nonzero entry, including
-                a continuous solve. Omitted when ``x`` is zero or missing.
+                solver. Only present when `integrality` is not `None`.
 
             mip_dual_bound : float
                 The MILP solver's final estimate of the lower bound on the
-                optimal solution. Present when ``x`` has a nonzero entry,
-                including a continuous solve. Omitted when ``x`` is zero
-                or missing.
+                optimal solution. Only present when `integrality` is not
+                `None`.
 
             mip_gap : float
                 The difference between the final objective function value
                 and the final dual bound, scaled by the final objective
-                function value. Present when ``x`` has a nonzero entry,
-                including a continuous solve. Omitted when ``x`` is zero
-                or missing.
+                function value. Only present when `integrality` is not
+                `None`.
 
     Notes
     -----
@@ -437,11 +434,8 @@ def _linprog_highs(lp, solver, time_limit=None, presolve=True,
             solver is None and not simplex_nit and ipm_nit)
         sol['phase'] = 1 if ipm_phase else 2
 
-    # Same condition as before the callback work. After the assignment
-    # above, ``integrality`` is an array, so this is ``np.any(x)``.
-    # A nonzero continuous solution keeps the three MIP fields. An
-    # all-zero solution omits them. ``_count`` maps a missing or
-    # negative node count to 0.
+    # Keep the condition used before callbacks. ``_count`` maps a
+    # missing or negative node count to 0.
     if np.any(x) and integrality is not None:
         sol.update({
             'mip_node_count': _count(res.get('mip_node_count')),
