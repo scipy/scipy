@@ -1193,15 +1193,6 @@ class _BPoly(_PPolyBase):
         return out
 
 
-def _restore_legacy_poly_state(delegate_cls, state, slots):
-    """Move the original NumPy polynomial's slots onto its delegate."""
-    delegate = delegate_cls.__new__(delegate_cls)
-    slots = slots.copy()
-    for name in ("c", "x", "axis", "extrapolate"):
-        setattr(delegate, name, slots.pop(name))
-    return dict(state or {}, _delegate_to=delegate), slots
-
-
 @functools.lru_cache(16)
 def _get_xp_ppoly_cls(xp):
     """Returns ppoly class to delegate to for xp along with internal array namespace.
@@ -1379,10 +1370,7 @@ class PPoly:
         return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        if not state or "_delegate_to" not in state:
-            state, slots = _restore_legacy_poly_state(_PPoly, state, slots)
-        _set_delegate_pickle_state(self, (state, slots), "c")
+        _set_delegate_pickle_state(self, state, "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_ppoly, *, xp_external, device=None):
@@ -1926,10 +1914,7 @@ class BPoly:
         return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        if not state or "_delegate_to" not in state:
-            state, slots = _restore_legacy_poly_state(_BPoly, state, slots)
-        _set_delegate_pickle_state(self, (state, slots), "c")
+        _set_delegate_pickle_state(self, state, "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_bpoly, *, xp_external, device=None):
@@ -2719,15 +2704,7 @@ class NdPPoly:
         return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        if "_delegate_to" not in state:
-            # The pre-delegation NumPy implementation used a flat dictionary.
-            state = state.copy()
-            delegate = _NdPPoly.__new__(_NdPPoly)
-            for name in ("c", "x", "extrapolate"):
-                setattr(delegate, name, state.pop(name))
-            state["_delegate_to"] = delegate
-        _set_delegate_pickle_state(self, (state, slots), "c")
+        _set_delegate_pickle_state(self, state, "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_ndppoly, *, xp_external, device=None):

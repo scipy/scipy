@@ -388,17 +388,6 @@ class RBFInterpolator:
         return get_pickle_state(self, exclude=("_xp",))
 
     def __setstate__(self, state):
-        if isinstance(state, tuple) and isinstance(state[0], tuple):
-            # Earlier Array API versions used separate tuples for the
-            # common state and the local or global interpolation data.
-            common, local = state
-            names = ("y", "d", "d_shape", "d_dtype", "neighbors",
-                     "smoothing", "kernel", "epsilon", "powers")
-            state = dict(zip(names, common))
-            names = ("_shift", "_scale", "_coeffs") if state["neighbors"] is None else (
-                "_tree",)
-            state.update(zip(names, local))
-
         set_pickle_state(self, state)
         self._xp = array_namespace(self.y, self.d, self.smoothing)
 

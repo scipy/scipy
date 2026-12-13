@@ -19,7 +19,7 @@ except ImportError:
 from scipy._lib._fpumode import get_fpu_mode
 from scipy._lib._array_api import (
     SCIPY_DEVICE, array_namespace, default_xp,
-    is_array_api_strict, is_cupy, is_dask, is_jax, is_torch, xp_result_device)
+    is_cupy, is_dask, is_jax, is_torch, xp_result_device)
 from scipy._lib._testutils import IS_WASM, FPUModeChangeWarning
 from scipy._external.array_api_extra.testing import patch_lazy_xp_functions
 from scipy._external.packaging_version import version
@@ -557,6 +557,7 @@ def xp(request):
                 yield xp
     else:
         yield xp
+
 
 def _backends_kwargs_from_request(request, skip_or_xfail):
     """A helper for {skip,xfail}_xp_backends.

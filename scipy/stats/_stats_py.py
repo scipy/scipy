@@ -6046,7 +6046,6 @@ class TtestResult(TtestResultBase):
         self._dtype = statistic.dtype
         self._xp = array_namespace(statistic, pvalue) if xp is None else xp
 
-
     def __getnewargs_ex__(self):
         # The tuple base passes __dict__ here, including the namespace module.
         # __new__ only needs the positional fields. The rest is restored as state.
@@ -6058,9 +6057,6 @@ class TtestResult(TtestResultBase):
     def __setstate__(self, state):
         set_pickle_state(self, state)
         self._xp = array_namespace(self.statistic, self.pvalue)
-        self.__dict__.setdefault("_statistic_np", self.statistic)
-        if "_dtype" not in self.__dict__:
-            self._dtype = self._xp.asarray(self.statistic).dtype
 
     def confidence_interval(self, confidence_level=0.95):
         """

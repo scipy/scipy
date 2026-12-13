@@ -1366,12 +1366,16 @@ def broadcastable(*shapes: tuple[int, ...]) -> bool:
 # writing such custom methods to ensure user-added attributes, subclass state,
 # and slots are preserved.
 def get_pickle_state(obj, *, exclude=()):
-    """Copy default instance state, omitting specified dictionary attributes."""
+    """Copy default instance and slot state, omitting specified attributes."""
     state = object.__getstate__(obj)
     attrs, slots = state if isinstance(state, tuple) else (state, None)
     attrs = {} if attrs is None else attrs.copy()
+    if slots is not None:
+        slots = slots.copy()
     for name in exclude:
         attrs.pop(name, None)
+        if slots is not None:
+            slots.pop(name, None)
     return attrs if slots is None else (attrs, slots)
 
 

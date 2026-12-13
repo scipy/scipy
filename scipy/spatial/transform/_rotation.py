@@ -2598,11 +2598,6 @@ class Rotation:
         return get_pickle_state(self, exclude=("_xp", "_backend"))
 
     def __setstate__(self, state):
-        if isinstance(state, tuple) and not isinstance(state[0], dict):
-            # The original state was (quat, single).
-            quat, single = state
-            xp = array_namespace(quat)
-            state = {"_quat": xp.asarray(quat, copy=True), "_single": single}
         set_pickle_state(self, state)
         self._xp = array_namespace(self._quat)
         self._backend = select_backend(self._xp, cython_compatible=self._quat.ndim < 3)

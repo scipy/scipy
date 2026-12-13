@@ -156,7 +156,6 @@ class _BarycentricRational:
         set_pickle_state(self, state)
         self._xp = array_namespace(self._support_points)
         self._device = xp_result_device(self._support_points)
-        self.__dict__.setdefault("_axis", 0)
 
     def poles(self):
         """Compute the poles of the rational approximation.

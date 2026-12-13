@@ -483,17 +483,3 @@ class TestSimplexInterpolators:
         ip = interpolator(rng.random((20, 2)), rng.random(20))
         with pytest.raises((TypeError, ValueError)):
             ip(xp.asarray(rng.random((5, 2))))
-
-
-def test_pickle_legacy_nearest_ndinterpolator_dict():
-    from scipy.interpolate._ndgriddata import _NearestNDInterpolator
-
-    x = np.array([[1., 2.], [3., 4.], [5., 6.]])
-    y = np.array([0., 1., 2.])
-    old = _NearestNDInterpolator(x, y, rescale=True)
-    old.extra = "user state"
-    restored = NearestNDInterpolator.__new__(NearestNDInterpolator)
-    restored.__setstate__(old.__dict__)
-    assert restored.extra == "user state"
-    assert restored._delegate_to.tree is old.tree
-    xp_assert_equal(restored(x), y)

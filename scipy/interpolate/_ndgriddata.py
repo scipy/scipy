@@ -204,20 +204,7 @@ class _NDInterpolatorWrapper:
         return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        # LinearNDInterpolator and CloughTocher2DInterpolator used to live in
-        # _interpnd, where their original implementations remain importable.
-        if "_delegate_to" not in state:
-            # NearestNDInterpolator kept the same module and class name.
-            state = state.copy()
-            delegate = _NearestNDInterpolator.__new__(_NearestNDInterpolator)
-            for name in ("tri", "scale", "offset", "points", "values_shape",
-                         "values", "is_complex", "fill_value", "tree"):
-                if name in state:
-                    setattr(delegate, name, state.pop(name))
-            state["_delegate_to"] = delegate
-
-        _set_delegate_pickle_state(self, (state, slots), "points")
+        _set_delegate_pickle_state(self, state, "points")
         self._is_numpy = is_numpy(self._xp)
 
     def _call(self, args, **kwargs):

@@ -3229,12 +3229,3 @@ def test_rotvec_non_writeable():
     rotvec = np.array([0, 0, 1]) * np.pi / 2
     rotvec.flags.writeable = False
     Rotation.from_rotvec(rotvec)
-
-
-def test_pickle_legacy_rotation_state():
-    # The Cython Rotation stored a two-dimensional quaternion and a single flag.
-    quat = np.array([[0., 0., 1., 0.]])
-    restored = Rotation.__new__(Rotation)
-    restored.__setstate__((quat, True))
-    assert restored.single
-    xp_assert_equal(restored.apply([1., 0., 0.]), np.array([-1., 0., 0.]))

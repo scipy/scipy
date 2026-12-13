@@ -744,17 +744,3 @@ class TestRBFInterpolatorNeighborsInf(TestRBFInterpolatorNeighborsNone):
         yitp2 = RBFInterpolator(x, y)(xitp)
 
         xp_assert_close(yitp1, yitp2, atol=1e-8)
-
-
-@pytest.mark.parametrize("neighbors", [None, 4])
-def test_pickle_legacy_rbf_state(neighbors):
-    x = np.arange(6.).reshape(-1, 1)
-    interp = RBFInterpolator(x, x[:, 0] + 1j, neighbors=neighbors)
-    names = ("y", "d", "d_shape", "d_dtype", "neighbors",
-             "smoothing", "kernel", "epsilon", "powers")
-    extra = ("_shift", "_scale", "_coeffs") if neighbors is None else ("_tree",)
-    state = (tuple(getattr(interp, name) for name in names),
-             tuple(getattr(interp, name) for name in extra))
-    restored = RBFInterpolator.__new__(RBFInterpolator)
-    restored.__setstate__(state)
-    xp_assert_close(restored(x + 0.25), interp(x + 0.25))

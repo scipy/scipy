@@ -6362,7 +6362,7 @@ def test_pickle_bspline(xp):
 
 
 def test_pickle_bspline_nondefault_device():
-    xp = pytest.importorskip("array_api_strict", minversion="2.5")
+    xp = pytest.importorskip("array_api_strict")
     device = xp.Device("device1")
     # Use an existing host delegate to isolate output-device restoration
     # from conversion of inputs that cannot be copied directly to NumPy.
@@ -6373,14 +6373,3 @@ def test_pickle_bspline_nondefault_device():
     result = restored(0.5)
     assert result.device == device
     xp_assert_equal(result, xp.asarray(2.5, device=device))
-
-
-def test_pickle_legacy_bspline_state():
-    t = np.array([0., 0., 1., 1.])
-    # Stored coefficients already put the interpolation axis first.
-    c = np.array([[2., 3., 4.], [4., 5., 6.]])
-    spl = BSpline.construct_fast(t, c, 1, axis=1)
-    restored = BSpline.__new__(BSpline)
-    restored.__setstate__((spl._delegate_to, np.empty(0)))  # SciPy 1.18
-    assert restored._delegate_to.c is c
-    xp_assert_equal(restored([0.5, 0.75]), spl([0.5, 0.75]))

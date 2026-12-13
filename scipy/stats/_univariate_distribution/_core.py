@@ -17,7 +17,7 @@ from scipy._lib._array_api import (
     xp_compat_namespace
 )
 from scipy._lib._docscrape import ClassDoc, NumpyDocString
-from scipy._lib._util import _rng_spawn, get_pickle_state, set_pickle_state
+from scipy._lib._util import _rng_spawn
 from scipy._external import array_api_extra as xpx
 from scipy import special
 from scipy.differentiate import derivative
@@ -573,19 +573,6 @@ class UnivariateDistribution(_ProbabilityDistribution):
                 continue
             setattr(self.__class__, name, property(lambda self_, name_=name:
                                                    xp_copy(self_._parameters[name_])[()]))
-
-    def __getstate__(self):
-        state = get_pickle_state(self, exclude=("_device",))
-        attrs = state[0] if isinstance(state, tuple) else state
-        xp = self._xp
-        attrs["_xp"] = xp.empty(0, dtype=xp.bool, device=self._device)
-        return state
-
-    def __setstate__(self, state):
-        set_pickle_state(self, state)
-        marker = self.__dict__.pop("_xp", None)
-        self._xp = array_namespace(marker)
-        self._device = None if marker is None else xp_device(marker)
 
     def reset_cache(self):
         r""" Clear all cached values.

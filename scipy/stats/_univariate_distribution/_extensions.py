@@ -6,10 +6,7 @@ import functools
 import numpy as np
 from math import inf
 
-from scipy._lib._util import get_pickle_state, set_pickle_state
-from scipy._lib._array_api import (
-    array_namespace, is_cupy, xp_copy, xp_device, xp_promote,
-)
+from scipy._lib._array_api import xp_promote, xp_copy, is_cupy, xp_device
 from scipy._external import array_api_extra as xpx
 from scipy import special, stats
 from scipy.integrate import tanhsinh as _tanhsinh
@@ -1246,20 +1243,6 @@ class Mixture(_ProbabilityDistribution):
                          if weights is None else weights)
         self._continuous = continuous
         self.validation_policy = None
-
-    def __getstate__(self):
-        state = get_pickle_state(self, exclude=("_device",))
-        attrs = state[0] if isinstance(state, tuple) else state
-        xp = self._xp
-        # The first component selects the device, even when weights live elsewhere.
-        attrs["_xp"] = xp.empty(0, dtype=xp.bool, device=self._device)
-        return state
-
-    def __setstate__(self, state):
-        set_pickle_state(self, state)
-        marker = self.__dict__.pop("_xp")
-        self._xp = array_namespace(marker)
-        self._device = xp_device(marker)
 
     @property
     def components(self):

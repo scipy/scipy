@@ -1619,19 +1619,7 @@ class BSpline:
         return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        if isinstance(state, tuple) and not isinstance(state[0], dict):
-            # SciPy 1.18 stored a delegate and a namespace marker.
-            delegate, marker = state
-            state = {"_delegate_to": delegate, "_xp": marker}
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        if "_delegate_to" not in state:
-            # The original NumPy implementation stored the arrays directly.
-            state = state.copy()
-            delegate = _BSpline.__new__(_BSpline)
-            for name in ("t", "c", "k", "axis", "extrapolate"):
-                setattr(delegate, name, state.pop(name))
-            state["_delegate_to"] = delegate
-        _set_delegate_pickle_state(self, (state, slots), "t")
+        _set_delegate_pickle_state(self, state, "t")
 
 
 def _insert(xval, t, c, k, periodic=False):

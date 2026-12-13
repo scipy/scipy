@@ -7,7 +7,7 @@ from scipy.special import factorial
 from scipy._lib._util import (_asarray_validated, float_factorial, check_random_state,
                               _transition_to_rng,
                               get_pickle_state, set_pickle_state)
-from scipy._lib._array_api import array_namespace, xp_capabilities, xp_result_device
+from scipy._lib._array_api import array_namespace, xp_capabilities, xp_device
 
 
 __all__ = ["KroghInterpolator", "krogh_interpolate",
@@ -22,20 +22,21 @@ def _isscalar(x):
 
 def _get_delegate_pickle_state(obj):
     """Encode the public namespace and device independently of the delegate."""
-    state = get_pickle_state(obj, exclude=("_xp_internal", "_device"))
+    state = get_pickle_state(obj, exclude=("_xp", "_xp_internal", "_device"))
     attrs = state[0] if isinstance(state, tuple) else state
     xp = obj._xp
     attrs["_xp"] = xp.empty(0, dtype=xp.bool, device=obj._device)
+    if obj._device is None:
+        attrs["_device"] = None
     return state
 
 
 def _set_delegate_pickle_state(obj, state, array_attr):
     set_pickle_state(obj, state)
-    marker = obj.__dict__.pop("_xp", None)
-    array = getattr(obj._delegate_to, array_attr)
-    obj._xp_internal = array_namespace(array)
-    obj._xp = obj._xp_internal if marker is None else array_namespace(marker)
-    obj._device = xp_result_device(marker)
+    marker = obj.__dict__.pop("_xp")
+    obj._xp_internal = array_namespace(getattr(obj._delegate_to, array_attr))
+    obj._xp = array_namespace(marker)
+    obj._device = obj.__dict__.pop("_device", xp_device(marker))
 
 
 class _Interpolator1D:

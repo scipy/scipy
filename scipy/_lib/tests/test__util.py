@@ -624,7 +624,7 @@ class _ArrayContainer:
 
 
 class _SlottedArrayContainer(_ArrayContainer):
-    __slots__ = ("slot", "unset")
+    __slots__ = ("_xp", "slot", "unset")
 
 
 @pytest.mark.parametrize("cls", [_ArrayContainer, _SlottedArrayContainer])
@@ -647,3 +647,20 @@ def test_pickle_state_roundtrip(cls):
         assert restored.slot is restored.extra
         assert obj.slot is obj.extra
         assert not hasattr(restored, "unset")
+
+
+class _SlotsOnlyArrayContainer:
+    __slots__ = ("x", "_xp", "unset")
+
+    __init__ = _ArrayContainer.__init__
+    __getstate__ = _ArrayContainer.__getstate__
+    __setstate__ = _ArrayContainer.__setstate__
+
+
+def test_pickle_state_slots_only():
+    obj = _SlotsOnlyArrayContainer(np.arange(5))
+    restored = pickle.loads(pickle.dumps(obj))
+    xp_assert_equal(restored.x, obj.x)
+    assert restored._xp is array_namespace(restored.x)
+    assert obj._xp is array_namespace(obj.x)
+    assert not hasattr(restored, "unset")

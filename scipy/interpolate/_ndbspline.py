@@ -355,18 +355,7 @@ class NdBSpline:
         return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        state, slots = state if isinstance(state, tuple) else (state, None)
-        if "_delegate_to" not in state:
-            # SciPy 1.18 stored packed host arrays and an output conversion.
-            state = state.copy()
-            state.pop("_asarray", None)
-            delegate = _NdBSpline.__new__(_NdBSpline)
-            for name in ("_k", "_indices_k1d", "_t", "_len_t", "extrapolate"):
-                setattr(delegate, name, state.pop(name))
-            # The NumPy-only implementation stored coefficients under c.
-            delegate._c = state.pop("_c" if "_c" in state else "c")
-            state["_delegate_to"] = delegate
-        _set_delegate_pickle_state(self, (state, slots), "c")
+        _set_delegate_pickle_state(self, state, "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_ndbspline, *, xp_external, device=None):

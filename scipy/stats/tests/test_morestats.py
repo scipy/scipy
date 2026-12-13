@@ -3614,15 +3614,3 @@ def test_pickle_binomtest_result(xp):
     ci, expected = (r.proportion_ci(method="wilson") for r in (restored, result))
     xp_assert_close(ci.low, expected.low)
     xp_assert_close(ci.high, expected.high)
-
-
-def test_pickle_legacy_binomtest_state():
-    from scipy.stats._binomtest import BinomTestResult
-
-    # NumPy-only binomtest stored these scalar fields before Array API support.
-    state = dict(k=4, n=11, alternative="two-sided", statistic=4/11,
-                 pvalue=0.548828125, proportion_estimate=4/11)
-    restored = BinomTestResult.__new__(BinomTestResult)
-    restored.__setstate__(state)
-    expected = stats.binomtest(4, 11).proportion_ci()
-    assert_allclose(restored.proportion_ci(), expected)

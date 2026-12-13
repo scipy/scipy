@@ -512,14 +512,3 @@ def test_pickle_barycentric_rational(cls, xp):
     assert restored.extra == interpolator.extra
     assert restored._device == interpolator._device
     xp_assert_close(restored(x), interpolator(x))
-
-
-def test_pickle_legacy_aaa_state():
-    x = np.linspace(0., 1., 6)
-    interp = AAA(x, x**2)
-    # Before Array API support AAA stored its axis, shape, arrays and caches.
-    fields = ("_shape", "_points", "_values", "errors", "_support_points",
-              "_support_values", "weights", "_poles", "_residues", "_roots")
-    restored = AAA.__new__(AAA)
-    restored.__setstate__({k: getattr(interp, k) for k in fields})
-    xp_assert_close(restored(x), x**2, atol=1e-14)
