@@ -60,26 +60,6 @@ type _RNG = np.random.Generator | np.random.RandomState
 type SeedType = IntNumber | _RNG | None
 
 
-def get_pickle_state(obj, *, exclude=()):
-    """Copy default instance state, omitting specified dictionary attributes."""
-    state = object.__getstate__(obj)
-    attrs, slots = state if isinstance(state, tuple) else (state, None)
-    attrs = {} if attrs is None else attrs.copy()
-    for name in exclude:
-        attrs.pop(name, None)
-    return attrs if slots is None else (attrs, slots)
-
-
-def set_pickle_state(obj, state):
-    """Restore dictionary and slot state using the default pickle conventions."""
-    attrs, slots = state if isinstance(state, tuple) else (state, None)
-    if attrs:
-        obj.__dict__.update(attrs)
-    if slots:
-        for name, value in slots.items():
-            setattr(obj, name, value)
-
-
 def _lazyselect(condlist, choicelist, arrays, default=0):
     """
     Mimic `np.select(condlist, choicelist)`.
@@ -1378,3 +1358,28 @@ def broadcastable(*shapes: tuple[int, ...]) -> bool:
     except ValueError:
         return False
     return True
+
+
+# Classes whose instances store derived attributes that cannot be pickled
+# (such as array namespaces) need custom __getstate__ and __setstate__ methods
+# to allow instances to be pickled. The following two helpers are useful when
+# writing such custom methods to ensure user-added attributes, subclass state,
+# and slots are preserved.
+def get_pickle_state(obj, *, exclude=()):
+    """Copy default instance state, omitting specified dictionary attributes."""
+    state = object.__getstate__(obj)
+    attrs, slots = state if isinstance(state, tuple) else (state, None)
+    attrs = {} if attrs is None else attrs.copy()
+    for name in exclude:
+        attrs.pop(name, None)
+    return attrs if slots is None else (attrs, slots)
+
+
+def set_pickle_state(obj, state):
+    """Restore dictionary and slot state using the default pickle conventions."""
+    attrs, slots = state if isinstance(state, tuple) else (state, None)
+    if attrs:
+        obj.__dict__.update(attrs)
+    if slots:
+        for name, value in slots.items():
+            setattr(obj, name, value)
