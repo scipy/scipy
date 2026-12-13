@@ -1376,6 +1376,9 @@ def get_pickle_state(obj, *, exclude=()):
         attrs.pop(name, None)
         if slots is not None:
             slots.pop(name, None)
+    if not hasattr(obj, "__dict__"):
+        # needed to allow for deepcopy for instances of slots-only classes
+        return None, slots or {}
     return attrs if slots is None else (attrs, slots)
 
 
