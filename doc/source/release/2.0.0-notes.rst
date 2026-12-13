@@ -326,6 +326,26 @@ Deprecated features
   longer used.
 - `scipy.stats.tiecorrect` has been deprecated. It is a small helper function that
   is nearly trivial and has very little use in the wild.
+- The `SPEC-7 <https://scientific-python.org/specs/spec-0007/>`_ transition
+  begun in SciPy 1.15.0 now emits warnings; the behavior will change in SciPy
+  2.4.0. This affects the functions and classes that gained an ``rng`` argument
+  in 1.15.0 (e.g. `scipy.optimize.differential_evolution`, `scipy.sparse.random`,
+  `scipy.stats.bootstrap`, and the `scipy.stats.qmc` engines):
+
+  - The legacy ``seed``/``random_state`` keywords emit a ``DeprecationWarning``,
+    as do the ``random_state`` argument and attribute of
+    `scipy.stats.PermutationMethod` and `scipy.stats.BootstrapMethod`.
+  - Passing the PRNG argument by position emits a ``FutureWarning`` unless it
+    is already a ``Generator``, ``BitGenerator`` or ``SeedSequence``. In 2.4.0
+    it will be normalized with ``np.random.default_rng``, which changes the
+    random stream for integer seeds and raises an error for ``RandomState``
+    instances.
+  - If ``np.random.seed`` has been called and no PRNG argument is passed, a
+    ``FutureWarning`` notes that the global seed will have no effect in 2.4.0.
+
+  To silence the warnings and get consistent results, pass ``rng`` by keyword,
+  ideally as a ``np.random.Generator``. The legacy `scipy.stats` distribution
+  methods (e.g. ``rvs(random_state=...)``) are unaffected.
 
 
 ********************
@@ -384,6 +404,11 @@ Backwards incompatible changes
 - ``LinearOperator.ndim`` is now a read-only property computed from ``shape``.
   `scipy.sparse.linalg.LinearOperator` subclasses that assign ``self.ndim`` will
   now raise an ``AttributeError``.
+- The default optimizer of `scipy.stats.fit` and the
+  ``bootstrap`` method of the result of `scipy.stats.sobol_indices` no longer
+  use NumPy's global random state (i.e., they are not affected by
+  ``np.random.seed``). ``bootstrap`` gained an ``rng`` argument for
+  reproducibility.
 
 *************
 Other changes
