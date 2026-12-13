@@ -1,7 +1,7 @@
 import warnings
 
 import numpy.testing as npt
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_equal
 
 import numpy as np
 import pytest
@@ -20,7 +20,7 @@ from scipy.stats._distr_params import distdiscrete, invdistdiscrete
 from scipy.stats._distn_infrastructure import rv_discrete_frozen
 
 vals = ([1, 2, 3, 4], [0.1, 0.2, 0.3, 0.4])
-distdiscrete += [[stats.rv_discrete(values=vals), ()]]
+distdiscrete = distdiscrete + [[stats.rv_discrete(values=vals), ()]]
 
 # For these distributions, test_discrete_basic only runs with test mode full
 distslow = {'nhypergeom'}
@@ -38,7 +38,7 @@ def cases_test_discrete_basic():
         seen.add(distname)
 
 
-@pytest.mark.parametrize('distname,arg,first_case', cases_test_discrete_basic())
+@pytest.mark.parametrize('distname,arg,first_case', list(cases_test_discrete_basic()))
 def test_discrete_basic(distname, arg, first_case, num_parallel_threads):
     if (isinstance(distname, str) and distname.startswith('nchypergeom')
             and num_parallel_threads > 1):
@@ -204,6 +204,25 @@ def test_isf_with_loc(dist, args):
         npt.assert_array_equal(expected, res)
 
 
+@pytest.mark.parametrize('method', ['cdf', 'logcdf', 'sf', 'logsf'])
+@pytest.mark.parametrize('loc', [0, -3, 2.5])
+@pytest.mark.parametrize('dist, args', distdiscrete)
+def test_cdf_sf_noninteger_x(dist, args, loc, method):
+    # The cdf and sf of a discrete distribution are step functions, so for
+    # x between two support points they must equal the value at the lower
+    # one: P(X <= x) == P(X <= floor(x)). The values of loc and the offsets
+    # are exact in binary, so x - loc is computed without rounding error.
+    try:
+        distfn = getattr(stats, dist)
+    except TypeError:
+        distfn = dist
+    k = distfn.ppf([0.25, 0.5, 0.75], *args)
+    x = k + np.array([0.25, 0.5, 0.75])
+    method = getattr(distfn, method)
+    assert_equal(method(x + loc, *args, loc=loc),
+                 method(k + loc, *args, loc=loc))
+
+
 def check_cdf_ppf(distfn, arg, supp, msg):
     # supp is assumed to be an array of integers in the support of distfn
     # (but not necessarily all the integers in the support).
@@ -281,7 +300,7 @@ def check_discrete_chisquare(distfn, arg, rvs, alpha, msg):
 
     Parameters
     ----------
-    distname : string
+    distname : str
         name of distribution function
     arg : sequence
         parameters of distribution
@@ -399,7 +418,7 @@ def cases_test_discrete_integer_shapes():
 
 
 @pytest.mark.parametrize('distname, shapename, shapes',
-                         cases_test_discrete_integer_shapes())
+                         list(cases_test_discrete_integer_shapes()))
 def test_integer_shapes(distname, shapename, shapes):
     dist = getattr(stats, distname)
     shape_info = dist._shape_info()

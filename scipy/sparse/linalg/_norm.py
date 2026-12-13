@@ -3,7 +3,7 @@
 """
 import numpy as np
 from scipy.sparse import issparse
-from scipy.sparse.linalg import svds
+from scipy.sparse.linalg._eigen._svds import svds
 from scipy.sparse._sputils import convert_pydata_sparse_to_scipy
 import scipy.sparse as sp
 
@@ -19,7 +19,7 @@ def _sparse_frobenius_norm(x):
 
 def norm(x, ord=None, axis=None):
     """
-    Norm of a sparse matrix
+    Norm of a sparse matrix.
 
     This function is able to return one of seven different matrix norms,
     depending on the value of the ``ord`` parameter.
@@ -28,7 +28,7 @@ def norm(x, ord=None, axis=None):
     ----------
     x : a sparse array
         Input sparse array.
-    ord : {non-zero int, inf, -inf, 'fro'}, optional
+    ord : {int, inf, -inf, 'fro'}, optional
         Order of the norm (see table under ``Notes``). inf means numpy's
         `inf` object.
     axis : {int, 2-tuple of ints, None}, optional
@@ -41,6 +41,7 @@ def norm(x, ord=None, axis=None):
     Returns
     -------
     n : float or ndarray
+        The selected norm of `x`.
 
     Notes
     -----
@@ -48,7 +49,7 @@ def norm(x, ord=None, axis=None):
     _multi_svd_norm, are not yet available for sparse array.
 
     This docstring is modified based on numpy.linalg.norm.
-    https://github.com/numpy/numpy/blob/main/numpy/linalg/linalg.py
+    https://github.com/numpy/numpy/blob/main/numpy/linalg/_linalg.py
 
     The following norms can be calculated:
 
@@ -59,7 +60,7 @@ def norm(x, ord=None, axis=None):
     'fro'  Frobenius norm
     inf    max(sum(abs(x), axis=1))
     -inf   min(sum(abs(x), axis=1))
-    0      abs(x).sum(axis=axis)
+    0      sum(x != 0, axis=axis)
     1      max(sum(abs(x), axis=0))
     -1     min(sum(abs(x), axis=0))
     2      Spectral norm (the largest singular value)
@@ -67,9 +68,12 @@ def norm(x, ord=None, axis=None):
     other  Not implemented
     =====  ============================
 
+    ``ord=0`` is only supported for vector norms, i.e. when `axis` is an
+    integer or `x` is 1-D.
+
     The Frobenius norm is given by [1]_:
 
-        :math:`||A||_F = [\\sum_{i,j} abs(a_{i,j})^2]^{1/2}`
+    :math:`||A||_F = [\\sum_{i,j} abs(a_{i,j})^2]^{1/2}`
 
     References
     ----------
@@ -96,20 +100,22 @@ def norm(x, ord=None, axis=None):
     >>> norm(b, 'fro')
     7.745966692414834
     >>> norm(b, np.inf)
-    9
+    9.0
     >>> norm(b, -np.inf)
-    2
+    2.0
     >>> norm(b, 1)
-    7
+    7.0
     >>> norm(b, -1)
-    6
+    6.0
+    >>> norm(b, 0, axis=1)
+    array([3, 2, 3], dtype=int32)
 
     The matrix 2-norm or the spectral norm is the largest singular
     value, computed approximately and with limitations.
 
     >>> b = diags_array([-1, 1], offsets=[0, 1], shape=(9, 10))
     >>> norm(b, 2)
-    1.9753...
+    1.975376681190275
     """
     x = convert_pydata_sparse_to_scipy(x, target_format="csr")
     if not issparse(x):
@@ -119,8 +125,9 @@ def norm(x, ord=None, axis=None):
     if axis is None and ord in (None, 'fro', 'f'):
         return _sparse_frobenius_norm(x)
 
-    # Some norms require functions that are not implemented for all types.
-    x = x.tocsr()
+    # DIA format doesn't support .max() or .min() methods.
+    if x.format == 'dia':
+        x = x.tocsr()
 
     if axis is None:
         axis = tuple(range(x.ndim))
@@ -145,10 +152,17 @@ def norm(x, ord=None, axis=None):
         if ord == 2:
             _, s, _ = svds(x, k=1, solver="arpack", rng=None)
             return s[0]
-        elif ord == -2:
+        if ord == -2:
             raise NotImplementedError
             #return _multi_svd_norm(x, row_axis, col_axis, amin)
-        elif ord == 1:
+        if ord in (None, 'f', 'fro'):
+            # The axis order does not matter for this norm.
+            return _sparse_frobenius_norm(x)
+        # Like `numpy.linalg.norm`, only cast integer and boolean input to
+        # float (so that `abs` cannot overflow); keep inexact dtypes as is.
+        if not np.issubdtype(x.dtype, np.inexact):
+            x = x.astype(float, copy=False)
+        if ord == 1:
             return abs(x).sum(axis=row_axis).max()
         elif ord == np.inf:
             return abs(x).sum(axis=col_axis).max()
@@ -156,9 +170,6 @@ def norm(x, ord=None, axis=None):
             return abs(x).sum(axis=row_axis).min()
         elif ord == -np.inf:
             return abs(x).sum(axis=col_axis).min()
-        elif ord in (None, 'f', 'fro'):
-            # The axis order does not matter for this norm.
-            return _sparse_frobenius_norm(x)
         else:
             raise ValueError("Invalid norm order for matrices.")
     elif len(axis) == 1:
@@ -166,29 +177,34 @@ def norm(x, ord=None, axis=None):
         if not (-nd <= a < nd):
             message = f'Invalid axis {axis!r} for an array with shape {x.shape!r}'
             raise ValueError(message)
+        if ord == 0:
+            return x.count_nonzero(axis=a)
+        # Like `numpy.linalg.norm`, only cast integer and boolean input to
+        # float (so that `abs` cannot overflow); keep inexact dtypes as is.
+        if not np.issubdtype(x.dtype, np.inexact):
+            x = x.astype(float, copy=False)
         if ord == np.inf:
-            M = abs(x).max(axis=a)
-        elif ord == -np.inf:
-            M = abs(x).min(axis=a)
-        elif ord == 0:
-            # Zero norm
-            M = (x != 0).sum(axis=a)
-        elif ord == 1:
+            return _ravel(abs(x).max(axis=a))
+        if ord == -np.inf:
+            return _ravel(abs(x).min(axis=a))
+        if ord == 1:
             # special case for speedup
-            M = abs(x).sum(axis=a)
-        elif ord in (2, None):
-            M = sqrt(abs(x).power(2).sum(axis=a))
-        else:
-            try:
-                ord + 1
-            except TypeError as e:
-                raise ValueError('Invalid norm order for vectors.') from e
-            M = np.power(abs(x).power(ord).sum(axis=a), 1 / ord)
-        if hasattr(M, 'toarray'):
-            return M.toarray().ravel()
-        elif hasattr(M, 'A'):
-            return M.A.ravel()
-        else:
-            return M.ravel()
+            return _ravel(abs(x).sum(axis=a))
+        if ord in (2, None):
+            return _ravel(sqrt(abs(x).power(2).sum(axis=a)))
+        try:
+            ord + 1
+        except TypeError as e:
+            raise ValueError('Invalid norm order for vectors.') from e
+        return np.power(abs(x).power(ord).sum(axis=a), 1 / ord)
     else:
         raise ValueError("Improper number of dimensions to norm.")
+
+
+def _ravel(M):
+    if hasattr(M, 'toarray'):
+        return M.toarray().ravel()
+    elif hasattr(M, 'A'):
+        return M.A.ravel()
+    else:
+        return M.ravel()

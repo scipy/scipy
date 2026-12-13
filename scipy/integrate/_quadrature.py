@@ -2,14 +2,15 @@ import numpy as np
 import math
 import warnings
 from collections import namedtuple
-from collections.abc import Callable
 
 from scipy.special import roots_legendre
-from scipy.special import gammaln, logsumexp
+from scipy.special import logsumexp
 from scipy._lib._util import _rng_spawn
 from scipy._lib._array_api import (_asarray, array_namespace, xp_result_type, xp_copy,
-                                   xp_capabilities, xp_promote, xp_swapaxes, is_numpy)
-import scipy._lib.array_api_extra as xpx
+                                   xp_capabilities, xp_promote, xp_swapaxes, is_numpy,
+                                   xp_size, xp_device, xp_isscalar,
+                                   is_lazy_array)
+import scipy._external.array_api_extra as xpx
 
 
 __all__ = ['fixed_quad', 'romb',
@@ -18,8 +19,7 @@ __all__ = ['fixed_quad', 'romb',
            'qmc_quad', 'cumulative_simpson']
 
 
-@xp_capabilities(skip_backends=[('jax.numpy',
-                                 "JAX arrays do not support item assignment")])
+@xp_capabilities()
 def trapezoid(y, x=None, dx=1.0, axis=-1):
     r"""
     Integrate along the given axis using the composite trapezoidal rule.
@@ -29,9 +29,9 @@ def trapezoid(y, x=None, dx=1.0, axis=-1):
 
     Integrate `y` (`x`) along each 1d slice on the given axis, compute
     :math:`\int y(x) dx`.
-    When `x` is specified, this integrates along the parametric curve,
-    computing :math:`\int_t y(t) dt =
-    \int_t y(t) \left.\frac{dx}{dt}\right|_{x=x(t)} dt`.
+    When `x` is specified, this integrates along the parametric curve
+    :math:`C` given by :math:`(x(t), y(t))`, computing the line integral
+    :math:`\int_C y \, dx = \int y(t) \frac{dx}{dt} \, dt`.
 
     Parameters
     ----------
@@ -175,10 +175,10 @@ def _cached_roots_legendre(n):
     return _cached_roots_legendre.cache[n]
 
 
-_cached_roots_legendre.cache = dict()
+_cached_roots_legendre.cache = dict()  # type:ignore[attr-defined]  # pyrefly:ignore[missing-attribute]
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities()
 def fixed_quad(func, a, b, args=(), n=5):
     """
     Compute a definite integral using fixed-order Gaussian quadrature.
@@ -237,13 +237,19 @@ def fixed_quad(func, a, b, args=(), n=5):
     1.0
 
     """
+    # `args` not necessarily numeric arrays, so don't pass to array_namespace/xp_promote
+    xp = array_namespace(a, b)
+    a, b = xp_promote(a, b, force_floating=True, xp=xp)
     x, w = _cached_roots_legendre(n)
-    x = np.real(x)
-    if np.isinf(a) or np.isinf(b):
+    device = xp_device(a)
+    x = xp.asarray(x, dtype=a.dtype, device=device)
+    w = xp.asarray(w, dtype=a.dtype, device=device)
+    x = xp.real(x)
+    if not is_lazy_array(a) and (xp.isinf(a) or xp.isinf(b)):
         raise ValueError("Gaussian quadrature is only available for "
                          "finite limits.")
     y = (b-a)*(x+1)/2.0 + a
-    return (b-a)/2.0 * np.sum(w*func(y, *args), axis=-1), None
+    return (b-a)/2.0 * xp.sum(w*func(y, *args), axis=-1), None
 
 
 def tupleset(t, i, value):
@@ -343,14 +349,15 @@ def cumulative_trapezoid(y, x=None, dx=1.0, axis=-1, initial=None):
 
         shape = list(res.shape)
         shape[axis] = 1
-        res = xp.concat((xp.full(tuple(shape), initial, dtype=res.dtype), res),
+        res = xp.concat((xp.full(tuple(shape), initial, dtype=res.dtype,
+                                 device=xp_device(res)), res),
                         axis=axis)
 
     return res
 
 
-def _basic_simpson(y, start, stop, x, dx, axis):
-    nd = len(y.shape)
+def _basic_simpson(y, start, stop, x, dx, axis, *, xp):
+    nd = y.ndim
     if start is None:
         start = 0
     step = 2
@@ -360,33 +367,29 @@ def _basic_simpson(y, start, stop, x, dx, axis):
     slice2 = tupleset(slice_all, axis, slice(start+2, stop+2, step))
 
     if x is None:  # Even-spaced Simpson's rule.
-        result = np.sum(y[slice0] + 4.0*y[slice1] + y[slice2], axis=axis)
-        result *= dx / 3.0
+        result = dx / 3.0 * xp.sum(y[slice0] + 4.0*y[slice1] + y[slice2], axis=axis)
     else:
         # Account for possibly different spacings.
         #    Simpson's rule changes a bit.
-        h = np.diff(x, axis=axis)
+        h = xp.diff(x, axis=axis)
         sl0 = tupleset(slice_all, axis, slice(start, stop, step))
         sl1 = tupleset(slice_all, axis, slice(start+1, stop+1, step))
-        h0 = h[sl0].astype(float, copy=False)
-        h1 = h[sl1].astype(float, copy=False)
+        h0 = h[sl0] if xp_size(h) else h
+        h1 = h[sl1] if xp_size(h) else h
         hsum = h0 + h1
         hprod = h0 * h1
-        h0divh1 = np.true_divide(h0, h1, out=np.zeros_like(h0), where=h1 != 0)
+        h0divh1 = xpx.apply_where(h1 != 0, (h0, h1), xp.divide, fill_value=0.)
         tmp = hsum/6.0 * (y[slice0] *
-                          (2.0 - np.true_divide(1.0, h0divh1,
-                                                out=np.zeros_like(h0divh1),
-                                                where=h0divh1 != 0)) +
-                          y[slice1] * (hsum *
-                                       np.true_divide(hsum, hprod,
-                                                      out=np.zeros_like(hsum),
-                                                      where=hprod != 0)) +
-                          y[slice2] * (2.0 - h0divh1))
-        result = np.sum(tmp, axis=axis)
+            (2.0 - xpx.apply_where(h0divh1 != 0, (xp.ones_like(h0divh1), h0divh1,),
+                                   xp.divide, fill_value=0.))
+            + y[slice1] * (hsum * xpx.apply_where(hprod != 0, (hsum, hprod,),
+                                                  xp.divide, fill_value=0.))
+            + (y[slice2] if xp_size(y) > 1 else y[0:0, ...]) * (2.0 - h0divh1))
+        result = xp.sum(tmp, axis=axis)
     return result
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities()
 def simpson(y, x=None, *, dx=1.0, axis=-1):
     """
     Integrate y(x) using samples along the given axis and the composite
@@ -449,25 +452,20 @@ def simpson(y, x=None, *, dx=1.0, axis=-1):
     1640.25
 
     """
-    y = np.asarray(y)
-    nd = len(y.shape)
+    xp = array_namespace(y, x, dx)
+    y, x, dx = xp_promote(y, x, dx, xp=xp)
+    nd = y.ndim
     N = y.shape[axis]
     last_dx = dx
-    returnshape = 0
     if x is not None:
-        x = np.asarray(x)
-        if len(x.shape) == 1:
+        if x.ndim == 1:
             shapex = [1] * nd
             shapex[axis] = x.shape[0]
-            saveshape = x.shape
-            returnshape = 1
-            x = x.reshape(tuple(shapex))
-        elif len(x.shape) != len(y.shape):
-            raise ValueError("If given, shape of x must be 1-D or the "
-                             "same as y.")
+            x = xp.reshape(x, tuple(shapex))
+        elif x.ndim != y.ndim:
+            raise ValueError("If given, shape of x must be 1-D or the same as y.")
         if x.shape[axis] != N:
-            raise ValueError("If given, length of x along axis must be the "
-                             "same as y.")
+            raise ValueError("If given, length of x along axis must be the same as y.")
 
     if N % 2 == 0:
         val = 0.0
@@ -482,24 +480,24 @@ def simpson(y, x=None, *, dx=1.0, axis=-1):
             slice2 = tupleset(slice_all, axis, -2)
             if x is not None:
                 last_dx = x[slice1] - x[slice2]
-            val += 0.5 * last_dx * (y[slice1] + y[slice2])
+            val = 0.5 * last_dx * (y[slice1] + y[slice2])
         else:
             # use Simpson's rule on first intervals
-            result = _basic_simpson(y, 0, N-3, x, dx, axis)
+            result = _basic_simpson(y, 0, N-3, x, dx, axis, xp=xp)
 
             slice1 = tupleset(slice_all, axis, -1)
             slice2 = tupleset(slice_all, axis, -2)
             slice3 = tupleset(slice_all, axis, -3)
 
-            h = np.asarray([dx, dx], dtype=np.float64)
+            h = xp.stack([dx, dx])
             if x is not None:
                 # grab the last two spacings from the appropriate axis
                 hm2 = tupleset(slice_all, axis, slice(-2, -1, 1))
                 hm1 = tupleset(slice_all, axis, slice(-1, None, 1))
 
-                diffs = np.float64(np.diff(x, axis=axis))
-                h = [np.squeeze(diffs[hm2], axis=axis),
-                     np.squeeze(diffs[hm1], axis=axis)]
+                diffs = xp.diff(x, axis=axis)
+                h = [xp.squeeze(diffs[hm2], axis=axis),
+                     xp.squeeze(diffs[hm1], axis=axis)]
 
             # This is the correction for the last interval according to
             # Cartwright.
@@ -513,47 +511,25 @@ def simpson(y, x=None, *, dx=1.0, axis=-1):
             # the values shown.
             num = 2 * h[1] ** 2 + 3 * h[0] * h[1]
             den = 6 * (h[1] + h[0])
-            alpha = np.true_divide(
-                num,
-                den,
-                out=np.zeros_like(den),
-                where=den != 0
-            )
+            alpha = xpx.apply_where(den != 0, (num, den), xp.divide, fill_value=0.)
 
             num = h[1] ** 2 + 3.0 * h[0] * h[1]
             den = 6 * h[0]
-            beta = np.true_divide(
-                num,
-                den,
-                out=np.zeros_like(den),
-                where=den != 0
-            )
+            beta = xpx.apply_where(den != 0, (num, den), xp.divide, fill_value=0.)
 
             num = 1 * h[1] ** 3
             den = 6 * h[0] * (h[0] + h[1])
-            eta = np.true_divide(
-                num,
-                den,
-                out=np.zeros_like(den),
-                where=den != 0
-            )
+            eta = xpx.apply_where(den != 0, (num, den), xp.divide, fill_value=0.)
 
             result += alpha*y[slice1] + beta*y[slice2] - eta*y[slice3]
 
         result += val
     else:
-        result = _basic_simpson(y, 0, N-2, x, dx, axis)
-    if returnshape:
-        x = x.reshape(saveshape)
+        result = _basic_simpson(y, 0, N-2, x, dx, axis, xp=xp)
     return result
 
 
-def _cumulatively_sum_simpson_integrals(
-    y: np.ndarray,
-    dx: np.ndarray,
-    integration_func: Callable[[np.ndarray, np.ndarray], np.ndarray],
-    xp
-) -> np.ndarray:
+def _cumulatively_sum_simpson_integrals(y, dx, integration_func, xp):
     """Calculate cumulative sum of Simpson integrals.
     Takes as input the integration function to be used.
     The integration_func is assumed to return the cumulative sum using
@@ -567,12 +543,12 @@ def _cumulatively_sum_simpson_integrals(
 
     shape = list(sub_integrals_h1.shape)
     shape[-1] += 1
-    sub_integrals = xp.empty(shape, dtype=xp.result_type(y, dx))
-    sub_integrals[..., :-1:2] = sub_integrals_h1[..., ::2]
-    sub_integrals[..., 1::2] = sub_integrals_h2[..., ::2]
+    sub_integrals = xp.empty(shape, dtype=xp.result_type(y, dx), device=xp_device(y))
+    sub_integrals = xpx.at(sub_integrals)[..., :-1:2].set(sub_integrals_h1[..., ::2])
+    sub_integrals = xpx.at(sub_integrals)[..., 1::2].set(sub_integrals_h2[..., ::2])
     # Integral over last subinterval can only be calculated from
     # formula for h2
-    sub_integrals[..., -1] = sub_integrals_h2[..., -1]
+    sub_integrals = xpx.at(sub_integrals)[..., -1].set(sub_integrals_h2[..., -1])
     res = xp.cumulative_sum(sub_integrals, axis=-1)
     return res
 
@@ -615,8 +591,7 @@ def _cumulative_simpson_unequal_intervals(y: np.ndarray, dx: np.ndarray) -> np.n
     return x21/6 * (coeff1*f1 + coeff2*f2 + coeff3*f3)
 
 
-@xp_capabilities(allow_dask_compute=1,
-                 skip_backends=[("jax.numpy", "item assignment")])
+@xp_capabilities(allow_dask_compute=1, jax_jit=False)
 def cumulative_simpson(y, *, x=None, dx=1.0, axis=-1, initial=None):
     r"""
     Cumulatively integrate y(x) using the composite Simpson's 1/3 rule.
@@ -772,7 +747,10 @@ def cumulative_simpson(y, *, x=None, dx=1.0, axis=-1, initial=None):
         )
 
     else:
-        dx = xp_promote(xp.asarray(dx), force_floating=True, xp=xp)
+        # `dx` is a scalar on the default device; place it on the input's device
+        # so it does not clash with `y` downstream (see gh-22680).
+        dx = xp.asarray(dx, device=xp_device(y))
+        dx = xp_promote(dx, force_floating=True, xp=xp)
         final_dx_shape = tupleset(original_shape, axis, original_shape[axis] - 1)
         alt_input_dx_shape = tupleset(original_shape, axis, 1)
         message = ("If provided, `dx` must either be a scalar or have the same "
@@ -786,6 +764,7 @@ def cumulative_simpson(y, *, x=None, dx=1.0, axis=-1, initial=None):
         )
 
     if initial is not None:
+        initial = xp.asarray(initial, device=xp_device(y))
         initial = xp_promote(initial, force_floating=True, xp=xp)
         alt_initial_input_shape = tupleset(original_shape, axis, 1)
         message = ("If provided, `initial` must either be a scalar or have the "
@@ -881,7 +860,7 @@ def romb(y, dx=1.0, axis=-1, show=False):
     slice_all = (slice(None),) * nd
     slice0 = tupleset(slice_all, axis, 0)
     slicem1 = tupleset(slice_all, axis, -1)
-    h = Ninterv * xp.asarray(dx, dtype=xp.float64)
+    h = Ninterv * xp.asarray(dx, dtype=xp.float64, device=xp_device(y))
     R[(0, 0)] = (y[slice0] + y[slicem1])/2.0*h
     slice_R = slice_all
     start = stop = step = Ninterv
@@ -983,7 +962,7 @@ _builtincoeffs = {
     }
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def newton_cotes(rn, equal=0):
     r"""
     Return weights and error coefficient for Newton-Cotes integration.
@@ -1003,8 +982,8 @@ def newton_cotes(rn, equal=0):
 
     Parameters
     ----------
-    rn : int
-        The integer order for equally-spaced data or the relative positions of
+    rn : int or array_like
+        The integer order for equally-spaced data, or the relative positions of
         the samples with the first sample at 0 and the last at N, where N+1 is
         the length of `rn`. N is the order of the Newton-Cotes integration.
     equal : int, optional
@@ -1049,48 +1028,52 @@ def newton_cotes(rn, equal=0):
     10   2.000000001   1.14677e-09
 
     """
-    try:
-        N = len(rn)-1
-        if equal:
-            rn = np.arange(N+1)
-        elif np.all(np.diff(rn) == 1):
-            equal = 1
-    except Exception:
+    xp = array_namespace(rn)
+
+#    if isinstance(rn, int):
+    if xp_isscalar(rn):
         N = rn
-        rn = np.arange(N+1)
+        rn = xp.arange(N + 1)  # skip device check
         equal = 1
+    else:
+        N = xp.asarray(rn).shape[0] - 1
+        if equal:
+            rn = xp.arange(N + 1, device=xp_device(rn))
+        elif xp.all(xp.diff(rn) == 1):
+            equal = 1
 
     if equal and N in _builtincoeffs:
         na, da, vi, nb, db = _builtincoeffs[N]
-        an = na * np.array(vi, dtype=float) / da
-        return an, float(nb)/db
+        an = xp.asarray(na)
+        an = an * xp.asarray(vi, dtype=xp.float64) / da
+        return an, float(nb) / db
 
     if (rn[0] != 0) or (rn[-1] != N):
         raise ValueError("The sample positions must start at 0"
                          " and end at N")
-    yi = rn / float(N)
+    yi = xp.asarray(rn, dtype=xp.float64) / float(N)
     ti = 2 * yi - 1
-    nvec = np.arange(N+1)
-    C = ti ** nvec[:, np.newaxis]
-    Cinv = np.linalg.inv(C)
+    nvec = xp.arange(N + 1, dtype=xp.float64, device=xp_device(yi))
+    C = ti ** nvec[:, xp.newaxis]
+    Cinv = xp.linalg.inv(C)
     # improve precision of result
     for i in range(2):
-        Cinv = 2*Cinv - Cinv.dot(C).dot(Cinv)
-    vec = 2.0 / (nvec[::2]+1)
-    ai = Cinv[:, ::2].dot(vec) * (N / 2.)
+        Cinv = 2*Cinv - Cinv @ C @ Cinv
+    vec = 2.0 / (nvec[::2] + 1)
+    ai = Cinv[:, ::2] @ vec * (N / 2.)
 
     if (N % 2 == 0) and equal:
-        BN = N/(N+3.)
-        power = N+2
+        BN = N / (N + 3.)
+        power = N + 2
     else:
-        BN = N/(N+2.)
-        power = N+1
+        BN = N / (N + 2.)
+        power = N + 1
 
-    BN = BN - np.dot(yi**power, ai)
-    p1 = power+1
-    fac = power*math.log(N) - gammaln(p1)
+    BN = BN - (yi**power) @ ai
+    p1 = power + 1
+    fac = power*math.log(N) - math.lgamma(p1)
     fac = math.exp(fac)
-    return ai, BN*fac
+    return ai, BN * fac
 
 
 def _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp):
@@ -1198,7 +1181,7 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
         the dimensionality of the function domain) and `n_points` is the number
         of quadrature points, and return an array of shape ``(n_points,)``,
         the integrand at each quadrature point.
-    a, b : array-like
+    a, b : scalar or 1-d array-like
         One-dimensional arrays specifying the lower and upper integration
         limits, respectively, of each of the ``d`` variables.
     n_estimates, n_points : int, optional
@@ -1217,7 +1200,7 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
         If a QMCEngine is not provided, the default `scipy.stats.qmc.Halton`
         will be initialized with the number of dimensions determine from
         the length of `a`.
-    log : boolean, default: False
+    log : bool, default: False
         When set to True, `func` returns the log of the integrand, and
         the result object contains the log of the integral.
 
@@ -1271,7 +1254,7 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
     >>> a = np.zeros(dim)
     >>> b = np.ones(dim)
     >>> rng = np.random.default_rng()
-    >>> qrng = stats.qmc.Halton(d=dim, seed=rng)
+    >>> qrng = stats.qmc.Halton(d=dim, rng=rng)
     >>> n_estimates = 8
     >>> res = qmc_quad(func, a, b, n_estimates=n_estimates, qrng=qrng)
     >>> res.integral, res.standard_error
@@ -1334,8 +1317,8 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
         message = ("A lower limit was equal to an upper limit, so the value "
                    "of the integral is zero by definition.")
         warnings.warn(message, stacklevel=2)
-        zero = xp.asarray(-xp.inf if log else 0, dtype=a.dtype)
-        return QMCQuadResult(zero, xp.asarray(0., dtype=a.dtype))
+        zero = xp.asarray(-xp.inf if log else 0, dtype=a.dtype, device=xp_device(a))
+        return QMCQuadResult(zero, xp.asarray(0., dtype=a.dtype, device=xp_device(a)))
 
     i_swap = b < a
     sign = (-1)**(xp.count_nonzero(i_swap, axis=-1))  # odd # of swaps -> negative
@@ -1349,11 +1332,12 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
     A = xp.prod(b - a)
     dA = A / n_points
 
-    estimates = xp.zeros(n_estimates, dtype=a.dtype)
+    device = xp_device(a)
+    estimates = xp.zeros(n_estimates, dtype=a.dtype, device=device)
     rngs = _rng_spawn(qrng.rng, n_estimates)
     for i in range(n_estimates):
         # Generate integral estimate
-        sample = xp.asarray(qrng.random(n_points), dtype=a.dtype)
+        sample = xp.asarray(qrng.random(n_points), dtype=a.dtype, device=device)
         # The rationale for transposing is that this allows users to easily
         # unpack `x` into separate variables, if desired. This is consistent
         # with the `xx` array passed into the `scipy.integrate.nquad` `func`.
@@ -1362,7 +1346,13 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
         estimates = xpx.at(estimates)[i].set(sum_product(integrands, dA, log))
 
         # Get a new, independently-scrambled QRNG for next time
-        qrng = type(qrng)(seed=rngs[i], **qrng._init_quad)
+        # to preserve existing output, don't change to new argument until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
+        with warnings.catch_warnings():
+            message = "Use of keyword argument `seed` is deprecated"
+            warnings.filterwarnings("ignore", message=message,
+                                    category=DeprecationWarning)
+            qrng = type(qrng)(seed=rngs[i], **qrng._init_quad)
 
     integral = mean(estimates, log)
     standard_error = sem(estimates, m=integral, log=log)

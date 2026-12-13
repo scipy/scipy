@@ -289,13 +289,20 @@ static PyObject *rank_filter(PyObject *self, PyObject *args) {
     return NULL;
   }
 
-  PyArrayObject *in_arr = (PyArrayObject *)PyArray_FROM_OTF(
-      in_arr_obj, NPY_NOTYPE, NPY_ARRAY_IN_ARRAY);
+  // The filter dereferences the buffers directly, so the input must be in
+  // native byte order.
+  PyArrayObject *in_arr = (PyArrayObject *)PyArray_FROM_OF(
+      in_arr_obj, NPY_ARRAY_IN_ARRAY | NPY_ARRAY_NOTSWAPPED);
   if (in_arr == NULL) {
     return NULL;
   }
+  // Both buffers are reinterpreted as PyArray_TYPE(in_arr) below, so the output
+  // must have that dtype too; otherwise we would write doubles into, say, a
+  // float32 buffer and run off the end of it. NumPy supplies a correctly typed
+  // temporary and casts the results back on writeback.
   PyArrayObject *out_arr = (PyArrayObject *)PyArray_FROM_OTF(
-      out_arr_obj, NPY_NOTYPE, NPY_ARRAY_INOUT_ARRAY2);
+      out_arr_obj, PyArray_TYPE(in_arr),
+      NPY_ARRAY_INOUT_ARRAY2 | NPY_ARRAY_FORCECAST);
   if (out_arr == NULL) {
     Py_DECREF(in_arr);
     return NULL;
@@ -336,6 +343,14 @@ static PyObject *rank_filter(PyObject *self, PyObject *args) {
   if (rank_filter_status == -1) {
     PyErr_SetString(PyExc_MemoryError, "failed to allocate memory for rank filter");
   }
+  // NPY_ARRAY_INOUT_ARRAY2 implies NPY_ARRAY_WRITEBACKIFCOPY, so any temporary
+  // copy has to be flushed back explicitly. No-ops if no copy was made.
+  if (PyErr_Occurred()) {
+    PyArray_DiscardWritebackIfCopy(out_arr);
+  }
+  else {
+    PyArray_ResolveWritebackIfCopy(out_arr);
+  }
   Py_DECREF(in_arr);
   Py_DECREF(out_arr);
   if (PyErr_Occurred()) {
@@ -349,26 +364,47 @@ static PyMethodDef myMethods[] = {
     {"rank_filter", rank_filter, METH_VARARGS, "1D rank filter"},
     {NULL, NULL, 0, NULL}};
 
+
+static int
+_rank_filter_1d_module_exec(PyObject *module)
+{
+    (void)module;  /* unused */
+
+    if (_import_array() < 0) { return -1; }
+
+    return 0;
+}
+
+
+static PyModuleDef_Slot _rank_filter_1d_slots[] = {
+    {Py_mod_exec, (void*)_rank_filter_1d_module_exec},
+    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+#if PY_VERSION_HEX >= 0x030d00f0  /* Python 3.13+ */
+    {Py_mod_gil, Py_MOD_GIL_NOT_USED},
+#endif
+    {0, NULL},
+};
+
+
 // define the module
+// Designated initializers require C99 or C++20; hence the use of C++17 style initialization.
+// CAUTION: Even then, C++ requires the order of the fields preserved.
 static struct PyModuleDef _rank_filter_1d = {
-    PyModuleDef_HEAD_INIT, "_rank_filter_1d", "1D rank filter module", -1,
-    myMethods};
+    /* m_base     */ PyModuleDef_HEAD_INIT,
+    /* m_name     */ "_rank_filter_1d",
+    /* m_doc      */ "1D rank filter module",
+    /* m_size     */ 0,
+    /* m_methods  */ myMethods,
+    /* m_slots    */ _rank_filter_1d_slots,
+    /* m_traverse */ NULL,
+    /* m_clear    */ NULL,
+    /* m_free     */ NULL
+};
+
 
 // init the module
 PyMODINIT_FUNC
 PyInit__rank_filter_1d(void)
 {
-    PyObject *module;
-
-    import_array();
-    module = PyModule_Create(&_rank_filter_1d);
-    if (module == NULL) {
-        return module;
-    }
-
-#if Py_GIL_DISABLED
-    PyUnstable_Module_SetGIL(module, Py_MOD_GIL_NOT_USED);
-#endif
-
-  return module;
+    return PyModuleDef_Init(&_rank_filter_1d);
 }

@@ -41,8 +41,10 @@ from scipy._lib._util import (MapWrapper, check_random_state, _RichResult,
                               _call_callback_maybe_halt, _transition_to_rng,
                               wrapped_inspect_signature)
 from scipy.optimize._differentiable_functions import ScalarFunction, FD_METHODS
-from scipy._lib._array_api import array_namespace, xp_capabilities, xp_promote
-from scipy._lib import array_api_extra as xpx
+from scipy._lib._array_api import (
+    array_namespace, xp_capabilities, xp_device, xp_promote
+)
+from scipy._external import array_api_extra as xpx
 
 
 # standard status messages of optimizers
@@ -235,7 +237,7 @@ def _prepare_scalar_function(fun, x0, jac=None, args=(), bounds=None,
         derivatives (`fun`, `jac` functions).
     bounds : sequence, optional
         Bounds on variables. 'new-style' bounds are required.
-    eps : float or ndarray
+    epsilon : float or ndarray
         If ``jac is None`` the absolute step size used for numerical
         approximation of the jacobian via forward differences.
     finite_diff_rel_step : None or array_like, optional
@@ -388,7 +390,7 @@ def rosen(x):
     return r
 
 
-@xp_capabilities(skip_backends=[('jax.numpy', "JAX doesn't allow item assignment.")])
+@xp_capabilities()
 def rosen_der(x):
     """
     The derivative (i.e. gradient) of the Rosenbrock function.
@@ -422,10 +424,10 @@ def rosen_der(x):
     xm_m1 = x[:-2]
     xm_p1 = x[2:]
     der = xp.zeros_like(x)
-    der[1:-1] = (200 * (xm - xm_m1**2) -
-                 400 * (xm_p1 - xm**2) * xm - 2 * (1 - xm))
-    der[0] = -400 * x[0] * (x[1] - x[0]**2) - 2 * (1 - x[0])
-    der[-1] = 200 * (x[-1] - x[-2]**2)
+    der = xpx.at(der)[1:-1].set(200 * (xm - xm_m1**2) -
+                                400 * (xm_p1 - xm**2) * xm - 2 * (1 - xm))
+    der = xpx.at(der)[0].set(-400 * x[0] * (x[1] - x[0]**2) - 2 * (1 - x[0]))
+    der = xpx.at(der)[-1].set(200 * (x[-1] - x[-2]**2))
     return der
 
 
@@ -465,14 +467,14 @@ def rosen_hess(x):
 
     H = (xpx.create_diagonal(-400 * x[:-1], offset=1, xp=xp)
          - xpx.create_diagonal(400 * x[:-1], offset=-1, xp=xp))
-    diagonal = xp.zeros(x.shape[0], dtype=x.dtype)
+    diagonal = xp.zeros(x.shape[0], dtype=x.dtype, device=xp_device(x))
     diagonal = xpx.at(diagonal)[0].set(1200 * x[0]**2 - 400 * x[1] + 2)
     diagonal = xpx.at(diagonal)[-1].set(200)
     diagonal = xpx.at(diagonal)[1:-1].set(202 + 1200 * x[1:-1]**2 - 400 * x[2:])
     return H + xpx.create_diagonal(diagonal, xp=xp)
 
 
-@xp_capabilities(skip_backends=[('jax.numpy', "JAX doesn't allow item assignment.")])
+@xp_capabilities()
 def rosen_hess_prod(x, p):
     """
     Product of the Hessian matrix of the Rosenbrock function with a vector.
@@ -508,37 +510,13 @@ def rosen_hess_prod(x, p):
     x = xp_promote(x, force_floating=True, xp=xp)
     x = xpx.atleast_nd(x, ndim=1, xp=xp)
     p = xp.asarray(p, dtype=x.dtype)
-    Hp = xp.zeros(x.shape[0], dtype=x.dtype)
-    Hp[0] = (1200 * x[0]**2 - 400 * x[1] + 2) * p[0] - 400 * x[0] * p[1]
-    Hp[1:-1] = (-400 * x[:-2] * p[:-2] +
-                (202 + 1200 * x[1:-1]**2 - 400 * x[2:]) * p[1:-1] -
-                400 * x[1:-1] * p[2:])
-    Hp[-1] = -400 * x[-2] * p[-2] + 200*p[-1]
+    Hp = xp.zeros(x.shape[0], dtype=x.dtype, device=xp_device(x))
+    Hp = xpx.at(Hp)[0].set((1200 * x[0]**2 - 400 * x[1] + 2) * p[0] - 400 * x[0] * p[1])
+    Hp = xpx.at(Hp)[1:-1].set(-400 * x[:-2] * p[:-2] +
+                              (202 + 1200 * x[1:-1]**2 - 400 * x[2:]) * p[1:-1] -
+                              400 * x[1:-1] * p[2:])
+    Hp = xpx.at(Hp)[-1].set(-400 * x[-2] * p[-2] + 200*p[-1])
     return Hp
-
-
-def _wrap_scalar_function(function, args):
-    # wraps a minimizer function to count number of evaluations
-    # and to easily provide an args kwd.
-    ncalls = [0]
-    if function is None:
-        return ncalls, None
-
-    def function_wrapper(x, *wrapper_args):
-        ncalls[0] += 1
-        # A copy of x is sent to the user function (gh13740)
-        fx = function(np.copy(x), *(wrapper_args + args))
-        # Ideally, we'd like to a have a true scalar returned from f(x). For
-        # backwards-compatibility, also allow np.array([1.3]), np.array([[1.3]]) etc.
-        if not np.isscalar(fx):
-            try:
-                fx = np.asarray(fx).item()
-            except (TypeError, ValueError) as e:
-                raise ValueError("The user-provided objective function "
-                                 "must return a scalar value.") from e
-        return fx
-
-    return ncalls, function_wrapper
 
 
 class _MaxFuncCallError(RuntimeError):
@@ -562,8 +540,9 @@ def _wrap_scalar_function_maxfun_validation(function, args, maxfun):
         # backwards-compatibility, also allow np.array([1.3]),
         # np.array([[1.3]]) etc.
         if not np.isscalar(fx):
+            _dt = getattr(fx, "dtype", np.dtype(np.float64))
             try:
-                fx = np.asarray(fx).item()
+                fx = _dt.type(np.asarray(fx).item())
             except (TypeError, ValueError) as e:
                 raise ValueError("The user-provided objective function "
                                  "must return a scalar value.") from e
@@ -572,6 +551,7 @@ def _wrap_scalar_function_maxfun_validation(function, args, maxfun):
     return ncalls, function_wrapper
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None, maxfun=None,
          full_output=0, disp=1, retall=0, callback=None, initial_simplex=None):
     """
@@ -629,7 +609,7 @@ def fmin(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None, maxfun=None,
     allvecs : list
         Solution at each iteration.
 
-    See also
+    See Also
     --------
     minimize: Interface to minimization algorithms for multivariate
         functions. See the 'Nelder-Mead' `method` in particular.
@@ -648,6 +628,17 @@ def fmin(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None, maxfun=None,
     converge to the minimum, or how fast it will if it does. Both the ftol and
     xtol criteria must be met for convergence.
 
+    References
+    ----------
+    .. [1] Nelder, J.A. and Mead, R. (1965), "A simplex method for function
+           minimization", The Computer Journal, 7, pp. 308-313
+
+    .. [2] Wright, M.H. (1996), "Direct Search Methods: Once Scorned, Now
+           Respectable", in Numerical Analysis 1995, Proceedings of the
+           1995 Dundee Biennial Conference in Numerical Analysis, D.F.
+           Griffiths and G.A. Watson (Eds.), Addison Wesley Longman,
+           Harlow, UK, pp. 191-208.
+
     Examples
     --------
     >>> def f(x):
@@ -662,18 +653,6 @@ def fmin(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None, maxfun=None,
              Function evaluations: 34
     >>> minimum[0]
     -8.8817841970012523e-16
-
-    References
-    ----------
-    .. [1] Nelder, J.A. and Mead, R. (1965), "A simplex method for function
-           minimization", The Computer Journal, 7, pp. 308-313
-
-    .. [2] Wright, M.H. (1996), "Direct Search Methods: Once Scorned, Now
-           Respectable", in Numerical Analysis 1995, Proceedings of the
-           1995 Dundee Biennial Conference in Numerical Analysis, D.F.
-           Griffiths and G.A. Watson (Eds.), Addison Wesley Longman,
-           Harlow, UK, pp. 191-208.
-
     """
     opts = {'xatol': xtol,
             'fatol': ftol,
@@ -1048,9 +1027,8 @@ def approx_fprime(xk, f, epsilon=_epsilon, *args):
                              args=args, f0=f0)
 
 
-@_transition_to_rng("seed", position_num=6)
-def check_grad(func, grad, x0, *args, epsilon=_epsilon,
-                direction='all', rng=None):
+@_transition_to_rng("seed")
+def check_grad(func, grad, x0, *args, epsilon=_epsilon, direction='all', rng=None):
     r"""Check the correctness of a gradient function by comparing it against a
     (forward) finite-difference approximation of the gradient.
 
@@ -1063,7 +1041,7 @@ def check_grad(func, grad, x0, *args, epsilon=_epsilon,
     x0 : ndarray
         Points to check `grad` against forward difference approximation of grad
         using `func`.
-    args : \\*args, optional
+    *args : optional
         Extra arguments passed to `func` and `grad`.
     epsilon : float, optional
         Step size used for the finite difference approximation. It defaults to
@@ -1098,16 +1076,16 @@ def check_grad(func, grad, x0, *args, epsilon=_epsilon,
     Examples
     --------
     >>> import numpy as np
+    >>> rng = np.random.default_rng()
     >>> def func(x):
     ...     return x[0]**2 - 0.5 * x[1]**3
     >>> def grad(x):
     ...     return [2 * x[0], -1.5 * x[1]**2]
     >>> from scipy.optimize import check_grad
-    >>> check_grad(func, grad, [1.5, -1.5])
+    >>> check_grad(func, grad, [1.5, -1.5], rng=rng)
     2.9802322387695312e-08  # may vary
-    >>> rng = np.random.default_rng()
     >>> check_grad(func, grad, [1.5, -1.5],
-    ...             direction='random', seed=rng)
+    ...             direction='random', rng=rng)
     2.9802322387695312e-08
 
     """
@@ -1198,6 +1176,7 @@ def _line_search_wolfe12(f, fprime, xk, pk, gfk, old_fval, old_old_fval,
     return ret
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_bfgs(f, x0, fprime=None, args=(), gtol=1e-5, norm=np.inf,
               epsilon=_epsilon, maxiter=None, full_output=0, disp=1,
               retall=0, callback=None, xrtol=0, c1=1e-4, c2=0.9,
@@ -1260,13 +1239,18 @@ def fmin_bfgs(f, x0, fprime=None, args=(), gtol=1e-5, norm=np.inf,
         Number of function_calls made.
     grad_calls : int
         Number of gradient calls made.
-    warnflag : integer
+    warnflag : int
         1 : Maximum number of iterations exceeded.
         2 : Gradient and/or function calls not changing.
         3 : NaN result encountered.
     allvecs : list
         The value of `xopt` at each iteration. Only returned if `retall` is
         True.
+
+    See Also
+    --------
+    minimize: Interface to minimization algorithms for multivariate
+        functions. See ``method='BFGS'`` in particular.
 
     Notes
     -----
@@ -1276,14 +1260,9 @@ def fmin_bfgs(f, x0, fprime=None, args=(), gtol=1e-5, norm=np.inf,
 
     Parameters `c1` and `c2` must satisfy ``0 < c1 < c2 < 1``.
 
-    See Also
-    --------
-    minimize: Interface to minimization algorithms for multivariate
-        functions. See ``method='BFGS'`` in particular.
-
     References
     ----------
-    Wright, and Nocedal 'Numerical Optimization', 1999, p. 198.
+    .. [1] Wright, and Nocedal 'Numerical Optimization', 1999, p. 198.
 
     Examples
     --------
@@ -1533,6 +1512,7 @@ def _print_success_message_or_warn(warnflag, message, warntype=None):
         warnings.warn(message, warntype or OptimizeWarning, stacklevel=3)
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_cg(f, x0, fprime=None, args=(), gtol=1e-5, norm=np.inf,
             epsilon=_epsilon, maxiter=None, full_output=0, disp=1, retall=0,
             callback=None, c1=1e-4, c2=0.4):
@@ -1878,6 +1858,7 @@ def _minimize_cg(fun, x0, args=(), jac=None, callback=None,
     return result
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_ncg(f, x0, fprime, fhess_p=None, fhess=None, args=(), avextol=1e-5,
              epsilon=_epsilon, maxiter=None, full_output=0, disp=1, retall=0,
              callback=None, c1=1e-4, c2=0.9):
@@ -1943,7 +1924,7 @@ def fmin_ncg(f, x0, fprime, fhess_p=None, fhess=None, args=(), avextol=1e-5,
     allvecs : list
         The result at each iteration, if retall is True (see below).
 
-    See also
+    See Also
     --------
     minimize: Interface to minimization algorithms for multivariate
         functions. See the 'Newton-CG' `method` in particular.
@@ -2192,6 +2173,7 @@ def _minimize_newtoncg(fun, x0, args=(), jac=None, hess=None, hessp=None,
         return terminate(0, msg)
 
 
+@xp_capabilities(out_of_scope=True)
 def fminbound(func, x1, x2, args=(), xtol=1e-5, maxfun=500,
               full_output=0, disp=1):
     """Bounded minimization for scalar functions.
@@ -2210,7 +2192,7 @@ def fminbound(func, x1, x2, args=(), xtol=1e-5, maxfun=500,
         Maximum number of function evaluations allowed.
     full_output : bool, optional
         If True, return optional outputs.
-    disp: int, optional
+    disp : int, optional
         If non-zero, print messages.
 
         ``0`` : no message printing.
@@ -2234,7 +2216,7 @@ def fminbound(func, x1, x2, args=(), xtol=1e-5, maxfun=500,
     numfunc : int
         (Optional output) The number of function calls made.
 
-    See also
+    See Also
     --------
     minimize_scalar: Interface to minimization algorithms for scalar
         univariate functions. See the 'Bounded' `method` in particular.
@@ -2617,6 +2599,7 @@ class Brent:
             return self.xmin
 
 
+@xp_capabilities(out_of_scope=True)
 def brent(func, args=(), brack=None, tol=1.48e-8, full_output=0, maxiter=500):
     """
     Given a function of one variable and a possible bracket, return
@@ -2654,7 +2637,7 @@ def brent(func, args=(), brack=None, tol=1.48e-8, full_output=0, maxiter=500):
     funcalls : int
         (Optional output) Number of objective function evaluations made.
 
-    See also
+    See Also
     --------
     minimize_scalar: Interface to minimization algorithms for scalar
         univariate functions. See the 'Brent' `method` in particular.
@@ -2754,6 +2737,7 @@ def _minimize_scalar_brent(func, brack=None, args=(), xtol=1.48e-8,
                           success=success, message=message)
 
 
+@xp_capabilities(out_of_scope=True)
 def golden(func, args=(), brack=None, tol=_epsilon,
            full_output=0, maxiter=5000):
     """
@@ -2792,7 +2776,7 @@ def golden(func, args=(), brack=None, tol=_epsilon,
     funcalls : int
         (Optional output) Number of objective function evaluations made.
 
-    See also
+    See Also
     --------
     minimize_scalar: Interface to minimization algorithms for scalar
         univariate functions. See the 'Golden' `method` in particular.
@@ -2951,6 +2935,7 @@ def _minimize_scalar_golden(func, brack=None, args=(),
                           success=success, message=message)
 
 
+@xp_capabilities(out_of_scope=True)
 def bracket(func, xa=0.0, xb=1.0, args=(), grow_limit=110.0, maxiter=1000):
     """
     Bracket the minimum of a function.
@@ -3268,6 +3253,7 @@ def _linesearch_powell(func, p, xi, tol=1e-3,
             return res.fun, p + xi, xi
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_powell(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None,
                 maxfun=None, full_output=0, disp=1, retall=0, callback=None,
                 direc=None):
@@ -3334,7 +3320,7 @@ def fmin_powell(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None,
     allvecs : list
         List of solutions at each iteration.
 
-    See also
+    See Also
     --------
     minimize: Interface to unconstrained minimization algorithms for
         multivariate functions. See the 'Powell' method in particular.
@@ -3945,6 +3931,7 @@ class _Brute_Wrapper:
         return self.f(np.asarray(x).flatten(), *self.args)
 
 
+@xp_capabilities(out_of_scope=True)
 def show_options(solver=None, method=None, disp=True):
     """
     Show documentation for additional options of optimization solvers.

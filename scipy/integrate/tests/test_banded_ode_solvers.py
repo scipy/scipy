@@ -1,5 +1,4 @@
 import itertools
-import pytest
 import numpy as np
 from numpy.testing import assert_allclose
 from scipy.integrate import ode
@@ -125,7 +124,6 @@ def _analytical_solution(a, y0, t):
     return sol
 
 
-@pytest.mark.thread_unsafe(reason="vode integrator is not thread-safe")
 def test_banded_ode_solvers():
     # Test the "lsoda", "vode" and "zvode" solvers of the `ode` class
     # with a system that has a banded Jacobian matrix.
@@ -176,13 +174,15 @@ def test_banded_ode_solvers():
         assert_allclose(y, y_exact)
 
     for idx in range(len(real_matrices)):
-        p = [['vode', 'lsoda'],  # solver
-             ['bdf', 'adams'],   # method
+        solver_method = [('vode', 'adams'),  # solver and method
+                         ('vode', 'bdf'),
+                         ('lsoda', None)]
+        p = [solver_method,
              [False, True],      # use_jac
              [False, True],      # with_jacobian
              [False, True]]      # banded
-        for solver, meth, use_jac, with_jac, banded in itertools.product(*p):
-            check_real(idx, solver, meth, use_jac, with_jac, banded)
+        for (solver, method), use_jac, with_jac, banded in itertools.product(*p):
+            check_real(idx, solver, method, use_jac, with_jac, banded)
 
     # --- Complex arrays for testing the "zvode" solver ---
 
@@ -251,7 +251,6 @@ def banded_stiff_jac(t, y):
         [0,  0.04,           3e7*2*y[2],         0, 0]
     ])
 
-@pytest.mark.thread_unsafe(reason="lsoda integrator is not thread-safe")
 def test_banded_lsoda():
     # expected solution is given by problem with full jacobian
     tfull, yfull = _solve_robertson_lsoda(use_jac=True, banded=False)

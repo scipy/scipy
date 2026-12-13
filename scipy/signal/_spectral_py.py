@@ -1,14 +1,17 @@
 """Tools for spectral analysis.
 """
 import numpy as np
-import numpy.typing as npt
 from scipy import fft as sp_fft
+import scipy._external.array_api_extra as xpx
+from scipy._lib._array_api import (
+    Array, ArrayLike, array_namespace, xp_promote, xp_result_device, xp_size,
+)
 from . import _signaltools
-from ._short_time_fft import ShortTimeFFT, FFT_MODE_TYPE
+from ._short_time_fft import ShortTimeFFT
 from .windows import get_window
 from ._arraytools import const_ext, even_ext, odd_ext, zero_ext
 import warnings
-from typing import cast, Literal
+from typing import Literal
 
 
 __all__ = ['periodogram', 'welch', 'lombscargle', 'csd', 'coherence',
@@ -16,15 +19,14 @@ __all__ = ['periodogram', 'welch', 'lombscargle', 'csd', 'coherence',
 
 
 def lombscargle(
-    x: npt.ArrayLike,
-    y: npt.ArrayLike,
-    freqs: npt.ArrayLike,
-    precenter: bool = False,
-    normalize: bool | Literal["power", "normalize", "amplitude"] = False,
+    x: ArrayLike,
+    y: ArrayLike,
+    freqs: ArrayLike,
     *,
-    weights: npt.NDArray | None = None,
+    normalize: bool | Literal["power", "normalize", "amplitude"] = False,
+    weights: ArrayLike | None = None,
     floating_mean: bool = False,
-) -> npt.NDArray:
+) -> Array:
     """
     Compute the generalized Lomb-Scargle periodogram.
 
@@ -64,14 +66,6 @@ def lombscargle(
         Angular frequencies (e.g., having unit rad/s=2π/s for `x` having unit s) for
         output periodogram. Frequencies are normally >= 0, as any peak at ``-freq`` will
         also exist at ``+freq``.
-    precenter : bool, optional
-        Pre-center measurement values by subtracting the mean, if True. This is
-        a legacy parameter and unnecessary if `floating_mean` is True.
-
-        .. deprecated:: 1.17.0
-            The `precenter` argument is deprecated and will be removed in SciPy 1.19.0.
-            The functionality can be substituted by passing ``y - y.mean()`` to `y`.
-
     normalize : bool | str, optional
         Compute normalized or complex (amplitude + phase) periodogram.
         Valid options are: ``False``/``"power"``, ``True``/``"normalize"``, or
@@ -215,28 +209,30 @@ def lombscargle(
 
     """
 
-    # if no weights are provided, assume all data points are equally important
-    if weights is None:
-        weights = np.ones_like(y, dtype=np.float64)
-    else:
-        # if provided, make sure weights is an array and cast to float64
-        weights = np.asarray(weights, dtype=np.float64)
-
+    xp = array_namespace(x, y, freqs, weights)
+    device = xp_result_device(x, y, freqs, weights)
     # make sure other inputs are arrays and cast to float64
     # done before validation, in case they were not arrays
-    x = np.asarray(x, dtype=np.float64)
-    y = np.asarray(y, dtype=np.float64)
-    freqs = np.asarray(freqs, dtype=np.float64)
+    x = xp.asarray(x, dtype=xp.float64, device=device)
+    y = xp.asarray(y, dtype=xp.float64, device=device)
+    freqs = xp.asarray(freqs, dtype=xp.float64, device=device)
+
+    # if no weights are provided, assume all data points are equally important
+    if weights is None:
+        weights = xp.ones_like(y)
+    else:
+        weights = xp.asarray(weights, dtype=xp.float64, device=device)
 
     # validate input shapes
-    if not (x.ndim == 1 and x.size > 0 and x.shape == y.shape == weights.shape):
+    if not (x.ndim == 1 and x.shape[0] > 0 and x.shape == y.shape == weights.shape):
         raise ValueError("Parameters x, y, weights must be 1-D arrays of "
                          "equal non-zero length!")
-    if not (freqs.ndim == 1 and freqs.size > 0):
+    if not (freqs.ndim == 1 and freqs.shape[0] > 0):
         raise ValueError("Parameter freqs must be a 1-D array of non-zero length!")
 
     # validate weights
-    if not (np.all(weights >= 0) and np.sum(weights) > 0):
+    weights_sum = xp.sum(weights)
+    if not (xp.all(weights >= 0) and weights_sum > 0):
         raise ValueError("Parameter weights must have only non-negative entries "
                          "which sum to a positive value!")
 
@@ -252,59 +248,54 @@ def lombscargle(
         )
 
     # weight vector must sum to 1
-    weights = weights * (1.0 / weights.sum())
+    weights = weights * (1.0 / weights_sum)
 
-    # if requested, perform precenter
-    if precenter:
-        msg = ("Use of parameter 'precenter' is deprecated as of SciPy 1.17.0 and "
-               "will be removed in 1.19.0. Please leave 'precenter' unspecified. "
-               "It can be exactly substituted by passing 'y = (y - y.mean())' into "
-               "the input. Consider setting `floating_mean` to True instead.")
-        warnings.warn(msg, DeprecationWarning, stacklevel=2)
-        y = y - y.mean()
+    squeeze_axis = (0, 1) if freqs.shape[0] == 1 else (0,)
 
     # transform arrays
     # row vector
-    freqs = freqs.reshape(1, -1)
+    freqs = xp.reshape(freqs, (1, -1))
     # column vectors
-    x = x.reshape(-1, 1)
-    y = y.reshape(-1, 1)
-    weights = weights.reshape(-1, 1)
+    x = xp.reshape(x, (-1, 1))
+    y = xp.reshape(y, (-1, 1))
+    weights = xp.reshape(weights, (-1, 1))
 
     # store frequent intermediates
     weights_y = weights * y
     freqst = freqs * x
-    coswt = np.cos(freqst)
-    sinwt = np.sin(freqst)
+    coswt = xp.cos(freqst)
+    sinwt = xp.sin(freqst)
+    weights_T = xp.matrix_transpose(weights)
+    weights_y_T = xp.matrix_transpose(weights_y)
 
-    Y = np.dot(weights.T, y)  # Eq. 7
-    CC = np.dot(weights.T, coswt * coswt)  # Eq. 13
+    Y = weights_T @ y  # Eq. 7
+    CC = weights_T @ (coswt * coswt)  # Eq. 13
     SS = 1.0 - CC  # trig identity: S^2 = 1 - C^2  Eq.14
-    CS = np.dot(weights.T, coswt * sinwt)  # Eq. 15
+    CS = weights_T @ (coswt * sinwt)  # Eq. 15
 
     if floating_mean:
-        C = np.dot(weights.T, coswt)  # Eq. 8
-        S = np.dot(weights.T, sinwt)  # Eq. 9
+        C = weights_T @ coswt  # Eq. 8
+        S = weights_T @ sinwt  # Eq. 9
         CC -= C * C  # Eq. 13
         SS -= S * S  # Eq. 14
         CS -= C * S  # Eq. 15
 
     # calculate tau (phase offset to eliminate CS variable)
-    tau = 0.5 * np.arctan2(2.0 * CS, CC - SS)  # Eq. 19
+    tau = 0.5 * xp.atan2(2.0 * CS, CC - SS)  # Eq. 19
     freqst_tau = freqst - tau
 
     # coswt and sinwt are now offset by tau, which eliminates CS
-    coswt_tau = np.cos(freqst_tau)
-    sinwt_tau = np.sin(freqst_tau)
+    coswt_tau = xp.cos(freqst_tau)
+    sinwt_tau = xp.sin(freqst_tau)
 
-    YC = np.dot(weights_y.T, coswt_tau)  # Eq. 11
-    YS = np.dot(weights_y.T, sinwt_tau)  # Eq. 12
-    CC = np.dot(weights.T, coswt_tau * coswt_tau)  # Eq. 13, CC range is [0.5, 1.0]
+    YC = weights_y_T @ coswt_tau  # Eq. 11
+    YS = weights_y_T @ sinwt_tau  # Eq. 12
+    CC = weights_T @ (coswt_tau * coswt_tau)  # Eq. 13, CC range is [0.5, 1.0]
     SS = 1.0 - CC  # trig identity: S^2 = 1 - C^2    Eq. 14, SS range is [0.0, 0.5]
 
     if floating_mean:
-        C = np.dot(weights.T, coswt_tau)  # Eq. 8
-        S = np.dot(weights.T, sinwt_tau)  # Eq. 9
+        C = weights_T @ coswt_tau  # Eq. 8
+        S = weights_T @ sinwt_tau  # Eq. 9
         YC -= Y * C  # Eq. 11
         YS -= Y * S  # Eq. 12
         CC -= C * C  # Eq. 13, CC range is now [0.0, 1.0]
@@ -313,9 +304,9 @@ def lombscargle(
     # to prevent division by zero errors with a and b, as well as correcting for
     # numerical precision errors that lead to CC or SS being approximately -0.0,
     # make sure CC and SS are both > 0
-    epsneg = np.finfo(dtype=y.dtype).epsneg
-    CC[CC < epsneg] = epsneg
-    SS[SS < epsneg] = epsneg
+    epsneg = xp.finfo(y.dtype).eps / 2
+    CC = xp.clip(CC, min=epsneg)
+    SS = xp.clip(SS, min=epsneg)
 
     # calculate a and b
     # where: y(w) = a*cos(w) + b*sin(w) + c
@@ -327,7 +318,7 @@ def lombscargle(
     pgram = 2.0 * (a * YC + b * YS)
 
     # squeeze back to a vector
-    pgram = np.squeeze(pgram)
+    pgram = xp.squeeze(pgram, axis=squeeze_axis)
 
     if normalize == "power":  # (default)
         # return the legacy power units ((A**2) * N/4)
@@ -338,22 +329,22 @@ def lombscargle(
         # return the normalized power (power at current frequency wrt the entire signal)
         # range will be [0, 1]
 
-        YY = np.dot(weights_y.T, y)  # Eq. 10
+        YY = weights_y_T @ y  # Eq. 10
         if floating_mean:
             YY -= Y * Y  # Eq. 10
 
-        pgram *= 0.5 / np.squeeze(YY)  # Eq. 20
+        pgram *= 0.5 / xp.squeeze(YY, axis=(0, 1))  # Eq. 20
 
     else:  # normalize == "amplitude":
         # return the complex representation of the best-fit amplitude and phase
 
         # squeeze back to vectors
-        a = np.squeeze(a)
-        b = np.squeeze(b)
-        tau = np.squeeze(tau)
+        a = xp.squeeze(a, axis=squeeze_axis)
+        b = xp.squeeze(b, axis=squeeze_axis)
+        tau = xp.squeeze(tau, axis=squeeze_axis)
 
         # calculate the complex representation, and correct for tau rotation
-        pgram = (a + 1j * b) * np.exp(1j * tau)
+        pgram = (a + 1j * b) * xp.exp(1j * tau)
 
     return pgram
 
@@ -477,29 +468,35 @@ def periodogram(x, fs=1.0, window='boxcar', nfft=None, detrend='constant',
     2.0077340678640727
 
     """
-    x = np.asarray(x)
-
-    if x.size == 0:
-        return np.empty(x.shape), np.empty(x.shape)
+    # JAX doesn't implement periodogram directly, so JAX arrays end up here rather
+    # than delegating. However, JAX does provide an implementation of Welch's method,
+    # which we use instead of the NumPy sandwich implementation located in this file.
+    # However, to do so we need to import the welch function from scipy.signal to
+    # ensure we go through the delegation machinary.
+    from scipy.signal import welch
 
     if window is None:
         window = 'boxcar'
 
-    if nfft is None:
-        nperseg = x.shape[axis]
-    elif nfft == x.shape[axis]:
-        nperseg = nfft
-    elif nfft > x.shape[axis]:
-        nperseg = x.shape[axis]
-    elif nfft < x.shape[axis]:
-        s = [np.s_[:]]*len(x.shape)
-        s[axis] = np.s_[:nfft]
+    window_is_spec = isinstance(window, str | tuple)
+    xp = array_namespace(x, None if window_is_spec else window)
+    x = xp.asarray(x)
+
+    if xp_size(x) == 0:
+        device = xp_result_device(x)
+        return xp.empty(x.shape, device=device), xp.empty(x.shape, device=device)
+
+    nperseg = x.shape[axis]
+    if nfft is not None and nfft < nperseg:
+        s = [slice(None)] * x.ndim
+        s[axis] = slice(nfft)
         x = x[tuple(s)]
         nperseg = nfft
         nfft = None
 
-    if hasattr(window, 'size'):
-        if window.size != nperseg:
+    if not window_is_spec:
+        window = xp.asarray(window)
+        if xp_size(window) != nperseg:
             raise ValueError('the size of the window must be the same size '
                              'of the input on the specified axis')
 
@@ -675,12 +672,20 @@ def welch(x, fs=1.0, window='hann_periodic', nperseg=None, noverlap=None, nfft=N
     >>> plt.show()
 
     """
-    freqs, Pxx = csd(x, x, fs=fs, window=window, nperseg=nperseg,
-                     noverlap=noverlap, nfft=nfft, detrend=detrend,
-                     return_onesided=return_onesided, scaling=scaling,
-                     axis=axis, average=average)
+    xp = (
+        array_namespace(x)
+        if isinstance(window, str | tuple)
+        else array_namespace(x, window)
+    )
+    device = xp_result_device(x, window)
+    x_np = np.asarray(x)
+    freqs_np, Pxx_np = csd(x_np, x_np, fs=fs, window=window, nperseg=nperseg,
+                           noverlap=noverlap, nfft=nfft, detrend=detrend,
+                           return_onesided=return_onesided, scaling=scaling,
+                           axis=axis, average=average)
 
-    return freqs, Pxx.real
+    return (xp.asarray(freqs_np, device=device),
+            xp.asarray(Pxx_np.real, device=device))
 
 
 def csd(x, y, fs=1.0, window='hann_periodic', nperseg=None, noverlap=None, nfft=None,
@@ -709,7 +714,7 @@ def csd(x, y, fs=1.0, window='hann_periodic', nperseg=None, noverlap=None, nfft=
         Length of each segment. Defaults to None, but if window is str or
         tuple, is set to 256, and if window is array_like, is set to the
         length of the window.
-    noverlap: int, optional
+    noverlap : int, optional
         Number of points to overlap between segments. If `None`,
         ``noverlap = nperseg // 2``. Defaults to `None` and may
         not be greater than `nperseg`.
@@ -920,8 +925,7 @@ def csd(x, y, fs=1.0, window='hann_periodic', nperseg=None, noverlap=None, nfft=
         z_shape[axis] = x.shape[axis] - y.shape[axis]
         y = np.concatenate((y, np.zeros(z_shape)), axis=axis)
 
-    # using cast() to make mypy happy:
-    fft_mode = cast(FFT_MODE_TYPE, 'onesided' if return_onesided else 'twosided')
+    fft_mode = 'onesided' if return_onesided else 'twosided'
     if scaling not in (scales := {'spectrum': 'magnitude', 'density': 'psd'}):
         raise ValueError(f"Parameter {scaling=} not in {scales}!")
 
@@ -1206,7 +1210,7 @@ def check_COLA(window, nperseg, noverlap, tol=1e-10):
 
     Notes
     -----
-    In order to invert a short-time Fourier transfrom (STFT) with the so-called
+    In order to invert a short-time Fourier transform (STFT) with the so-called
     "overlap-add method", the signal windowing must obey the constraint of
     "Constant OverLap Add" (COLA). This ensures that every point in the input
     data is equally weighted, thereby avoiding aliasing and allowing full
@@ -1409,19 +1413,26 @@ def check_NOLA(window, nperseg, noverlap, tol=1e-10):
     if isinstance(window, str) or type(window) is tuple:
         win = get_window(window, nperseg)
     else:
-        win = np.asarray(window)
-        if len(win.shape) != 1:
+        xp = array_namespace(window)
+        win = xp.asarray(window)
+        if win.ndim != 1:
             raise ValueError('window must be 1-D')
         if win.shape[0] != nperseg:
             raise ValueError('window must have length of nperseg')
 
+    xp = array_namespace(win)
+    if xp.isdtype(win.dtype, 'bool'):
+        win = xp.astype(win, xpx.default_dtype(xp, kind='integral'))
     step = nperseg - noverlap
-    binsums = sum(win[ii*step:(ii+1)*step]**2 for ii in range(nperseg//step))
+    binsums = win[:step]**2
+    for ii in range(1, nperseg//step):
+        binsums += win[ii*step:(ii+1)*step]**2
 
     if nperseg % step != 0:
-        binsums[:nperseg % step] += win[-(nperseg % step):]**2
+        binsums = xpx.at(binsums)[:nperseg % step].add(win[-(nperseg % step):]**2)
 
-    return np.min(binsums) > tol
+    binsum_min, tol = xp_promote(xp.min(binsums), tol, force_floating=True, xp=xp)
+    return binsum_min > tol
 
 
 def stft(x, fs=1.0, window='hann_periodic', nperseg=256, noverlap=None, nfft=None,
@@ -1490,7 +1501,7 @@ def stft(x, fs=1.0, window='hann_periodic', nperseg=256, noverlap=None, nfft=Non
     axis : int, optional
         Axis along which the STFT is computed; the default is over the
         last axis (i.e. ``axis=-1``).
-    scaling: {'spectrum', 'psd'}
+    scaling : {'spectrum', 'psd'}
         The default 'spectrum' scaling allows each frequency line of `Zxx` to
         be interpreted as a magnitude spectrum. The 'psd' option scales each
         line to a power spectral density - it allows to calculate the signal's
@@ -1668,7 +1679,7 @@ def istft(Zxx, fs=1.0, window='hann_periodic', nperseg=None, noverlap=None, nfft
     input_onesided : bool, optional
         If `True`, interpret the input array as one-sided FFTs, such
         as is returned by `stft` with ``return_onesided=True`` and
-        `numpy.fft.rfft`. If `False`, interpret the input as a a
+        `numpy.fft.rfft`. If `False`, interpret the input as a
         two-sided FFT. Defaults to `True`.
     boundary : bool, optional
         Specifies whether the input signal was extended at its
@@ -1680,7 +1691,7 @@ def istft(Zxx, fs=1.0, window='hann_periodic', nperseg=None, noverlap=None, nfft
     freq_axis : int, optional
         Where the frequency axis of the STFT is located; the default is
         the penultimate axis (i.e. ``axis=-2``).
-    scaling: {'spectrum', 'psd'}
+    scaling : {'spectrum', 'psd'}
         The default 'spectrum' scaling allows each frequency line of `Zxx` to
         be interpreted as a magnitude spectrum. The 'psd' option scales each
         line to a power spectral density - it allows to calculate the signal's
@@ -1947,7 +1958,7 @@ def coherence(x, y, fs=1.0, window='hann_periodic', nperseg=None, noverlap=None,
         Length of each segment. Defaults to None, but if window is str or
         tuple, is set to 256, and if window is array_like, is set to the
         length of the window.
-    noverlap: int, optional
+    noverlap : int, optional
         Number of points to overlap between segments. If `None`,
         ``noverlap = nperseg // 2``. Defaults to `None`.
     nfft : int, optional
@@ -2047,7 +2058,7 @@ def _spectral_helper(x, y, fs=1.0, window='hann', nperseg=None, noverlap=None,
 
     .. legacy:: function
 
-        This function is soley used by the legacy functions `spectrogram` and `stft`
+        This function is solely used by the legacy functions `spectrogram` and `stft`
         (which are also in this same source file `scipy/signal/_spectral_py.py`).
 
     This is a helper function that implements the commonality between
@@ -2400,12 +2411,12 @@ def _triage_segments(window, nperseg, input_length):
 
     .. legacy:: function
 
-        This function is soley used by the legacy functions `spectrogram` and
+        This function is solely used by the legacy functions `spectrogram` and
         `_spectral_helper` (which are also in this file).
 
     Parameters
     ----------
-    window : string, tuple, or ndarray
+    window : str, tuple, or ndarray
         If window is specified by a string or tuple and nperseg is not
         specified, nperseg is set to the default of 256 and returns a window of
         that length.

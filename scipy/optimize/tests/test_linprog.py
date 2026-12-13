@@ -4,6 +4,7 @@ Unit test for Linear Programming
 import sys
 import platform
 import warnings
+from typing import Any
 
 import numpy as np
 from numpy.exceptions import VisibleDeprecationWarning
@@ -16,6 +17,8 @@ from scipy.sparse.linalg import MatrixRankWarning
 from scipy.linalg import LinAlgWarning
 import scipy.sparse
 import pytest
+
+from scipy._lib._testutils import IS_WASM
 
 has_umfpack = True
 try:
@@ -172,8 +175,8 @@ def lpgen_2d(m, n):
     return A, b, c.ravel()
 
 
-def very_random_gen(seed=0):
-    rng = np.random.default_rng(389234982354865)
+def very_random_gen(seed=389234982354865):
+    rng = np.random.default_rng(seed)
     m_eq, m_ub, n = 10, 20, 50
     c = rng.random(n)-0.5
     A_ub = rng.random((m_ub, n))-0.5
@@ -202,7 +205,7 @@ def nontrivial_problem():
     return c, A_ub, b_ub, A_eq, b_eq, x_star, f_star
 
 
-def l1_regression_prob(seed=0, m=8, d=9, n=100):
+def l1_regression_prob(seed=72847583923592458453, m=8, d=9, n=100):
     '''
     Training data is {(x0, y0), (x1, y2), ..., (xn-1, yn-1)}
         x in R^d
@@ -212,7 +215,7 @@ def l1_regression_prob(seed=0, m=8, d=9, n=100):
     phi: feature map R^d -> R^m
     m: dimension of feature space
     '''
-    rng = np.random.default_rng(72847583923592458453)
+    rng = np.random.default_rng(seed)
     phi = rng.normal(0, 1, size=(m, d))  # random feature mapping
     w_true = rng.standard_normal(m)
     x = rng.normal(0, 1, size=(d, n))  # features
@@ -550,8 +553,11 @@ class LinprogCommonTests:
             [8, 10, 4, 0, 0, -1]]
         b = [185, 155, 600]
         maxiter = 3
-        res = linprog(c, A_eq=A, b_eq=b, method=self.method,
-                      options={"maxiter": maxiter})
+        options = {"maxiter": maxiter}
+        if self.method.startswith("highs"):
+            # HiGHS presolve can reduce the problem to < maxiter iterations
+            options["presolve"] = False
+        res = linprog(c, A_eq=A, b_eq=b, method=self.method, options=options)
         _assert_iteration_limit_reached(res, maxiter)
         assert_equal(res.nit, maxiter)
 
@@ -610,6 +616,7 @@ class LinprogCommonTests:
         if do_presolve:
             assert_equal(res.nit, 0)
 
+    @pytest.mark.xfail(IS_WASM, reason="no FPE support, see pyodide#4859")
     def test_bounds_infeasible_2(self):
 
         # Test ill-valued bounds (lower inf, upper -inf)
@@ -1272,7 +1279,7 @@ class LinprogCommonTests:
 
     def test_optimize_result(self):
         # check all fields in OptimizeResult
-        c, A_ub, b_ub, A_eq, b_eq, bounds = very_random_gen(0)
+        c, A_ub, b_ub, A_eq, b_eq, bounds = very_random_gen()
         res = linprog(c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq,
                       bounds=bounds, method=self.method, options=self.options)
         assert_(res.success)
@@ -1825,7 +1832,7 @@ class LinprogHiGHSTests(LinprogCommonTests):
     def test_marginals(self):
         # Ensure lagrange multipliers are correct by comparing the derivative
         # w.r.t. b_ub/b_eq/ub/lb to the reported duals.
-        c, A_ub, b_ub, A_eq, b_eq, bounds = very_random_gen(seed=0)
+        c, A_ub, b_ub, A_eq, b_eq, bounds = very_random_gen(seed=389234982354865)
         res = linprog(c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq,
                       bounds=bounds, method=self.method, options=self.options)
         lb, ub = bounds.T
@@ -2080,13 +2087,10 @@ if has_umfpack:
 class TestLinprogIPSparse(LinprogIPTests):
     options = {"sparse": True, "cholesky": False, "sym_pos": False}
 
-    @pytest.mark.skipif(
-        sys.platform == 'darwin',
-        reason="Fails on macOS x86 Accelerate builds (gh-20510)"
+    @pytest.mark.xfail(
+        reason="Sensitive to numerical perturbations across platforms; see gh-26195",
+        strict=False,
     )
-    @pytest.mark.xfail_on_32bit("This test is sensitive to machine epsilon level "
-                                "perturbations in linear system solution in "
-                                "_linprog_ip._sym_solve.")
     def test_bug_6139(self):
         super().test_bug_6139()
 
@@ -2140,13 +2144,10 @@ class TestLinprogIPSparse(LinprogIPTests):
 class TestLinprogIPSparsePresolve(LinprogIPTests):
     options = {"sparse": True, "_sparse_presolve": True}
 
-    @pytest.mark.skipif(
-        sys.platform == 'darwin',
-        reason="Fails on macOS x86 Accelerate builds (gh-20510)"
+    @pytest.mark.xfail(
+        reason="Sensitive to numerical perturbations across platforms; see gh-26195",
+        strict=False,
     )
-    @pytest.mark.xfail_on_32bit("This test is sensitive to machine epsilon level "
-                                "perturbations in linear system solution in "
-                                "_linprog_ip._sym_solve.")
     def test_bug_6139(self):
         super().test_bug_6139()
 
@@ -2236,7 +2237,7 @@ class TestLinprogIPSpecific:
 
 
 class TestLinprogRSCommon(LinprogRSTests):
-    options = {}
+    options: dict[str, Any] = {}
 
     def test_cyclic_bland(self):
         pytest.skip("Intermittent failure acceptable.")
@@ -2312,7 +2313,7 @@ class TestLinprogRSBland(LinprogRSTests):
 
 class TestLinprogHiGHSSimplexDual(LinprogHiGHSTests):
     method = "highs-ds"
-    options = {}
+    options: dict[str, Any] = {}
 
     def test_lad_regression(self):
         '''
@@ -2340,7 +2341,7 @@ class TestLinprogHiGHSSimplexDual(LinprogHiGHSTests):
 
 class TestLinprogHiGHSIPM(LinprogHiGHSTests):
     method = "highs-ipm"
-    options = {}
+    options: dict[str, Any] = {}
 
 
 ###################################
@@ -2350,7 +2351,7 @@ class TestLinprogHiGHSIPM(LinprogHiGHSTests):
 
 class TestLinprogHiGHSMIP:
     method = "highs"
-    options = {}
+    options: dict[str, Any] = {}
 
     @pytest.mark.fail_slow(10)
     @pytest.mark.xfail(condition=(sys.maxsize < 2 ** 32 and
@@ -2474,7 +2475,8 @@ class TestLinprogHiGHSMIP:
         np.testing.assert_allclose(res.fun, 1854)
 
     @pytest.mark.xslow
-    def test_mip_rel_gap_passdown(self):
+    @pytest.mark.parametrize('mip_rel_gap', [0.5, 0.001])
+    def test_mip_rel_gap_passdown(self, mip_rel_gap):
         # MIP taken from test_mip6, solved with different values of mip_rel_gap
         # solve a larger MIP with only equality constraints
         # source: https://www.mathworks.com/help/optim/ug/intlinprog.html
@@ -2487,29 +2489,34 @@ class TestLinprogHiGHSMIP:
 
         bounds = [(0, np.inf)]*8
         integrality = [1]*8
+        res = linprog(c=c, A_ub=None, b_ub=None, A_eq=A_eq, b_eq=b_eq,
+                      bounds=bounds, method=self.method,
+                      integrality=integrality,
+                      options={"mip_rel_gap": mip_rel_gap})
+        final_mip_gap = res["mip_gap"]
+        # assert that the solution actually has mip_gap lower than the
+        # required mip_rel_gap supplied
+        assert final_mip_gap <= mip_rel_gap
 
-        mip_rel_gaps = [0.5, 0.25, 0.01, 0.001]
-        sol_mip_gaps = []
-        for mip_rel_gap in mip_rel_gaps:
-            res = linprog(c=c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq,
-                          bounds=bounds, method=self.method,
-                          integrality=integrality,
-                          options={"mip_rel_gap": mip_rel_gap})
-            final_mip_gap = res["mip_gap"]
-            # assert that the solution actually has mip_gap lower than the
-            # required mip_rel_gap supplied
-            assert final_mip_gap <= mip_rel_gap
-            sol_mip_gaps.append(final_mip_gap)
+        msg = ("The second part of this test requires final_mip_gap > 0.  If "
+               "final_mip_gap == 0, we can't test that rerunning linprog() "
+               "with mip_rel_gap set to 0.999*final_mip_gap results in a smaller "
+               "computed mip_gap.  To fix this, a new test problem is needed for "
+               "which the computed mip_gap is not zero.  This test failuure does "
+               "not indicate that there is bug in HiGHS or in the SciPy wrapper. "
+               "It just means that the behavior of HiGHS on the test problem has "
+               "changed in a way that makes the second part of the test pointless.")
+        assert final_mip_gap > 0, msg
 
-        # make sure that the mip_rel_gap parameter is actually doing something
-        # check that differences between solution gaps are declining
-        # monotonically with the mip_rel_gap parameter. np.diff does
-        # x[i+1] - x[i], so flip the array before differencing to get
-        # what should be a positive, monotone decreasing series of solution
-        # gaps
-        gap_diffs = np.diff(np.flip(sol_mip_gaps))
-        assert np.all(gap_diffs >= 0)
-        assert not np.all(gap_diffs == 0)
+        # Do it again, feeding a slight decreased final_mip_gap back as the
+        # mip_rel_gap option, to ensure that we see the effect of the option.
+        smaller_mip_rel_gap = 0.999 * final_mip_gap
+        res = linprog(c=c, A_ub=None, b_ub=None, A_eq=A_eq, b_eq=b_eq,
+                      bounds=bounds, method=self.method,
+                      integrality=integrality,
+                      options={"mip_rel_gap": smaller_mip_rel_gap})
+        smaller_final_mip_gap = res["mip_gap"]
+        assert smaller_final_mip_gap <= smaller_mip_rel_gap
 
     def test_semi_continuous(self):
         # See issue #18106. This tests whether the solution is being

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
-from types import EllipsisType, ModuleType, NotImplementedType
+from collections.abc import Iterator, Sequence
+from types import EllipsisType, GenericAlias, ModuleType
+import warnings
 
 import numpy as np
 
@@ -17,8 +18,8 @@ from scipy._lib._array_api import (
     xp_capabilities,
     xp_promote,
 )
-from scipy._lib.array_api_compat import device as xp_device
-import scipy._lib.array_api_extra as xpx
+from scipy._external.array_api_compat import device as xp_device
+import scipy._external.array_api_extra as xpx
 from scipy._lib._util import _transition_to_rng, broadcastable
 
 backend_registry = {array_namespace(np.empty(0)): cython_backend}
@@ -37,8 +38,7 @@ def select_backend(xp: ModuleType, cython_compatible: bool):
     return backend_registry.get(xp, xp_backend)
 
 
-@xp_capabilities()
-def _promote(*args: tuple[ArrayLike, ...], xp: ModuleType) -> Array:
+def _promote(*args: ArrayLike, xp: ModuleType) -> Array:
     """Promote arrays to float64 for numpy, else according to the Array API spec.
 
     The return array dtype follows the following rules:
@@ -60,6 +60,47 @@ def _promote(*args: tuple[ArrayLike, ...], xp: ModuleType) -> Array:
     return xp_promote(*args, force_floating=True, xp=xp)
 
 
+rotation_extra_note = """The methods ``as_davenport``, ``apply``, and ``align_vectors``
+    are not supported with cupy<14.*.
+
+    """
+
+
+@xp_capabilities(
+    skip_backends=[("dask.array", "missing linalg.cross/det functions")],
+    method_capabilities={
+        "__init__": dict(
+            jax_jit=False,
+            skip_backends=[("dask.array", "dask not supported")],
+        ),
+        "as_davenport": dict(
+            skip_backends=[
+                ("dask.array", "missing linalg.cross/det functions and .mT attribute"),
+                ("cupy", "missing .mT attribute in cupy<14.*"),
+            ]
+        ),
+        "apply": dict(
+            skip_backends=[
+                ("dask.array", "missing linalg.cross/det functions and .mT attribute"),
+            ],
+        ),
+        "__getitem__": dict(
+            jax_jit=False,
+            skip_backends=[("dask.array", "cannot handle zero-length rotations")],
+        ),
+        "__setitem__": dict(
+            jax_jit=False,
+            skip_backends=[("dask.array", "cannot handle zero-length rotations")],
+        ),
+        "align_vectors": dict(
+            skip_backends=[
+                ("dask.array", "missing linalg.cross/det functions and .mT attribute"),
+                ("cupy", "missing .mT attribute in cupy<14.*"),
+            ],
+        ),
+    },
+    extra_note=rotation_extra_note,
+)
 class Rotation:
     """Rotation in 3 dimensions.
 
@@ -90,6 +131,22 @@ class Rotation:
 
     To create `Rotation` objects use ``from_...`` methods (see examples below).
     ``Rotation(...)`` is not supposed to be instantiated directly.
+
+    Parameters
+    ----------
+    quat : array_like, shape (..., 4)
+        Quaternion representing the rotation.
+    normalize : bool, optional
+        If True, orthonormalize the rotation matrix using singular value
+        decomposition. If False, the rotation matrix is not checked for
+        orthogonality or right-handedness.
+    copy : bool, optional
+        If True, copy the input matrix. If False, a reference to the input
+        matrix is used. If normalize is True, the input matrix is always
+        copied regardless of the value of copy.
+    scalar_first : bool, optional
+        If ``True`` then `quat` is expect in scalar-first format otherwise it is
+        expected in scalar-last format. Defaults to ``False``.
 
     Attributes
     ----------
@@ -345,6 +402,9 @@ class Rotation:
 
     """
 
+    # generic type compatibility with scipy-stubs
+    __class_getitem__: classmethod = classmethod(GenericAlias)
+
     def __init__(
         self,
         quat: ArrayLike,
@@ -366,15 +426,12 @@ class Rotation:
         self._single = quat.ndim == 1 and is_numpy(xp)
         if self._single:
             quat = xpx.atleast_nd(quat, ndim=2, xp=xp)
-        self._backend = select_backend(xp, cython_compatible=quat.ndim < 3)
+        self._backend: ModuleType = select_backend(xp, cython_compatible=quat.ndim < 3)
         self._quat: Array = self._backend.from_quat(
             quat, normalize=normalize, copy=copy, scalar_first=scalar_first
         )
 
     @staticmethod
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def from_quat(quat: ArrayLike, *, scalar_first: bool = False) -> Rotation:
         """Initialize from quaternions.
 
@@ -474,10 +531,7 @@ class Rotation:
         return Rotation(quat, normalize=True, scalar_first=scalar_first)
 
     @staticmethod
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
-    def from_matrix(matrix: ArrayLike) -> Rotation:
+    def from_matrix(matrix: ArrayLike, *, assume_valid: bool = False) -> Rotation:
         """Initialize from rotation matrix.
 
         Rotations in 3 dimensions can be represented with 3 x 3 orthogonal
@@ -492,12 +546,25 @@ class Rotation:
         matrix : array_like, shape (..., 3, 3)
             A single matrix or an ND array of matrices, where the last two dimensions
             contain the rotation matrices.
+        assume_valid : bool, optional
+            Must be False unless users can guarantee the input is a valid rotation
+            matrix, i.e. it is orthogonal, rows and columns have unit norm and the
+            determinant is 1. Setting this to True without ensuring these properties
+            is unsafe and will silently lead to incorrect results. If True,
+            normalization steps are skipped, which can improve runtime performance.
+            Default is False.
 
         Returns
         -------
         rotation : `Rotation` instance
             Object containing the rotations represented by the rotation
             matrices.
+
+        Notes
+        -----
+        This function was called from_dcm before.
+
+        .. versionadded:: 1.4.0
 
         References
         ----------
@@ -580,23 +647,15 @@ class Rotation:
         >>> r.shape
         (2, 3)
 
-        Notes
-        -----
-        This function was called from_dcm before.
-
-        .. versionadded:: 1.4.0
         """
         xp = array_namespace(matrix)
         matrix = _promote(matrix, xp=xp)
         # Resulting quat will have 1 less dimension than matrix
         backend = select_backend(xp, cython_compatible=matrix.ndim < 4)
-        quat = backend.from_matrix(matrix)
+        quat = backend.from_matrix(matrix, assume_valid=assume_valid)
         return Rotation._from_raw_quat(quat, xp=xp, backend=backend)
 
     @staticmethod
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def from_rotvec(rotvec: ArrayLike, degrees: bool = False) -> Rotation:
         """Initialize from rotation vectors.
 
@@ -668,9 +727,6 @@ class Rotation:
         return Rotation._from_raw_quat(quat, xp=xp, backend=backend)
 
     @staticmethod
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def from_euler(seq: str, angles: ArrayLike, degrees: bool = False) -> Rotation:
         """Initialize from Euler angles.
 
@@ -685,7 +741,7 @@ class Rotation:
 
         Parameters
         ----------
-        seq : string
+        seq : str
             Specifies sequence of axes for rotations. Up to 3 characters
             belonging to the set {'X', 'Y', 'Z'} for intrinsic rotations, or
             {'x', 'y', 'z'} for extrinsic rotations. Extrinsic and intrinsic
@@ -759,9 +815,6 @@ class Rotation:
         return Rotation._from_raw_quat(quat, xp=xp, backend=backend)
 
     @staticmethod
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def from_davenport(
         axes: ArrayLike,
         order: str,
@@ -782,8 +835,8 @@ class Rotation:
         ``axis3``). For Euler angles, there is an additional relationship
         between ``axis1`` or ``axis3``, with two possibilities:
 
-            - ``axis1`` and ``axis3`` are also orthogonal (asymmetric sequence)
-            - ``axis1 == axis3`` (symmetric sequence)
+        - ``axis1`` and ``axis3`` are also orthogonal (asymmetric sequence)
+        - ``axis1 == axis3`` (symmetric sequence)
 
         For Davenport angles, this last relationship is relaxed [2]_, and only
         the consecutive orthogonal axes requirement is maintained.
@@ -795,7 +848,7 @@ class Rotation:
             the sequence of axes for rotations, where each axes[..., i, :] is the ith
             axis. If more than one axis is given, then the second axis must be
             orthogonal to both the first and third axes.
-        order : string
+        order : str
             If it is equal to 'e' or 'extrinsic', the sequence will be
             extrinsic. If it is equal to 'i' or 'intrinsic', sequence
             will be treated as intrinsic.
@@ -872,15 +925,12 @@ class Rotation:
         """  # noqa: E501
         xp = array_namespace(axes)
         axes, angles = _promote(axes, angles, xp=xp)
-        cython_compatible = axes.ndim < 3 and angles.ndim < 2
+        cython_compatible = axes.ndim < 3 and angles.ndim < 3  # type:ignore[union-attr]
         backend = select_backend(xp, cython_compatible=cython_compatible)
         quat = backend.from_davenport(axes, order, angles, degrees)
         return Rotation._from_raw_quat(quat, xp=xp, backend=backend)
 
     @staticmethod
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def from_mrp(mrp: ArrayLike) -> Rotation:
         """Initialize from Modified Rodrigues Parameters (MRPs).
 
@@ -903,16 +953,16 @@ class Rotation:
         rotation : `Rotation` instance
             Object containing the rotations represented by input MRPs.
 
+        Notes
+        -----
+
+        .. versionadded:: 1.6.0
+
         References
         ----------
         .. [1] Shuster, M. D. "A Survey of Attitude Representations",
                The Journal of Astronautical Sciences, Vol. 41, No.4, 1993,
                pp. 475-476
-
-        Notes
-        -----
-
-        .. versionadded:: 1.6.0
 
         Examples
         --------
@@ -951,9 +1001,6 @@ class Rotation:
         quat = backend.from_mrp(mrp)
         return Rotation._from_raw_quat(quat, xp=xp, backend=backend)
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def as_quat(self, canonical: bool = False, *, scalar_first: bool = False) -> Array:
         """Represent as quaternions.
 
@@ -1043,9 +1090,6 @@ class Rotation:
             return quat[0, ...]
         return quat
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def as_matrix(self) -> Array:
         """Represent as rotation matrix.
 
@@ -1056,6 +1100,12 @@ class Rotation:
         -------
         matrix : ndarray, shape (..., 3)
             Shape depends on shape of inputs used for initialization.
+
+        Notes
+        -----
+        This function was called as_dcm before.
+
+        .. versionadded:: 1.4.0
 
         References
         ----------
@@ -1099,20 +1149,12 @@ class Rotation:
         >>> r.as_matrix().shape
         (2, 3, 3)
 
-        Notes
-        -----
-        This function was called as_dcm before.
-
-        .. versionadded:: 1.4.0
         """
         matrix = self._backend.as_matrix(self._quat)
         if self._single:
             return matrix[0, ...]
         return matrix
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def as_rotvec(self, degrees: bool = False) -> Array:
         """Represent as rotation vectors.
 
@@ -1121,7 +1163,7 @@ class Rotation:
 
         Parameters
         ----------
-        degrees : boolean, optional
+        degrees : bool, optional
             Returned magnitudes are in degrees if this flag is True, else they are
             in radians. Default is False.
 
@@ -1181,9 +1223,6 @@ class Rotation:
             return rotvec[0, ...]
         return rotvec
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def as_euler(
         self, seq: str, degrees: bool = False, *, suppress_warnings: bool = False
     ) -> Array:
@@ -1205,16 +1244,16 @@ class Rotation:
 
         Parameters
         ----------
-        seq : string, length 3
+        seq : str, length 3
             3 characters belonging to the set {'X', 'Y', 'Z'} for intrinsic
             rotations, or {'x', 'y', 'z'} for extrinsic rotations [1]_.
             Adjacent axes cannot be the same.
             Extrinsic and intrinsic rotations cannot be mixed in one function
             call.
-        degrees : boolean, optional
+        degrees : bool, optional
             Returned angles are in degrees if this flag is True, else they are
             in radians. Default is False.
-        suppress_warnings : boolean, optional
+        suppress_warnings : bool, optional
             Disable warnings about gimbal lock. Default is False.
 
         Returns
@@ -1227,9 +1266,8 @@ class Rotation:
             - Third angle belongs to [-180, 180] degrees (both inclusive)
             - Second angle belongs to:
 
-                - [-90, 90] degrees if all axes are different (like xyz)
-                - [0, 180] degrees if first and third axes are the same
-                  (like zxz)
+              - [-90, 90] degrees if all axes are different (like xyz)
+              - [0, 180] degrees if first and third axes are the same (like zxz)
 
         References
         ----------
@@ -1237,7 +1275,7 @@ class Rotation:
         .. [2] Bernardes E, Viollet S (2022) Quaternion to Euler angles
                conversion: A direct, general and computationally efficient
                method. PLoS ONE 17(11): e0276302.
-               https://doi.org/10.1371/journal.pone.0276302
+               :doi:`10.1371/journal.pone.0276302`.
         .. [3] https://en.wikipedia.org/wiki/Gimbal_lock#In_applied_mathematics
 
         Examples
@@ -1282,12 +1320,6 @@ class Rotation:
             return euler[0, ...]
         return euler
 
-    @xp_capabilities(
-        skip_backends=[
-            ("dask.array", "missing linalg.cross/det functions and .mT attribute"),
-            ("cupy", "missing .mT attribute in cupy<14.*"),
-        ]
-    )
     def as_davenport(
         self,
         axes: ArrayLike,
@@ -1296,18 +1328,18 @@ class Rotation:
         *,
         suppress_warnings: bool = False,
     ) -> Array:
-        """Represent as Davenport angles.
+        r"""Represent as Davenport angles.
 
         Any orientation can be expressed as a composition of 3 elementary
         rotations.
 
         For both Euler angles and Davenport angles, consecutive axes must
-        be are orthogonal (``axis2`` is orthogonal to both ``axis1`` and
-        ``axis3``). For Euler angles, there is an additional relationship
-        between ``axis1`` or ``axis3``, with two possibilities:
+        be orthogonal (``axis2`` is orthogonal to both ``axis1`` and ``axis3``).
+        For Euler angles, there is an additional relationship between ``axis1``
+        or ``axis3``, with two possibilities:
 
-            - ``axis1`` and ``axis3`` are also orthogonal (asymmetric sequence)
-            - ``axis1 == axis3`` (symmetric sequence)
+        - ``axis1`` and ``axis3`` are also orthogonal (asymmetric sequence)
+        - ``axis1 == axis3`` (symmetric sequence)
 
         For Davenport angles, this last relationship is relaxed [1]_, and only
         the consecutive orthogonal axes requirement is maintained.
@@ -1331,14 +1363,14 @@ class Rotation:
             sequence of axes for rotations, where each axes[..., i, :] is the ith
             axis. If more than one axis is given, then the second axis must be
             orthogonal to both the first and third axes.
-        order : string
+        order : str
             If it belongs to the set {'e', 'extrinsic'}, the sequence will be
             extrinsic. If it belongs to the set {'i', 'intrinsic'}, sequence
             will be treated as intrinsic.
-        degrees : boolean, optional
+        degrees : bool, optional
             Returned angles are in degrees if this flag is True, else they are
             in radians. Default is False.
-        suppress_warnings : boolean, optional
+        suppress_warnings : bool, optional
             Disable warnings about gimbal lock. Default is False.
 
         Returns
@@ -1347,11 +1379,17 @@ class Rotation:
             Shape depends on shape of inputs used to initialize object.
             The returned angles are in the range:
 
-            - First angle belongs to [-180, 180] degrees (both inclusive)
-            - Third angle belongs to [-180, 180] degrees (both inclusive)
-            - Second angle belongs to a set of size 180 degrees,
-              given by: ``[-abs(lambda), 180 - abs(lambda)]``, where ``lambda``
-              is the angle between the first and third axes.
+            - First angle belongs to :math:`[-180°,\ 180°]` (both inclusive)
+            - Third angle belongs to :math:`[-180°,\ 180°]` (both inclusive)
+            - Second angle belongs to a set of size 180°,
+              given by:
+
+              - :math:`[-\lambda,\ 180° {-\lambda}]`, if :math:`\lambda ≥ 0`
+              - :math:`[-180° - \lambda,\ {-\lambda}]`, if :math:`\lambda < 0`
+
+              Here :math:`\lambda` is the angle in :math:`[-180°,\ 180°]` that rotates
+              axis 3 onto axis 1 using axis 2 as the rotation vector
+              (all intervals inclusive on both sides).
 
         References
         ----------
@@ -1414,9 +1452,6 @@ class Rotation:
             return davenport[0, ...]
         return davenport
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def as_mrp(self) -> Array:
         """Represent as Modified Rodrigues Parameters (MRPs).
 
@@ -1433,6 +1468,11 @@ class Rotation:
         -------
         mrps : ndarray, shape (..., 3)
             Shape depends on shape of inputs used for initialization.
+
+        Notes
+        -----
+
+        .. versionadded:: 1.6.0
 
         References
         ----------
@@ -1470,10 +1510,6 @@ class Rotation:
         >>> r.as_mrp().shape
         (2, 3)
 
-        Notes
-        -----
-
-        .. versionadded:: 1.6.0
         """
         mrp = self._backend.as_mrp(self._quat)
         if self._single:
@@ -1481,10 +1517,7 @@ class Rotation:
         return mrp
 
     @staticmethod
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
-    def concatenate(rotations: Rotation | Iterable[Rotation]) -> Rotation:
+    def concatenate(rotations: Rotation | Sequence[Rotation]) -> Rotation:
         """Concatenate a sequence of `Rotation` objects into a single object.
 
         This is useful if you want to, for example, take the mean of a set of
@@ -1500,6 +1533,10 @@ class Rotation:
         -------
         concatenated : `Rotation` instance
             The concatenated rotations.
+
+        Notes
+        -----
+        .. versionadded:: 1.8.0
 
         Examples
         --------
@@ -1528,9 +1565,6 @@ class Rotation:
         array([[0., 0., 1.],
                [0., 0., 2.]])
 
-        Notes
-        -----
-        .. versionadded:: 1.8.0
         """
         if isinstance(rotations, Rotation):
             return Rotation(rotations.as_quat(), normalize=False, copy=True)
@@ -1543,26 +1577,22 @@ class Rotation:
         )
         return Rotation._from_raw_quat(quats, xp=xp)
 
-    @xp_capabilities(
-        skip_backends=[
-            ("dask.array", "missing linalg.cross/det functions and .mT attribute"),
-            ("cupy", "missing .mT attribute in cupy<14.*"),
-        ]
-    )
     def apply(self, vectors: ArrayLike, inverse: bool = False) -> Array:
         """Apply this rotation to a set of vectors.
 
         If the original frame rotates to the final frame by this rotation, then
         its application to a vector can be seen in two ways:
 
-            - As a projection of vector components expressed in the final frame
-              to the original frame.
-            - As the physical rotation of a vector being glued to the original
-              frame as it rotates. In this case the vector components are
-              expressed in the original frame before and after the rotation.
+        - As a projection of vector components expressed in the final frame
+          to the original frame.
+        - As the physical rotation of a vector being glued to the original
+          frame as it rotates. In this case the vector components are
+          expressed in the original frame before and after the rotation.
 
         In terms of rotation matrices, this application is the same as
-        ``self.as_matrix() @ vectors``.
+        ``(self.as_matrix() @ vectors[..., np.newaxis])[..., 0]``.
+        For a single rotation, this is the same as
+        ``vectors @ self.as_matrix().T``.
 
         Parameters
         ----------
@@ -1571,7 +1601,7 @@ class Rotation:
             rotations and shape of vectors given must follow standard numpy
             broadcasting rules: either one of them equals unity or they both
             equal each other.
-        inverse : boolean, optional
+        inverse : bool, optional
             If True then the inverse of the rotation(s) is applied to the input
             vectors. Default is False.
 
@@ -1687,10 +1717,7 @@ class Rotation:
             return result[0, ...]
         return result
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
-    def __mul__(self, other: Rotation) -> Rotation | NotImplementedType:
+    def __mul__(self, other: Rotation) -> Rotation:
         """Compose this rotation with the other.
 
         If `p` and `q` are two rotations, then the composition of 'q followed
@@ -1755,6 +1782,7 @@ class Rotation:
                [ 0.33721128, -0.26362477,  0.26362477,  0.86446082]])
 
         Broadcasting rules apply:
+
         >>> p = R.from_quat(np.tile(np.array([0, 0, 1, 1]), (5, 1, 1)))
         >>> q = R.from_quat(np.tile(np.array([1, 0, 0, 1]), (1, 6, 1)))
         >>> p.shape, q.shape
@@ -1782,9 +1810,6 @@ class Rotation:
             quat = quat[0]
         return Rotation(quat, normalize=True, copy=False)
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "cannot handle zero-length rotations")]
-    )
     def __pow__(self, n: float | Array, modulus: None = None) -> Rotation:
         """Compose this rotation with itself `n` times.
 
@@ -1857,9 +1882,6 @@ class Rotation:
             quat = quat[0]
         return Rotation._from_raw_quat(quat, xp=self._xp, backend=self._backend)
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "cannot handle zero-length rotations")]
-    )
     def inv(self) -> Rotation:
         """Invert this rotation.
 
@@ -1897,9 +1919,6 @@ class Rotation:
             q_inv = q_inv[0, ...]
         return Rotation._from_raw_quat(q_inv, xp=self._xp, backend=self._backend)
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def magnitude(self) -> Array:
         """Get the magnitude(s) of the rotation(s).
 
@@ -1939,12 +1958,9 @@ class Rotation:
             return magnitude[0]
         return magnitude
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def approx_equal(
         self, other: Rotation, atol: float | None = None, degrees: bool = False
-    ) -> Array:
+    ) -> Array | np.bool:
         """Determine if another rotation is approximately equal to this one.
 
         Equality is measured by calculating the smallest angle between the
@@ -1964,10 +1980,10 @@ class Rotation:
 
         Returns
         -------
-        approx_equal : ndarray or bool
-            Whether the rotations are approximately equal, bool if object
-            contains a single rotation and ndarray if object contains multiple
-            rotations.
+        approx_equal : Array or `numpy.bool`
+            Whether the rotations are approximately equal, `numpy.bool` if object
+            contains a single numpy rotation and Array if object contains multiple
+            rotations or is from another library.
 
         Examples
         --------
@@ -1981,15 +1997,17 @@ class Rotation:
         Approximate equality for a single rotation:
 
         >>> p.approx_equal(q[0])
-        False
+        np.False_
         """
         cython_compatible = self._quat.ndim < 3 and other._quat.ndim < 3
         backend = select_backend(self._xp, cython_compatible=cython_compatible)
-        return backend.approx_equal(self._quat, other._quat, atol=atol, degrees=degrees)
+        approx_equal = backend.approx_equal(
+            self._quat, other._quat, atol=atol, degrees=degrees
+        )
+        if self._single and other._single:
+            return approx_equal[0]
+        return approx_equal
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def mean(
         self,
         weights: ArrayLike | None = None,
@@ -2045,9 +2063,6 @@ class Rotation:
         mean = self._backend.mean(self._quat, weights=weights, axis=axis)
         return Rotation._from_raw_quat(mean, xp=self._xp, backend=self._backend)
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def reduce(
         self,
         left: Rotation | None = None,
@@ -2081,7 +2096,7 @@ class Rotation:
         -------
         reduced : `Rotation` instance
             Object containing reduced rotations.
-        left_best, right_best: integer ndarray
+        left_best, right_best: int ndarray
             Indices of elements from `left` and `right` used for reduction.
         """
         left = left.as_quat() if left is not None else None
@@ -2104,17 +2119,17 @@ class Rotation:
 
         Parameters
         ----------
-        group : string
+        group : str
             The name of the group. Must be one of 'I', 'O', 'T', 'Dn', 'Cn',
             where `n` is a positive integer. The groups are:
 
-                * I: Icosahedral group
-                * O: Octahedral group
-                * T: Tetrahedral group
-                * D: Dicyclic group
-                * C: Cyclic group
+            * I: Icosahedral group
+            * O: Octahedral group
+            * T: Tetrahedral group
+            * D: Dicyclic group
+            * C: Cyclic group
 
-        axis : integer
+        axis : int
             The cyclic rotation axis. Must be one of ['X', 'Y', 'Z'] (or
             lowercase). Default is 'Z'. Ignored for groups 'I', 'O', and 'T'.
 
@@ -2138,11 +2153,9 @@ class Rotation:
         # to the follow-up PR that adds general Array API support for Rotations.
         return create_group(cls, group, axis=axis)
 
-    @xp_capabilities(
-        jax_jit=False,
-        skip_backends=[("dask.array", "cannot handle zero-length rotations")],
-    )
-    def __getitem__(self, indexer: int | slice | EllipsisType | None) -> Rotation:
+    def __getitem__(
+        self, indexer: int | slice | EllipsisType | Array | None
+    ) -> Rotation:
         """Extract rotation(s) at given index(es) from object.
 
         Create a new `Rotation` instance containing a subset of rotations
@@ -2213,9 +2226,9 @@ class Rotation:
         # TODO: This special case handling is mainly a result of Array API limitations.
         # Ideally we would get rid of them altogether and converge to [indexer, ...]
         # indexing.
-        if is_array and indexer.dtype == self._xp.bool:
+        if is_array and indexer.dtype == self._xp.bool:  # type:ignore[union-attr]
             return Rotation(self._quat[indexer], normalize=False)
-        if is_array and self._xp.isdtype(indexer.dtype, "integral"):
+        if is_array and self._xp.isdtype(indexer.dtype, "integral"):  # type:ignore[union-attr]
             # xp.take is implementation-defined for zero-dim arrays, hence we raise
             # pre-emptively to have consistent behavior across frameworks.
             if self._quat.shape[0] == 0:
@@ -2223,11 +2236,7 @@ class Rotation:
             return Rotation(self._xp.take(self._quat, indexer, axis=0), normalize=False)
         return Rotation(self._quat[indexer, ...], normalize=False)
 
-    @xp_capabilities(
-        jax_jit=False,
-        skip_backends=[("dask.array", "cannot handle zero-length rotations")],
-    )
-    def __setitem__(self, indexer: int | slice | EllipsisType | None, value: Rotation):
+    def __setitem__(self, indexer: int | slice | EllipsisType, value: Rotation):
         """Set rotation(s) at given index(es) from object.
 
         Parameters
@@ -2286,7 +2295,7 @@ class Rotation:
         return Rotation._from_raw_quat(quat, xp=array_namespace(quat))
 
     @staticmethod
-    @_transition_to_rng("random_state", position_num=2)
+    @_transition_to_rng("random_state", position_num=1)
     def random(
         num: int | None = None,
         rng: np.random.Generator | None = None,
@@ -2325,16 +2334,18 @@ class Rotation:
 
         Examples
         --------
+        >>> import numpy as np
         >>> from scipy.spatial.transform import Rotation as R
+        >>> rng = np.random.default_rng()
 
         Sample a single rotation:
 
-        >>> R.random().as_euler('zxy', degrees=True)
+        >>> R.random(rng=rng).as_euler('zxy', degrees=True)
         array([-110.5976185 ,   55.32758512,   76.3289269 ])  # random
 
         Sample a stack of rotations:
 
-        >>> R.random(5).as_euler('zxy', degrees=True)
+        >>> R.random(5, rng=rng).as_euler('zxy', degrees=True)
         array([[-110.5976185 ,   55.32758512,   76.3289269 ],  # random
                [ -91.59132005,  -14.3629884 ,  -93.91933182],
                [  25.23835501,   45.02035145, -121.67867086],
@@ -2350,16 +2361,16 @@ class Rotation:
         # deprecate `num`.
         if num is not None and shape is not None:
             raise ValueError("Only one of `num` or `shape` can be specified.")
-        sample = cython_backend.random(num, rng, shape=shape)
+        # to preserve existing output, don't change to new kwarg until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
+        with warnings.catch_warnings():
+            message = "Positional use of `rng`"
+            warnings.filterwarnings("ignore", message=message,
+                                    category=FutureWarning)
+            sample = cython_backend.random(num, rng, shape=shape)
         return Rotation(sample, normalize=True, copy=False)
 
     @staticmethod
-    @xp_capabilities(
-        skip_backends=[
-            ("dask.array", "missing linalg.cross/det functions and .mT attribute"),
-            ("cupy", "missing .mT attribute in cupy<14.*"),
-        ]
-    )
     def align_vectors(
         a: ArrayLike,
         b: ArrayLike,
@@ -2573,7 +2584,7 @@ class Rotation:
         xp = array_namespace(a)
         a, b, weights = _promote(a, b, weights, xp=xp)
         cython_compatible = (
-            (a.ndim < 3) & (b.ndim < 3) & (weights is None or weights.ndim < 2)
+            (a.ndim < 3) & (b.ndim < 3) & (weights is None or weights.ndim < 2)  # type:ignore[union-attr]
         )
         backend = select_backend(xp, cython_compatible=cython_compatible)
         q, rssd, sensitivity = backend.align_vectors(a, b, weights, return_sensitivity)
@@ -2629,16 +2640,12 @@ class Rotation:
             raise TypeError("Single rotation has no len().")
         return self._quat.shape[0]
 
-    @xp_capabilities(
-        skip_backends=[("dask.array", "missing linalg.cross/det functions")]
-    )
     def __repr__(self) -> str:
         m = f"{self.as_matrix()!r}".splitlines()
         # bump indent (+21 characters)
         m[1:] = [" " * 21 + m[i] for i in range(1, len(m))]
         return "Rotation.from_matrix(" + "\n".join(m) + ")"
 
-    @xp_capabilities()
     def __iter__(self) -> Iterator[Rotation]:
         """Iterate over rotations."""
         if self._single or self._quat.ndim == 1:
@@ -2671,6 +2678,15 @@ class Rotation:
         return rot
 
 
+@xp_capabilities(
+    skip_backends=[("dask.array", "missing linalg.cross function")],
+    method_capabilities={
+        "__init__": dict(
+            jax_jit=False,
+            skip_backends=[("dask.array", "missing linalg.cross function")],
+        ),
+    },
+)
 class Slerp:
     """Spherical Linear Interpolation of Rotations.
 
@@ -2713,7 +2729,7 @@ class Slerp:
 
     Setup the fixed keyframe rotations and times:
 
-    >>> key_rots = R.random(5, random_state=2342345)
+    >>> key_rots = R.random(5, rng=2342345)
     >>> key_times = [0, 1, 2, 3, 4]
 
     Create the interpolator object:
@@ -2728,33 +2744,30 @@ class Slerp:
     The keyframe rotations expressed as Euler angles:
 
     >>> key_rots.as_euler('xyz', degrees=True)
-    array([[ 14.31443779, -27.50095894,  -3.7275787 ],
-           [ -1.79924227, -24.69421529, 164.57701743],
-           [146.15020772,  43.22849451, -31.34891088],
-           [ 46.39959442,  11.62126073, -45.99719267],
-           [-88.94647804, -49.64400082, -65.80546984]])
+    array([[  41.28446155,  -41.80199969, -120.34989205],
+           [  34.84314322,  -59.00489852,  -26.15462016],
+           [-125.56725748,  -25.77047529,  169.6907449 ],
+           [  67.67095865,  -30.68453926, -124.51433145],
+           [ -67.29669851,  -58.99355917,  -27.8543882 ]])
 
     The interpolated rotations expressed as Euler angles. These agree with the
     keyframe rotations at both endpoints of the range of keyframe times.
 
     >>> interp_rots.as_euler('xyz', degrees=True)
-    array([[  14.31443779,  -27.50095894,   -3.7275787 ],
-           [   4.74588574,  -32.44683966,   81.25139984],
-           [  10.71094749,  -31.56690154,   38.06896408],
-           [  -1.79924227,  -24.69421529,  164.57701743],
-           [  11.72796022,   51.64207311, -171.7374683 ],
-           [ 146.15020772,   43.22849451,  -31.34891088],
-           [  68.10921869,   20.67625074,  -48.74886034],
-           [  46.39959442,   11.62126073,  -45.99719267],
-           [  12.35552615,    4.21525086,  -64.89288124],
-           [ -30.08117143,  -19.90769513,  -78.98121326],
-           [ -88.94647804,  -49.64400082,  -65.80546984]])
+    array([[  41.28446155,  -41.80199969, -120.34989205],
+           [  44.29252033,  -51.12010352,  -78.23150635],
+           [  43.97985176,  -46.26223206, -100.11069124],
+           [  34.84314322,  -59.00489852,  -26.15462016],
+           [-133.11159059,  -73.16789237,  158.36693059],
+           [-125.56725748,  -25.77047529,  169.6907449 ],
+           [ 104.59281178,  -46.06663997, -135.49508528],
+           [  67.67095865,  -30.68453926, -124.51433145],
+           [  51.86575416,  -47.64617962, -119.34291477],
+           [   8.17722901,  -66.00718979,  -88.81636872],
+           [ -67.29669851,  -58.99355917,  -27.8543882 ]])
 
     """
 
-    @xp_capabilities(
-        jax_jit=False, skip_backends=[("dask.array", "missing linalg.cross function")]
-    )
     def __init__(self, times: ArrayLike, rotations: Rotation):
         if not isinstance(rotations, Rotation):
             raise TypeError("`rotations` must be a `Rotation` instance.")
@@ -2797,7 +2810,6 @@ class Slerp:
         self.rotations = rotations[:-1]
         self.rotvecs = (self.rotations.inv() * rotations[1:]).as_rotvec()
 
-    @xp_capabilities()
     def __call__(self, times: ArrayLike) -> Rotation:
         """Interpolate rotations.
 
@@ -2832,7 +2844,7 @@ class Slerp:
         # We cannot error out on invalid indices for jit compiled code. To not produce
         # an index error, we set the index to 0 in case it is out of bounds, and later
         # set the result to nan.
-        invalid_ind = (ind < 0) | (ind > len(self.rotations) - 1)
+        invalid_ind: Array = (ind < 0) | (ind > len(self.rotations) - 1)
         if is_lazy_array(invalid_ind):
             ind = xpx.at(ind, invalid_ind).set(0)
         elif xp.any(invalid_ind):

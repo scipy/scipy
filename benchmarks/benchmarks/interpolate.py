@@ -9,7 +9,13 @@ with safe_import():
     import scipy.interpolate as interpolate
 
 with safe_import():
-    from scipy.sparse import csr_matrix
+    from scipy.sparse import csr_array
+
+with safe_import():
+    import scipy.sparse.linalg as ssl
+
+with safe_import():
+    from scipy.interpolate._regrid import _regrid
 
 
 class Leaks(Benchmark):
@@ -68,6 +74,29 @@ class BenchPPoly(Benchmark):
         self.pp(self.xp)
 
 
+class BenchBSpline(Benchmark):
+    param_names = ['npts']
+    params = [10, 100, 1000, 10000]
+
+    def setup(self, npts):
+        rng = np.random.default_rng(1234)
+        self.k = 3
+        self.n = 55
+
+        self.t = np.sort(rng.random(self.n + self.k + 1))
+        self.c = rng.random(self.n)
+
+        self.bspl = interpolate.BSpline(self.t, self.c, self.k)
+        self.xp = np.linspace(self.t[self.k], self.t[-self.k-1], npts)
+
+    def time_evaluation(self, npts):
+        self.bspl(self.xp)
+
+    def time_creation(self, npts):
+        interpolate.BSpline(self.t, self.c, self.k)
+
+
+
 class GridData(Benchmark):
     param_names = ['n_grids', 'method']
     params = [
@@ -84,7 +113,7 @@ class GridData(Benchmark):
     def time_evaluation(self, n_grids, method):
         interpolate.griddata(self.points, self.values, (self.grid_x, self.grid_y),
                              method=method)
-        
+
 class GridDataPeakMem(Benchmark):
     """
     Benchmark based on https://github.com/scipy/scipy/issues/20357
@@ -100,17 +129,17 @@ class GridDataPeakMem(Benchmark):
 
         random_values = rng.random(num_nonzero, dtype=np.float32)
 
-        sparse_matrix = csr_matrix((random_values, (random_rows, random_cols)), 
-                                   shape=shape, dtype=np.float32)
+        sparse_matrix = csr_array((random_values, (random_rows, random_cols)),
+                                  shape=shape, dtype=np.float32)
         sparse_matrix = sparse_matrix.toarray()
 
         self.coords = np.column_stack(np.nonzero(sparse_matrix))
         self.values = sparse_matrix[self.coords[:, 0], self.coords[:, 1]]
-        self.grid_x, self.grid_y = np.mgrid[0:sparse_matrix.shape[0], 
+        self.grid_x, self.grid_y = np.mgrid[0:sparse_matrix.shape[0],
                                             0:sparse_matrix.shape[1]]
 
     def peakmem_griddata(self):
-        interpolate.griddata(self.coords, self.values, (self.grid_x, self.grid_y), 
+        interpolate.griddata(self.coords, self.values, (self.grid_x, self.grid_y),
                              method='cubic')
 
 class Interpolate1d(Benchmark):
@@ -249,6 +278,79 @@ class BivariateSpline(Benchmark):
     def time_lsq_bivariate_spline(self, n_samples):
         interpolate.LSQBivariateSpline(self.x, self.y, self.z,
                                        self.xknots.flat, self.yknots.flat)
+
+
+class RectBivariateSplineVsRegridPython(Benchmark):
+    """
+    Compare RectBivariateSpline vs regrid fit time.
+
+    Includes interpolation-like small s cases (where regrid tends
+    to be faster) and a moderate smoothing case.
+    """
+    param_names = ["size", "s"]
+    params = [
+        [(256, 512), (512, 512), (512, 1024)],
+        [1e-12, 3.0],
+    ]
+
+    def setup(self, size, s):
+        nx, ny = size
+        rng = np.random.default_rng(0)
+        self.x = np.linspace(0.0, 4.0, nx, dtype=float)
+        self.y = np.linspace(0.0, 4.0, ny, dtype=float)
+
+        X, Y = np.meshgrid(self.x, self.y, indexing="ij")
+        self.z = (
+            np.sin(X) * np.cos(Y)
+            + 0.2 * np.sin(2 * X + 0.5) * np.cos(1.5 * Y - 0.3)
+            + 0.05 * rng.normal(size=(nx, ny))
+        ).astype(float)
+        self.s = s
+        self.kx = 3
+        self.ky = 3
+
+    def time_rect_bivariate_spline(self, size, s):
+        interpolate.RectBivariateSpline(
+            self.x, self.y, self.z, kx=self.kx, ky=self.ky, s=self.s,
+            maxit=30
+        )
+
+    def time_regrid(self, size, s):
+        _regrid(
+            self.x, self.y, self.z, kx=self.kx, ky=self.ky, s=self.s
+        )
+
+
+class MakeLSQNdBSplineGrid(Benchmark):
+    """
+    Benchmark least-squares fits of tensor-product splines to gridded data.
+
+    "default" fits one axis at a time, "lsqr" solves the full sparse problem.
+    """
+    param_names = ['shape', 'solver']
+    params = [
+        [(200, 200), (30, 30, 30)],
+        ['default', 'lsqr'],
+    ]
+
+    def setup(self, shape, solver):
+        rng = np.random.default_rng(314159)
+
+        self.points = tuple(np.linspace(0, 1, n) for n in shape)
+        self.values = rng.random(size=shape)
+        self.t = tuple(np.r_[[0.0] * 4, np.linspace(0, 1, 10)[1:-1], [1.0] * 4]
+                       for _ in shape)
+        self.solver = None if solver == 'default' else ssl.lsqr
+
+    def time_make_lsq_ndbspline(self, shape, solver):
+        interpolate.make_lsq_ndbspline(
+            self.points, self.values, self.t, grid=True, solver=self.solver
+        )
+
+    def peakmem_make_lsq_ndbspline(self, shape, solver):
+        interpolate.make_lsq_ndbspline(
+            self.points, self.values, self.t, grid=True, solver=self.solver
+        )
 
 
 class Interpolate(Benchmark):
@@ -397,6 +499,37 @@ class RGI_Quintic(Benchmark):
         self.interp(self.xi)
 
 
+class RGI_SplineConstruction(Benchmark):
+    """
+    Benchmark constructing RegularGridInterpolator with spline methods.
+    """
+    param_names = ['shape', 'method']
+    params = [
+        [(10, 10), (200, 200), (30, 30, 30), (60, 40, 50), (10, 10, 10, 10)],
+        ['slinear', 'cubic', 'quintic']
+    ]
+
+    def setup(self, shape, method):
+        rng = np.random.default_rng(314159)
+
+        self.points = [np.linspace(0, 1, n) for n in shape]
+        self.values = rng.random(size=shape)
+
+    def time_rgi_setup_interpolator(self, shape, method):
+        interpolate.RegularGridInterpolator(
+            self.points,
+            self.values,
+            method=method
+        )
+
+    def peakmem_rgi_setup_interpolator(self, shape, method):
+        interpolate.RegularGridInterpolator(
+            self.points,
+            self.values,
+            method=method
+        )
+
+
 class RegularGridInterpolatorValues(interpolate.RegularGridInterpolator):
     def __init__(self, points, xi, **kwargs):
         # create fake values for initialization
@@ -496,7 +629,7 @@ class CloughTocherInterpolatorValues(interpolate.CloughTocher2DInterpolator):
                 interpolate.CloughTocher2DInterpolator._preprocess_xi(self, *args)
             )
         return self.xi, self.interpolation_points_shape
-    
+
     def __call__(self, values):
         self._set_values(values)
         return super().__call__(self.xi)
@@ -513,6 +646,8 @@ class CloughTocherInterpolatorSubclass(Benchmark):
     params = [10, 50, 100]
 
     def setup(self, n_samples):
+        raise NotImplementedError("broken by gh-27106")
+
         rng = np.random.default_rng(314159)
 
         x = rng.random(n_samples) - 0.5
@@ -543,3 +678,33 @@ class AAA(Benchmark):
         r.poles()
         r.residues()
         r.roots()
+
+
+class NearestNDInterpolator(Benchmark):
+    """
+    Benchmark NearestNDInterpolator.
+
+    Derived from the docstring example,
+    https://docs.scipy.org/doc/scipy/reference/generated/scipy.interpolate.NearestNDInterpolator.html
+    """
+    param_names = ['n_samples', 'grid']
+    params = [
+        [10, 100, 1000],
+        [50, 100, 500]
+    ]
+
+    def setup(self, n_samples, grid):
+        rng = np.random.default_rng(20191102)
+
+        self.x = x = rng.random(n_samples) - 0.5
+        self.y = y = rng.random(n_samples) - 0.5
+        self.z = np.hypot(x, y)
+
+        X = np.linspace(min(x), max(x), num=grid)
+        Y = np.linspace(min(y), max(y), num=grid)
+        self.X, self.Y = np.meshgrid(X, Y)
+
+    def time_nearest_ND_interpolator(self, n_samples, grid):
+           interp = interpolate.NearestNDInterpolator(
+               list(zip(self.x, self.y)), self.z)
+           interp(self.X, self.Y)

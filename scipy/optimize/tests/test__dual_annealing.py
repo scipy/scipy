@@ -124,8 +124,10 @@ class TestDualAnnealing:
         assert ret.success
 
     def test_low_dim_no_ls(self):
-        ret = dual_annealing(self.func, self.ld_bounds,
-                             no_local_search=True, seed=self.seed)
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            ret = dual_annealing(self.func, self.ld_bounds,
+                                no_local_search=True, seed=self.seed)
         assert_allclose(ret.fun, 0., atol=1e-4)
 
     @pytest.mark.fail_slow(10)
@@ -187,6 +189,13 @@ class TestDualAnnealing:
         invalid_bounds = [(-5, 5), (0, np.nan), (-5, 5)]
         assert_raises(ValueError, dual_annealing, self.func,
                       invalid_bounds)
+
+    @pytest.mark.parametrize('maxiter', [0, -1])
+    def test_invalid_maxiter(self, maxiter):
+        # maxiter < 1 previously spun the search loop forever (gh-25879),
+        # since the stopping condition is only ever set inside the loop.
+        assert_raises(ValueError, dual_annealing, self.func,
+                      self.ld_bounds, maxiter=maxiter)
 
     def test_deprecated_local_search_options_bounds(self):
         def func(x):

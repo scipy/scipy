@@ -7,7 +7,7 @@ from scipy._lib._bunch import _make_tuple_bunch
 from scipy.spatial.distance import cdist
 from scipy.ndimage import _measurements
 
-from ._stats import _local_correlations  # type: ignore[import-not-found]
+from ._stats import _local_correlations
 from . import distributions
 
 __all__ = ['multiscale_graphcorr']
@@ -53,8 +53,7 @@ def _perm_test(x, y, stat, reps=1000, workers=-1, random_state=None):
         such as `multiprocessing.Pool.map` for evaluating the population in
         parallel. This evaluation is carried out as `workers(func, iterable)`.
         Requires that `func` be pickleable.
-    random_state : {None, int, `numpy.random.Generator`,
-                    `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         If `seed` is None (or `np.random`), the `numpy.random.RandomState`
         singleton is used.
@@ -70,7 +69,7 @@ def _perm_test(x, y, stat, reps=1000, workers=-1, random_state=None):
     null_dist : list
         The approximated null distribution.
 
-    """
+    """  # noqa: E501
     # generate seeds for each rep (change to new parallel random number
     # capabilities in numpy >= 1.17+)
     random_state = check_random_state(random_state)
@@ -153,8 +152,7 @@ def multiscale_graphcorr(x, y, compute_distance=_euclidean_dist, reps=1000,
         set to ``True``. Set to ``True`` if ``x`` and ``y`` both have shapes
         ``(n, p)`` and a two sample test is desired. The default is ``False``.
         Note that this will not run if inputs are distance matrices.
-    random_state : {None, int, `numpy.random.Generator`,
-                    `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         If `seed` is None (or `np.random`), the `numpy.random.RandomState`
         singleton is used.
@@ -175,13 +173,13 @@ def multiscale_graphcorr(x, y, compute_distance=_euclidean_dist, reps=1000,
         mgc_dict : dict
             Contains additional useful results:
 
-                - mgc_map : ndarray
-                    A 2D representation of the latent geometry of the
-                    relationship.
-                - opt_scale : (int, int)
-                    The estimated optimal scale as a ``(x, y)`` pair.
-                - null_dist : list
-                    The null distribution derived from the permuted matrices.
+            - mgc_map : ndarray
+                A 2D representation of the latent geometry of the
+                relationship.
+            - opt_scale : (int, int)
+                The estimated optimal scale as a ``(x, y)`` pair.
+            - null_dist : list
+                The null distribution derived from the permuted matrices.
 
     See Also
     --------
@@ -295,7 +293,7 @@ def multiscale_graphcorr(x, y, compute_distance=_euclidean_dist, reps=1000,
     >>> res.statistic, res.pvalue  # doctest: +SKIP
     (-0.008021809890200488, 1.0)
 
-    """
+    """  # noqa: E501
     if not isinstance(x, np.ndarray) or not isinstance(y, np.ndarray):
         raise ValueError("x and y must be ndarrays")
 
@@ -398,16 +396,16 @@ def _mgc_stat(distx, disty):
         Contains additional useful additional returns containing the following
         keys:
 
-            - stat_mgc_map : ndarray
-                MGC-map of the statistics.
-            - opt_scale : (float, float)
-                The estimated optimal scale as a ``(x, y)`` pair.
+        - stat_mgc_map : ndarray
+            MGC-map of the statistics.
+        - opt_scale : (float, float)
+            The estimated optimal scale as a ``(x, y)`` pair.
 
     """
     # calculate MGC map and optimal scale
     stat_mgc_map = _local_correlations(distx, disty, global_corr='mgc')
 
-    n, m = stat_mgc_map.shape
+    m, n = stat_mgc_map.shape
     if m == 1 or n == 1:
         # the global scale at is the statistic calculated at maximal nearest
         # neighbors. There is not enough local scale to search over, so

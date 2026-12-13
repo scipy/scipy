@@ -1,13 +1,15 @@
 import numpy as np
+from numpy.exceptions import AxisError
 
-from scipy import stats
+from ._resampling import PermutationMethod, permutation_test
 from ._stats_py import _get_pvalue, _rankdata, _SimpleNormal
 from . import _morestats
 from ._axis_nan_policy import _broadcast_arrays
 from ._hypotests import _get_wilcoxon_distr
 from scipy._lib._util import _get_nan
-from scipy._lib._array_api import array_namespace, xp_promote, xp_size
-import scipy._lib.array_api_extra as xpx
+from scipy._lib._array_api import (array_namespace, xp_promote, xp_size, is_jax,
+                                   is_marray, _count_nonmasked, xp_device)
+import scipy._external.array_api_extra as xpx
 
 
 class WilcoxonDistribution:
@@ -50,7 +52,7 @@ class WilcoxonDistribution:
     def sf(self, k):
         k, mn, out = self._prep(k)
         return xpx.apply_where(
-            k <= mn, (k, self.n),
+            k > mn, (k, self.n),
             self._sf,
             lambda k, n: 1 - self._cdf(k-1, n))[()]
 
@@ -66,7 +68,6 @@ def _wilcoxon_iv(x, y, zero_method, correction, alternative, method, axis):
     axis = int(axis)
 
     message = '`axis` must be compatible with the shape(s) of `x` (and `y`)'
-    AxisError = getattr(np, 'AxisError', None) or np.exceptions.AxisError
     try:
         if y is None:
             d = x
@@ -102,13 +103,23 @@ def _wilcoxon_iv(x, y, zero_method, correction, alternative, method, axis):
     if alternative not in alternatives:
         raise ValueError(message)
 
-    if not isinstance(method, stats.PermutationMethod):
+    if not isinstance(method, PermutationMethod):
         methods = {"auto", "asymptotic", "exact"}
         message = (f"`method` must be one of {methods} or "
                    "an instance of `stats.PermutationMethod`.")
         if method not in methods:
             raise ValueError(message)
     output_z = True if method == 'asymptotic' else False
+
+    if is_jax(xp) and str(method) in {"auto", "exact"}:
+        message = ("When using `wilcoxon` with `jax.numpy` arrays, `method` must be "
+                   "either 'asymptotic' or an instance of `stats.PermutationMethod`.")
+        raise ValueError(message)
+
+    if is_marray(xp) and (method != "asymptotic" or zero_method != 'zsplit'):
+        message = ("Only `method='asymptotic'`/`zero_method='zsplit'` is compatible "
+                   "with MArrays.")
+        raise ValueError(message)
 
     # For small samples, we decide later whether to perform an exact test or a
     # permutation test. The reason is that the presence of ties is not
@@ -132,10 +143,10 @@ def _wilcoxon_statistic(d, method, zero_method='wilcox', *, xp):
         d = xpx.at(d)[i_zeros].set(xp.nan, copy=True)
 
     i_nan = xp.isnan(d)
-    n_nan = xp.count_nonzero(i_nan, axis=-1)
-    count = xp.astype(d.shape[-1] - n_nan, dtype)
+    n_nan = xp.astype(xp.count_nonzero(i_nan, axis=-1), dtype)
+    count = _count_nonmasked(d, axis=-1) - n_nan
 
-    r, t = _rankdata(xp.abs(d), 'average', return_ties=True, xp=xp)
+    r, _, t = _rankdata(xp.abs(d), 'average', return_ties=True, xp=xp)
     r, t = xp.astype(r, dtype, copy=False), xp.astype(t, dtype, copy=False)
 
     r_plus = xp.sum(xp.astype(d > 0, dtype) * r, axis=-1)
@@ -224,7 +235,7 @@ def _wilcoxon_nd(x, y=None, zero_method='wilcox', correction=True,
             # are 2**n, where n is the sample size.
             # if n <= 13, the p-value is deterministic since 2**13 is less
             # than 9999, the default number of n_resamples
-            method = stats.PermutationMethod()
+            method = PermutationMethod()
         else:
             # if there are ties and the sample size is too large to
             # run a deterministic permutation test, fall back to asymptotic
@@ -253,10 +264,11 @@ def _wilcoxon_nd(x, y=None, zero_method='wilcox', correction=True,
             p = 2 * np.minimum(dist.sf(np.floor(r_plus_np)),
                                dist.cdf(np.ceil(r_plus_np)))
             p = np.clip(p, 0, 1)
-        p = xp.asarray(p, dtype=d.dtype)
+        p = xp.asarray(p, dtype=d.dtype, device=xp_device(d))
     else:  # `PermutationMethod` instance (already validated)
-        p = stats.permutation_test(
-            (d,), lambda d: _wilcoxon_statistic(d, method, zero_method, xp=xp)[0],
+        p = permutation_test(
+            # permutation_test always uses `axis=-1` as `_wilcoxon_statistic` assumes
+            (d,), lambda d, axis: _wilcoxon_statistic(d, method, zero_method, xp=xp)[0],
             permutation_type='samples', **method._asdict(),
             alternative=alternative, axis=-1).pvalue
 

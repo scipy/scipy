@@ -50,7 +50,7 @@ class TestMLS:
                     # impulse amplitude == test_len
                     err_msg = "mls impulse has incorrect value"
                     xp_assert_close(tester[0],
-                                    float(out_len),
+                                    np.float64(out_len),
                                     err_msg=err_msg
                     )
                     # steady-state is -1
@@ -68,4 +68,3 @@ class TestMLS:
                                              length=out_len - n - 1)
                         new_m = np.concatenate((m1, m2, m3))
                         xp_assert_equal(orig_m, new_m)
-

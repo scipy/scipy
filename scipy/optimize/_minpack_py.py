@@ -7,9 +7,12 @@ from numpy import (atleast_1d, triu, shape, transpose, zeros, prod, greater,
                    finfo, inexact, issubdtype, dtype)
 from scipy import linalg
 from scipy.linalg import svd, cholesky, solve_triangular, LinAlgError
-from scipy._lib._util import _asarray_validated, _contains_nan
+from scipy._lib._array_api import (xp_capabilities, array_namespace, xp_promote,
+                                   _asarray)
+from scipy._lib._sparse import issparse
+from scipy._lib._util import _contains_nan
 from scipy._lib._util import getfullargspec_no_self as _getfullargspec
-import scipy._lib.array_api_extra as xpx
+import scipy._external.array_api_extra as xpx
 from ._optimize import OptimizeResult, _check_unknown_options, OptimizeWarning
 from ._lsq import least_squares
 # from ._lsq.common import make_strictly_feasible
@@ -21,7 +24,10 @@ __all__ = ['fsolve', 'leastsq', 'fixed_point', 'curve_fit']
 
 def _check_func(checker, argname, thefunc, x0, args, numinputs,
                 output_shape=None):
-    res = atleast_1d(thefunc(*((x0[:numinputs],) + args)))
+    res = thefunc(*((x0[:numinputs],) + args))
+    if issparse(res):
+        raise TypeError(f"{checker}: '{argname}' must return a dense array.")
+    res = atleast_1d(res)
     if (output_shape is not None) and (shape(res) != output_shape):
         if (output_shape[0] != 1):
             if len(output_shape) > 1:
@@ -34,7 +40,7 @@ def _check_func(checker, argname, thefunc, x0, args, numinputs,
                 msg += f" '{func_name}'."
             else:
                 msg += "."
-            msg += f'Shape should be {output_shape} but it is {shape(res)}.'
+            msg += f' Shape should be {output_shape} but it is {shape(res)}.'
             raise TypeError(msg)
     if issubdtype(res.dtype, inexact):
         dt = res.dtype
@@ -43,8 +49,9 @@ def _check_func(checker, argname, thefunc, x0, args, numinputs,
     return shape(res), dt
 
 
-def fsolve(func, x0, args=(), fprime=None, full_output=0,
-           col_deriv=0, xtol=1.49012e-8, maxfev=0, band=None,
+@xp_capabilities(out_of_scope=True)
+def fsolve(func, x0, args=(), fprime=None, full_output=False,
+           col_deriv=False, xtol=1.49012e-8, maxfev=0, band=None,
            epsfcn=None, factor=100, diag=None):
     """
     Find the roots of a function.
@@ -62,7 +69,7 @@ def fsolve(func, x0, args=(), fprime=None, full_output=0,
     args : tuple, optional
         Any extra arguments to `func`.
     fprime : callable ``f(x, *args)``, optional
-        A function to compute the Jacobian of `func` with derivatives
+        A function returning the dense Jacobian of `func` with derivatives
         across the rows. By default, the Jacobian will be estimated.
     full_output : bool, optional
         If True, return optional outputs.
@@ -168,7 +175,7 @@ def fsolve(func, x0, args=(), fprime=None, full_output=0,
                'factor': factor,
                'diag': diag}
 
-    res = _root_hybr(_wrapped_func, x0, args, jac=fprime, **options)
+    res = _root_hybr(_wrapped_func, x0, 'fsolve', args=args, jac=fprime, **options)
     res.nfev = _wrapped_func.nfev
 
     if full_output:
@@ -191,8 +198,8 @@ def fsolve(func, x0, args=(), fprime=None, full_output=0,
         return res['x']
 
 
-def _root_hybr(func, x0, args=(), jac=None,
-               col_deriv=0, xtol=1.49012e-08, maxfev=0, band=None, eps=None,
+def _root_hybr(func, x0, checker, /, args=(), jac=None,
+               col_deriv=False, xtol=1.49012e-08, maxfev=0, band=None, eps=None,
                factor=100, diag=None, **unknown_options):
     """
     Find the roots of a multivariate function using MINPACK's hybrd and
@@ -236,7 +243,8 @@ def _root_hybr(func, x0, args=(), jac=None,
     n = len(x0)
     if not isinstance(args, tuple):
         args = (args,)
-    shape, dtype = _check_func('fsolve', 'func', func, x0, args, n, (n,))
+    func_arg, jac_arg = ('fun', 'jac') if checker == 'root' else ('func', 'fprime')
+    shape, dtype = _check_func(checker, func_arg, func, x0, args, n, (n,))
     if epsfcn is None:
         epsfcn = finfo(dtype).eps
     Dfun = jac
@@ -250,7 +258,7 @@ def _root_hybr(func, x0, args=(), jac=None,
         retval = _minpack._hybrd(func, x0, args, 1, xtol, maxfev,
                                  ml, mu, epsfcn, factor, diag)
     else:
-        _check_func('fsolve', 'fprime', Dfun, x0, args, n, (n, n))
+        _check_func(checker, jac_arg, Dfun, x0, args, n, (n, n))
         if (maxfev == 0):
             maxfev = 100 * (n + 1)
         retval = _minpack._hybrj(func, Dfun, x0, args, 1,
@@ -289,6 +297,7 @@ LEASTSQ_SUCCESS = [1, 2, 3, 4]
 LEASTSQ_FAILURE = [5, 6, 7, 8]
 
 
+@xp_capabilities(out_of_scope=True)
 def leastsq(func, x0, args=(), Dfun=None, full_output=False,
             col_deriv=False, ftol=1.49012e-8, xtol=1.49012e-8,
             gtol=0.0, maxfev=0, epsfcn=None, factor=100, diag=None):
@@ -668,7 +677,7 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False,
         case.
 
         .. versionadded:: 0.17
-    jac : callable, string or None, optional
+    jac : callable, str or None, optional
         Function with signature ``jac(x, ...)`` which computes the Jacobian
         matrix of the model function with respect to parameters as a dense
         array_like structure. It will be scaled according to provided `sigma`.
@@ -677,7 +686,7 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False,
         a finite difference scheme, see `least_squares`.
 
         .. versionadded:: 0.18
-    full_output : boolean, optional
+    full_output : bool, optional
         If True, this function returns additional information: `infodict`,
         `mesg`, and `ier`.
 
@@ -773,6 +782,9 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False,
 
     RuntimeError
         if the least-squares minimization fails.
+
+    TypeError
+        if the number of data points is fewer than the number of parameters
 
     OptimizeWarning
         if covariance of the parameters can not be estimated.
@@ -1018,7 +1030,7 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False,
         if ydata.size != 1 and n > ydata.size:
             raise TypeError(f"The number of func parameters={n} must not"
                             f" exceed the number of data points={ydata.size}")
-        res = leastsq(func, p0, Dfun=jac, full_output=1, **kwargs)
+        res = leastsq(func, p0, Dfun=jac, full_output=True, **kwargs)
         popt, pcov, infodict, errmsg, ier = res
         ysize = len(infodict['fvec'])
         cost = np.sum(infodict['fvec'] ** 2)
@@ -1074,7 +1086,7 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False,
         return popt, pcov
 
 
-def check_gradient(fcn, Dfcn, x0, args=(), col_deriv=0):
+def check_gradient(fcn, Dfcn, x0, args=(), col_deriv=False):
     """Perform a simple check on the gradient for correctness.
 
     """
@@ -1088,7 +1100,7 @@ def check_gradient(fcn, Dfcn, x0, args=(), col_deriv=0):
     ldfjac = m
     fjac = atleast_1d(Dfcn(x, *args))
     fjac = fjac.reshape((m, n))
-    if col_deriv == 0:
+    if not col_deriv:
         fjac = transpose(fjac)
 
     xp = zeros((n,), float)
@@ -1106,16 +1118,16 @@ def check_gradient(fcn, Dfcn, x0, args=(), col_deriv=0):
 
 
 def _del2(p0, p1, d):
-    return p0 - np.square(p1 - p0) / d
+    return p0 - (p1 - p0)**2 / d
 
 
 def _relerr(actual, desired):
     return (actual - desired) / desired
 
 
-def _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel):
+def _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel, xp):
     p0 = x0
-    for i in range(maxiter):
+    for _ in range(maxiter):
         p1 = func(p0, *args)
         if use_accel:
             p2 = func(p1, *args)
@@ -1124,26 +1136,27 @@ def _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel):
         else:
             p = p1
         relerr = xpx.apply_where(p0 != 0, (p, p0), _relerr, fill_value=p)
-        if np.all(np.abs(relerr) < xtol):
+        if xp.all(xp.abs(relerr) < xtol):
             return p
         p0 = p
     msg = f"Failed to converge after {maxiter} iterations, value is {p}"
     raise RuntimeError(msg)
 
 
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def fixed_point(func, x0, args=(), xtol=1e-8, maxiter=500, method='del2'):
     """
     Find a fixed point of the function.
 
     Given a function of one or more variables and a starting point, find a
-    fixed point of the function: i.e., where ``func(x0) == x0``.
+    fixed point of the function: i.e., where ``func(xf) == xf``.
 
     Parameters
     ----------
     func : function
         Function to evaluate.
     x0 : array_like
-        Fixed point of function.
+        Guess of fixed point of function.
     args : tuple, optional
         Extra arguments to `func`.
     xtol : float, optional
@@ -1156,6 +1169,11 @@ def fixed_point(func, x0, args=(), xtol=1e-8, maxiter=500, method='del2'):
         convergence acceleration [1]_. The "iteration" method simply iterates
         the function until convergence is detected, without attempting to
         accelerate the convergence.
+
+    Returns
+    -------
+    xf : array
+        Fixed point of function.
 
     References
     ----------
@@ -1173,6 +1191,7 @@ def fixed_point(func, x0, args=(), xtol=1e-8, maxiter=500, method='del2'):
     array([ 1.4920333 ,  1.37228132])
 
     """
+    xp = array_namespace(x0)
     use_accel = {'del2': True, 'iteration': False}[method]
-    x0 = _asarray_validated(x0, as_inexact=True)
-    return _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel)
+    x0 = xp_promote(_asarray(x0, check_finite=True, xp=xp), force_floating=True, xp=xp)
+    return _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel, xp)

@@ -7,13 +7,18 @@ from scipy._lib._array_api import array_namespace
 from scipy._lib._array_api_no_0d import xp_assert_close, xp_assert_less, xp_assert_equal
 from scipy.stats._continued_fraction import _continued_fraction
 
+skip_xp_torchmeta_continued_fraction = pytest.mark.skip_xp_backends(
+    skip_meta=True,
+    reason='internal host transfer (term-index `int()` in _continued_fraction)')
+
 
 @pytest.mark.skip_xp_backends('array_api_strict', reason='No fancy indexing assignment')
-@pytest.mark.skip_xp_backends('jax.numpy', reason="Don't support mutation")
 # dask doesn't like lines like this
 # n = int(xp.real(xp_ravel(n))[0])
 # (at some point in here the shape becomes nan)
 @pytest.mark.skip_xp_backends('dask.array', reason="dask has issues with the shapes")
+@pytest.mark.skip_xp_backends('mparray', reason="private; no need to run tests now")
+@pytest.mark.uses_xp_capabilities(False, reason="private")
 class TestContinuedFraction:
     rng = np.random.default_rng(5895448232066142650)
     p = rng.uniform(1, 10, size=10)
@@ -25,8 +30,6 @@ class TestContinuedFraction:
             y = x
         else:
             y = -x**2
-        if np.isscalar(y) and np.__version__ < "2.0":
-            y = np.full_like(x, y)  # preserve dtype pre NEP 50
         return y
 
     def b1(self, n, x=1.5):
@@ -35,8 +38,6 @@ class TestContinuedFraction:
         else:
             one = x/x  # gets array of correct type, dtype, and shape
             y = one * (2*n - 1)
-        if np.isscalar(y) and np.__version__ < "2.0":
-            y = np.full_like(x, y)  # preserve dtype pre NEP 50
         return y
 
     def log_a1(self, n, x):
@@ -96,6 +97,7 @@ class TestContinuedFraction:
 
     @pytest.mark.parametrize('dtype', ['float32', 'float64', 'complex64', 'complex128'])
     @pytest.mark.parametrize('shape', [(), (1,), (3,), (3, 2)])
+    @skip_xp_torchmeta_continued_fraction
     def test_basic(self, shape, dtype, xp):
         np_dtype = getattr(np, dtype)
         xp_dtype = getattr(xp, dtype)
@@ -109,12 +111,10 @@ class TestContinuedFraction:
         ref = xp.tan(x)
         xp_assert_close(res.f, ref)
 
-    @pytest.mark.skip_xp_backends('torch', reason='pytorch/pytorch#136063')
+    @skip_xp_torchmeta_continued_fraction
     @pytest.mark.parametrize('dtype', ['float32', 'float64'])
     @pytest.mark.parametrize('shape', [(), (1,), (3,), (3, 2)])
     def test_log(self, shape, dtype, xp):
-        if (np.__version__ < "2") and (dtype == 'float32'):
-            pytest.skip("Scalar dtypes only respected after NEP 50.")
         np_dtype = getattr(np, dtype)
         rng = np.random.default_rng(2435908729190400)
         x = rng.random(shape).astype(np_dtype)
@@ -124,6 +124,7 @@ class TestContinuedFraction:
         ref = xp.tan(x)
         xp_assert_close(xp.exp(xp.real(res.f)), ref)
 
+    @skip_xp_torchmeta_continued_fraction
     def test_maxiter(self, xp):
         rng = np.random.default_rng(2435908729190400)
         x = xp.asarray(rng.random(), dtype=xp.float64)
@@ -137,6 +138,7 @@ class TestContinuedFraction:
 
         xp_assert_less(xp.abs(res2.f - ref), xp.abs(res1.f - ref))
 
+    @skip_xp_torchmeta_continued_fraction
     def test_eps(self, xp):
         x = xp.asarray(1.5, dtype=xp.float64)  # x = 1.5 is the default defined above
         ref = xp.tan(x)
@@ -146,6 +148,7 @@ class TestContinuedFraction:
         xp_assert_less(res1.nit, res2.nit)
         xp_assert_less(xp.abs(res2.f - ref), xp.abs(res1.f - ref))
 
+    @skip_xp_torchmeta_continued_fraction
     def test_feval(self, xp):
         def a(n, x):
             a.nfev += 1
@@ -160,6 +163,7 @@ class TestContinuedFraction:
         res = _continued_fraction(a, b, args=(xp.asarray(1.),))
         assert res.nfev == a.nfev == b.nfev == res.nit + 1
 
+    @skip_xp_torchmeta_continued_fraction
     def test_status(self, xp):
         x = xp.asarray([1, 10, np.nan], dtype=xp.float64)
         res = _continued_fraction(self.a1, self.b1, args=(x,), maxiter=15)

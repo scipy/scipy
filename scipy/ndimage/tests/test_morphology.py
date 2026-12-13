@@ -1,3 +1,4 @@
+import warnings
 import numpy as np
 from scipy._lib._array_api import (
     is_cupy, is_numpy,
@@ -2714,6 +2715,7 @@ class TestNdimageMorphology:
 
     @skip_xp_backends("jax.numpy", reason="output=array requires buffer view")
     @skip_xp_backends("dask.array", reason="output=array requires buffer view")
+    @skip_xp_backends("cupy", reason="https://github.com/cupy/cupy/issues/9756")
     @make_xp_test_case(ndimage.white_tophat)
     def test_white_tophat04(self, xp):
         array = np.eye(5, dtype=bool)
@@ -2785,6 +2787,7 @@ class TestNdimageMorphology:
 
     @skip_xp_backends("jax.numpy", reason="output=array requires buffer view")
     @skip_xp_backends("dask.array", reason="output=array requires buffer view")
+    @skip_xp_backends("cupy", reason="https://github.com/cupy/cupy/issues/9756")
     @make_xp_test_case(ndimage.black_tophat)
     def test_black_tophat04(self, xp):
         array = xp.asarray(np.eye(5, dtype=bool))
@@ -2959,7 +2962,7 @@ class TestDilateFix:
         else:
             self.dilated3x3 = xp.astype(dilated3x3, xp.uint8)
 
-
+    @skip_xp_backends("cupy", reason="https://github.com/cupy/cupy/issues/9756")
     def test_dilation_square_structure(self, xp):
         self._setup(xp)
         result = ndimage.grey_dilation(self.array, structure=self.sq3x3)
@@ -3103,3 +3106,89 @@ def test_distance_transform_cdt_invalid_metric(xp):
     with pytest.raises(ValueError, match=msg):
         ndimage.distance_transform_cdt(xp.ones((5, 5)),
                                        metric="garbage")
+
+
+def _byteswapped_output(shape, dtype):
+    """Output array with non-native byte order, so NumPy has to copy it."""
+    return np.zeros(shape, dtype=np.dtype(dtype).newbyteorder())
+
+
+def _misaligned_output(shape, dtype):
+    """Output array that is not aligned, so NumPy has to copy it."""
+    dtype = np.dtype(dtype)
+    nbytes = np.prod(shape, dtype=np.intp) * dtype.itemsize
+    buf = np.zeros(nbytes + 1, dtype=np.uint8)
+    out = np.ndarray(shape, dtype=dtype, buffer=buf.data, offset=1)
+    assert not out.flags.aligned
+    return out
+
+
+# Multi-byte output dtypes on purpose: a 1-byte dtype (the bool that
+# `binary_erosion` normally produces) is always aligned and has no byte order,
+# so it never triggers the copy these cases are about. Shapes match `data` below.
+_WRITEBACK_CASES = [
+    pytest.param(
+        lambda data, out: ndimage.distance_transform_bf(data, distances=out),
+        (7, 7), np.float64, id='distance_transform_bf'),
+    pytest.param(
+        lambda data, out: ndimage.distance_transform_cdt(data, distances=out),
+        (7, 7), np.int32, id='distance_transform_cdt'),
+    pytest.param(
+        lambda data, out: ndimage.distance_transform_edt(
+            data, return_indices=True, indices=out),
+        (2, 7, 7), np.int32, id='distance_transform_edt'),
+    pytest.param(
+        lambda data, out: ndimage.binary_erosion(data, output=out, iterations=2),
+        (7, 7), np.int32, id='binary_erosion'),
+]
+
+
+# NumPy only: byte order, alignment and NPY_ARRAY_WRITEBACKIFCOPY have no
+# equivalent in the array API standard.
+@pytest.mark.parametrize('make_output',
+                         [_byteswapped_output, _misaligned_output],
+                         ids=['byteswapped', 'misaligned'])
+@pytest.mark.parametrize('call, shape, dtype', _WRITEBACK_CASES)
+def test_output_writeback(call, shape, dtype, make_output):
+    # gh-25641: an output array that NumPy has to copy must be written back by
+    # the C code itself, rather than left to NumPy's deallocation fallback.
+    data = np.zeros((7, 7), dtype=np.uint8)
+    data[1:6, 1:6] = 1
+
+    reference = np.zeros(shape, dtype=dtype)
+    call(data, reference)
+
+    out = make_output(shape, dtype)
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        call(data, out)
+    unresolved = [str(w.message) for w in rec
+                  if issubclass(w.category, RuntimeWarning)
+                  and 'WRITEBACKIFCOPY' in str(w.message)]
+    assert unresolved == []
+
+    # the results must actually have made it back into the caller's array
+    xp_assert_equal(np.asarray(out, dtype=dtype), reference)
+
+
+def test_binary_erosion_output_cleanup_on_error():
+    # The iteration count overflows in binary_erosion2, after the byteswapped
+    # output has been copied. Cleanup must discard the copy and preserve the
+    # exception, without leaving the caller's array read-only.
+    data = np.ones(5, dtype=bool)
+    out = np.zeros(5, dtype=np.dtype(np.int32).newbyteorder())
+
+    with pytest.raises(OverflowError):
+        ndimage.binary_erosion(data, iterations=2**100, output=out)
+
+    assert out.flags.writeable
+
+
+def test_binary_erosion_filter_larger_than_array():
+    # Regression test for gh-26663: out-of-bounds offset when kernel
+    # footprint > array dimension
+    a = np.array([[0, 1], [1, 0]], bool)
+    s = np.array([[0, 1, 1]], bool)
+    res = ndimage.binary_erosion(a, s, origin=(0, 1), border_value=1, iterations=2)
+    expected = np.array([[0, 0], [1, 0]], bool)
+    np.testing.assert_array_equal(res, expected)

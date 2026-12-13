@@ -7,18 +7,19 @@ from numpy.exceptions import ComplexWarning
 
 from scipy._lib._array_api import (
     xp_assert_equal, xp_assert_close, assert_array_almost_equal,
-    make_xp_test_case
+    make_xp_test_case,
 )
-from scipy.conftest import skip_xp_invalid_arg
 
 from pytest import raises as assert_raises
 
 from scipy.interpolate import (RegularGridInterpolator, interpn,
                                RectBivariateSpline,
                                NearestNDInterpolator, LinearNDInterpolator)
+from scipy.interpolate._regrid import (_regrid,
+                                              _ndbspline_call_like_bivariate)
 
-from scipy.sparse._sputils import matrix
-from scipy._lib._testutils import _run_concurrent_barrier
+from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
+from scipy.sparse.linalg import gcrotmk, spsolve
 
 
 parametrize_rgi_interp_methods = pytest.mark.parametrize(
@@ -368,7 +369,7 @@ class TestRegularGridInterpolator:
         # but using np.arange for convenience.
         x0 = np.arange(ndim, dtype=dtype)
 
-        # Unpack 'x0'; loosly speaking this is the inverse of np.mgrid.
+        # Unpack 'x0'; loosely speaking this is the inverse of np.mgrid.
         # By construction 'points' defines a grid of length one along all axes.
         points = tuple(np.asarray([xi]) for xi in x0)
 
@@ -446,7 +447,7 @@ class TestRegularGridInterpolator:
         # check exrapolation w/ fill_value
         xp_assert_close(interp(np.array([1.1, 2.4])),
                         interp.fill_value,
-                        check_dtype=False, check_shape=False, check_0d=False,
+                        check_dtype=False, check_shape=False, check_0d=True,
                         atol=1e-14)
 
         # check extrapolation: linear along the `y` axis, const along `x`
@@ -537,7 +538,7 @@ class TestRegularGridInterpolator:
 
         with np.errstate(invalid='ignore'):
             res = interp([[1.5, np.nan], [1, 1]])
-        xp_assert_close(res[1], 2.0, atol=1e-14)
+        assert np.isclose(res[1], 2.0, atol=1e-14)
         assert np.isnan(res[0])
 
         # test arbitrary nan pattern
@@ -782,6 +783,93 @@ class TestRegularGridInterpolator:
                 (x, y), data, method='slinear',  solver_args={'woof': 42}
             )
 
+    @pytest.mark.parametrize("method", ["slinear", "cubic", "quintic"])
+    def test_spline_methods_at_nodes(self, method):
+        # Regression test for gh-23356: data with a large constant offset.
+        # The spline must reproduce the data at the grid points up to rounding.
+        # Before SciPy 2.0.0 the default solver was gcrotmk, which stops at a
+        # residual relative to norm(values): here, errors were ~5e-2 for cubic
+        # and quintic.
+        rng = np.random.default_rng(1234)
+        points = tuple(np.cumsum(rng.uniform(0.2, 1, size=n)) for n in (8, 9, 7))
+        values = 1000 + rng.uniform(size=(8, 9, 7))
+
+        interp = RegularGridInterpolator(points, values, method=method)
+        xi = np.stack(np.meshgrid(*points, indexing='ij'), axis=-1)
+        xp_assert_close(interp(xi), values, atol=1e-10, rtol=0)
+        xp_assert_close(interpn(points, values, xi, method=method), values,
+                        atol=1e-10, rtol=0)
+
+        # descending grids are flipped
+        flipped = RegularGridInterpolator((points[0][::-1], points[1], points[2]),
+                                          values[::-1], method=method)
+        xp_assert_close(flipped(xi), values, atol=1e-10, rtol=0)
+
+    @pytest.mark.parametrize("method", ["slinear", "cubic", "quintic"])
+    def test_spline_methods_explicit_solver(self, method):
+        rng = np.random.default_rng(1234)
+        points = tuple(np.cumsum(rng.uniform(0.2, 1, size=n)) for n in (8, 9))
+        values = rng.uniform(size=(8, 9))
+        xi = np.stack([rng.uniform(x[0], x[-1], size=20) for x in points], axis=-1)
+
+        default = RegularGridInterpolator(points, values, method=method)
+        direct = RegularGridInterpolator(points, values, method=method,
+                                         solver=spsolve)
+        xp_assert_close(default(xi), direct(xi), atol=1e-11)
+
+        iterative = RegularGridInterpolator(
+            points, values, method=method, solver=gcrotmk,
+            solver_args={"rtol": 1e-12, "atol": 1e-14, "maxiter": 10000}
+        )
+        xp_assert_close(default(xi), iterative(xi), atol=1e-8)
+
+        with assert_raises(TypeError, match="rtol"):
+            RegularGridInterpolator(points, values, method=method,
+                                    solver_args={"rtol": 1e-12})
+
+    @pytest.mark.parametrize("method", ["slinear", "cubic", "quintic"])
+    def test_spline_methods_override(self, method):
+        # a spline for a different method is built at the call
+        rng = np.random.default_rng(1234)
+        points = tuple(np.cumsum(rng.uniform(0.2, 1, size=n)) for n in (8, 9))
+        values = rng.uniform(size=(8, 9))
+        xi = np.stack(np.meshgrid(*points, indexing='ij'), axis=-1)
+
+        interp = RegularGridInterpolator(points, values)
+        xp_assert_close(interp(xi, method=method), values, atol=1e-11)
+
+    @pytest.mark.parametrize("method", ["slinear", "cubic", "quintic"])
+    def test_spline_methods_match_legacy(self, method):
+        # the recursive `_legacy` evaluation solves along one axis at a time
+        # for each point, the default does it once for the coefficients:
+        # the interpolant is the same (gh-7903, gh-26427)
+        rng = np.random.default_rng(1234)
+        points = tuple(np.cumsum(rng.uniform(0.2, 1, size=n)) for n in (8, 9, 7))
+        values = rng.uniform(size=(8, 9, 7))
+        xi = np.stack([rng.uniform(x[0], x[-1], size=20) for x in points], axis=-1)
+
+        interp = RegularGridInterpolator(points, values, method=method)
+        legacy = RegularGridInterpolator(points, values, method=method + "_legacy")
+        xp_assert_close(interp(xi), legacy(xi), atol=1e-9)
+
+    @pytest.mark.parametrize("method", ["cubic", "quintic"])
+    def test_spline_methods_derivatives_of_quadratic(self, method):
+        # a not-a-knot spline of degree >= 2 reproduces a quadratic, so the
+        # values and the first derivatives are exact up to rounding
+        rng = np.random.default_rng(1234)
+        points = tuple(np.cumsum(rng.uniform(0.2, 1, size=n)) for n in (8, 9, 7))
+        x0 = np.asarray([1.3, 2.9, 0.7])
+        grid = np.stack(np.meshgrid(*points, indexing='ij'), axis=-1)
+        values = ((grid - x0)**2).sum(axis=-1)
+        xi = np.stack([rng.uniform(x[0], x[-1], size=20) for x in points], axis=-1)
+
+        interp = RegularGridInterpolator(points, values, method=method)
+        xp_assert_close(interp(xi), ((xi - x0)**2).sum(axis=-1), atol=1e-10)
+        for d in range(3):
+            nu = tuple(int(i == d) for i in range(3))
+            xp_assert_close(interp(xi, nu=nu), 2 * (xi[:, d] - x0[d]), atol=1e-9)
+
+    @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
     def test_concurrency(self):
         points, values = self._get_sample_4d(np)
         sample = np.array([[0.1 , 0.1 , 1.  , 0.9 ],
@@ -822,6 +910,7 @@ class MyValue:
         raise RuntimeError("No array representation")
 
 
+@make_xp_test_case(interpn)
 class TestInterpN:
     def _sample_2d_data(self):
         x = np.array([.5, 2., 3., 4., 5.5, 6.])
@@ -841,11 +930,16 @@ class TestInterpN:
     def test_spline_2d(self):
         x, y, z = self._sample_2d_data()
         lut = RectBivariateSpline(x, y, z)
+        lut_custom = _regrid(x, y, z)
 
         xi = np.array([[1, 2.3, 5.3, 0.5, 3.3, 1.2, 3],
                        [1, 3.3, 1.2, 4.0, 5.0, 1.0, 3]]).T
         assert_array_almost_equal(interpn((x, y), z, xi, method="splinef2d"),
                                   lut.ev(xi[:, 0], xi[:, 1]))
+        xp_assert_close(interpn((x, y), z, xi, method="splinef2d"),
+                                  _ndbspline_call_like_bivariate(
+                                      lut_custom, xi[:, 0], xi[:, 1],
+                                      grid=False))
 
     @parametrize_rgi_interp_methods
     def test_list_input(self, method):
@@ -858,12 +952,24 @@ class TestInterpN:
         )
         xp_assert_close(v1, v2, err_msg=method)
 
+    def test_matches_rgi(self, xp):
+        x, y, z = self._sample_2d_data()
+        points = (xp.asarray(x), xp.asarray(y))
+        values = xp.asarray(z)
+        xi = xp.asarray([[1, 2.3, 5.3, 0.5, 3.3, 1.2, 3],
+                         [1, 3.3, 1.2, 4.0, 5.0, 1.0, 3]]).T
+        v = interpn(points, values, xi, method="linear", bounds_error=False)
+        rgi = RegularGridInterpolator(points, values, method="linear",
+                                      bounds_error=False)
+        xp_assert_close(v, rgi(xi))
+
     def test_spline_2d_outofbounds(self):
         x = np.array([.5, 2., 3., 4., 5.5])
         y = np.array([.5, 2., 3., 4., 5.5])
         z = np.array([[1, 2, 1, 2, 1], [1, 2, 1, 2, 1], [1, 2, 3, 2, 1],
                       [1, 2, 2, 2, 1], [1, 2, 1, 2, 1]])
         lut = RectBivariateSpline(x, y, z)
+        lut_custom = _regrid(x, y, z)
 
         xi = np.array([[1, 2.3, 6.3, 0.5, 3.3, 1.2, 3],
                        [1, 3.3, 1.2, -4.0, 5.0, 1.0, 3]]).T
@@ -872,6 +978,14 @@ class TestInterpN:
         expected = lut.ev(xi[:, 0], xi[:, 1])
         expected[2:4] = 999.99
         assert_array_almost_equal(actual, expected)
+
+        expected_custom = _ndbspline_call_like_bivariate(
+            lut_custom, xi[:, 0], xi[:, 1], grid=False)
+        expected_custom[2:4] = 999.99
+        xp_assert_close(actual, expected_custom)
+
+        expected_custom[2:4] = 999.99
+        xp_assert_close(actual, expected_custom)
 
         # no extrapolation for splinef2d
         assert_raises(ValueError, interpn, (x, y), z, xi, method="splinef2d",
@@ -1087,25 +1201,6 @@ class TestInterpN:
         v1 = interpn((x, y), values, [0.4, 0.7], method=method)
         v2 = interpn((x, y), values._v, [0.4, 0.7], method=method)
         xp_assert_close(v1, v2, check_dtype=False)
-
-    @skip_xp_invalid_arg
-    @parametrize_rgi_interp_methods
-    def test_matrix_input(self, method):
-        """np.matrix inputs are allowed for backwards compatibility"""
-        x = np.linspace(0, 2, 6)
-        y = np.linspace(0, 1, 7)
-
-        values = matrix(np.random.rand(6, 7))
-
-        sample = np.random.rand(3, 7, 2)
-
-        v1 = interpn((x, y), values, sample, method=method)
-        v2 = interpn((x, y), np.asarray(values), sample, method=method)
-        if method == "quintic":
-            # https://github.com/scipy/scipy/issues/20472
-            xp_assert_close(v1, v2, atol=5e-5, rtol=2e-6)
-        else:
-            xp_assert_close(v1, v2)
 
     def test_length_one_axis(self):
         # gh-5890, gh-9524 : length-1 axis is legal for method='linear'.

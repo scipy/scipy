@@ -1,18 +1,40 @@
 import warnings
-
+from types import GenericAlias
 
 import numpy as np
+import pytest
 from pytest import raises as assert_raises
 from scipy._lib._array_api import(
-    assert_almost_equal, xp_assert_equal, xp_assert_close, make_xp_test_case
+    assert_almost_equal, xp_assert_equal, xp_assert_close, make_xp_test_case,
+    xp_result_type
 )
 
 from scipy.signal import (ss2tf, tf2ss, lti,
                           dlti, bode, freqresp, lsim, impulse, step,
                           abcd_normalize, place_poles,
                           TransferFunction, StateSpace, ZerosPolesGain)
+
 from scipy.signal._filter_design import BadCoefficients
+from scipy.signal._ltisys import _order_complex_poles
 import scipy.linalg as linalg
+
+class Test_OrderComplexPoles:
+    """Test for `_order_complex_poles` function. """
+
+    @pytest.mark.parametrize('p_in, p_ref', [
+        ([3, 2, 1], [1, 2, 3]), ([], []),
+        ([1j, 2j, -2j, -1j], [-2j, 2j, -1j, 1j]),
+        ([1j, -1j, 1+1j, 2, 1-1j], [2, -1j, 1j, 1-1j, 1+1j])])
+    def test_basic(self, p_in, p_ref):
+        p_in, p_ref = np.asarray(p_in), np.asarray(p_ref)
+
+        p = _order_complex_poles(p_in)
+        np.testing.assert_allclose(p, p_ref)
+
+    def test_exception(self):
+        p = np.asarray([1, 2-1j])
+        with pytest.raises(ValueError):
+            _order_complex_poles(p)
 
 
 def _assert_poles_close(P1,P2, rtol=1e-8, atol=1e-8):
@@ -44,7 +66,7 @@ class TestPlacePoles:
         and return the Bunch object for further specific tests
         """
         fsf = place_poles(A, B, P, **kwargs)
-        expected, _ = np.linalg.eig(A - np.dot(B, fsf.gain_matrix))
+        expected = linalg.eigvals(A - np.dot(B, fsf.gain_matrix))
         _assert_poles_close(expected, fsf.requested_poles)
         _assert_poles_close(expected, fsf.computed_poles)
         _assert_poles_close(P,fsf.requested_poles)
@@ -71,6 +93,20 @@ class TestPlacePoles:
         # value in divide (see gh-7590), so suppress it for now
         with np.errstate(invalid='ignore'):
             self._check(A, B, (2,2,3,3))
+
+    def test_computed_poles_dtype(self):
+        """Verify that the `computed_poles` are always complex-valued.
+
+        Before NumPy 2.5, `np.linalg.eig` would return either a real-valued or a
+        complex-valued array. PR #26004 enforces that the `computed_poles` are always
+        complex-valued by using SciPy's `eig` function.
+        """
+        A, B, P = np.eye(3), np.eye(3), np.array([-4., -3., -2.])
+        fsf = place_poles(A, B, P, method='YT')
+
+        xp_assert_equal(fsf.requested_poles, P)  # poles need to be in ascending order
+        complex_dtype =  np.result_type(P, np.complex64)  # complex64 or complex128
+        xp_assert_close(fsf.computed_poles, P.astype(complex_dtype))
 
     def test_complex(self):
         # Test complex pole placement on a linearized car model, taken from L.
@@ -717,6 +753,13 @@ class TestStateSpace:
         StateSpace(np.array([[1, 2], [3, 4]]), np.array([[1], [2]]),
                    np.array([[1, 0]]), np.array([[0]]))
 
+        # Verify that parameter are casted correctly:
+        AA = np.array([1], dtype=np.int64)
+        ss0 = StateSpace(AA, 1, 1, 1)
+        assert ss0.A.dtype == ss0.B.dtype == ss0.C.dtype == ss0.D.dtype == np.float64
+        ss1 = StateSpace(AA, 1, 1, 1+1j)
+        assert ss1.A.dtype == ss1.B.dtype == ss1.C.dtype == ss1.D.dtype == np.complex128
+
     def test_conversion(self):
         # Check the conversion functions
         s = StateSpace(1, 2, 3, 4)
@@ -923,38 +966,39 @@ class Test_abcd_normalize:
     def test_no_matrix_fails(self):
         assert_raises(ValueError, abcd_normalize)
 
-    def test_A_nosquare_fails(self, xp):
-        assert_raises(ValueError, abcd_normalize, xp.asarray([1, -1]),
-                      xp.asarray(self.B), xp.asarray(self.C), xp.asarray(self.D))
+    def test_A_nosquare_fails(self):
+        assert_raises(ValueError, abcd_normalize,
+                      [1, -1], self.B, self.C, self.D)
 
-    def test_AB_mismatch_fails(self, xp):
-        assert_raises(ValueError, abcd_normalize, xp.asarray(self.A),
-                      xp.asarray([-1, 5]), xp.asarray(self.C), xp.asarray(self.D))
+    def test_AB_mismatch_fails(self):
+        assert_raises(ValueError, abcd_normalize,
+                      self.A, [-1, 5], self.C, self.D)
 
-    def test_AC_mismatch_fails(self, xp):
-        assert_raises(ValueError, abcd_normalize, xp.asarray(self.A),
-                      xp.asarray(self.B), xp.asarray([[4.0], [5.0]]),
-                      xp.asarray(self.D))
+    def test_AC_mismatch_fails(self):
+        assert_raises(ValueError, abcd_normalize,
+                      self.A, self.B, [[4.0], [5.0]], self.D)
 
-    def test_CD_mismatch_fails(self, xp):
-        assert_raises(ValueError, abcd_normalize, xp.asarray(self.A),
-                      xp.asarray(self.B), xp.asarray(self.C), xp.asarray([2.5, 0]))
+    def test_CD_mismatch_fails(self):
+        assert_raises(ValueError, abcd_normalize,
+                      self.A, self.B, self.C, [2.5, 0])
 
     def test_BD_mismatch_fails(self, xp):
-        assert_raises(ValueError, abcd_normalize, xp.asarray(self.A),
-                      xp.asarray([-1, 5]), xp.asarray(self.C), xp.asarray(self.D))
+        assert_raises(ValueError, abcd_normalize,
+                      self.A, [-1, 5], self.C, self.D)
 
     def test_normalized_matrices_unchanged(self, xp):
-        A_, B_, C_, D_ = map(xp.asarray, (self.A, self.B, self.C, self.D))
+        A_, B_, C_, D_ = map(
+            lambda t: xp.asarray(t, dtype=xp.float64),
+            (self.A, self.B, self.C, self.D),
+        )
         A, B, C, D = abcd_normalize(A=A_, B=B_, C=C_, D=D_)
         xp_assert_equal(A, A_)
         xp_assert_equal(B, B_)
         xp_assert_equal(C, C_)
         xp_assert_equal(D, D_)
 
-    def test_shapes(self, xp):
-        A, B, C, D = abcd_normalize(xp.asarray(self.A), xp.asarray(self.B),
-                                    xp.asarray([1, 0]), xp.asarray(0))
+    def test_shapes(self):
+        A, B, C, D = abcd_normalize(self.A, self.B, [1, 0], 0)
         assert A.shape[0] == A.shape[1]
         assert A.shape[0] == B.shape[0]
         assert A.shape[0] == C.shape[1]
@@ -962,9 +1006,9 @@ class Test_abcd_normalize:
         assert B.shape[1] == D.shape[1]
 
     def test_zero_dimension_is_not_none1(self, xp):
-        A_ = xp.asarray(self.A)
-        B_ = xp.zeros((2, 0))
-        D_ = xp.zeros((0, 0))
+        A_ = xp.asarray(self.A, dtype=xp.float64)
+        B_ = xp.zeros((2, 0), dtype=xp.float64)
+        D_ = xp.zeros((0, 0), dtype=xp.float64)
         A, B, C, D = abcd_normalize(A=A_, B=B_, D=D_)
         xp_assert_equal(A, A_)
         xp_assert_equal(B, B_)
@@ -973,9 +1017,9 @@ class Test_abcd_normalize:
         assert C.shape[1] == A_.shape[0]
 
     def test_zero_dimension_is_not_none2(self, xp):
-        A_ = xp.asarray(self.A)
-        B_ = xp.zeros((2, 0))
-        C_ = xp.zeros((0, 2))
+        A_ = xp.asarray(self.A, dtype=xp.float64)
+        B_ = xp.zeros((2, 0), dtype=xp.float64)
+        C_ = xp.zeros((0, 2), dtype=xp.float64)
         A, B, C, D = abcd_normalize(A=A_, B=B_, C=C_)
         xp_assert_equal(A, A_)
         xp_assert_equal(B, B_)
@@ -984,7 +1028,10 @@ class Test_abcd_normalize:
         assert D.shape[1] == B_.shape[1]
 
     def test_missing_A(self, xp):
-        B_, C_, D_ = map(xp.asarray, (self.B, self.C, self.D))
+        B_, C_, D_ = map(
+            lambda t: xp.asarray(t, dtype=xp.float64),
+            (self.B, self.C, self.D),
+        )
         A, B, C, D = abcd_normalize(B=B_, C=C_, D=D_)
         assert A.shape[0] == A.shape[1]
         assert A.shape[0] == B.shape[0]
@@ -998,7 +1045,10 @@ class Test_abcd_normalize:
         assert B.shape == (A_.shape[0], D_.shape[1])
 
     def test_missing_C(self, xp):
-        A_, B_, D_ = map(xp.asarray, (self.A, self.B, self.D))
+        A_, B_, D_ = map(
+            lambda t: xp.asarray(t, dtype=xp.float64),
+            (self.A, self.B, self.D),
+        )
         A, B, C, D = abcd_normalize(A=A_, B=B_, D=D_)
         assert C.shape[0] == D.shape[0]
         assert C.shape[1] == A.shape[0]
@@ -1054,12 +1104,48 @@ class Test_abcd_normalize:
         assert_raises(ValueError, abcd_normalize, D=xp.asarray(self.D))
 
     def test_missing_BD_fails(self, xp):
-        assert_raises(ValueError, abcd_normalize, A=xp.asarray(self.A),
-                      C=xp.asarray(self.C))
+        A, C = xp.asarray(self.A),xp.asarray(self.C)
+        assert_raises(ValueError, abcd_normalize, A=A, C=C)
 
     def test_missing_CD_fails(self, xp):
-        assert_raises(ValueError, abcd_normalize, A=xp.asarray(self.A),
-                      B=xp.asarray(self.B))
+        A, B = xp.asarray(self.A), xp.asarray(self.B)
+        assert_raises(ValueError, abcd_normalize, A=A, B=B)
+
+
+    @pytest.mark.parametrize(
+        "A_dtype",
+        # A_dtype=None here means to pass None as the value for A
+        [None, "int64", "float32", "float64", "complex64", "complex128"],
+    )
+    @pytest.mark.parametrize(
+        "B_dtype",
+        [None, "int64", "float32", "float64", "complex64", "complex128"],
+    )
+    @pytest.mark.parametrize(
+        "C_dtype",
+        ["int64", "float32", "float64", "complex64", "complex128"],
+    )
+    @pytest.mark.parametrize(
+        "D_dtype",
+        ["int64", "float32", "float64", "complex64", "complex128"],
+    )
+    # Also check case where one input array has size zero.
+    @pytest.mark.parametrize("D", [[[2.5]], [[]]])
+    def test_dtypes(self, D, A_dtype, B_dtype, C_dtype, D_dtype, xp):
+
+        args = []
+        for X, X_dtype in zip(
+                [self.A, self.B, self.C, D],
+                [A_dtype, B_dtype, C_dtype, D_dtype]
+        ):
+            args.append(
+                xp.asarray(X, dtype=getattr(xp, X_dtype))
+                if X_dtype is not None else None
+            )
+        A, B, C, D = args
+        expected_dtype = xp_result_type(A, B, C, D, xp=xp, force_floating=True)
+        A, B, C, D = abcd_normalize(A=A, B=B, C=C, D=D)
+        assert A.dtype == B.dtype == C.dtype == D.dtype == expected_dtype
 
 
 class Test_bode:
@@ -1139,7 +1225,7 @@ class Test_bode:
         # Test that bode() return continuous phase, issues/2331.
         system = lti([], [-10, -30, -40, -60, -70], 1)
         w, mag, phase = system.bode(w=np.logspace(-3, 40, 100))
-        assert_almost_equal(min(phase), -450, decimal=15)
+        assert np.isclose(min(phase), -450, atol=1e-16, rtol=0)
 
     def test_from_state_space(self):
         # Ensure that bode works with a system that was created from the
@@ -1236,3 +1322,9 @@ class Test_freqresp:
         expected = 1 / (s + 1)**4
         assert_almost_equal(H.real, expected.real)
         assert_almost_equal(H.imag, expected.imag)
+
+@pytest.mark.parametrize(
+    "cls", [StateSpace, TransferFunction, ZerosPolesGain, lti, dlti]
+)
+def test_subscriptable_generic_types(cls):
+    assert isinstance(cls[np.float64], GenericAlias)

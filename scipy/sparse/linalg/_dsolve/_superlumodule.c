@@ -17,7 +17,7 @@
 #include <numpy/ndarrayobject.h>
 
 #include "_superluobject.h"
-#include "SuperLU/SRC/superlu_enum_consts.h"
+#include "superlu_enum_consts.h"
 
 
 /*
@@ -182,8 +182,8 @@ static PyObject *Py_gssv(PyObject * self, PyObject * args,
     SUPERLU_FREE((void*)perm_c);
     Destroy_SuperMatrix_Store((SuperMatrix*)&A);	/* holds just a pointer to the data */
     Destroy_SuperMatrix_Store((SuperMatrix*)&B);
-    Destroy_SuperNode_Matrix((SuperMatrix*)&L);
-    Destroy_CompCol_Matrix((SuperMatrix*)&U);
+    XDestroy_SuperNode_Matrix((SuperMatrix*)&L);
+    XDestroy_CompCol_Matrix((SuperMatrix*)&U);
     StatFree((SuperLUStat_t*)&stat);
 
     return Py_BuildValue("Ni", Py_X, info);
@@ -208,6 +208,10 @@ static PyObject *Py_gstrf(PyObject * self, PyObject * args,
     PyArrayObject *rowind, *colptr, *nzvals;
     SuperMatrix A = { 0 };
     PyObject *result;
+    SuperLUGlobalObject *g;
+    PyObject *fresh_tracker = NULL;
+    PyObject *saved_tracker = NULL;
+    PyObject *factor_tracker = NULL;
     PyObject *py_csc_construct_func = NULL;
     PyObject *option_dict = NULL;
     int type;
@@ -244,6 +248,23 @@ static PyObject *Py_gstrf(PyObject * self, PyObject * args,
 	return NULL;
     }
 
+    /* Give this factorization an allocation tracker of its own, so that the
+     * resulting factor owns its memory instead of the thread that happened to
+     * create it.  Otherwise the thread's tracker frees the factor's memory when
+     * the thread exits, even though the factor is still alive --- see gh-25404
+     * and the comment on superlu_free_tracked_allocations.
+     */
+    g = get_tls_global();
+    if (g == NULL) {
+        return NULL;
+    }
+    fresh_tracker = PyDict_New();
+    if (fresh_tracker == NULL) {
+        return NULL;
+    }
+    /* the swap steals our reference to fresh_tracker */
+    saved_tracker = superlu_swap_memory_tracker(g, fresh_tracker);
+
     if (NCFormat_from_spMatrix(&A, N, N, nnz, nzvals, rowind, colptr,
 			       type)) {
 	goto fail;
@@ -254,13 +275,29 @@ static PyObject *Py_gstrf(PyObject * self, PyObject * args,
 	goto fail;
     }
 
-    /* arrays of input matrix will not be freed */
+    /* arrays of input matrix will not be freed.  This has to happen before the
+     * tracker is swapped back, so that A's Store is charged to the factorization
+     * tracker it was allocated from rather than being left in the factor's.
+     */
     Destroy_SuperMatrix_Store(&A);
+    factor_tracker = superlu_swap_memory_tracker(g, saved_tracker);
+    /* `result` was built while `factor_tracker` was installed, so it now owns
+     * every allocation left in it, and frees them in SuperLU_dealloc.
+     */
+    ((SuperLUObject *)result)->memory_tracker = factor_tracker;
     return result;
 
   fail:
     /* arrays of input matrix will not be freed */
     XDestroy_SuperMatrix_Store(&A);
+    /* Nothing survives a failed factorization: newSuperLUObject's own failure
+     * path drops the half-built object without freeing L, U, perm_r or perm_c,
+     * because it has no tracker attached yet.  Reclaiming the whole tracker
+     * here covers those as well as any partial allocations gstrf left behind.
+     */
+    factor_tracker = superlu_swap_memory_tracker(g, saved_tracker);
+    superlu_free_tracked_allocations(factor_tracker);
+    Py_DECREF(factor_tracker);
     return NULL;
 }
 
@@ -347,6 +384,8 @@ static PyObject *Py_gstrs(PyObject * self, PyObject * args,
             (PyArrayObject*)L_nzvals, (PyArrayObject*)L_rowind, (PyArrayObject*)L_colptr,
             L_type, SLU_SC, SLU_TRLU, L_col_to_sup, L_sup_to_col);
     if (L_conv_err) {
+        SUPERLU_FREE((void*)L_col_to_sup);
+        SUPERLU_FREE((void*)L_sup_to_col);
         return NULL;
     }
     int U_conv_err = SparseFormat_from_spMatrix(
@@ -354,6 +393,8 @@ static PyObject *Py_gstrs(PyObject * self, PyObject * args,
             (PyArrayObject*)U_nzvals, (PyArrayObject*)U_rowind, (PyArrayObject*)U_colptr,
             U_type, SLU_NC, SLU_TRU, NULL, NULL);
     if (U_conv_err) {
+        SUPERLU_FREE((void*)L_col_to_sup);
+        SUPERLU_FREE((void*)L_sup_to_col);
         Destroy_SuperMatrix_Store((SuperMatrix*)&L_super);
         return NULL;
     }
@@ -490,57 +531,48 @@ static char gstrs_doc[] =
  */
 
 static PyMethodDef SuperLU_Methods[] = {
-    {"gssv", (PyCFunction) Py_gssv, METH_VARARGS | METH_KEYWORDS,
-     gssv_doc},
-    {"gstrf", (PyCFunction) Py_gstrf, METH_VARARGS | METH_KEYWORDS,
-     gstrf_doc},
-    {"gstrs", (PyCFunction) Py_gstrs, METH_VARARGS | METH_KEYWORDS,
-     gstrs_doc},
-    {NULL, NULL}
+    {"gssv",  (PyCFunction)Py_gssv,  METH_VARARGS | METH_KEYWORDS, gssv_doc},
+    {"gstrf", (PyCFunction)Py_gstrf, METH_VARARGS | METH_KEYWORDS, gstrf_doc},
+    {"gstrs", (PyCFunction)Py_gstrs, METH_VARARGS | METH_KEYWORDS, gstrs_doc},
+    {NULL, NULL, 0, NULL}
 };
 
-static struct PyModuleDef moduledef = {
-    PyModuleDef_HEAD_INIT,
-    "_superlu",
-    NULL,
-    -1,
-    SuperLU_Methods,
-    NULL,
-    NULL,
-    NULL,
-    NULL
+
+static int
+_superlu_module_exec(PyObject *module)
+{
+    if (_import_array() < 0) { return -1; }
+
+    if (PyType_Ready(&SuperLUType) < 0) { return -1; }
+    if (PyType_Ready(&SuperLUGlobalType) < 0) { return -1; }
+
+    if (PyModule_AddType(module, &SuperLUType) < 0) { return -1; }
+
+    return 0;
+}
+
+
+static struct PyModuleDef_Slot _superlu_slots[] = {
+    {Py_mod_exec, _superlu_module_exec},
+    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+#if PY_VERSION_HEX >= 0x030d00f0  /* Python 3.13+ */
+    {Py_mod_gil, Py_MOD_GIL_NOT_USED},
+#endif
+    {0, NULL},
 };
+
+
+static struct PyModuleDef moduledef = {
+    .m_base = PyModuleDef_HEAD_INIT,
+    .m_name = "_superlu",
+    .m_size = 0,
+    .m_methods = SuperLU_Methods,
+    .m_slots = _superlu_slots,
+};
+
 
 PyMODINIT_FUNC
 PyInit__superlu(void)
 {
-    PyObject *module, *mdict;
-
-    import_array();
-
-    if (PyType_Ready(&SuperLUType) < 0) {
-        return NULL;
-    }
-    if (PyType_Ready(&SuperLUGlobalType) < 0) {
-    	return NULL;
-    }
-
-    module = PyModule_Create(&moduledef);
-    if (module == NULL) {
-        return NULL;
-    }
-    mdict = PyModule_GetDict(module);
-    if (mdict == NULL) {
-        return NULL;
-    }
-
-    if (PyDict_SetItemString(mdict, "SuperLU", (PyObject *) &SuperLUType)) {
-        return NULL;
-    }
-
-#if Py_GIL_DISABLED
-    PyUnstable_Module_SetGIL(module, Py_MOD_GIL_NOT_USED);
-#endif
-
-    return module;
+    return PyModuleDef_Init(&moduledef);
 }

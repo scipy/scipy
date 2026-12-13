@@ -1,17 +1,20 @@
 from functools import cached_property
 from types import GenericAlias
 
-import numpy as np
 from scipy import linalg
+from scipy._lib._array_api import (array_namespace, xp_capabilities, xp_device,
+                                   xp_promote, xp_vector_norm)
+import scipy._external.array_api_extra as xpx
 from scipy.stats import _multivariate
 
 
 __all__ = ["Covariance"]
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 class Covariance:
     """
-    Representation of a covariance matrix
+    Representation of a covariance matrix.
 
     Calculations involving covariance matrices (e.g. data whitening,
     multivariate normal function evaluation) are often performed more
@@ -59,7 +62,7 @@ class Covariance:
     """
 
     # generic type compatibility with scipy-stubs
-    __class_getitem__ = classmethod(GenericAlias)
+    __class_getitem__: classmethod = classmethod(GenericAlias)
 
     def __init__(self):
         message = ("The `Covariance` class cannot be instantiated directly. "
@@ -76,6 +79,11 @@ class Covariance:
         ----------
         diagonal : array_like
             The diagonal elements of a diagonal matrix.
+
+        Returns
+        -------
+        Covariance
+            A `Covariance` object representing `diagonal`.
 
         Notes
         -----
@@ -144,6 +152,12 @@ class Covariance:
             cumulative distribution function of
             `scipy.stats.multivariate_normal`) by inverting `precision`.
 
+        Returns
+        -------
+        Covariance
+            A `Covariance` object representing the covariance matrix
+            corresponding to `precision`.
+
         Notes
         -----
         Let the covariance matrix be :math:`A`, its precision matrix be
@@ -194,12 +208,18 @@ class Covariance:
     @staticmethod
     def from_cholesky(cholesky):
         r"""
-        Representation of a covariance provided via the (lower) Cholesky factor
+        Representation of a covariance provided via the (lower) Cholesky factor.
 
         Parameters
         ----------
         cholesky : array_like
             The lower triangular Cholesky factor of the covariance matrix.
+
+        Returns
+        -------
+        Covariance
+            A `Covariance` object representing the covariance matrix
+            corresponding to `cholesky`.
 
         Notes
         -----
@@ -252,7 +272,7 @@ class Covariance:
     @staticmethod
     def from_eigendecomposition(eigendecomposition):
         r"""
-        Representation of a covariance provided via eigendecomposition
+        Representation of a covariance provided via eigendecomposition.
 
         Parameters
         ----------
@@ -260,6 +280,12 @@ class Covariance:
             A sequence (nominally a tuple) containing the eigenvalue and
             eigenvector arrays as computed by `scipy.linalg.eigh` or
             `numpy.linalg.eigh`.
+
+        Returns
+        -------
+        Covariance
+            A `Covariance` object representing the covariance matrix
+            corresponding to `eigendecomposition`.
 
         Notes
         -----
@@ -364,7 +390,9 @@ class Covariance:
                [0.02430451, 0.02201312, 0.99206881]])
 
         """
-        return self._whiten(np.asarray(x))
+        xp = array_namespace(self._log_pdet, x)
+        x = xp_promote(x, force_floating=True, xp=xp)
+        return self._whiten(x, xp=xp)
 
     def colorize(self, x):
         """
@@ -415,21 +443,24 @@ class Covariance:
         >>> np.allclose(cov_data, cov_array, rtol=3e-2)
         True
         """
-        return self._colorize(np.asarray(x))
+        xp = array_namespace(self._log_pdet, x)
+        x = xp_promote(x, force_floating=True, xp=xp)
+        return self._colorize(x, xp=xp)
 
     @property
     def log_pdet(self):
         """
         Log of the pseudo-determinant of the covariance matrix
         """
-        return np.array(self._log_pdet, dtype=float)[()]
+        return self._log_pdet[()]
 
     @property
     def rank(self):
         """
         Rank of the covariance matrix
         """
-        return np.array(self._rank, dtype=int)[()]
+        xp = array_namespace(self._log_pdet)
+        return xp.asarray(self._rank, device=xp_device(self._log_pdet))[()]
 
     @property
     def covariance(self):
@@ -446,28 +477,35 @@ class Covariance:
         return self._shape
 
     def _validate_matrix(self, A, name):
-        A = np.atleast_2d(A)
+        message = (f"The input `{name}` must be a square, "
+                   "two-dimensional array of real numbers.")
+        try:
+            xp = array_namespace(A)
+        except TypeError as e:  # not numeric, e.g. a string
+            raise ValueError(message) from e
+        A = xpx.atleast_nd(xp.asarray(A), ndim=2, xp=xp)
         m, n = A.shape[-2:]
-        if m != n or A.ndim != 2 or not (np.issubdtype(A.dtype, np.integer) or
-                                         np.issubdtype(A.dtype, np.floating)):
-            message = (f"The input `{name}` must be a square, "
-                       "two-dimensional array of real numbers.")
+        if m != n or A.ndim != 2 or not xp.isdtype(A.dtype,
+                                                    ('integral', 'real floating')):
             raise ValueError(message)
         return A
 
     def _validate_vector(self, A, name):
-        A = np.atleast_1d(A)
-        if A.ndim != 1 or not (np.issubdtype(A.dtype, np.integer) or
-                               np.issubdtype(A.dtype, np.floating)):
-            message = (f"The input `{name}` must be a one-dimensional array "
-                       "of real numbers.")
+        message = (f"The input `{name}` must be a one-dimensional array "
+                   "of real numbers.")
+        try:
+            xp = array_namespace(A)
+        except TypeError as e:  # not numeric, e.g. a string
+            raise ValueError(message) from e
+        A = xpx.atleast_nd(xp.asarray(A), ndim=1, xp=xp)
+        if A.ndim != 1 or not xp.isdtype(A.dtype, ('integral', 'real floating')):
             raise ValueError(message)
         return A
 
 
 class CovViaPrecision(Covariance):
 
-    __class_getitem__ = None
+    __class_getitem__ = None  # type:ignore[assignment]
 
     def __init__(self, precision, covariance=None):
         precision = self._validate_matrix(precision, 'precision')
@@ -477,80 +515,93 @@ class CovViaPrecision(Covariance):
             if precision.shape != covariance.shape:
                 raise ValueError(message)
 
-        self._chol_P = np.linalg.cholesky(precision)
-        self._log_pdet = -2*np.log(np.diag(self._chol_P)).sum(axis=-1)
+        xp = array_namespace(precision, covariance)
+        precision, covariance = xp_promote(precision, covariance,
+                                           force_floating=True, xp=xp)
+
+        self._chol_P = xp.linalg.cholesky(precision)
+        self._log_pdet = -2*xp.sum(xp.log(xp.linalg.diagonal(self._chol_P)), axis=-1)
         self._rank = precision.shape[-1]  # must be full rank if invertible
         self._precision = precision
         self._cov_matrix = covariance
         self._shape = precision.shape
         self._allow_singular = False
 
-    def _whiten(self, x):
-        return x @ self._chol_P
+    def _whiten(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, chol_P = xp_promote(x, self._chol_P, xp=xp)
+        return x @ chol_P
 
     @cached_property
     def _covariance(self):
-        n = self._shape[-1]
-        return (linalg.cho_solve((self._chol_P, True), np.eye(n))
-                if self._cov_matrix is None else self._cov_matrix)
+        if self._cov_matrix is not None:
+            return self._cov_matrix
+        xp = array_namespace(self._chol_P)
+        eye = xp.eye(self._shape[-1], dtype=self._chol_P.dtype,
+                     device=xp_device(self._chol_P))
+        return linalg.cho_solve((self._chol_P, True), eye)
 
-    def _colorize(self, x):
-        m = x.T.shape[0]
-        res = linalg.solve_triangular(self._chol_P.T, x.T.reshape(m, -1), lower=False)
-        return res.reshape(x.T.shape).T
+    def _colorize(self, x, *, xp):
+        x = xp.moveaxis(x, -1, 0)
+        res = linalg.solve_triangular(self._chol_P.T,
+                                      xp.reshape(x, (x.shape[0], -1)), lower=False)
+        return xp.moveaxis(xp.reshape(res, x.shape), 0, -1)
 
 
 def _dot_diag(x, d):
     # If d were a full diagonal matrix, x @ d would always do what we want.
     # Special treatment is needed for n-dimensional `d` in which each row
     # includes only the diagonal elements of a covariance matrix.
-    return x * d if x.ndim < 2 else x * np.expand_dims(d, -2)
+    return x * d if x.ndim < 2 else x * d[..., None, :]
 
 
 class CovViaDiagonal(Covariance):
 
     def __init__(self, diagonal):
         diagonal = self._validate_vector(diagonal, 'diagonal')
+        xp = array_namespace(diagonal)
+        diagonal = xp_promote(diagonal, force_floating=True, xp=xp)
 
         i_zero = diagonal <= 0
-        positive_diagonal = np.array(diagonal, dtype=np.float64)
+        # ones don't affect determinant
+        positive_diagonal = xp.where(i_zero, 1., diagonal)
+        self._log_pdet = xp.sum(xp.log(positive_diagonal), axis=-1)
 
-        positive_diagonal[i_zero] = 1  # ones don't affect determinant
-        self._log_pdet = np.sum(np.log(positive_diagonal), axis=-1)
+        pseudo_reciprocals = xp.where(i_zero, 0., 1 / xp.sqrt(positive_diagonal))
 
-        psuedo_reciprocals = 1 / np.sqrt(positive_diagonal)
-        psuedo_reciprocals[i_zero] = 0
-
-        self._sqrt_diagonal = np.sqrt(diagonal)
-        self._LP = psuedo_reciprocals
-        self._rank = positive_diagonal.shape[-1] - i_zero.sum(axis=-1)
-        self._covariance = np.apply_along_axis(np.diag, -1, diagonal)
+        self._sqrt_diagonal = xp.sqrt(diagonal)
+        self._LP = pseudo_reciprocals
+        self._rank = xp.sum(xp.astype(~i_zero, xp.int64), axis=-1)
+        self._covariance = xpx.create_diagonal(diagonal, xp=xp)
         self._i_zero = i_zero
         self._shape = self._covariance.shape
         self._allow_singular = True
 
-    def _whiten(self, x):
+    def _whiten(self, x, *, xp):
         return _dot_diag(x, self._LP)
 
-    def _colorize(self, x):
+    def _colorize(self, x, *, xp):
         return _dot_diag(x, self._sqrt_diagonal)
 
     def _support_mask(self, x):
         """
         Check whether x lies in the support of the distribution.
         """
-        return ~np.any(_dot_diag(x, self._i_zero), axis=-1)
+        xp = array_namespace(x)
+        return ~xp.any(_dot_diag(x, xp.astype(self._i_zero, x.dtype)), axis=-1)
 
 
 class CovViaCholesky(Covariance):
 
-    __class_getitem__ = None
+    __class_getitem__ = None  # type:ignore[assignment]
 
     def __init__(self, cholesky):
         L = self._validate_matrix(cholesky, 'cholesky')
+        xp = array_namespace(L)
+        L = xp_promote(L, force_floating=True, xp=xp)
 
         self._factor = L
-        self._log_pdet = 2*np.log(np.diag(self._factor)).sum(axis=-1)
+        self._log_pdet = 2*xp.sum(xp.log(xp.linalg.diagonal(self._factor)), axis=-1)
         self._rank = L.shape[-1]  # must be full rank for cholesky
         self._shape = L.shape
         self._allow_singular = False
@@ -559,59 +610,65 @@ class CovViaCholesky(Covariance):
     def _covariance(self):
         return self._factor @ self._factor.T
 
-    def _whiten(self, x):
-        m = x.T.shape[0]
-        res = linalg.solve_triangular(self._factor, x.T.reshape(m, -1), lower=True)
-        return res.reshape(x.T.shape).T
+    def _whiten(self, x, *, xp):
+        x = xp.moveaxis(x, -1, 0)
+        res = linalg.solve_triangular(self._factor,
+                                      xp.reshape(x, (x.shape[0], -1)), lower=True)
+        return xp.moveaxis(xp.reshape(res, x.shape), 0, -1)
 
-    def _colorize(self, x):
-        return x @ self._factor.T
+    def _colorize(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, factor = xp_promote(x, self._factor, xp=xp)
+        return x @ factor.T
 
 
 class CovViaEigendecomposition(Covariance):
 
-    __class_getitem__ = None
+    __class_getitem__ = None  # type:ignore[assignment]
 
     def __init__(self, eigendecomposition):
         eigenvalues, eigenvectors = eigendecomposition
         eigenvalues = self._validate_vector(eigenvalues, 'eigenvalues')
         eigenvectors = self._validate_matrix(eigenvectors, 'eigenvectors')
+        xp = array_namespace(eigenvalues, eigenvectors)
         message = ("The shapes of `eigenvalues` and `eigenvectors` "
                    "must be compatible.")
         try:
-            eigenvalues = np.expand_dims(eigenvalues, -2)
-            eigenvectors, eigenvalues = np.broadcast_arrays(eigenvectors,
-                                                            eigenvalues)
+            eigenvectors, eigenvalues = xp_promote(
+                eigenvectors, xp.expand_dims(eigenvalues, axis=-2),
+                broadcast=True, force_floating=True, xp=xp)
             eigenvalues = eigenvalues[..., 0, :]
         except ValueError:
             raise ValueError(message)
 
         i_zero = eigenvalues <= 0
-        positive_eigenvalues = np.array(eigenvalues, dtype=np.float64)
+        # ones don't affect determinant
+        positive_eigenvalues = xp.where(i_zero, 1., eigenvalues)
+        self._log_pdet = xp.sum(xp.log(positive_eigenvalues), axis=-1)
 
-        positive_eigenvalues[i_zero] = 1  # ones don't affect determinant
-        self._log_pdet = np.sum(np.log(positive_eigenvalues), axis=-1)
+        pseudo_reciprocals = xp.where(i_zero, 0., 1 / xp.sqrt(positive_eigenvalues))
 
-        psuedo_reciprocals = 1 / np.sqrt(positive_eigenvalues)
-        psuedo_reciprocals[i_zero] = 0
-
-        self._LP = eigenvectors * psuedo_reciprocals
-        self._LA = eigenvectors * np.sqrt(eigenvalues)
-        self._rank = positive_eigenvalues.shape[-1] - i_zero.sum(axis=-1)
+        self._LP = eigenvectors * pseudo_reciprocals
+        self._LA = eigenvectors * xp.sqrt(eigenvalues)
+        self._rank = xp.sum(xp.astype(~i_zero, xp.int64), axis=-1)
         self._w = eigenvalues
         self._v = eigenvectors
         self._shape = eigenvectors.shape
-        self._null_basis = eigenvectors * i_zero
+        self._null_basis = eigenvectors * xp.astype(i_zero, eigenvectors.dtype)
         # This is only used for `_support_mask`, not to decide whether
         # the covariance is singular or not.
         self._eps = _multivariate._eigvalsh_to_eps(eigenvalues) * 10**3
         self._allow_singular = True
 
-    def _whiten(self, x):
-        return x @ self._LP
+    def _whiten(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, LP = xp_promote(x, self._LP, xp=xp)
+        return x @ LP
 
-    def _colorize(self, x):
-        return x @ self._LA.T
+    def _colorize(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, LA = xp_promote(x, self._LA, xp=xp)
+        return x @ LA.T
 
     @cached_property
     def _covariance(self):
@@ -621,7 +678,10 @@ class CovViaEigendecomposition(Covariance):
         """
         Check whether x lies in the support of the distribution.
         """
-        residual = np.linalg.norm(x @ self._null_basis, axis=-1)
+        xp = array_namespace(x, self._null_basis)
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, null_basis = xp_promote(x, self._null_basis, xp=xp)
+        residual = xp_vector_norm(x @ null_basis, axis=-1)
         in_support = residual < self._eps
         return in_support
 
@@ -631,7 +691,7 @@ class CovViaPSD(Covariance):
     Representation of a covariance provided via an instance of _PSD
     """
 
-    __class_getitem__ = None
+    __class_getitem__ = None  # type:ignore[assignment]
 
     def __init__(self, psd):
         self._LP = psd.U
@@ -642,8 +702,10 @@ class CovViaPSD(Covariance):
         self._psd = psd
         self._allow_singular = False  # by default
 
-    def _whiten(self, x):
-        return x @ self._LP
+    def _whiten(self, x, *, xp):
+        # promote due to github.com/data-apis/array-api-compat/issues/245
+        x, LP = xp_promote(x, self._LP, xp=xp)
+        return x @ LP
 
     def _support_mask(self, x):
         return self._psd._support_mask(x)

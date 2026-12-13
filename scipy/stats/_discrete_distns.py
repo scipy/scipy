@@ -3,12 +3,16 @@
 #          SciPy Developers 2004-2011
 #
 from functools import partial
+from collections.abc import Callable
+from typing import Any
 
 from scipy import special
 from scipy.special import entr, logsumexp, betaln, gammaln as gamln
 import scipy.special._ufuncs as scu
+from scipy.special import poisson_binom_cdf
+from scipy.special._spfun_stats import _poisson_binom_pmf
 from scipy._lib._util import rng_integers
-import scipy._lib.array_api_extra as xpx
+import scipy._external.array_api_extra as xpx
 from scipy.interpolate import interp1d
 
 from numpy import floor, ceil, log, exp, sqrt, log1p, expm1, tanh, cosh, sinh
@@ -22,13 +26,17 @@ from ._distn_infrastructure import (rv_discrete, get_distribution_names,
 from ._biasedurn import (_PyFishersNCHypergeometric,
                          _PyWalleniusNCHypergeometric,
                          _PyStochasticLib3)
-from ._stats_pythran import _poisson_binom
 
 
 class binom_gen(rv_discrete):
-    r"""A binomial discrete random variable.
+    r"""
+    A binomial discrete random variable.
 
     %(before_notes)s
+
+    See Also
+    --------
+    hypergeom, nbinom, nhypergeom
 
     Notes
     -----
@@ -55,18 +63,15 @@ class binom_gen(rv_discrete):
     .. [1] The Boost Developers. "Boost C++ Libraries". https://www.boost.org/.
 
     %(example)s
-
-    See Also
-    --------
-    hypergeom, nbinom, nhypergeom
-
     """
     def _shape_info(self):
         return [_ShapeInfo("n", True, (0, np.inf), (True, False)),
                 _ShapeInfo("p", False, (0, 1), (True, True))]
 
     def _rvs(self, n, p, size=None, random_state=None):
-        return random_state.binomial(n, p, size)
+        if not np.all(n == np.floor(n)):
+            raise ValueError("`n` must be integral.")
+        return random_state.binomial(np.asarray(n, dtype=int), p, size)
 
     def _argcheck(self, n, p):
         return (n >= 0) & _isintegral(n) & (p >= 0) & (p <= 1)
@@ -114,11 +119,6 @@ class binom_gen(rv_discrete):
             t2 = 6.0/n
             g2 = t1 - t2
         return mu, var, g1, g2
-
-    def _entropy(self, n, p):
-        k = np.r_[0:n + 1]
-        vals = self._pmf(k, n, p)
-        return np.sum(entr(vals), axis=0)
 
 
 binom = binom_gen(name='binom')
@@ -193,9 +193,14 @@ bernoulli = bernoulli_gen(b=1, name='bernoulli')
 
 
 class betabinom_gen(rv_discrete):
-    r"""A beta-binomial discrete random variable.
+    r"""
+    A beta-binomial discrete random variable.
 
     %(before_notes)s
+
+    See Also
+    --------
+    beta, binom
 
     Notes
     -----
@@ -221,12 +226,7 @@ class betabinom_gen(rv_discrete):
 
     .. versionadded:: 1.4.0
 
-    See Also
-    --------
-    beta, binom
-
     %(example)s
-
     """
     def _shape_info(self):
         return [_ShapeInfo("n", True, (0, np.inf), (True, False)),
@@ -235,7 +235,9 @@ class betabinom_gen(rv_discrete):
 
     def _rvs(self, n, a, b, size=None, random_state=None):
         p = random_state.beta(a, b, size)
-        return random_state.binomial(n, p, size)
+        if not np.all(n == np.floor(n)):
+            raise ValueError("`n` must be integral.")
+        return random_state.binomial(np.asarray(n, dtype=int), p, size)
 
     def _get_support(self, n, a, b):
         return 0, n
@@ -278,9 +280,14 @@ betabinom = betabinom_gen(name='betabinom')
 
 
 class nbinom_gen(rv_discrete):
-    r"""A negative binomial discrete random variable.
+    r"""
+    A negative binomial discrete random variable.
 
     %(before_notes)s
+
+    See Also
+    --------
+    hypergeom, binom, nhypergeom
 
     Notes
     -----
@@ -330,11 +337,6 @@ class nbinom_gen(rv_discrete):
     .. [1] The Boost Developers. "Boost C++ Libraries". https://www.boost.org/.
 
     %(example)s
-
-    See Also
-    --------
-    hypergeom, binom, nhypergeom
-
     """
     def _shape_info(self):
         return [_ShapeInfo("n", True, (0, np.inf), (True, False)),
@@ -398,9 +400,14 @@ nbinom = nbinom_gen(name='nbinom')
 
 
 class betanbinom_gen(rv_discrete):
-    r"""A beta-negative-binomial discrete random variable.
+    r"""
+    A beta-negative-binomial discrete random variable.
 
     %(before_notes)s
+
+    See Also
+    --------
+    betabinom : Beta binomial distribution
 
     Notes
     -----
@@ -427,12 +434,7 @@ class betanbinom_gen(rv_discrete):
 
     .. versionadded:: 1.12.0
 
-    See Also
-    --------
-    betabinom : Beta binomial distribution
-
     %(example)s
-
     """
     def _shape_info(self):
         return [_ShapeInfo("n", True, (0, np.inf), (True, False)),
@@ -498,6 +500,10 @@ class geom_gen(rv_discrete):
 
     %(before_notes)s
 
+    See Also
+    --------
+    planck
+
     Notes
     -----
     The probability mass function for `geom` is:
@@ -519,12 +525,7 @@ class geom_gen(rv_discrete):
 
     %(after_notes)s
 
-    See Also
-    --------
-    planck
-
     %(example)s
-
     """
 
     def _shape_info(self):
@@ -587,6 +588,10 @@ class hypergeom_gen(rv_discrete):
 
     %(before_notes)s
 
+    See Also
+    --------
+    nhypergeom, binom, nbinom
+
     Notes
     -----
     The symbols used to denote the shape parameters (`M`, `n`, and `N`) are not
@@ -645,11 +650,6 @@ class hypergeom_gen(rv_discrete):
     And to generate random numbers:
 
     >>> R = hypergeom.rvs(M, n, N, size=10)
-
-    See Also
-    --------
-    nhypergeom, binom, nbinom
-
     """
     def _shape_info(self):
         return [_ShapeInfo("M", True, (0, np.inf), (True, False)),
@@ -680,6 +680,7 @@ class hypergeom_gen(rv_discrete):
         return scu._hypergeom_pmf(k, n, N, M)
 
     def _cdf(self, k, M, n, N):
+        k = floor(k)
         return scu._hypergeom_cdf(k, n, N, M)
 
     def _stats(self, M, n, N):
@@ -705,9 +706,11 @@ class hypergeom_gen(rv_discrete):
         return np.sum(entr(vals), axis=0)
 
     def _sf(self, k, M, n, N):
+        k = floor(k)
         return scu._hypergeom_sf(k, n, N, M)
 
     def _logsf(self, k, M, n, N):
+        k = floor(k)
         res = []
         for quant, tot, good, draw in zip(*np.broadcast_arrays(k, M, n, N)):
             if (quant + 0.5) * (tot + 0.5) < (good - 0.5) * (draw - 0.5):
@@ -720,6 +723,7 @@ class hypergeom_gen(rv_discrete):
         return np.asarray(res)
 
     def _logcdf(self, k, M, n, N):
+        k = floor(k)
         res = []
         for quant, tot, good, draw in zip(*np.broadcast_arrays(k, M, n, N)):
             if (quant + 0.5) * (tot + 0.5) > (good - 0.5) * (draw - 0.5):
@@ -745,6 +749,10 @@ class nhypergeom_gen(rv_discrete):
     red balls :math:`k` we have picked.
 
     %(before_notes)s
+
+    See Also
+    --------
+    hypergeom, binom, nbinom
 
     Notes
     -----
@@ -776,6 +784,14 @@ class nhypergeom_gen(rv_discrete):
     PMF of the hypergeometric distribution.
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] Negative Hypergeometric Distribution on Wikipedia
+           https://en.wikipedia.org/wiki/Negative_hypergeometric_distribution
+
+    .. [2] Negative Hypergeometric Distribution from
+           http://www.math.wm.edu/~leemis/chart/UDR/PDFs/Negativehypergeometric.pdf
 
     Examples
     --------
@@ -821,19 +837,6 @@ class nhypergeom_gen(rv_discrete):
     0.06180776620271643
     >>> hypergeom.pmf(k, M, n, k+r-1) * (M - n - (r-1)) / (M - (k+r-1))
     0.06180776620271644
-
-    See Also
-    --------
-    hypergeom, binom, nbinom
-
-    References
-    ----------
-    .. [1] Negative Hypergeometric Distribution on Wikipedia
-           https://en.wikipedia.org/wiki/Negative_hypergeometric_distribution
-
-    .. [2] Negative Hypergeometric Distribution from
-           http://www.math.wm.edu/~leemis/chart/UDR/PDFs/Negativehypergeometric.pdf
-
     """
 
     def _shape_info(self):
@@ -943,6 +946,7 @@ class logser_gen(rv_discrete):
         # an unregularized beta function (yet, although we could get it from Boost),
         # and neither technically support `b=0` - despite the function being accurate
         # for `b` super close to zero. See https://github.com/scipy/scipy/issues/3890.
+        k = floor(k)
         return -special.betainc(k+1, tiny, p) * special.beta(k+1, tiny) / np.log1p(-p)
 
     def _stats(self, p):
@@ -1011,9 +1015,17 @@ class poisson_gen(rv_discrete):
         k = floor(x)
         return special.pdtr(k, mu)
 
+    def _logcdf(self, x, mu):
+        k = floor(x)
+        return special.log_gammaincc(k + 1, mu)
+
     def _sf(self, x, mu):
         k = floor(x)
         return special.pdtrc(k, mu)
+
+    def _logsf(self, x, mu):
+        k = floor(x)
+        return special.log_gammainc(k + 1, mu)
 
     def _ppf(self, q, mu):
         vals = ceil(special.pdtrik(q, mu))
@@ -1038,6 +1050,10 @@ class planck_gen(rv_discrete):
 
     %(before_notes)s
 
+    See Also
+    --------
+    geom
+
     Notes
     -----
     The probability mass function for `planck` is:
@@ -1054,12 +1070,7 @@ class planck_gen(rv_discrete):
 
     %(after_notes)s
 
-    See Also
-    --------
-    geom
-
     %(example)s
-
     """
     def _shape_info(self):
         return [_ShapeInfo("lambda_", False, (0, np.inf), (False, False))]
@@ -1435,8 +1446,9 @@ class zipfian_gen(rv_discrete):
         # before attempting to cast to integer to avoid warnings generated by an
         # input such as n=1e100.  The extra `np.asarray()` wrapper avoids the error
         # that arises with an input such as `n=2**100`.
+        # upper limit changed in gh-24119 because of overflow on windows, linux32 bit
         return ((a >= 0) &
-                (n == np.asarray(np.clip(n, 1, 2**53)).astype(dtype=np.int64)))
+                (n == np.asarray(np.clip(n, 1, 2**31 - 1)).astype(dtype=np.int64)))
 
     def _get_support(self, a, n):
         return 1, np.floor(n)
@@ -1603,6 +1615,11 @@ class poisson_binom_gen(rv_discrete):
     %(example)s
 
     """  # noqa: E501
+
+    _parse_args_rvs: Callable[..., Any]
+    _parse_args_stats: Callable[..., Any]
+    _parse_args: Callable[..., Any]
+
     def _shape_info(self):
         # message = 'Fitting is not implemented for this distribution."
         # raise NotImplementedError(message)
@@ -1629,14 +1646,14 @@ class poisson_binom_gen(rv_discrete):
     def _pmf(self, k, *args):
         k = np.atleast_1d(k).astype(np.int64)
         k, *args = np.broadcast_arrays(k, *args)
-        args = np.asarray(args, dtype=np.float64)
-        return _poisson_binom(k, args, 'pmf')
+        p = np.stack(args, dtype=np.float64, axis=-1)
+        return _poisson_binom_pmf(k, p)
 
     def _cdf(self, k, *args):
         k = np.atleast_1d(k).astype(np.int64)
         k, *args = np.broadcast_arrays(k, *args)
-        args = np.asarray(args, dtype=np.float64)
-        return _poisson_binom(k, args, 'cdf')
+        p = np.stack(args, dtype=np.float64, axis=-1)
+        return poisson_binom_cdf(k, p)
 
     def _stats(self, *args, **kwds):
         p = np.stack(args, axis=0)
@@ -1717,11 +1734,18 @@ class skellam_gen(rv_discrete):
 
     Parameters :math:`\mu_1` and :math:`\mu_2` must be strictly positive.
 
-    For details see: https://en.wikipedia.org/wiki/Skellam_distribution
-
     `skellam` takes :math:`\mu_1` and :math:`\mu_2` as shape parameters.
 
     %(after_notes)s
+
+    References
+    ----------
+    .. [1] Skellam, J. G. "The Frequency Distribution of the Difference
+           Between Two Poisson Variates Belonging to Different Populations."
+           *Journal of the Royal Statistical Society* 109, no. 3 (1946): 296-296.
+           :doi:`10.2307/2981372`
+    .. [2] "Skellam distribution", Wikipedia,
+           https://en.wikipedia.org/wiki/Skellam_distribution
 
     %(example)s
 
@@ -1815,13 +1839,16 @@ class yulesimon_gen(rv_discrete):
         return log(alpha) + special.betaln(x, alpha + 1)
 
     def _cdf(self, x, alpha):
-        return 1 - x * special.beta(x, alpha + 1)
+        k = floor(x)
+        return 1 - k * special.beta(k, alpha + 1)
 
     def _sf(self, x, alpha):
-        return x * special.beta(x, alpha + 1)
+        k = floor(x)
+        return k * special.beta(k, alpha + 1)
 
     def _logsf(self, x, alpha):
-        return log(x) + special.betaln(x, alpha + 1)
+        k = floor(x)
+        return log(k) + special.betaln(k, alpha + 1)
 
     def _stats(self, alpha):
         mu = np.where(alpha <= 1, np.inf, alpha / (alpha - 1))
@@ -1851,7 +1878,7 @@ class _nchypergeom_gen(rv_discrete):
 
     """
 
-    rvs_name = None
+    rvs_name: str | None = None
     dist = None
 
     def _shape_info(self):

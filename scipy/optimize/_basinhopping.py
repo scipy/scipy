@@ -4,7 +4,8 @@ basinhopping: The basinhopping global optimization algorithm
 import numpy as np
 import math
 import inspect
-import scipy.optimize
+from scipy.optimize._optimize import OptimizeResult
+from scipy.optimize._minimize import minimize
 from scipy._lib._util import (check_random_state, _transition_to_rng,
                               wrapped_inspect_signature)
 
@@ -72,7 +73,7 @@ class BasinHoppingRunner:
         self.nstep = 0
 
         # initialize return object
-        self.res = scipy.optimize.OptimizeResult()
+        self.res = OptimizeResult()
         self.res.minimization_failures = 0
 
         # do initial minimization
@@ -371,7 +372,7 @@ def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5,
         in the dict `minimizer_kwargs`
     x0 : array_like
         Initial guess.
-    niter : integer, optional
+    niter : int, optional
         The number of basin-hopping iterations. There will be a total of
         ``niter + 1`` runs of the local minimizer.
     T : float, optional
@@ -415,11 +416,11 @@ def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5,
         be used, for example, to save the lowest N minima found. Also,
         `callback` can be used to specify a user defined stop criterion by
         optionally returning True to stop the `basinhopping` routine.
-    interval : integer, optional
+    interval : int, optional
         interval for how often to update the `stepsize`
     disp : bool, optional
         Set to True to print status messages
-    niter_success : integer, optional
+    niter_success : int, optional
         Stop the run if the global minimum candidate remains the same for this
         number of iterations.
     rng : `numpy.random.Generator`, optional
@@ -457,7 +458,7 @@ def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5,
         selected minimizer at the lowest minimum is also contained within this
         object and can be accessed through the ``lowest_optimization_result``
         attribute. ``lowest_optimization_result`` will only be updated if a
-        local minimization was successful.          
+        local minimization was successful.
         See `OptimizeResult` for a description of other attributes.
 
     See Also
@@ -565,9 +566,10 @@ def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5,
     use and how to set up that minimizer. This parameter will be passed to
     `scipy.optimize.minimize`.
 
+    >>> rng = np.random.default_rng()
     >>> minimizer_kwargs = {"method": "BFGS"}
     >>> ret = basinhopping(func, x0, minimizer_kwargs=minimizer_kwargs,
-    ...                    niter=200)
+    ...                    niter=200, rng=rng)
     >>> # the global minimum is:
     >>> ret.x, ret.fun
     -0.1951, -1.0009
@@ -589,7 +591,7 @@ def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5,
     >>> minimizer_kwargs = {"method":"L-BFGS-B", "jac":True}
     >>> x0 = [1.0, 1.0]
     >>> ret = basinhopping(func2d, x0, minimizer_kwargs=minimizer_kwargs,
-    ...                    niter=200)
+    ...                    niter=200, rng=rng)
     >>> print("global minimum: x = [%.4f, %.4f], f(x) = %.4f" % (ret.x[0],
     ...                                                           ret.x[1],
     ...                                                           ret.fun))
@@ -615,7 +617,7 @@ def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5,
 
     >>> mytakestep = MyTakeStep()
     >>> ret = basinhopping(func2d, x0, minimizer_kwargs=minimizer_kwargs,
-    ...                    niter=200, take_step=mytakestep)
+    ...                    niter=200, take_step=mytakestep, rng=rng)
     >>> print("global minimum: x = [%.4f, %.4f], f(x) = %.4f" % (ret.x[0],
     ...                                                           ret.x[1],
     ...                                                           ret.fun))
@@ -661,8 +663,7 @@ def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5,
     # set up minimizer
     if minimizer_kwargs is None:
         minimizer_kwargs = dict()
-    wrapped_minimizer = MinimizerWrapper(scipy.optimize.minimize, func,
-                                         **minimizer_kwargs)
+    wrapped_minimizer = MinimizerWrapper(minimize, func, **minimizer_kwargs)
 
     # set up step-taking algorithm
     if take_step is not None:

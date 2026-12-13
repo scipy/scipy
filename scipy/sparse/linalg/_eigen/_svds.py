@@ -1,11 +1,10 @@
 import math
-import numbers
 import numpy as np
-from . import eigsh
+from .arpack.arpack import eigsh
 
-from scipy._lib._util import _transition_to_rng
+from scipy._lib._util import _transition_to_rng, check_random_state
 from scipy.sparse.linalg._interface import LinearOperator, aslinearoperator
-from scipy.sparse.linalg._eigen.lobpcg import lobpcg  # type: ignore[no-redef]
+from scipy.sparse.linalg._eigen.lobpcg import lobpcg
 from scipy.sparse.linalg._svdp import _svdp
 from scipy.linalg import svd
 
@@ -34,6 +33,8 @@ def _iv(A, k, ncv, tol, which, v0, maxiter,
     if math.prod(A.shape) == 0:
         message = "`A` must not be empty."
         raise ValueError(message)
+    if A.ndim != 2:
+        raise ValueError("Only 2-D input is supported for `A` (a single matrix)")
 
     # input validation/standardization for `k`
     kmax = min(A.shape) if solver == 'propack' else min(A.shape) - 1
@@ -88,18 +89,7 @@ def _iv(A, k, ncv, tol, which, v0, maxiter,
     if return_singular not in rs_options:
         raise ValueError(f"`return_singular_vectors` must be in {rs_options}.")
 
-    if isinstance(rng, numbers.Integral | np.integer):
-        rng = np.random.default_rng(np.random.RandomState(rng))
-    elif isinstance(rng, np.random.RandomState):
-        rng = np.random.default_rng(rng)
-    elif rng is None:
-        rng = np.random.default_rng()
-    elif isinstance(rng, np.random.Generator):
-        pass
-    else:
-        raise ValueError(f"'{rng}' is neither a NumPy Generator nor an integer seed"
-                         " to instantiate one. For future-proofing, prefer using a"
-                         " NumPy Generator.")
+    rng = check_random_state(rng)
 
     return (A, k, ncv, tol, which, v0, maxiter,
             return_singular, solver, rng)
@@ -220,7 +210,7 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None,
     With only four singular values/vectors, the SVD approximates the original
     matrix.
 
-    >>> u4, s4, vT4 = svds(A, k=4)
+    >>> u4, s4, vT4 = svds(A, k=4, rng=rng)
     >>> A4 = u4 @ np.diag(s4) @ vT4
     >>> np.allclose(A4, A, atol=1e-3)
     True
@@ -228,7 +218,7 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None,
     With all five non-zero singular values/vectors, we can reproduce
     the original matrix more accurately.
 
-    >>> u5, s5, vT5 = svds(A, k=5)
+    >>> u5, s5, vT5 = svds(A, k=5, rng=rng)
     >>> A5 = u5 @ np.diag(s5) @ vT5
     >>> np.allclose(A5, A)
     True
@@ -414,7 +404,7 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None,
 
     >>> n = 100
     >>> diff0_func_aslo = diff0_func_aslo_def(n)
-    >>> u, s, vT = svds(diff0_func_aslo, k=3, which='SM')
+    >>> u, s, vT = svds(diff0_func_aslo, k=3, which='SM', rng=rng)
 
     The singular values squared and the singular vectors are known
     explicitly; see

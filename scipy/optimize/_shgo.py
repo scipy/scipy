@@ -8,7 +8,9 @@ import sys
 import numpy as np
 
 from scipy import spatial
-from scipy.optimize import OptimizeResult, minimize, Bounds
+from scipy.optimize._optimize import OptimizeResult
+from scipy.optimize._minimize import minimize
+from scipy.optimize._constraints import Bounds
 from scipy.optimize._optimize import MemoizeJac
 from scipy.optimize._constraints import new_bounds_to_old
 from scipy.optimize._minimize import standardize_constraints
@@ -731,19 +733,26 @@ class SHGO:
             self.iterate_complex = self.iterate_delaunay
             # Sampling method used
             if sampling_method in ['halton', 'sobol']:
-                if sampling_method == 'sobol':
-                    self.n = int(2 ** np.ceil(np.log2(self.n)))
-                    # self.n #TODO: Should always be self.n, this is
-                    # unacceptable for shgo, check that nfev behaves as
-                    # expected.
-                    self.nc = 0
-                    self.sampling_method = 'sobol'
-                    self.qmc_engine = qmc.Sobol(d=self.dim, scramble=False,
-                                                seed=0)
-                else:
-                    self.sampling_method = 'halton'
-                    self.qmc_engine = qmc.Halton(d=self.dim, scramble=True,
-                                                 seed=0)
+                # to preserve existing output, don't change to new argument until
+                # SPEC 7 deprecations expire (nominally SciPy 2.4)
+                with warnings.catch_warnings():
+                    message = "Use of keyword argument `seed` is deprecated"
+                    warnings.filterwarnings("ignore", message=message,
+                                            category=DeprecationWarning)
+
+                    if sampling_method == 'sobol':
+                        self.n = int(2 ** np.ceil(np.log2(self.n)))
+                        # self.n #TODO: Should always be self.n, this is
+                        # unacceptable for shgo, check that nfev behaves as
+                        # expected.
+                        self.nc = 0
+                        self.sampling_method = 'sobol'
+                        self.qmc_engine = qmc.Sobol(d=self.dim, scramble=False,
+                                                    seed=0)
+                    else:
+                        self.sampling_method = 'halton'
+                        self.qmc_engine = qmc.Halton(d=self.dim, scramble=True,
+                                                    seed=0)
 
                 def sampling_method(n, d):
                     return self.qmc_engine.random(n)
@@ -1478,10 +1487,7 @@ class SHGO:
         """
         # Generate sampling points.
         # Generate uniform sample points in [0, 1]^m \subset R^m
-        if self.n_sampled == 0:
-            self.C = self.sampling_function(n, dim)
-        else:
-            self.C = self.sampling_function(n, dim)
+        self.C = self.sampling_function(n, dim)
         # Distribute over bounds
         for i in range(len(self.bounds)):
             self.C[:, i] = (self.C[:, i] *

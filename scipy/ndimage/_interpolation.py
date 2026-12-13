@@ -33,7 +33,7 @@ import warnings
 
 import numpy as np
 from scipy._lib._util import normalize_axis_index
-from scipy._lib import array_api_extra as xpx
+from scipy._external import array_api_extra as xpx
 
 from scipy import special
 from . import _ni_support
@@ -439,8 +439,8 @@ def map_coordinates(input, coordinates, output=None, order=3,
     array([  2. , -33.3])
     >>> ndimage.map_coordinates(a, inds, order=1, mode='nearest')
     array([ 2.,  8.])
-    >>> ndimage.map_coordinates(a, inds, order=1, cval=0, output=bool)
-    array([ True, False], dtype=bool)
+    >>> ndimage.map_coordinates(a, inds, order=1, cval=0, output=np.bool)
+    array([ True, False])
 
     """
     if order < 0 or order > 5:
@@ -502,18 +502,18 @@ def affine_transform(input, matrix, offset=0.0, output_shape=None,
         dimensions of ``input``, the given matrix must have one of the
         following shapes:
 
-            - ``(ndim, ndim)``: the linear transformation matrix for each
-              output coordinate.
-            - ``(ndim,)``: assume that the 2-D transformation matrix is
-              diagonal, with the diagonal specified by the given value. A more
-              efficient algorithm is then used that exploits the separability
-              of the problem.
-            - ``(ndim + 1, ndim + 1)``: assume that the transformation is
-              specified using homogeneous coordinates [1]_. In this case, any
-              value passed to ``offset`` is ignored.
-            - ``(ndim, ndim + 1)``: as above, but the bottom row of a
-              homogeneous transformation matrix is always ``[0, 0, ..., 1]``,
-              and may be omitted.
+        - ``(ndim, ndim)``: the linear transformation matrix for each
+          output coordinate.
+        - ``(ndim,)``: assume that the 2-D transformation matrix is
+          diagonal, with the diagonal specified by the given value. A more
+          efficient algorithm is then used that exploits the separability
+          of the problem.
+        - ``(ndim + 1, ndim + 1)``: assume that the transformation is
+          specified using homogeneous coordinates [1]_. In this case, any
+          value passed to ``offset`` is ignored.
+        - ``(ndim, ndim + 1)``: as above, but the bottom row of a
+          homogeneous transformation matrix is always ``[0, 0, ..., 1]``,
+          and may be omitted.
 
     offset : float or sequence, optional
         The offset into the array where the transform is applied. If a float,
@@ -982,6 +982,9 @@ def rotate(input, angle, axes=(1, 0), reshape=True, output=None, order=3,
         raise ValueError('invalid rotation plane specified')
 
     axes.sort()
+
+    if not np.isfinite(angle):
+        raise ValueError("angle must be finite")
 
     c, s = special.cosdg(angle), special.sindg(angle)
 

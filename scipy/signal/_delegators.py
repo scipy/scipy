@@ -30,6 +30,8 @@ are arrays.
 import numpy as np
 from scipy._lib._array_api import array_namespace, np_compat, is_jax
 
+from ._peak_finding import _unpack_condition_args
+
 
 def _skip_if_lti(arg):
     """Handle `system` arg overloads.
@@ -60,7 +62,6 @@ def _skip_if_poly1d(arg):
 
 def abcd_normalize_signature(A=None, B=None, C=None, D=None):
     return array_namespace(A, B, C, D)
-
 
 def argrelextrema_signature(data, *args, **kwds):
     return array_namespace(data)
@@ -114,8 +115,8 @@ def correlation_lags_signature(in1_len, in2_len, mode='full'):
     return np
 
 
-def czt_points_signature(m, w=None, a=(1+0j)):
-    return np
+def czt_points_signature(m, w=None, a=(1+0j), *, xp=None, device=None, dtype=None):
+    return np if xp is None else xp
 
 
 def gammatone_signature(
@@ -144,8 +145,8 @@ def savgol_coeffs_signature(
 
 
 
-def unit_impulse_signature(shape, idx=None, dtype=float):
-    return np
+def unit_impulse_signature(shape, idx=None, dtype=None, *, xp=None, device=None):
+    return np if xp is None else xp
 ############################
 
 
@@ -181,7 +182,9 @@ dbode_signature = bode_signature
 def freqresp_signature(system, w=None, n=10000):
     return array_namespace(*_skip_if_lti(system), w)
 
-dfreqresp_signature = freqresp_signature
+
+def dfreqresp_signature(system, w=None, n=10000, whole=False):
+    return array_namespace(*_skip_if_lti(system), w)
 
 
 def impulse_signature(system, X0=None, T=None, N=None):
@@ -284,11 +287,16 @@ def check_NOLA_signature(window, nperseg, noverlap, tol=1e-10):
     return array_namespace(_skip_if_str_or_tuple(window))
 
 
-def czt_signature(x, *args, **kwds):
+def czt_signature(x, m=None, w=None, a=1+0j, *, axis=-1):
+    return array_namespace(x, w, a)
+
+
+def decimate_signature(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
     return array_namespace(x)
 
-decimate_signature = czt_signature
-gauss_spline_signature = czt_signature
+
+def gauss_spline_signature(x, n):
+    return array_namespace(x)
 
 
 def deconvolve_signature(signal, divisor):
@@ -318,7 +326,14 @@ def find_peaks_signature(
     x, height=None, threshold=None, distance=None, prominence=None, width=None,
     wlen=None, rel_height=0.5, plateau_size=None
 ):
-    return array_namespace(x, height, threshold, prominence, width, plateau_size)
+    args = [x]
+
+    for interval in (height, threshold, prominence, width, plateau_size):
+        bounds = _unpack_condition_args(interval)
+        if bounds is not None:
+            args.extend(bounds)
+
+    return array_namespace(*args)
 
 
 def find_peaks_cwt_signature(
@@ -414,8 +429,7 @@ def lfiltic_signature(b, a, y, x=None):
 
 
 def lombscargle_signature(
-    x, y, freqs, precenter=False, normalize=False, *,
-    weights=None, floating_mean=False
+    x, y, freqs, *, normalize=False, weights=None, floating_mean=False
 ):
     return array_namespace(x, y, freqs, weights)
 
@@ -470,11 +484,17 @@ def order_filter_signature(a, domain, rank):
     return array_namespace(a, domain)
 
 
-def peak_prominences_signature(x, peaks, *args, **kwds):
+def peak_prominences_signature(x, peaks, wlen=None):
     return array_namespace(x, peaks)
 
 
-peak_widths_signature = peak_prominences_signature
+def peak_widths_signature(
+        x, peaks, rel_height=0.5, prominence_data=None, wlen=None
+):
+    args = [x, peaks]
+    if prominence_data is not None:
+        args.extend(prominence_data)
+    return array_namespace(*args)
 
 
 def place_poles_signature(A, B, poles, method='YT', rtol=0.001, maxiter=30):
@@ -486,7 +506,7 @@ def savgol_filter_signature(x, *args, **kwds):
 
 
 def sawtooth_signature(t, width=1):
-    return array_namespace(t)
+    return array_namespace(t, width)
 
 
 def sepfir2d_signature(input, hrow, hcol):
@@ -513,7 +533,7 @@ def spline_filter_signature(Iin, lmbda=5.0):
 
 
 def square_signature(t, duty=0.5):
-    return array_namespace(t)
+    return array_namespace(t, duty)
 
 
 def ss2tf_signature(A, B, C, D, input=0):
@@ -569,4 +589,4 @@ def wiener_signature(im, mysize=None, noise=None):
 
 
 def zoom_fft_signature(x, fn, m=None, *, fs=2, endpoint=False, axis=-1):
-    return array_namespace(x, fn)
+    return array_namespace(x, fn, fs)

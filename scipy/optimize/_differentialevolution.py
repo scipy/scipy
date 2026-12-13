@@ -7,7 +7,8 @@ import warnings
 
 import numpy as np
 
-from scipy.optimize import OptimizeResult, minimize
+from scipy.optimize._optimize import OptimizeResult
+from scipy.optimize._minimize import minimize
 from scipy.optimize._constraints import (Bounds, new_bounds_to_old,
                                          NonlinearConstraint, LinearConstraint)
 from scipy.optimize._optimize import _status_message, _wrap_callback
@@ -213,7 +214,7 @@ def differential_evolution(func, bounds, args=(), strategy='best1bin',
         'random' initializes the population randomly - this has the drawback
         that clustering can occur, preventing the whole of parameter space
         being covered. Use of an array to specify a population could be used,
-        for example, to create a tight bunch of initial guesses in an location
+        for example, to create a tight bunch of initial guesses in a location
         where the solution is known to exist, thereby reducing time for
         convergence.
     atol : float, optional
@@ -303,9 +304,10 @@ def differential_evolution(func, bounds, args=(), strategy='best1bin',
         ``population`` the solution vectors present in the population, and
         ``population_energies`` the value of the objective function for each
         entry in ``population``.
-        See `OptimizeResult` for a description of other attributes. If `polish`
-        was employed, and a lower minimum was obtained by the polishing, then
-        OptimizeResult also contains the ``jac`` attribute.
+        See `OptimizeResult` for a description of other attributes.
+        If `polish` was employed, and a lower minimum was obtained by the polishing,
+        then OptimizeResult also contains the ``jac`` attribute. The minimum is only
+        updated if the polishing minimization was successful.
         If the eventual solution does not satisfy the applied constraints
         ``success`` will be `False`.
 
@@ -411,16 +413,17 @@ def differential_evolution(func, bounds, args=(), strategy='best1bin',
     function is implemented in `rosen` in `scipy.optimize`.
 
     >>> import numpy as np
+    >>> rng = np.random.default_rng()
     >>> from scipy.optimize import rosen, differential_evolution
     >>> bounds = [(0,2), (0, 2), (0, 2), (0, 2), (0, 2)]
-    >>> result = differential_evolution(rosen, bounds)
+    >>> result = differential_evolution(rosen, bounds, rng=rng)
     >>> result.x, result.fun
     (array([1., 1., 1., 1., 1.]), 1.9216496320061384e-19)
 
     Now repeat, but with parallelization.
 
     >>> result = differential_evolution(rosen, bounds, updating='deferred',
-    ...                                 workers=2)
+    ...                                 workers=2, rng=rng)
     >>> result.x, result.fun
     (array([1., 1., 1., 1., 1.]), 1.9216496320061384e-19)
 
@@ -483,7 +486,7 @@ def differential_evolution(func, bounds, args=(), strategy='best1bin',
     The following custom strategy function mimics 'best1bin':
 
     >>> def custom_strategy_fn(candidate, population, rng=None):
-    ...     parameter_count = population.shape(-1)
+    ...     parameter_count = population.shape[-1]
     ...     mutation, recombination = 0.7, 0.9
     ...     trial = np.copy(population[candidate])
     ...     fill_point = rng.choice(parameter_count)
@@ -694,7 +697,7 @@ class DifferentialEvolutionSolver:
         user's responsibility to ensure that the polishing function obeys
         bounds, any constraints (including integrality constraints), and that
         appropriate attributes are set in the `OptimizeResult`, such as ``fun``,
-        ```x``, ``nfev``, ``jac``.
+        ``x``, ``nfev``, ``jac``.
     maxfun : int, optional
         Set the maximum number of function evaluations. However, it probably
         makes more sense to set `maxiter` instead.
@@ -723,7 +726,7 @@ class DifferentialEvolutionSolver:
         'random' initializes the population randomly - this has the drawback
         that clustering can occur, preventing the whole of parameter space
         being covered. Use of an array to specify a population could be used,
-        for example, to create a tight bunch of initial guesses in an location
+        for example, to create a tight bunch of initial guesses in a location
         where the solution is known to exist, thereby reducing time for
         convergence.
     atol : float, optional
@@ -995,7 +998,7 @@ class DifferentialEvolutionSolver:
             x0_scaled = self._unscale_parameters(np.asarray(x0))
             if ((x0_scaled > 1.0) | (x0_scaled < 0.0)).any():
                 raise ValueError(
-                    "Some entries in x0 lay outside the specified bounds"
+                    "Some entries in x0 lie outside the specified bounds"
                 )
             self.population[0] = x0_scaled
 
@@ -1085,14 +1088,21 @@ class DifferentialEvolutionSolver:
         rng = self.random_number_generator
 
         # Create an array for population of candidate solutions.
-        if qmc_engine == 'latinhypercube':
-            sampler = qmc.LatinHypercube(d=self.parameter_count, seed=rng)
-        elif qmc_engine == 'sobol':
-            sampler = qmc.Sobol(d=self.parameter_count, seed=rng)
-        elif qmc_engine == 'halton':
-            sampler = qmc.Halton(d=self.parameter_count, seed=rng)
-        else:
-            raise ValueError(self.__init_error_msg)
+        # to preserve existing output, don't change to new argument until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
+        with warnings.catch_warnings():
+            message = "Use of keyword argument `seed` is deprecated"
+            warnings.filterwarnings("ignore", message=message,
+                                    category=DeprecationWarning)
+
+            if qmc_engine == 'latinhypercube':
+                sampler = qmc.LatinHypercube(d=self.parameter_count, seed=rng)
+            elif qmc_engine == 'sobol':
+                sampler = qmc.Sobol(d=self.parameter_count, seed=rng)
+            elif qmc_engine == 'halton':
+                sampler = qmc.Halton(d=self.parameter_count, seed=rng)
+            else:
+                raise ValueError(self.__init_error_msg)
 
         self.population = sampler.random(n=self.num_population_members)
 

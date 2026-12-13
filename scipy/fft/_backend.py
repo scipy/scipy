@@ -1,7 +1,17 @@
+import warnings
+import os
+
 import scipy._lib.uarray as ua
+from scipy._lib._array_api import xp_capabilities
 from . import _basic_backend
 from . import _realtransforms_backend
 from . import _fftlog_backend
+
+
+_DEP_MESSAGE = ("The use of uarray to control the FFT backend is deprecated as of "
+                "SciPy 2.0 and will be removed in SciPy 2.2. For support for "
+                "alternative array types, see the documentation "
+                "on support for the Python array API standard.")
 
 
 class _ScipyBackend:
@@ -48,8 +58,14 @@ def _backend_from_arg(backend):
     return backend
 
 
+@xp_capabilities(out_of_scope=True)
 def set_global_backend(backend, coerce=False, only=False, try_last=False):
-    """Sets the global fft backend
+    """Sets the global fft backend.
+
+    .. deprecated:: 2.0
+        The use of uarray to control the FFT backend is deprecated as of SciPy 2.0
+        and will be removed in SciPy 2.2. See :ref:`array-api` for details
+        on using alternative array types through the Python array API standard.
 
     This utility method replaces the default backend for permanent use. It
     will be tried in the list of backends automatically, unless the
@@ -88,16 +104,28 @@ def set_global_backend(backend, coerce=False, only=False, try_last=False):
     >>> fft([1])  # Calls the global backend
     array([1.+0.j])
     """
+    warnings.warn(_DEP_MESSAGE, DeprecationWarning,
+                  skip_file_prefixes=(os.path.dirname(__file__),))
+    _set_global_backend(backend, coerce=coerce, only=only, try_last=try_last)
+
+
+def _set_global_backend(backend, coerce=False, only=False, try_last=False):
     backend = _backend_from_arg(backend)
     ua.set_global_backend(backend, coerce=coerce, only=only, try_last=try_last)
 
 
+@xp_capabilities(out_of_scope=True)
 def register_backend(backend):
     """
     Register a backend for permanent use.
 
     Registered backends have the lowest priority and will be tried after the
     global backend.
+
+    .. deprecated:: 2.0
+        The use of uarray to control the FFT backend is deprecated as of SciPy 2.0
+        and will be removed in SciPy 2.2. See :ref:`array-api` for details
+        on using alternative array types through the Python array API standard.
 
     Parameters
     ----------
@@ -128,16 +156,24 @@ def register_backend(backend):
     >>> set_global_backend("scipy")  # Restore global backend to default
 
     """
+    warnings.warn(_DEP_MESSAGE, DeprecationWarning,
+                  skip_file_prefixes=(os.path.dirname(__file__),))
     backend = _backend_from_arg(backend)
     ua.register_backend(backend)
 
 
+@xp_capabilities(out_of_scope=True)
 def set_backend(backend, coerce=False, only=False):
     """Context manager to set the backend within a fixed scope.
 
     Upon entering the ``with`` statement, the given backend will be added to
     the list of available backends with the highest priority. Upon exit, the
     backend is reset to the state before entering the scope.
+
+    .. deprecated:: 2.0
+        The use of uarray to control the FFT backend is deprecated as of SciPy 2.0
+        and will be removed in SciPy 2.2. See :ref:`array-api` for details
+        on using alternative array types through the Python array API standard.
 
     Parameters
     ----------
@@ -153,6 +189,11 @@ def set_backend(backend, coerce=False, only=False):
         BackendNotImplemented error will be raised immediately. Ignoring any
         lower priority backends.
 
+    Returns
+    -------
+    context : uarray._SetBackendContext
+        Context manager that sets the backend.
+
     Examples
     --------
     >>> import scipy.fft as fft
@@ -160,10 +201,13 @@ def set_backend(backend, coerce=False, only=False):
     ...     fft.fft([1])  # Always calls the scipy implementation
     array([1.+0.j])
     """
+    warnings.warn(_DEP_MESSAGE, DeprecationWarning,
+                  skip_file_prefixes=(os.path.dirname(__file__),))
     backend = _backend_from_arg(backend)
     return ua.set_backend(backend, coerce=coerce, only=only)
 
 
+@xp_capabilities(out_of_scope=True)
 def skip_backend(backend):
     """Context manager to skip a backend within a fixed scope.
 
@@ -171,12 +215,22 @@ def skip_backend(backend):
     called. This covers backends registered both locally and globally. Upon
     exit, the backend will again be considered.
 
+    .. deprecated:: 2.0
+        The use of uarray to control the FFT backend is deprecated as of SciPy 2.0
+        and will be removed in SciPy 2.2. See :ref:`array-api` for details
+        on using alternative array types through the Python array API standard.
+
     Parameters
     ----------
     backend : {object, 'scipy'}
         The backend to skip.
         Can either be a ``str`` containing the name of a known backend
         {'scipy'} or an object that implements the uarray protocol.
+
+    Returns
+    -------
+    context : uarray._SetBackendContext
+        Context manager that skips the backend.
 
     Examples
     --------
@@ -189,8 +243,10 @@ def skip_backend(backend):
         ...
     BackendNotImplementedError: No selected backends had an implementation ...
     """
+    warnings.warn(_DEP_MESSAGE, DeprecationWarning,
+                  skip_file_prefixes=(os.path.dirname(__file__),))
     backend = _backend_from_arg(backend)
     return ua.skip_backend(backend)
 
 
-set_global_backend('scipy', try_last=True)
+_set_global_backend('scipy', try_last=True)

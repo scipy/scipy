@@ -1,5 +1,6 @@
+from types import GenericAlias
 import numpy as np
-
+from scipy._lib._array_api import xp_capabilities
 
 def _validate_1d(a, name, allow_inf=False):
     if np.ndim(a) != 1:
@@ -57,6 +58,7 @@ def _validate_x_censored(x, censored):
     return x, censored.astype(bool)
 
 
+@xp_capabilities(np_only=True)
 class CensoredData:
     """
     Instances of this class represent censored data.
@@ -225,6 +227,9 @@ class CensoredData:
 
     """
 
+    # generic type compatibility with scipy-stubs
+    __class_getitem__: classmethod = classmethod(GenericAlias)
+
     def __init__(self, uncensored=None, *, left=None, right=None,
                  interval=None):
         if uncensored is None:
@@ -297,6 +302,11 @@ class CensoredData:
     def num_censored(self):
         """
         Number of censored values.
+
+        Returns
+        -------
+        int
+            The number of censored values.
         """
         return len(self._left) + len(self._right) + len(self._interval)
 

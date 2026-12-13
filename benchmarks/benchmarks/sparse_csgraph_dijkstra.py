@@ -21,14 +21,14 @@ class Dijkstra(Benchmark):
         if format == 'random':
             # make a random connectivity matrix
             data = scipy.sparse.rand(n, n, density=0.2, format='lil',
-                                     random_state=42, dtype=np.bool_)
+                                     rng=42, dtype=np.bool_)
             data.setdiag(np.zeros(n, dtype=np.bool_))
             self.data = data
         elif format == 'star':
             rows = [0 for i in range(n - 1)] + [i + 1 for i in range(n - 1)]
             cols = [i + 1 for i in range(n - 1)] + [0 for i in range(n - 1)]
             weights = [i + 1 for i in range(n - 1)] * 2
-            self.data = scipy.sparse.csr_matrix((weights, (rows, cols)),
+            self.data = scipy.sparse.csr_array((weights, (rows, cols)),
                                                 shape=(n, n))
         # choose some random vertices
         v = np.arange(n)

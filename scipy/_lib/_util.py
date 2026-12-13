@@ -1,4 +1,4 @@
-import re
+import os
 from contextlib import contextmanager
 import functools
 import operator
@@ -7,63 +7,40 @@ import numbers
 from collections import namedtuple
 import inspect
 import math
-import os
 import sys
 import textwrap
 from types import ModuleType
-from typing import Literal, TypeAlias, TypeVar
+from typing import Literal
 
 import numpy as np
 from scipy._lib._array_api import (Array, array_namespace, is_lazy_array, is_numpy,
-                                   is_marray, xp_size, xp_result_device, xp_result_type)
+                                   is_marray, xp_size, xp_result_device, xp_result_type,
+                                   xp_capabilities, xp_isscalar, xp_device, np_compat,
+                                   tuple_aware_to_xp, is_numeric_scalar_or_ndarray)
+
 from scipy._lib._docscrape import FunctionDoc, Parameter
 from scipy._lib._sparse import issparse
+from scipy.__config__ import CONFIG
 
 from numpy.exceptions import AxisError
 
+_config = np.show_config('dicts')
+USING_ACCELERATE = _config['Build Dependencies']['blas']['name'].lower() == 'accelerate'
 
-np_long: type
-np_ulong: type
+# If `_fblas` was built, it means the Cython BLAS ABI is LP64, and we're then also
+# keeping `linalg.blas` as LP64.
+HAS_LP64 = not CONFIG['Build Dependencies']['blas']['cython blas ilp64']
+HAS_ILP64 = CONFIG['Build Dependencies']['lapack']['has ilp64']
+del CONFIG
 
-if np.lib.NumpyVersion(np.__version__) >= "2.0.0.dev0":
-    try:
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                r".*In the future `np\.long` will be defined as.*",
-                FutureWarning,
-            )
-            np_long = np.long  # type: ignore[attr-defined]
-            np_ulong = np.ulong  # type: ignore[attr-defined]
-    except AttributeError:
-            np_long = np.int_
-            np_ulong = np.uint
-else:
-    np_long = np.int_
-    np_ulong = np.uint
-
-IntNumber = int | np.integer
-DecimalNumber = float | np.floating | np.integer
-
-copy_if_needed: bool | None
-
-if np.lib.NumpyVersion(np.__version__) >= "2.0.0":
-    copy_if_needed = None
-elif np.lib.NumpyVersion(np.__version__) < "1.28.0":
-    copy_if_needed = False
-else:
-    # 2.0.0 dev versions, handle cases where copy may or may not exist
-    try:
-        np.array([1]).__array__(copy=None)  # type: ignore[call-overload]
-        copy_if_needed = None
-    except TypeError:
-        copy_if_needed = False
+type IntNumber = int | np.integer
+type DecimalNumber = float | np.floating | np.integer
 
 
 # Wrapped function for inspect.signature for compatibility with Python 3.14+
 # See gh-23913
 #
-# PEP 649/749 allows for underfined annotations at runtime, and added the
+# PEP 649/749 allows for undefined annotations at runtime, and added the
 # `annotation_format` parameter to handle these cases.
 # `annotationlib.Format.FORWARDREF` is the closest to previous behavior,
 # returning ForwardRef objects fornew undefined annotations cases.
@@ -79,10 +56,8 @@ else:
     wrapped_inspect_signature = inspect.signature
 
 
-_RNG: TypeAlias = np.random.Generator | np.random.RandomState
-SeedType: TypeAlias = IntNumber | _RNG | None
-
-GeneratorType = TypeVar("GeneratorType", bound=_RNG)
+type _RNG = np.random.Generator | np.random.RandomState
+type SeedType = IntNumber | _RNG | None
 
 
 def _lazyselect(condlist, choicelist, arrays, default=0):
@@ -123,32 +98,6 @@ def _lazyselect(condlist, choicelist, arrays, default=0):
         temp = tuple(np.extract(cond, arr) for arr in arrays)
         np.place(out, cond, func(*temp))
     return out
-
-
-def _aligned_zeros(shape, dtype=float, order="C", align=None):
-    """Allocate a new ndarray with aligned memory.
-
-    Primary use case for this currently is working around a f2py issue
-    in NumPy 1.9.1, where dtype.alignment is such that np.zeros() does
-    not necessarily create arrays aligned up to it.
-
-    """
-    dtype = np.dtype(dtype)
-    if align is None:
-        align = dtype.alignment
-    if not hasattr(shape, '__len__'):
-        shape = (shape,)
-    size = functools.reduce(operator.mul, shape) * dtype.itemsize
-    buf = np.empty(size + align + 1, np.uint8)
-    offset = buf.__array_interface__['data'][0] % align
-    if offset != 0:
-        offset = align - offset
-    # Note: slices producing 0-size arrays do not necessarily change
-    # data pointer --- so we use and allocate size+1
-    buf = buf[offset:offset+size+1][:-1]
-    data = np.ndarray(shape, dtype, buf, order=order)
-    data.fill(0)
-    return data
 
 
 def _prune_array(array):
@@ -198,7 +147,7 @@ _rng_desc = (
 
 
 # SPEC 7
-def _transition_to_rng(old_name, *, position_num=None, end_version=None,
+def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
                        replace_doc=True):
     """Example decorator to transition from old PRNG usage to new `rng` behavior
 
@@ -475,7 +424,7 @@ def _asarray_validated(a, check_finite=True,
     return a
 
 
-def _validate_int(k, name, minimum=None):
+def _validate_int(k, name, minimum=None, maximum=None):
     """
     Validate a scalar integer.
 
@@ -492,6 +441,8 @@ def _validate_int(k, name, minimum=None):
         The name of the parameter.
     minimum : int, optional
         An optional lower bound.
+    maximum : int, optional
+        An optional upper bound.
     """
     try:
         k = operator.index(k)
@@ -500,6 +451,9 @@ def _validate_int(k, name, minimum=None):
     if minimum is not None and k < minimum:
         raise ValueError(f'{name} must be an integer not less '
                          f'than {minimum}') from None
+    if maximum is not None and k > maximum:
+        raise ValueError(f'{name} must be an integer not greater '
+                         f'than {maximum}') from None
     return k
 
 
@@ -588,6 +542,53 @@ class _FunctionWrapper:
         return self.f(x, *self.args)
 
 
+@xp_capabilities()
+def _item_for_scalar_function(x, xp=None):
+    """
+    Extract a value from objects with a single value.
+    e.g. 1.0, [1.0], array(1.0), array([1.0]), etc.
+    1.0 -> 1.0
+    np.array([1.0]) -> np.float64(1.0)
+    [1.0] -> 1.0
+    np.array([1.0]) -> np.array(1.0)
+    """
+    if xp_isscalar(x):
+        return x
+
+    # Handle plain Python containers by unwrapping recursively
+    if isinstance(x, (list, tuple)):
+        if len(x) != 1:
+            raise ValueError(
+                f"can only convert a sequence of size 1 to a Python scalar,"
+                f" got size {len(x)}"
+            )
+        return _item_for_scalar_function(x[0])
+
+    # assume we're an xp array object from here
+    # such as np.float64([1.0]), np.array(1.0)
+    sz = xp_size(x)
+    if sz != 1:
+        raise ValueError(
+            f"can only convert an array of size 1 to a 0D array, got size {x.size}"
+        )
+
+    # supply xp to save checking what namespace we're dealing with
+    xp = xp or array_namespace(x)
+
+    # extract the scalar
+    if x.ndim > 1:
+        # Deprecationwarning added in 2.0
+        warnings.warn(
+            "Returning arrays with more than one dimension is deprecated when using"
+            " ScalarFunction.",
+            DeprecationWarning,
+            skip_file_prefixes=(os.path.dirname(__file__),)
+        )
+    if x.ndim != 0:
+        x = xp.reshape(x, (-1,))[0]
+    return x
+
+
 class _ScalarFunctionWrapper:
     """
     Object to wrap scalar user function, allowing picklability
@@ -604,14 +605,13 @@ class _ScalarFunctionWrapper:
         self.nfev += 1
 
         # Make sure the function returns a true scalar
-        if not np.isscalar(fx):
-            try:
-                fx = np.asarray(fx).item()
-            except (TypeError, ValueError) as e:
-                raise ValueError(
-                    "The user-provided objective function "
-                    "must return a scalar value."
-                ) from e
+        try:
+            fx = _item_for_scalar_function(fx)
+        except (TypeError, ValueError) as e:
+            raise ValueError(
+                "The user-provided objective function "
+                "must return a scalar value."
+            ) from e
         return fx
 
 class MapWrapper:
@@ -639,11 +639,14 @@ class MapWrapper:
             self.pool = pool
             self._mapfunc = self.pool
         else:
-            from multiprocessing import get_context, get_start_method
+            from multiprocessing import (
+                get_all_start_methods, get_context, get_start_method
+            )
 
             method = get_start_method(allow_none=True)
 
-            if method is None and os.name=='posix' and sys.version_info < (3, 14):
+            if (method is None and sys.version_info < (3, 14)
+                    and 'forkserver' in get_all_start_methods()):
                 # Python 3.13 and older used "fork" on posix, which can lead to
                 # deadlocks. This backports that fix to older Python versions.
                 method = 'forkserver'
@@ -801,43 +804,6 @@ def ignore_warns(expected_warning, *, match=None):
         yield
 
 
-def _rng_html_rewrite(func):
-    """Rewrite the HTML rendering of ``np.random.default_rng``.
-
-    This is intended to decorate
-    ``numpydoc.docscrape_sphinx.SphinxDocString._str_examples``.
-
-    Examples are only run by Sphinx when there are plot involved. Even so,
-    it does not change the result values getting printed.
-    """
-    # hexadecimal or number seed, case-insensitive
-    pattern = re.compile(r'np.random.default_rng\((0x[0-9A-F]+|\d+)\)', re.I)
-
-    def _wrapped(*args, **kwargs):
-        res = func(*args, **kwargs)
-        lines = [
-            re.sub(pattern, 'np.random.default_rng()', line)
-            for line in res
-        ]
-        return lines
-
-    return _wrapped
-
-
-def _argmin(a, keepdims=False, axis=None):
-    """
-    argmin with a `keepdims` parameter.
-
-    See https://github.com/numpy/numpy/issues/8710
-
-    If axis is not None, a.shape[axis] must be greater than 0.
-    """
-    res = np.argmin(a, axis=axis)
-    if keepdims and axis is not None:
-        res = np.expand_dims(res, axis=axis)
-    return res
-
-
 def _contains_nan(
     a: Array,
     nan_policy: Literal["propagate", "raise", "omit"] = "propagate",
@@ -859,7 +825,7 @@ def _contains_nan(
         return False
 
     if xp is None:
-        xp = array_namespace(a)
+        xp = array_namespace(a, masked_ok=True)
 
     if xp.isdtype(a.dtype, "real floating"):
         # Faster and less memory-intensive than xp.any(xp.isnan(a)), and unlike other
@@ -1019,8 +985,8 @@ class _RichResult(dict):
         except KeyError as e:
             raise AttributeError(name) from e
 
-    __setattr__ = dict.__setitem__  # type: ignore[assignment]
-    __delattr__ = dict.__delitem__  # type: ignore[assignment]
+    __setattr__ = dict.__setitem__
+    __delattr__ = dict.__delitem__
 
     def __repr__(self):
         order_keys = ['message', 'success', 'status', 'fun', 'funl', 'x', 'xl',
@@ -1087,7 +1053,8 @@ def _dict_formatter(d, n=0, mplus=1, sorter=None):
     `mplus` is additional left padding applied to keys
     """
     if isinstance(d, dict):
-        m = max(map(len, list(d.keys()))) + mplus  # width to print keys
+        # `default=0` guards against an empty dict,
+        m = max(map(len, list(d.keys())), default=0) + mplus
         s = '\n'.join([k.rjust(m) + ': ' +  # right justified, width m
                        _indenter(_dict_formatter(v, m+n+2, 0, sorter), m+2)
                        for k, v in sorter(d)])  # +2 for ': '
@@ -1106,6 +1073,28 @@ def _dict_formatter(d, n=0, mplus=1, sorter=None):
     return s
 
 
+
+def _deprecate_dtypes(func_name, *arrays):
+    """
+    A temporary helper for deprecating non-LAPACK dtypes.
+    """
+    # XXX Once the deprecation expires, merge
+    # linalg/lapack.py::_normalize_lapack_dtype and _normalize_lapack_dtype1, and
+    # simplify _ensure_dtype_cdsz
+    for a in arrays:
+        if a is None:
+            continue
+        if a.dtype.char not in np.typecodes['AllInteger'] + 'fdFD':
+            msg = (f"Calling {func_name} with arguments of dtype={a.dtype} "
+                   f"({a.dtype.char = }) is deprecated in SciPy 1.18.0 and "
+                    "will be removed in SciPy 2.1.0. Please cast array inputs to "
+                    "one of np.float{32,64} or np.complex{64,128} manually."
+            )
+            import warnings
+            warnings.warn(msg, category=DeprecationWarning, stacklevel=3)
+            return
+
+
 _batch_note = """
 The documentation is written assuming array arguments are of specified
 "core" shapes. However, array argument(s) of this function may have additional
@@ -1114,7 +1103,81 @@ as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
 """
 
 
-def _apply_over_batch(*argdefs):
+def validate_from_signature(names, core_shapes, signature):
+    # ENH: parse more efficiently with regex.
+    # Preserve functions (e.g. max, min) and `eval` below.
+    inputs, _ = signature.split("->")
+    inputs = inputs.lstrip("(").rstrip(")").split("),(")
+    input_dim_to_letter = {}
+    for i, input in enumerate(inputs):
+        for j, l in enumerate(input.split(",")):
+            input_dim_to_letter[(i, j)] = l
+
+    letter_to_length = {'': ()}
+    for i, core_shape in enumerate(core_shapes):
+        for j, length in enumerate(core_shape):
+            l = input_dim_to_letter[(i, j)]
+            if l in letter_to_length:
+                if letter_to_length[l] != length:
+                    shapes = ", ".join(
+                        [f"{names[k]}: {core_shapes[k]}"
+                         for k in range(len(names))])
+                    signatures = ", ".join(
+                        [f"{names[k]}: ({inputs[k].replace(",", ", ")})"
+                         for k in range(len(names))])
+                    message = (
+                        "The core shape(s) of the array argument(s): \n"
+                        f"{shapes}\n"
+                        "is/are incompatible with the shape(s) in the signature: \n"
+                        f"{signatures}"
+                    )
+                    raise ValueError(message)
+            else:
+                letter_to_length[l] = length
+    return letter_to_length
+
+
+def output_from_signature(arrays, signature, batch_shape, letter_to_length,
+                          zero_size_fill, ignore_dtypes):
+    xp = array_namespace(*arrays)
+    dtype = xp.result_type(*arrays[ignore_dtypes:], xp.float32)
+    device = xp_device(arrays[0]) if len(arrays) else None
+    _, outputs = signature.split("->")
+
+    results = []
+    # This is a hack to avoid having to rethink the parsing strategy, e.g.
+    # (i, i)->(i, i),bool(i) becomes (i, i)->(i, i),(booli).
+    # But then we can still separate the two outputs by splitting at ),(.
+    # TODO: use regular expression for more efficient, elegant parsing.
+    signature_dtypes = ['bool', 'int', 'float', 'complex']
+    for signature_dtype in signature_dtypes:
+        outputs = outputs.replace(f"{signature_dtype}(", f"({signature_dtype}")
+    outputs = outputs.lstrip("(").rstrip(")").split("),(")
+    for output in outputs:
+        output_dtype = dtype
+        for signature_dtype in signature_dtypes:
+            if signature_dtype in output:
+                output_dtypes = {'bool': xp.bool,
+                                 'int': xp.int64 if HAS_ILP64 else xp.int32,
+                                 'float': xp.real(xp.asarray(1, dtype=dtype,
+                                                  device=device)).dtype,
+                                 'complex': xp.result_type(complex(1), dtype)}
+                output_dtype = output_dtypes[signature_dtype]
+                output = output.replace(signature_dtype, "")
+        out_core_shape = tuple([eval(l, letter_to_length)
+                                for l in output.split(',') if l])
+        fill_value = (0 if (zero_size_fill is not None
+                            and math.isnan(zero_size_fill)
+                            and xp.isdtype(output_dtype, ('integral', 'bool')))
+                      else zero_size_fill)
+        results.append(xp.full(batch_shape + out_core_shape, fill_value=fill_value,
+                               dtype=output_dtype, device=device))
+
+    return results[0] if len(results) == 1 else tuple(results)
+
+
+def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
+                      ignore_dtypes=0, as_numpy=False):
     """
     Factory for decorator that applies a function over batched arguments.
 
@@ -1131,6 +1194,20 @@ def _apply_over_batch(*argdefs):
     *argdefs : tuple of (str, int)
         Definitions of array arguments: the keyword name of the argument, and
         the number of core dimensions.
+    signature : str or callable
+        NEP 5 signature of function, or callable that accepts all function arguments
+        and returns the NEP 5 signature.
+    zero_size_fill : float or None
+        Fill value of any non-zero size output array(s) when at least one
+        core dimension has zero length and output dtype is floating point.
+        If None, do not override the behavior of the function.
+    ignore_dtypes : int
+        The number of consecutive array arguments (from the left) that are to be
+        ignored when computing the output dtype (e.g. for zero-size batches).
+    as_numpy : bool
+        If True, convert the input arrays to NumPy before performing any
+        batching operations, and convert the results back to the original
+        namespace and device. Default: False.
 
     Example:
     --------
@@ -1159,28 +1236,72 @@ def _apply_over_batch(*argdefs):
                     else:
                         arrays.append(kwargs.pop(name))
 
+            if all(is_numeric_scalar_or_ndarray(arg) for arg in arrays):
+                return apply(arrays, other_args, kwargs, np_compat, None)
+
             xp = array_namespace(*arrays)
 
+            if is_numpy(xp):
+                return apply(arrays, other_args, kwargs, np_compat, None)
+
+            device = xp_result_device(*arrays)
+
+            if as_numpy:
+                result = apply(arrays, other_args, kwargs, np_compat, None)
+                return tuple_aware_to_xp(result, xp, device=device)
+
+            return apply(arrays, other_args, kwargs, xp, device)
+
+        def apply(arrays, other_args, kwargs, xp, device):
             # Determine core and batch shapes
             batch_shapes = []
             core_shapes = []
             for i, (array, ndim) in enumerate(zip(arrays, ndims)):
-                array = None if array is None else xp.asarray(array)
+                array = None if array is None else xp.asarray(array, device=device)
                 shape = () if array is None else array.shape
 
                 if ndim == "1|2":  # special case for `solve`, etc.
                     ndim = 2 if array.ndim >= 2 else 1
 
+                if array is not None and array.ndim < ndim:
+                    message = (f"Argument `{names[i]}` has {array.ndim} dimensions, "
+                               f"but at least {ndim} dimension(s) is/are required.")
+                    raise ValueError(message)
+
                 arrays[i] = array
                 batch_shapes.append(shape[:-ndim] if ndim > 0 else shape)
                 core_shapes.append(shape[-ndim:] if ndim > 0 else ())
 
-            # Early exit if call is not batched
-            if not any(batch_shapes):
-                return f(*arrays, *other_args, **kwargs)
+            # complain on dtypes
+            if is_numpy(xp):
+                _deprecate_dtypes(f.__name__, *arrays)
 
             # Determine broadcasted batch shape
             batch_shape = np.broadcast_shapes(*batch_shapes)  # Gives OK error message
+
+            # Handle zero-size input
+            zero_size_batch = (math.prod(batch_shape) == 0)
+            zero_size_fill_ = 0 if zero_size_batch else zero_size_fill
+            zero_size_core = any(math.prod(shape) == 0 for shape in core_shapes)
+
+            if zero_size_batch or (zero_size_core and (zero_size_fill_ is not None)):
+                if signature is not None:
+                    # Raise if core shapes are incompatible
+                    sig = (signature(*arrays, *other_args, **kwargs)
+                           if callable(signature) else signature)
+                    letter_to_length = validate_from_signature(names, core_shapes, sig)
+                    # Otherwise, produce the appropriate output
+                    return output_from_signature(
+                        arrays, sig, batch_shape, letter_to_length,
+                        zero_size_fill_, ignore_dtypes)
+                elif zero_size_batch:
+                    f_name = f.__name__.lstrip('_')
+                    message = f'`{f_name}` does not support zero-size batches.'
+                    raise ValueError(message)
+
+            # Early exit if call is not batched
+            elif not any(batch_shapes):
+                return f(*arrays, *other_args, **kwargs)
 
             # Broadcast arrays to appropriate shape
             for i, (array, core_shape) in enumerate(zip(arrays, core_shapes)):
@@ -1191,7 +1312,7 @@ def _apply_over_batch(*argdefs):
             # Main loop
             results = []
             for index in np.ndindex(batch_shape):
-                result = f(*((array[index] if array is not None else None)
+                result = f(*((array[*index, ...] if array is not None else None)
                              for array in arrays), *other_args, **kwargs)
                 # Assume `result` is either a tuple or single array. This is easily
                 # generalized by allowing the contributor to pass an `unpack_result`
@@ -1208,27 +1329,21 @@ def _apply_over_batch(*argdefs):
 
             # Assume `result` should be a single array if there is only one element or
             # a `tuple` otherwise. This is easily generalized by allowing the
-            # contributor to pass an `pack_result` callable to the decorator factory.
-            return results[0] if len(results) == 1 else results
+            # contributor to pass a `pack_result` callable to the decorator factory.
+            return results[0] if len(results) == 1 else tuple(results)
 
         doc = FunctionDoc(wrapper)
-        doc['Extended Summary'].append(_batch_note.rstrip())
+        batch_note = _batch_note.rstrip()
+        if signature is None:
+            batch_note += ("\nNote that calls with zero-size batches are unsupported "
+                           "and will raise a ``ValueError``.")
+        elif isinstance(signature, str):
+            batch_note += f"\nThe NEP 5 signature of this function is ``{signature}``."
+        doc['Extended Summary'].append(batch_note)
         wrapper.__doc__ = str(doc).split("\n", 1)[1].lstrip(" \n")  # remove signature
 
         return wrapper
     return decorator
-
-
-def np_vecdot(x1, x2, /, *, axis=-1):
-    # `np.vecdot` has advantages (e.g. see gh-22462), so let's use it when
-    # available. As functions are translated to Array API, `np_vecdot` can be
-    # replaced with `xp.vecdot`.
-    if np.__version__ > "2.0":
-        return np.vecdot(x1, x2, axis=axis)
-    else:
-        # of course there are other fancy ways of doing this (e.g. `einsum`)
-        # but let's keep it simple since it's temporary
-        return np.sum(x1 * x2, axis=axis)
 
 
 def _dedent_for_py313(s):
@@ -1236,8 +1351,10 @@ def _dedent_for_py313(s):
     return s if sys.version_info < (3, 13) else textwrap.dedent(s)
 
 
-def broadcastable(shape_a: tuple[int, ...], shape_b: tuple[int, ...]) -> bool:
-    """Check if two shapes are broadcastable."""
-    return all(
-        (m == n) or (m == 1) or (n == 1) for m, n in zip(shape_a[::-1], shape_b[::-1])
-    )
+def broadcastable(*shapes: tuple[int, ...]) -> bool:
+    """Check if shapes are broadcastable."""
+    try:
+        np.broadcast_shapes(*shapes)
+    except ValueError:
+        return False
+    return True

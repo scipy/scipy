@@ -1,8 +1,8 @@
-import warnings
 import numpy as np
 from scipy.sparse.linalg._interface import LinearOperator
 from .utils import make_system
 from scipy.linalg import get_lapack_funcs
+from scipy._lib._array_api import xp_capabilities
 
 __all__ = ['bicg', 'bicgstab', 'cg', 'cgs', 'gmres', 'qmr']
 
@@ -21,6 +21,7 @@ def _get_atol_rtol(name, b_norm, atol=0., rtol=1e-5):
     return atol, rtol
 
 
+@xp_capabilities(np_only=True)
 def bicg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=None):
     """
     Solve ``Ax = b`` with the BIConjugate Gradient method.
@@ -40,7 +41,7 @@ def bicg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=No
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : integer
+    maxiter : int
         Maximum number of iterations.  Iteration will stop after maxiter
         steps even if the specified tolerance has not been achieved.
     M : {sparse array, ndarray, LinearOperator}
@@ -56,7 +57,7 @@ def bicg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=No
     -------
     x : ndarray
         The converged solution.
-    info : integer
+    info : int
         Provides convergence information:
             0  : successful exit
             >0 : convergence to tolerance not achieved, number of iterations
@@ -69,9 +70,9 @@ def bicg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=No
 
     References
     ----------
-    .. [1] "Preconditioner", Wikipedia, 
+    .. [1] "Preconditioner", Wikipedia,
            https://en.wikipedia.org/wiki/Preconditioner
-    .. [2] "Biconjugate gradient method", Wikipedia, 
+    .. [2] "Biconjugate gradient method", Wikipedia,
            https://en.wikipedia.org/wiki/Biconjugate_gradient_method
 
     Examples
@@ -155,6 +156,7 @@ def bicg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=No
         return x, maxiter
 
 
+@xp_capabilities(np_only=True)
 def bicgstab(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None,
              callback=None):
     """
@@ -175,7 +177,7 @@ def bicgstab(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None,
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : integer
+    maxiter : int
         Maximum number of iterations.  Iteration will stop after maxiter
         steps even if the specified tolerance has not been achieved.
     M : {sparse array, ndarray, LinearOperator}
@@ -191,7 +193,7 @@ def bicgstab(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None,
     -------
     x : ndarray
         The converged solution.
-    info : integer
+    info : int
         Provides convergence information:
             0  : successful exit
             >0 : convergence to tolerance not achieved, number of iterations
@@ -204,9 +206,9 @@ def bicgstab(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None,
 
     References
     ----------
-    .. [1] "Preconditioner", Wikipedia, 
+    .. [1] "Preconditioner", Wikipedia,
            https://en.wikipedia.org/wiki/Preconditioner
-    .. [2] "Biconjugate gradient stabilized method", 
+    .. [2] "Biconjugate gradient stabilized method",
            Wikipedia, https://en.wikipedia.org/wiki/Biconjugate_gradient_stabilized_method
 
     Examples
@@ -304,6 +306,7 @@ def bicgstab(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None,
         return x, maxiter
 
 
+@xp_capabilities(np_only=True)
 def cg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=None):
     """
     Solve ``Ax = b`` with the Conjugate Gradient method, for a symmetric,
@@ -325,7 +328,7 @@ def cg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=None
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : integer
+    maxiter : int
         Maximum number of iterations.  Iteration will stop after maxiter
         steps even if the specified tolerance has not been achieved.
     M : {sparse array, ndarray, LinearOperator}
@@ -342,7 +345,7 @@ def cg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=None
     -------
     x : ndarray
         The converged solution.
-    info : integer
+    info : int
         Provides convergence information:
             0  : successful exit
             >0 : convergence to tolerance not achieved, number of iterations
@@ -354,9 +357,9 @@ def cg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=None
 
     References
     ----------
-    .. [1] "Conjugate Gradient Method, Wikipedia, 
+    .. [1] "Conjugate Gradient Method, Wikipedia,
            https://en.wikipedia.org/wiki/Conjugate_gradient_method
-    .. [2] "Preconditioner", 
+    .. [2] "Preconditioner",
            Wikipedia, https://en.wikipedia.org/wiki/Preconditioner
 
     Examples
@@ -426,6 +429,7 @@ def cg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=None
         return x, maxiter
 
 
+@xp_capabilities(np_only=True)
 def cgs(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=None):
     """
     Solve ``Ax = b`` with the Conjugate Gradient Squared method.
@@ -445,7 +449,7 @@ def cgs(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=Non
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : integer
+    maxiter : int
         Maximum number of iterations.  Iteration will stop after maxiter
         steps even if the specified tolerance has not been achieved.
     M : {sparse array, ndarray, LinearOperator}
@@ -461,7 +465,7 @@ def cgs(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=Non
     -------
     x : ndarray
         The converged solution.
-    info : integer
+    info : int
         Provides convergence information:
             0  : successful exit
             >0 : convergence to tolerance not achieved, number of iterations
@@ -474,7 +478,7 @@ def cgs(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=Non
 
     References
     ----------
-    .. [1] "Preconditioner", Wikipedia, 
+    .. [1] "Preconditioner", Wikipedia,
            https://en.wikipedia.org/wiki/Preconditioner
     .. [2] "Conjugate gradient squared", Wikipedia,
            https://en.wikipedia.org/wiki/Conjugate_gradient_squared_method
@@ -584,8 +588,9 @@ def cgs(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=Non
         return x, maxiter
 
 
+@xp_capabilities(np_only=True)
 def gmres(A, b, x0=None, *, rtol=1e-5, atol=0., restart=None, maxiter=None, M=None,
-          callback=None, callback_type=None):
+          callback=None, callback_type='pr_norm'):
     """
     Solve ``Ax = b`` with the Generalized Minimal RESidual method.
 
@@ -600,7 +605,7 @@ def gmres(A, b, x0=None, *, rtol=1e-5, atol=0., restart=None, maxiter=None, M=No
         Right hand side of the linear system. Has shape (N,) or (N,1).
     x0 : ndarray
         Starting guess for the solution (a vector of zeros by default).
-    atol, rtol : float
+    rtol, atol : float
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
@@ -627,13 +632,19 @@ def gmres(A, b, x0=None, *, rtol=1e-5, atol=0., restart=None, maxiter=None, M=No
     callback_type : {'x', 'pr_norm', 'legacy'}, optional
         Callback function argument requested:
           - ``x``: current iterate (ndarray), called on every restart
-          - ``pr_norm``: relative (preconditioned) residual norm (float),
+          - ``pr_norm`` (default): relative (preconditioned) residual norm (float),
             called on every inner iteration
-          - ``legacy`` (default): same as ``pr_norm``, but also changes the
+          - ``legacy``: same as ``pr_norm``, but also changes the
             meaning of `maxiter` to count inner iterations instead of restart
             cycles.
 
-        This keyword has no effect if `callback` is not set.
+        If None, ``pr_norm`` is used. This keyword has no effect if `callback`
+        is not set.
+
+        .. versionchanged:: 2.0.0
+            The default changed from ``legacy`` to ``pr_norm``. With a callback,
+            `maxiter` now counts restart cycles by default, rather than inner
+            iterations. Set ``callback_type='legacy'`` to retain the old behavior.
 
     Returns
     -------
@@ -673,20 +684,8 @@ def gmres(A, b, x0=None, *, rtol=1e-5, atol=0., restart=None, maxiter=None, M=No
     >>> np.allclose(A.dot(x), b)
     True
     """
-    if callback is not None and callback_type is None:
-        # Warn about 'callback_type' semantic changes.
-        # Probably should be removed only in far future, Scipy 2.0 or so.
-        msg = ("scipy.sparse.linalg.gmres called without specifying "
-               "`callback_type`. The default value will be changed in"
-               " a future release. For compatibility, specify a value "
-               "for `callback_type` explicitly, e.g., "
-               "``gmres(..., callback_type='pr_norm')``, or to retain the "
-               "old behavior ``gmres(..., callback_type='legacy')``"
-               )
-        warnings.warn(msg, category=DeprecationWarning, stacklevel=3)
-
     if callback_type is None:
-        callback_type = 'legacy'
+        callback_type = 'pr_norm'
 
     if callback_type not in ('x', 'pr_norm', 'legacy'):
         raise ValueError(f"Unknown callback_type: {callback_type!r}")
@@ -846,6 +845,7 @@ def gmres(A, b, x0=None, *, rtol=1e-5, atol=0., restart=None, maxiter=None, M=No
     return x, info
 
 
+@xp_capabilities(np_only=True)
 def qmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M1=None, M2=None,
         callback=None):
     """
@@ -862,11 +862,11 @@ def qmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M1=None, M2=None,
         Right hand side of the linear system. Has shape (N,) or (N,1).
     x0 : ndarray
         Starting guess for the solution.
-    atol, rtol : float, optional
+    rtol, atol : float, optional
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : integer
+    maxiter : int
         Maximum number of iterations.  Iteration will stop after maxiter
         steps even if the specified tolerance has not been achieved.
     M1 : {sparse array, ndarray, LinearOperator}
@@ -883,7 +883,7 @@ def qmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M1=None, M2=None,
     -------
     x : ndarray
         The converged solution.
-    info : integer
+    info : int
         Provides convergence information:
             0  : successful exit
             >0 : convergence to tolerance not achieved, number of iterations

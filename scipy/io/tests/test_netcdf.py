@@ -1,4 +1,5 @@
 ''' Tests for netcdf '''
+import gc
 import os
 from os.path import join as pjoin, dirname
 import shutil
@@ -6,16 +7,16 @@ import tempfile
 import warnings
 from io import BytesIO
 from glob import glob
-from contextlib import contextmanager
+from contextlib import chdir, contextmanager
 
 import numpy as np
-from numpy.testing import (assert_, assert_allclose, assert_equal,
-                           break_cycles, IS_PYPY)
+from numpy.testing import assert_, assert_allclose, assert_equal
+
 import pytest
 from pytest import raises as assert_raises
 
 from scipy.io import netcdf_file
-from scipy._lib._tmpdirs import in_tempdir
+from scipy.io import _netcdf
 
 TEST_DATA_PATH = pjoin(dirname(__file__), 'data')
 
@@ -24,6 +25,28 @@ VARTYPE_EG = 'b'  # var type for example variable
 
 
 pytestmark = pytest.mark.thread_unsafe
+
+
+@contextmanager
+def in_tempdir():
+    ''' Create, return, and change directory to a temporary directory
+
+    Examples
+    --------
+    >>> import os
+    >>> my_cwd = os.getcwd()
+    >>> with in_tempdir() as tmpdir:
+    ...     _ = open('test.txt', 'wt').write('some text')
+    ...     assert os.path.isfile('test.txt')
+    ...     assert os.path.isfile(os.path.join(tmpdir, 'test.txt'))
+    >>> os.path.exists(tmpdir)
+    False
+    >>> os.getcwd() == my_cwd
+    True
+    '''
+    with tempfile.TemporaryDirectory() as td:
+        with chdir(td):
+            yield td
 
 
 @contextmanager
@@ -83,8 +106,8 @@ def test_read_write_files():
 
         # To read the NetCDF file we just created::
         with netcdf_file('simple.nc') as f:
-            # Using mmap is the default (but not on pypy)
-            assert_equal(f.use_mmap, not IS_PYPY)
+            # Using mmap is the default
+            assert f.use_mmap
             check_simple(f)
             assert_equal(f._attributes['appendRan'], 1)
 
@@ -113,12 +136,6 @@ def test_read_write_files():
 
         # Read file from fileobj, with mmap
         with warnings.catch_warnings():
-            if IS_PYPY:
-                warnings.filterwarnings(
-                    "ignore",
-                    "Cannot close a netcdf_file opened with mmap=True.*",
-                    RuntimeWarning
-                )
             with open('simple.nc', 'rb') as fobj:
                 with netcdf_file(fobj, mmap=True) as f:
                     assert_(f.use_mmap)
@@ -139,11 +156,6 @@ def test_read_write_files():
             assert_equal(f.variables['app_var'][:], 42)
 
     finally:
-        if IS_PYPY:
-            # windows cannot remove a dead file held by a mmap
-            # that has not been collected in PyPy
-            break_cycles()
-            break_cycles()
         os.chdir(cwd)
         shutil.rmtree(tmpdir)
 
@@ -340,13 +352,12 @@ def test_ticket_1720():
 def test_mmaps_segfault():
     filename = pjoin(TEST_DATA_PATH, 'example_1.nc')
 
-    if not IS_PYPY:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            with netcdf_file(filename, mmap=True) as f:
-                x = f.variables['lat'][:]
-                # should not raise warnings
-                del x
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with netcdf_file(filename, mmap=True) as f:
+            x = f.variables['lat'][:]
+            # should not raise warnings
+            del x
 
     def doit():
         with netcdf_file(filename, mmap=True) as f:
@@ -428,7 +439,9 @@ def test_append_recordDimension():
         for i in range(2):
             # Open the file in append mode and add data
             with netcdf_file('withRecordDimension.nc', 'a') as f:
-                f.variables['time'].data = np.append(f.variables["time"].data, i)
+                f.variables['time'].data = np.concatenate(
+                    (f.variables["time"].data, i), axis=None
+                )
                 f.variables['testData'][i, :, :] = np.full((dataSize, dataSize), i)
                 f.flush()
 
@@ -551,3 +564,63 @@ def test_read_withMaskAndScaleFalse():
         vardata = f.variables['var3_fillvalAndMissingValue'][:]
         assert_mask_matches(vardata, [False, False, False])
         assert_equal(vardata, [1, 2, 3])
+
+
+def test_failed_open_append_does_not_modify_file():
+    # Opening a file that is not NetCDF 3 in append mode should raise without
+    # writing a NetCDF header into the file.
+    contents = b'This is not a NetCDF 3 file.\n' * 4
+    with in_tempdir():
+        filename = 'not_netcdf.nc'
+        with open(filename, 'wb') as f:
+            f.write(contents)
+
+        with pytest.raises(TypeError, match='not a valid NetCDF 3 file'):
+            netcdf_file(filename, 'a')
+        gc.collect()
+
+        with open(filename, 'rb') as f:
+            assert f.read() == contents
+
+
+@pytest.mark.parametrize('mmap', [False, True])
+def test_failed_open_closes_file(mmap, monkeypatch):
+    # The file opened by netcdf_file should be closed as soon as reading it
+    # fails, not when the half-initialized object is garbage collected.
+    opened = []
+
+    def tracking_open(*args, **kwargs):
+        fp = open(*args, **kwargs)
+        opened.append(fp)
+        return fp
+
+    monkeypatch.setattr(_netcdf, 'open', tracking_open, raising=False)
+    with in_tempdir():
+        filename = 'not_netcdf.nc'
+        with open(filename, 'wb') as f:
+            f.write(b'This is not a NetCDF 3 file.\n')
+
+        with pytest.raises(TypeError, match='not a valid NetCDF 3 file') as excinfo:
+            netcdf_file(filename, 'r', mmap=mmap)
+
+        assert len(opened) == 1
+        assert opened[0].closed
+        # excinfo holds the traceback, which references the half-initialized
+        # object. Keep it alive until after the check above, so that the test
+        # does not pass just because the object was garbage collected.
+        del excinfo
+
+
+def test_failed_open_does_not_close_file_object(tmp_path):
+    filename = tmp_path / 'not_netcdf.nc'
+    filename.write_bytes(b'abcdefghijklmnopqrstuvwxyz')
+
+    with filename.open('rb') as f:
+        with pytest.raises(TypeError, match='not a valid NetCDF 3 file') as excinfo:
+            netcdf_file(f, mode='r', version=2)
+
+        assert not f.closed
+        # Also check cleanup after releasing the half-initialized object.
+        del excinfo
+        gc.collect()
+        assert not f.closed

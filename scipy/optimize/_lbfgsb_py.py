@@ -34,16 +34,16 @@ Functions
 ## Modifications by Travis Oliphant and Enthought, Inc. for inclusion in SciPy
 
 import numpy as np
-from numpy import array, asarray, float64, zeros
+from numpy import asarray, array, zeros   # noqa: F401
 from . import _lbfgsb
 from ._optimize import (MemoizeJac, OptimizeResult, _call_callback_maybe_halt,
                         _wrap_callback, _check_unknown_options,
                         _prepare_scalar_function)
-from ._constraints import old_bound_to_new
+from ._constraints import Bounds, standardize_bounds
 
 from scipy.sparse.linalg import LinearOperator
-from scipy._lib.deprecation import _NoValue
-import warnings
+from scipy._lib._array_api import xp_capabilities
+from scipy._lib._util import HAS_ILP64
 
 __all__ = ['fmin_l_bfgs_b', 'LbfgsInvHessProduct']
 
@@ -91,11 +91,9 @@ task_messages = {
     713 : "INVALID NBD",
 }
 
-def fmin_l_bfgs_b(func, x0, fprime=None, args=(),
-                  approx_grad=0,
-                  bounds=None, m=10, factr=1e7, pgtol=1e-5,
-                  epsilon=1e-8,
-                  iprint=_NoValue, maxfun=15000, maxiter=15000, disp=_NoValue,
+@xp_capabilities(out_of_scope=True)
+def fmin_l_bfgs_b(func, x0, fprime=None, args=(), approx_grad=0, bounds=None, m=10,
+                  factr=1e7, pgtol=1e-5, epsilon=1e-8, maxfun=15000, maxiter=15000,
                   callback=None, maxls=20):
     """
     Minimize a function func using the L-BFGS-B algorithm.
@@ -140,22 +138,6 @@ def fmin_l_bfgs_b(func, x0, fprime=None, args=(),
     epsilon : float, optional
         Step size used when `approx_grad` is True, for numerically
         calculating the gradient
-    iprint : int, optional
-        Deprecated option that previously controlled the text printed on the
-        screen during the problem solution. Now the code does not emit any
-        output and this keyword has no function.
-
-        .. deprecated:: 1.15.0
-            This keyword is deprecated and will be removed from SciPy 1.18.0.
-
-    disp : int, optional
-        Deprecated option that previously controlled the text printed on the
-        screen during the problem solution. Now the code does not emit any
-        output and this keyword has no function.
-
-        .. deprecated:: 1.15.0
-            This keyword is deprecated and will be removed from SciPy 1.18.0.
-
     maxfun : int, optional
         Maximum number of function evaluations. Note that this function
         may violate the limit because of evaluating gradients by numerical
@@ -187,7 +169,7 @@ def fmin_l_bfgs_b(func, x0, fprime=None, args=(),
         * d['funcalls'] is the number of function calls made.
         * d['nit'] is the number of iterations.
 
-    See also
+    See Also
     --------
     minimize: Interface to minimization algorithms for multivariate
         functions. See the 'L-BFGS-B' `method` in particular. Note that the
@@ -267,9 +249,7 @@ def fmin_l_bfgs_b(func, x0, fprime=None, args=(),
 
     # build options
     callback = _wrap_callback(callback)
-    opts = {'disp': disp,
-            'iprint': iprint,
-            'maxcor': m,
+    opts = {'maxcor': m,
             'ftol': factr * np.finfo(float).eps,
             'gtol': pgtol,
             'eps': epsilon,
@@ -277,6 +257,9 @@ def fmin_l_bfgs_b(func, x0, fprime=None, args=(),
             'maxiter': maxiter,
             'callback': callback,
             'maxls': maxls}
+
+    if bounds is not None:
+        bounds = standardize_bounds(bounds, x0, "l-bfgs-b")
 
     res = _minimize_lbfgsb(fun, x0, args=args, jac=jac, bounds=bounds,
                            **opts)
@@ -291,26 +274,16 @@ def fmin_l_bfgs_b(func, x0, fprime=None, args=(),
     return x, f, d
 
 
-def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None,
-                     disp=_NoValue, maxcor=10, ftol=2.2204460492503131e-09,
-                     gtol=1e-5, eps=1e-8, maxfun=15000, maxiter=15000,
-                     iprint=_NoValue, callback=None, maxls=20,
-                     finite_diff_rel_step=None, workers=None,
-                     **unknown_options):
+def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None, maxcor=10,
+                     ftol=2.2204460492503131e-09, gtol=1e-5, eps=1e-8, maxfun=15000,
+                     maxiter=15000, callback=None, maxls=20, finite_diff_rel_step=None,
+                     workers=None, **unknown_options):
     """
     Minimize a scalar function of one or more variables using the L-BFGS-B
     algorithm.
 
     Options
     -------
-    disp : None or int
-        Deprecated option that previously controlled the text printed on the
-        screen during the problem solution. Now the code does not emit any
-        output and this keyword has no function.
-
-        .. deprecated:: 1.15.0
-            This keyword is deprecated and will be removed from SciPy 1.18.0.
-
     maxcor : int
         The maximum number of variable metric corrections used to
         define the limited memory matrix. (The limited memory BFGS
@@ -332,14 +305,6 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None,
         are evaluated by numerical differentiation.
     maxiter : int
         Maximum number of algorithm iterations.
-    iprint : int, optional
-        Deprecated option that previously controlled the text printed on the
-        screen during the problem solution. Now the code does not emit any
-        output and this keyword has no function.
-
-        .. deprecated:: 1.15.0
-            This keyword is deprecated and will be removed from SciPy 1.18.0.
-
     maxls : int, optional
         Maximum number of line search steps (per iteration). Default is 20.
     finite_diff_rel_step : None or array_like, optional
@@ -375,39 +340,30 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None,
     pgtol = gtol
     factr = ftol / np.finfo(float).eps
 
-    x0 = asarray(x0).ravel()
+    x0 = np.asarray(x0).ravel()
     n, = x0.shape
-    if disp is not _NoValue:
-        warnings.warn("scipy.optimize: The `disp` and `iprint` options of the "
-                      "L-BFGS-B solver are deprecated and will be removed in "
-                      "SciPy 1.18.0.",
-                      DeprecationWarning, stacklevel=3)
 
-    if iprint is not _NoValue:
-        warnings.warn("scipy.optimize: The `disp` and `iprint` options of the "
-                      "L-BFGS-B solver are deprecated and will be removed in "
-                      "SciPy 1.18.0.",
-                      DeprecationWarning, stacklevel=3)
-
-    # historically old-style bounds were/are expected by lbfgsb.
-    # That's still the case but we'll deal with new-style from here on,
-    # it's easier
+    # Code only deals with Bounds instances
     if bounds is None:
         pass
-    elif len(bounds) != n:
-        raise ValueError('length of x0 != length of bounds')
+    elif not isinstance(bounds, Bounds):
+        raise TypeError("`bounds` must be a Bounds instance")
     else:
-        bounds = np.array(old_bound_to_new(bounds))
-
         # check bounds
-        if (bounds[0] > bounds[1]).any():
+        if (bounds.lb > bounds.ub).any():
             raise ValueError(
                 "LBFGSB - one of the lower bounds is greater than an upper bound."
             )
 
         # initial vector must lie within the bounds. Otherwise ScalarFunction and
         # approx_derivative will cause problems
-        x0 = np.clip(x0, bounds[0], bounds[1])
+        x0 = np.clip(x0, bounds.lb, bounds.ub)
+
+        if len(bounds.lb) != n:
+            raise ValueError('length of x0 != length of bounds')
+
+        # _prepare_scalar_function uses a tuple of (lb, ub)
+        bounds = (bounds.lb, bounds.ub)
 
     # _prepare_scalar_function can use bounds=None to represent no bounds
     sf = _prepare_scalar_function(fun, x0, jac=jac, args=args, epsilon=eps,
@@ -417,38 +373,50 @@ def _minimize_lbfgsb(fun, x0, args=(), jac=None, bounds=None,
 
     func_and_grad = sf.fun_and_grad
 
-    nbd = zeros(n, np.int32)
-    low_bnd = zeros(n, float64)
-    upper_bnd = zeros(n, float64)
-    bounds_map = {(-np.inf, np.inf): 0,
-                  (1, np.inf): 1,
-                  (1, 1): 2,
-                  (-np.inf, 1): 3}
+    int_dtype = np.int64 if HAS_ILP64 else np.int32
 
+    # Kept for reference
+    # bounds_map = {(-np.inf, np.inf): 0,
+    #               (1, np.inf): 1,
+    #               (1, 1): 2,
+    #               (-np.inf, 1): 3}
     if bounds is not None:
-        for i in range(0, n):
-            L, U = bounds[0, i], bounds[1, i]
-            if not np.isinf(L):
-                low_bnd[i] = L
-                L = 1
-            if not np.isinf(U):
-                upper_bnd[i] = U
-                U = 1
-            nbd[i] = bounds_map[L, U]
+        low_bnd_finite = np.isfinite(bounds[0])
+        upper_bnd_finite = np.isfinite(bounds[1])
+
+        low_bnd = np.where(
+            low_bnd_finite, bounds[0], 0.0
+        ).astype(np.float64, copy=False)
+
+        upper_bnd = np.where(
+            upper_bnd_finite, bounds[1], 0.0
+        ).astype(np.float64, copy=False)
+
+        nbd = np.select(
+            [low_bnd_finite & upper_bnd_finite,
+             low_bnd_finite & ~upper_bnd_finite,
+             ~low_bnd_finite & upper_bnd_finite],
+            [2, 1, 3],
+            default=0  # no finite bounds
+        ).astype(int_dtype, copy=False)
+    else:
+        nbd = np.zeros(n, dtype=int_dtype)
+        low_bnd = np.zeros(n, dtype=np.float64)
+        upper_bnd = np.zeros(n, dtype=np.float64)
 
     if not maxls > 0:
         raise ValueError('maxls must be positive.')
 
-    x = array(x0, dtype=np.float64)
-    f = array(0.0, dtype=np.float64)
-    g = zeros((n,), dtype=np.float64)
-    wa = zeros(2*m*n + 5*n + 11*m*m + 8*m, float64)
-    iwa = zeros(3*n, dtype=np.int32)
-    task = zeros(2, dtype=np.int32)
-    ln_task = zeros(2, dtype=np.int32)
-    lsave = zeros(4, dtype=np.int32)
-    isave = zeros(44, dtype=np.int32)
-    dsave = zeros(29, dtype=float64)
+    x = np.array(x0, dtype=np.float64)
+    f = np.array(0.0, dtype=np.float64)
+    g = np.zeros((n,), dtype=np.float64)
+    wa = np.zeros(2*m*n + 5*n + 11*m*m + 8*m, np.float64)
+    iwa = np.zeros(3*n, dtype=int_dtype)
+    task = np.zeros(2, dtype=int_dtype)
+    ln_task = np.zeros(2, dtype=int_dtype)
+    lsave = np.zeros(4, dtype=int_dtype)
+    isave = np.zeros(44, dtype=int_dtype)
+    dsave = np.zeros(29, dtype=np.float64)
 
     n_iterations = 0
 

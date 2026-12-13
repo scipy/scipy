@@ -11,10 +11,12 @@ import types
 import warnings
 from itertools import zip_longest
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib import doccer
+from scipy._lib._docscrape import FunctionDoc
 from ._distr_params import distcont, distdiscrete
 from scipy._lib._util import check_random_state
-import scipy._lib.array_api_extra as xpx
+import scipy._external.array_api_extra as xpx
 
 from scipy.special import comb, entr
 
@@ -29,9 +31,7 @@ from scipy import integrate
 # to approximate the pdf of a continuous distribution given its cdf
 from scipy.stats._finite_differences import _derivative
 
-# for scipy.stats.entropy. Attempts to import just that function or file
-# have cause import problems
-from scipy import stats
+from scipy.stats._entropy import entropy
 
 from numpy import (arange, putmask, ones, shape, ndarray, zeros, floor,
                    logical_and, log, sqrt, place, argmax, vectorize, asarray,
@@ -506,7 +506,7 @@ def _sum_finite(x):
 class rv_frozen:
 
     # generic type compatibility with scipy-stubs
-    __class_getitem__ = classmethod(types.GenericAlias)
+    __class_getitem__: classmethod = classmethod(types.GenericAlias)
 
     def __init__(self, dist, *args, **kwds):
         self.args = args
@@ -677,6 +677,7 @@ def _parse_args_stats(self, %(shape_arg_str)s %(locscale_in)s, moments='mv'):
 """
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_generic:
     """Class which encapsulates common functionality between rv_discrete
     and rv_continuous.
@@ -1090,8 +1091,7 @@ class rv_generic:
             Scale parameter (default=1).
         size : int or tuple of ints, optional
             Defining number of random variates (default is 1).
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `random_state` is None (or `np.random`), the
             `numpy.random.RandomState` singleton is used.
@@ -1105,7 +1105,7 @@ class rv_generic:
         rvs : ndarray or scalar
             Random variates of given `size`.
 
-        """
+        """  # noqa: E501
         discrete = kwds.pop('discrete', None)
         rndm = kwds.pop('random_state', None)
         args, loc, scale, size = self._parse_args_rvs(*args, **kwds)
@@ -1155,7 +1155,7 @@ class rv_generic:
             instance object for more information)
         loc : array_like, optional
             location parameter (default=0)
-        scale : array_like, optional (continuous RVs only)
+        scale : array_like, optional
             scale parameter (default=1)
         moments : str, optional
             composed of letters ['mvsk'] defining which moments to compute:
@@ -1268,7 +1268,7 @@ class rv_generic:
             instance object for more information).
         loc : array_like, optional
             Location parameter (default=0).
-        scale : array_like, optional  (continuous distributions only).
+        scale : array_like, optional
             Scale parameter (default=1).
 
         Notes
@@ -1665,6 +1665,7 @@ def _get_fixed_fit_value(kwds, names):
 #                Also, the derivative of the percent-point function.
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_continuous(rv_generic):
     """A generic continuous random variable class meant for subclassing.
 
@@ -1828,13 +1829,13 @@ class rv_continuous(rv_generic):
     Statistics are computed using numerical integration by default.
     For speed you can redefine this using ``_stats``:
 
-     - take shape parameters and return mu, mu2, g1, g2
-     - If you can't compute one of these, return it as None
-     - Can also be defined with a keyword argument ``moments``, which is a
-       string composed of "m", "v", "s", and/or "k".
-       Only the components appearing in string should be computed and
-       returned in the order "m", "v", "s", or "k"  with missing values
-       returned as None.
+    - take shape parameters and return mu, mu2, g1, g2
+    - If you can't compute one of these, return it as None
+    - Can also be defined with a keyword argument ``moments``, which is a
+      string composed of "m", "v", "s", and/or "k".
+      Only the components appearing in string should be computed and
+      returned in the order "m", "v", "s", or "k"  with missing values
+      returned as None.
 
     Alternatively, you can override ``_munp``, which takes ``n`` and shape
     parameters and returns the n-th non-central moment of the distribution.
@@ -1870,6 +1871,8 @@ class rv_continuous(rv_generic):
     ``gaussian._pdf(y) / scale``.
 
     """
+
+    _support: tuple[float | str, float | str]  # not required
 
     def __init__(self, momtype=1, a=None, b=None, xtol=1e-14,
                  badvalue=None, name=None, longname=None,
@@ -3169,6 +3172,7 @@ def _drv2_ppfsingle(self, q, *args):  # Use basic bisection algorithm
 #  x_k, p(x_k) lists in initialization
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_discrete(rv_generic):
     """A generic discrete random variable class meant for subclassing.
 
@@ -3189,7 +3193,7 @@ class rv_discrete(rv_generic):
         ``(xk, pk)`` where ``xk`` are integers and ``pk`` are the non-zero
         probabilities between 0 and 1 with ``sum(pk) = 1``. ``xk``
         and ``pk`` must have the same shape, and ``xk`` must be unique.
-    inc : integer, optional
+    inc : int, optional
         Increment for the support of the distribution.
         Default is 1. (other values have not been tested)
     badvalue : float, optional
@@ -3481,8 +3485,7 @@ class rv_discrete(rv_generic):
         size : int or tuple of ints, optional
             Defining number of random variates (Default is 1). Note that `size`
             has to be given as keyword, not as positional argument.
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `random_state` is None (or `np.random`), the
             `numpy.random.RandomState` singleton is used.
@@ -3496,7 +3499,7 @@ class rv_discrete(rv_generic):
         rvs : ndarray or scalar
             Random variates of given `size`.
 
-        """
+        """  # noqa: E501
         kwargs['discrete'] = True
         return super().rvs(*args, **kwargs)
 
@@ -3845,7 +3848,7 @@ class rv_discrete(rv_generic):
 
     def _entropy(self, *args):
         if hasattr(self, 'pk'):
-            return stats.entropy(self.pk)
+            return entropy(self.pk)
         else:
             _a, _b = self._get_support(*args)
             return _expect(lambda x: entr(self._pmf(x, *args)),
@@ -3950,6 +3953,49 @@ class rv_discrete(rv_generic):
         param_info = shape_info + [loc_info]
         return param_info
 
+    # these methods are identical to those of `rv_generic` except that
+    # they don't accept the `scale` parameter. They need their own copy
+    # of the methods so we can adjust the documentation.
+
+    def entropy(self, *args, **kwargs):
+        return super().entropy(*args, **kwargs)
+
+    def interval(self, confidence, *args, **kwargs):
+        return super().interval(confidence, *args, **kwargs)
+
+    def mean(self, *args, **kwargs):
+        return super().mean(*args, **kwargs)
+
+    def median(self, *args, **kwargs):
+        return super().median(*args, **kwargs)
+
+    def moment(self, order, *args, **kwargs):
+        return super().moment(order, *args, **kwargs)
+
+    def stats(self, *args, **kwargs):
+        return super().stats(*args, **kwargs)
+
+    def std(self, *args, **kwargs):
+        return super().std(*args, **kwargs)
+
+    def support(self, *args, **kwargs):
+        return super().support(*args, **kwargs)
+
+    def var(self, *args, **kwargs):
+        return super().var(*args, **kwargs)
+
+
+_remove_scale_methods = ['entropy', 'interval', 'mean', 'median',
+                         'moment', 'stats', 'std', 'support', 'var']
+for method_name in _remove_scale_methods:
+    # remove `scale` parameter from method documentation
+    method = getattr(rv_discrete, method_name)
+    doc = FunctionDoc(method)
+    doc['Parameters'] = [p for p in doc['Parameters'] if p.name != 'scale']
+    doc = str(doc).split("\n", 1)[1].lstrip(" \n")  # remove signature
+    method.__doc__ = doc
+del method_name, method, doc  # pyrefly:ignore[unbound-name]
+
 
 def _expect(fun, lb, ub, x0, inc, maxcount=1000, tolerance=1e-10,
             chunksize=32):
@@ -4030,6 +4076,7 @@ def _iter_chunked(x0, x1, chunksize=4, inc=1):
         yield supp
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_sample(rv_discrete):
     """A 'sample' discrete distribution defined by the support and values.
 
@@ -4145,7 +4192,7 @@ class rv_sample(rv_discrete):
         return Y
 
     def _entropy(self):
-        return stats.entropy(self.pk)
+        return entropy(self.pk)
 
     def generic_moment(self, n):
         n = asarray(n)
@@ -4180,7 +4227,7 @@ def _check_shape(argshape, size):
         output array of _rvs().
 
     bc : tuple of booleans
-        bc is an tuple the same length as size. bc[j] is True if the data
+        bc is a tuple the same length as size. bc[j] is True if the data
         associated with that index is generated in one call of _rvs_scalar().
 
     """

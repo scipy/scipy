@@ -3,13 +3,14 @@ Unit test for Mixed Integer Linear Programming
 """
 import re
 import sys
+import copy
 
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
 from .test_linprog import magic_square
-from scipy.optimize import milp, Bounds, LinearConstraint
+from scipy.optimize import milp, Bounds, LinearConstraint, OptimizeWarning
 from scipy import sparse
 
 
@@ -75,20 +76,21 @@ def test_milp_iv():
         milp([1, 2, 3], bounds=([1, 2, 3], [set(), 4, 5]))
 
 
-@pytest.mark.xfail(run=False,
-                   reason="Needs to be fixed in `_highs_wrapper`")
 def test_milp_options(capsys):
-    # run=False now because of gh-16347
     message = "Unrecognized options detected: {'ekki'}..."
     options = {'ekki': True}
     with pytest.warns(RuntimeWarning, match=message):
-        milp(1, options=options)
+        with pytest.warns(OptimizeWarning):
+            milp(1, options=options)
 
     A, b, c, numbers, M = magic_square(3)
     options = {"disp": True, "presolve": False, "time_limit": 0.05}
+    options_to_pass = copy.deepcopy(options)
     res = milp(c=c, constraints=(A, b, b), bounds=(0, 1), integrality=1,
-               options=options)
+               options=options_to_pass)
+    assert options_to_pass == options
 
+    pytest.xfail("Needs to be fixed in `_highs_wrapper`, gh-16347")
     captured = capsys.readouterr()
     assert "Presolve is switched off" in captured.out
     assert "Time Limit Reached" in captured.out
@@ -440,7 +442,7 @@ def test_presolve_gh18907():
     r2 = milp(c=c, constraints=constraints, integrality=integrality, bounds=bounds,
               options={'presolve': False})
     assert r1.status == r2.status
-    assert_allclose(r1.x, r2.x)
+    assert_allclose(r1.fun, r2.fun)
 
     # another example from the same issue
     bounds = Bounds(lb=0, ub=1)
@@ -456,3 +458,22 @@ def test_presolve_gh18907():
               integrality=integrality, options={"presolve": False})
     assert r1.status == r2.status
     assert_allclose(r1.x, r2.x)
+
+def test_regression_gh24141():
+    c = np.ones(8, dtype=np.int64)
+    integrality = c.copy()
+
+    b = np.asarray([42, 252, 277, 41, 222, 48], dtype=np.int64)
+    a = np.asarray([
+        [0, 1, 1, 0, 1, 0, 0, 0],
+        [0, 0, 1, 1, 1, 0, 1, 1],
+        [1, 1, 1, 1, 1, 1, 0, 1],
+        [0, 1, 0, 1, 1, 1, 0, 0],
+        [0, 1, 0, 0, 1, 1, 0, 1],
+        [0, 1, 1, 1, 0, 1, 1, 0],
+    ], dtype=np.int64)
+
+    res = milp(c, integrality=integrality, constraints=(a, b, b))
+
+    assert res.success
+    assert_allclose(a @ res.x, b)

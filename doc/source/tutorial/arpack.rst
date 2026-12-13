@@ -17,7 +17,8 @@ This operation is performed through a *reverse-communication* interface. The
 result of this structure is that ARPACK is able to find eigenvalues and
 eigenvectors of any linear function mapping a vector to a vector.
 
-All of the functionality provided in ARPACK is contained within the two
+SciPy uses a C translation of ARPACK with some changes instead of the original
+Fortran source. All of the functionality provided is contained within the two
 high-level interfaces :func:`scipy.sparse.linalg.eigs` and
 :func:`scipy.sparse.linalg.eigsh`. :func:`eigs`
 provides interfaces for finding the
@@ -56,10 +57,11 @@ eigenvalue/eigenvector pairs. This is accomplished through the keyword
   that is, smallest eigenvalues inclusive of any negative sign.
 * ``which = 'BE'`` : Eigenvalues from both ends of the spectrum (``eigsh``).
 
-Note that ARPACK is generally better at finding extremal eigenvalues, that
-is, eigenvalues with large magnitudes. In particular, using ``which = 'SM'``
-may lead to slow execution time and/or anomalous results. A better approach
-is to use *shift-invert mode*.
+ARPACK converges quickly to eigenvalues that are far apart from the rest
+when compared to the width of the whole spectrum. The largest eigenvalues
+are typically like that, while the smallest ones are often crowded together
+on that scale. Hence, using ``which = 'SM'`` may lead to slow execution time
+and/or anomalous results. A better approach is to use *shift-invert mode*.
 
 
 Shift-invert mode
@@ -80,13 +82,45 @@ where
 .. math::
    \nu = \frac{1}{\lambda - \sigma}.
 
+The eigenvalues :math:`\lambda` closest to :math:`\sigma` become the
+eigenvalues :math:`\nu` of largest magnitude and are spread far apart, while
+all the eigenvalues far from :math:`\sigma` are squeezed together near zero.
+In other words, the hard-to-find eigenvalues are turned into the kind ARPACK
+finds quickly, and they are requested with ``which = 'LM'``.
+
+The circle :math:`|\lambda - \sigma| = r` in the figure below is mapped onto
+the circle :math:`|\nu| = 1/r`, so every eigenvalue inside the first ends up
+outside the second.
+
+.. plot:: tutorial/examples/arpack_shift_invert.py
+   :alt: "Two side-by-side scatter plots in the complex plane. The left plot
+          shows the eigenvalues of a random 100 by 100 matrix as gray dots
+          filling a disk of radius one. A plus sign marks sigma at 0.5 on
+          the real axis; the five eigenvalues closest to it are orange and
+          lie inside a small circle around sigma, crowded together.
+          The right plot shows the same eigenvalues after the map one over
+          lambda minus sigma. The gray dots now form a tight cluster around
+          zero inside a circle of radius about six, while the five
+          orange dots lie far outside it, between about 9 and 27 away from
+          the origin and well apart from each other."
+   :align: center
+   :include-source: 0
+   :caption: Shift-invert with σ = 0.5 for a random nonsymmetric
+             100 × 100 matrix.
+
+Both problems have the same eigenvectors :math:`\mathbf{x}`, so once ARPACK
+has found the eigenvalues :math:`\nu` of largest magnitude, the eigenvalues
+of the original problem follow by inverting the map,
+:math:`\lambda = \sigma + 1/\nu`. :func:`eigs` and :func:`eigsh` perform
+this step themselves and return :math:`\lambda` and :math:`\mathbf{x}`.
+
 
 Examples
 --------
 Imagine you'd like to find the smallest and largest eigenvalues and the
 corresponding eigenvectors for a large matrix. ARPACK can handle many
 forms of input: dense matrices ,such as `numpy.ndarray` instances, sparse
-matrices, such as :func:`scipy.sparse.csr_matrix`, or a general linear operator
+matrices, such as :func:`scipy.sparse.csr_array`, or a general linear operator
 derived from :func:`scipy.sparse.linalg.LinearOperator`. For this example, for
 simplicity, we'll construct a symmetric, positive-definite matrix.
 
@@ -225,8 +259,7 @@ the dense matrix:
    >>> class Diagonal(LinearOperator):
    ...     def __init__(self, diag, dtype='float32'):
    ...         self.diag = diag
-   ...         self.shape = (len(self.diag), len(self.diag))
-   ...         self.dtype = np.dtype(dtype)
+   ...         super().__init__(dtype=dtype, shape=(diag.size, diag.size))
    ...     def _matvec(self, x):
    ...         return self.diag*x
    ...     def _rmatvec(self, x):
@@ -264,8 +297,7 @@ same first derivative to an input signal:
     >>> class FirstDerivative(LinearOperator):
     ...     def __init__(self, N, dtype='float32'):
     ...         self.N = N
-    ...         self.shape = (self.N, self.N)
-    ...         self.dtype = np.dtype(dtype)
+    ...         super().__init__(dtype=dtype, shape=(N, N))
     ...     def _matvec(self, x):
     ...         y = np.zeros(self.N, self.dtype)
     ...         y[1:-1] = (0.5*x[2:]-0.5*x[0:-2])
