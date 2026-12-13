@@ -3,13 +3,30 @@
 Array API
 =========
 
-Many SciPy functions supports multiple array types via the 
+Many SciPy functions support multiple array types via the
 `Python array API standard <https://data-apis.org/array-api/latest/index.html>`_.
-
-This standard allows users to use any array API compatible array library
+This enables use of any array API compatible array library
 with parts of SciPy out of the box, with the main
 principle being *"array type in equals array type out"*.
-For more information, see :ref:`dev-arrayapi`.
+
+The support applies to many functions which have parameters documented as accepting an
+'array' or 'array_like'. For detailed information on which functions are supported,
+see :ref:`array-api-coverage`.
+
+TODO:
+
+- Explain that many replaces require arrays, not array-likes, when using non-NumPy arrays
+- Explain (lack of) mixed namespace support
+
+For more information, see the contributor guide entry: :ref:`dev-arrayapi`.
+
+TODO:
+
+- Explain how to use MArray where it is supported?
+- Explain how to use JAX with SciPy idiomatically?
+
+Example Usage
+-------------
 
 This clustering example shows usage with PyTorch tensors as inputs and return
 values:
@@ -28,6 +45,11 @@ values:
     tensor([1, 1, 0], dtype=torch.int32)
     >>> dist
     tensor([0.4359, 0.7348, 0.8307])
+
+.. _array-api-coverage:
+
+API Coverage
+------------
 
 The below tables show the current state of alternative backend support across
 SciPy's modules. Public functions, function-like callables, and classes are
@@ -66,7 +88,7 @@ considered out-of-scope.
    stats.qmc <array_api_modules_tables/stats_qmc>
 
 Support on CPU
---------------
+~~~~~~~~~~~~~~
 
 .. array-api-support-per-module::
    :backend_type: cpu
@@ -96,7 +118,7 @@ Support on CPU
    :stats.qmc: array_api_support_stats_qmc_cpu
 
 Support on GPU
---------------
+~~~~~~~~~~~~~~
 
 .. array-api-support-per-module::
    :backend_type: gpu
@@ -126,7 +148,7 @@ Support on GPU
    :stats.qmc: array_api_support_stats_qmc_gpu
 
 Support with JIT
-----------------
+~~~~~~~~~~~~~~~~
 
 .. array-api-support-per-module::
    :backend_type: jit
