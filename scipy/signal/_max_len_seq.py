@@ -5,7 +5,6 @@
 
 import numpy as np
 
-from scipy._lib._array_api import xp_capabilities
 from ._max_len_seq_inner import _max_len_seq_inner
 
 __all__ = ['max_len_seq']
