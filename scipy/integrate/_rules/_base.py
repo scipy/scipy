@@ -199,7 +199,9 @@ class FixedRule(Rule):
         raise NotImplementedError
 
     def __getstate__(self):
-        # The rule can reconstruct device-specific arrays from its host data.
+        # The cache key in _nw_cache contains an array namespace that cannot
+        # be pickled. There is little to no practical benefit to preserving the
+        # cache when serializing.
         return get_pickle_state(self, exclude=("_nw_cache",))
 
     def estimate(self, f, a, b, args=()):
@@ -306,6 +308,8 @@ class NestedFixedRule(FixedRule):
             raise NotImplementedError
 
     def __getstate__(self):
+        # The cache key in _nw_cache and _error_nw_cache contains an array
+        # namespace that cannot be pickled.
         return get_pickle_state(self, exclude=("_nw_cache", "_error_nw_cache"))
 
     def estimate_error(self, f, a, b, args=()):
