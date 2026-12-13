@@ -2629,6 +2629,18 @@ def test_deepcopy(xp):
     xp_assert_close(r.as_matrix(), r1.as_matrix(), atol=1e-15)
 
 
+def test_shallow_copy():
+    r = Rotation.identity(2)
+    r.extra = []
+
+    restored = copy.copy(r)
+    restored[0] = Rotation.from_rotvec([1., 0., 0.])
+
+    assert restored.extra is r.extra
+    xp_assert_close(r.as_rotvec(), np.zeros((2, 3)))
+    xp_assert_close(restored.as_rotvec(), [[1., 0., 0.], [0., 0., 0.]])
+
+
 def test_as_euler_contiguous():
     # The Array API does not specify contiguous arrays, so we can only check for NumPy
     r = Rotation.from_quat([0, 0, 0, 1])

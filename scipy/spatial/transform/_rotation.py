@@ -2594,6 +2594,12 @@ class Rotation:
             return Rotation._from_raw_quat(q, xp=xp, backend=backend), rssd, sensitivity
         return Rotation._from_raw_quat(q, xp=xp, backend=backend), rssd
 
+    def __copy__(self):
+        result = object.__new__(type(self))
+        set_pickle_state(result, get_pickle_state(self))
+        result._quat = self._xp.asarray(self._quat, copy=True)
+        return result
+
     def __getstate__(self):
         return get_pickle_state(self, exclude=("_xp", "_backend"))
 

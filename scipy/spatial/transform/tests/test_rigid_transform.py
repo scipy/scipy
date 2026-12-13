@@ -1,3 +1,4 @@
+import copy
 import pickle
 from itertools import product
 
@@ -1528,3 +1529,15 @@ def test_non_writeable():
     mat = np.eye(4)
     mat.flags.writeable = False
     RigidTransform.from_matrix(mat)  # Regression test against gh-24378
+
+
+def test_shallow_copy():
+    tf = RigidTransform.identity(2)
+    tf.extra = []
+
+    restored = copy.copy(tf)
+    restored[0] = RigidTransform.from_translation([1., 0., 0.])
+
+    assert restored.extra is tf.extra
+    xp_assert_close(tf.translation, np.zeros((2, 3)))
+    xp_assert_close(restored.translation, [[1., 0., 0.], [0., 0., 0.]])

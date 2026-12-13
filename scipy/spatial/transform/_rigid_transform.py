@@ -1929,6 +1929,12 @@ class RigidTransform:
             return ()
         return self._matrix.shape[:-2]
 
+    def __copy__(self):
+        result = object.__new__(type(self))
+        set_pickle_state(result, get_pickle_state(self))
+        result._matrix = self._xp.asarray(self._matrix, copy=True)
+        return result
+
     def __getstate__(self):
         return get_pickle_state(self, exclude=("_xp", "_backend"))
 
