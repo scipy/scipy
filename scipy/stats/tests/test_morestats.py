@@ -2324,6 +2324,13 @@ x_kstat = [16.34, 10.76, 11.84, 13.55, 15.85, 18.20, 7.51, 10.22, 12.52, 14.68,
 
 @make_xp_test_case(stats.kstat)
 class TestKstat:
+    @pytest.mark.parametrize("dtype", ["int64", "uint64"])
+    @pytest.mark.parametrize("n", [2, 3, 4])
+    def test_integer_power_overflow(self, dtype, n, xp):
+        data = xp.asarray([1, 2, 3, 5, 8], dtype=getattr(xp, dtype)) * 10_000_000
+        expected = stats.kstat(xp.astype(data, xp.float64), n=n)
+        xp_assert_close(stats.kstat(data, n=n), expected)
+
     def test_moments_normal_distribution(self, xp):
         rng = np.random.RandomState(32149)
         data = xp.asarray(rng.randn(12345), dtype=xp.float64)
@@ -2379,6 +2386,11 @@ class TestKstat:
 
 @make_xp_test_case(stats.kstatvar)
 class TestKstatVar:
+    def test_integer_power_overflow(self, xp):
+        data = xp.asarray([1, 2, 3, 5, 8], dtype=xp.int64) * 10_000_000
+        expected = stats.kstatvar(xp.astype(data, xp.float64), n=2)
+        xp_assert_close(stats.kstatvar(data, n=2), expected)
+
     @pytest.mark.filterwarnings("ignore:invalid value encountered")  # Dask
     def test_empty_input(self, xp):
         x = xp.asarray([])
