@@ -1881,6 +1881,10 @@ def test_pickle_shifted_scaled_distribution(xp):
 
 
 def test_pickle_parameterless_distribution_with_deferred_device():
+    # JAX's default_device() returns None, so parameterless distributions
+    # constructed without an explicit device defer device selection.
+    # Check that serialization does not inadvertently bind the distribution
+    # to the device of the namespace marker array.
     jnp = pytest.importorskip("jax.numpy")
     dist = StandardNormal(xp=jnp)
     assert dist._device is None
