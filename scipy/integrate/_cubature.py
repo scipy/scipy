@@ -37,6 +37,13 @@ class CubatureRegion:
     b: Array
     _xp: ModuleType = field(repr=False)
 
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_xp",))
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self.a, self.b)
+
     def __lt__(self, other):
         # Consider regions with higher error estimates as being "less than" regions with
         # lower order estimates, so that regions with high error estimates are placed at
