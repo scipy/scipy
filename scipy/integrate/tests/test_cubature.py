@@ -1386,7 +1386,8 @@ def _exponential_integrand(x):
 
 @make_xp_test_case(cubature)
 def test_pickle_cubature_result(xp):
-    a, b = xp.asarray([0.]), xp.asarray([1.])
+    a = xp.asarray([0.], dtype=xp.float64)
+    b = xp.asarray([1.], dtype=xp.float64)
     result = cubature(_exponential_integrand, a, b)
     region, = result.regions
     region.extra = "metadata"
