@@ -765,6 +765,18 @@ class LossFunctionMixin:
                     assert_(norm(res_robust.x - p.p_opt) <
                             norm(res_lsq.x - p.p_opt))
 
+    def test_soft_l1_small_residuals(self):
+        # gh-26966: when the scaled residuals are small, 1 + z rounds to 1,
+        # and the 'soft_l1' cost used to be exactly zero, so the solver
+        # stopped at the initial guess.
+        res = least_squares(lambda x: x - 3, [0.0], loss='soft_l1',
+                            f_scale=1e9, method=self.method)
+        assert_allclose(res.x, 3)
+
+        res = least_squares(lambda x: (2e-4 * (x - 1)).astype(np.float32),
+                            [0.0], loss='soft_l1', method=self.method)
+        assert_allclose(res.x, 1, rtol=1e-3)
+
 
 class TestDogbox(BaseMixin, BoundsMixin, SparseMixin, LossFunctionMixin):
     method = 'dogbox'

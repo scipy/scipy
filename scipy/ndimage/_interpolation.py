@@ -983,6 +983,9 @@ def rotate(input, angle, axes=(1, 0), reshape=True, output=None, order=3,
 
     axes.sort()
 
+    if not np.isfinite(angle):
+        raise ValueError("angle must be finite")
+
     c, s = special.cosdg(angle), special.sindg(angle)
 
     rot_matrix = np.array([[c, s],

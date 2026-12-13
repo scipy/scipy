@@ -1,6 +1,7 @@
 """Frechet derivative of the matrix exponential."""
 import numpy as np
 import scipy.linalg
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch
 
 
@@ -11,7 +12,10 @@ def _expm_frechet_signature(A, E, method=None, compute_expm=True, check_finite=T
     return "(i,i),(i,i)->(i,i),(i,i)" if compute_expm else "(i,i),(i,i)->(i,i)"
 
 
-@_apply_over_batch(('A', 2), ('E', 2), signature=_expm_frechet_signature)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('A', 2), ('E', 2), signature=_expm_frechet_signature, as_numpy=True
+)
 def expm_frechet(A, E, method=None, compute_expm=True, check_finite=True):
     """
     Frechet derivative of the matrix exponential of A in the direction E.
@@ -357,7 +361,8 @@ def expm_frechet_kronform(A, method=None, check_finite=True):
     return np.vstack(cols).T
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->float()")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->float()", as_numpy=True)
 def expm_cond(A, check_finite=True):
     """
     Relative condition number of the matrix exponential in the Frobenius norm.

@@ -1278,6 +1278,19 @@ class TestCephes:
         assert_func_equal(cephes.wofz, w, z, rtol=1e-13)
 
 
+class TestOblateSpheroidal:
+    def test_obl_rad2_gh3777(self):
+        # Reference values generate in Mathematica:
+        # values = N[{
+        #    SpheroidalS2[1, 0, -I/5, 3 I/4],
+        #    I SpheroidalS2Prime[1, 0, -I/5, 3 I/4]
+        # }];
+        # NumberForm[values, 17]
+        ref = (-23.23849788798814, 33.40183608565515)
+        res = special.obl_rad2(0, 1, 0.2, 0.75)
+        assert_allclose(res, ref, atol=5e-13, rtol=0)
+
+
 class TestAiry:
     def test_airy(self):
         # This tests the airy function to ensure 8 place accuracy in computation
@@ -1444,8 +1457,28 @@ class TestAssocLaguerre:
 
 
 class TestBesselpoly:
-    def test_besselpoly(self):
-        pass
+    @pytest.mark.parametrize(
+        "a, expected",
+        [
+            (1.2024127788478864, 0.21587740350984017),
+            (15.317303234215988, -0.0047059843198877663),
+            (23.170594185830907, 0.002529309303650517),
+            (31.024234595113583, -0.0016324898946886075),
+            (46.731859390972389, -0.000883036352328977),
+        ],
+    )
+    def test_besselpoly_gh13750(self, a, expected):
+        # import mpmath as mp
+        # with mp.workdps(80):
+        #     for n in [1, 10, 15, 20, 30]:
+        #         a = float(mp.besseljzero(0, n) / 2)
+        #         a_mp = mp.mpf(a)
+        #         expected = mp.quad(
+        #             lambda r: r * mp.besselj(0, 2 * a_mp * r), [0, 1]
+        #         )
+        #         print(f"({a:.17g}, {float(expected):.17g}),")
+
+        assert_allclose(special.besselpoly(a, 1, 0), expected, rtol=1e-12, atol=0)
 
 
 class TestKelvin:
@@ -1676,6 +1709,30 @@ class TestBeta:
         betln = special.betaln(2, 4)
         bet = log(abs(special.beta(2, 4)))
         assert_allclose(betln, bet, rtol=1e-13)
+
+    def test_betaln_large_unequal(self):
+        # gh-26423
+        # import mpmath as mp
+        # expected = []
+        # def ref(a, b):
+        # with mpmath.workdps(50 + int(mpmath.log10(max(a, b) / min(a, b))) + 10):
+        #     return float(mpmath.loggamma(a) + mpmath.loggamma(b) -
+        #                  mpmath.loggamma(mpmath.mpf(a) + b))
+        #     for a, b in [(1e100, 1e107),
+        #                  (1.0967934945056546e+142, 1.6614036713282665e+115),
+        #                  (2.383656518478368e+159, 7.822100164232287e+255),
+        #                  (2.2350235285263674e+123, 3.029877315654731e+117),
+        #                  (1.724473080349204e+106, 7.006411699535731e+100),
+        #                  (1e10, 1e20)]:
+        #         expected.append(float(ref(a, b)))
+        a = [1e+100, 1.0967934945056546e+142, 2.383656518478368e+159,
+             2.2350235285263674e+123, 1.724473080349204e+106, 10000000000.0]
+        b =[1e+107, 1.6614036713282665e+115, 7.822100164232287e+255,
+            3.029877315654731e+117, 7.006411699535731e+100, 1e+20]
+        expected = [-1.711809570095832e+101, -1.042605992218893e+117,
+                    -5.321191058459192e+161, -4.396727951061843e+118,
+                    -9.39812631468069e+101, -240258509310.49857]
+        assert_allclose(special.betaln(a, b), expected, rtol=5e-9)
 
 
 class TestBetaInc:
@@ -2210,6 +2267,15 @@ class TestEllip:
         # this bug also appears at phi + n * pi for at least small n
         f1 = special.ellipeinc(phi + pi, mvals)
         assert_array_almost_equal_nulp(f1, np.full_like(f1, 3.3471442287390509), 4)
+
+    def test_gh19498(self):
+        # Reference values from Mathematica:
+        # N[EllipticE[5549990348297819/10^16,12706025328636256/10^17], 17]
+        # N[EllipticF[5549990348297819/10^16,12706025328636256/10^17], 17]
+        assert_allclose(special.ellipeinc(0.5549990348297819, 0.12706025328636256),
+                        0.55157681678556607, rtol=1e-15)
+        assert_allclose(special.ellipkinc(0.5549990348297819, 0.12706025328636256),
+                        0.55845891217912514, rtol=1e-15)
 
 
 class TestEllipCarlson:
@@ -3522,6 +3588,14 @@ class TestHankel:
         res = special.hankel2(0, 0)
         assert np.isnan(res.real)
         assert np.isposinf(res.imag)
+
+    def test_hankel1_gh3737(self):
+        # from mpmath import mp
+        # mp.dps = 50
+        # complex(mp.hankel1(0, 1e10))
+        res = special.hankel1(0, 1e10)
+        ref = (2.175591750246892e-06-7.676508175792937e-06j)
+        assert_allclose(res, ref, atol=1e-16, rtol=0)
 
 
 class TestHyper:
@@ -4845,6 +4919,17 @@ class TestBessel:
         ive1 = special.ive(0,.1)
         iv1 = special.iv(0,.1)*exp(-.1)
         assert_allclose(ive1, iv1, atol=1.5e-10, rtol=0)
+
+    def test_ive_gh18088(self):
+        # import mpmath as mp
+        # with mp.workdps(80):
+        #     for x in [5e8, 1e9, 5e9, 1e10]:
+        #         y = mp.exp(-mp.mpf(x)) * mp.besseli(1, mp.mpf(x))
+        #         print(f"{float(y):.17g},")
+        ref = [1.7841241148146781e-05, 1.2615662605369927e-05,
+               5.6418958350544206e-06, 3.9894228038647233e-06]
+        res = special.ive(1, [5e8, 1e9, 5e9, 1e10])
+        assert_allclose(res, ref, atol=1e-15, rtol=0)
 
     def test_ivp0(self):
         assert_allclose(special.iv(1, 2), special.ivp(0, 2), atol=1.5e-10, rtol=0)

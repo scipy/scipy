@@ -135,7 +135,7 @@ Other
 """
 import warnings
 from scipy import stats
-from scipy._lib._array_api import xp_capabilities_table
+from scipy._lib._array_api import xp_capabilities, xp_capabilities_table
 from scipy._lib._docscrape import FunctionDoc
 from scipy._lib.deprecation import _deprecated
 from . import _mstats_basic
@@ -227,7 +227,7 @@ for fun_name in __all__:
    message =_get_deprecation_message(fun, _mstats_deprecation_table, stats)
    wrapper = _deprecated(message, stacklevel=2)(fun)
    _document_deprecation(wrapper, message)
-   globals()[fun_name] = wrapper
+   globals()[fun_name] = xp_capabilities(out_of_scope=True)(wrapper)
 
 # warn when `scipy.stats.mstats` is intentionally imported
 # (`scipy.stats.__getattr__` is overridden to enable lazy import)

@@ -117,6 +117,7 @@ gh_cache.json
 # Patches #
 ###########
 *.patch
+!tools/vendoring/patches/*.patch
 *.diff
 
 # OS generated files #
