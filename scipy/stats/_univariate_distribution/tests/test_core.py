@@ -1868,7 +1868,8 @@ def test_pickle_normal(parameterized, xp):
 
 @make_xp_test_case(stats.Uniform)
 def test_pickle_shifted_scaled_distribution(xp):
-    dist = 2 * Uniform(a=xp.asarray(0.), b=xp.asarray(1.)) + 1
+    dist = Uniform(a=xp.asarray(0.), b=xp.asarray(1.))
+    dist = dist * xp.asarray(2.) + xp.asarray(1.)
     dist.extra = "metadata"
     x = xp.asarray([0.5, 1.5, 2.5])
     restored = pickle.loads(pickle.dumps(dist))
