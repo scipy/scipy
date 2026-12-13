@@ -3505,12 +3505,14 @@ def _append_contraction_marks(Z, iv, i, n, contraction_marks, xp):
 
 
 def _append_contraction_marks_sub(Z, iv, i, n, contraction_marks, xp):
-    if i >= n:
-        contraction_marks.append((iv, Z[i - n, 2]))
-        _append_contraction_marks_sub(Z, iv, _int_floor(Z[i - n, 0], xp),
-                                      n, contraction_marks, xp)
-        _append_contraction_marks_sub(Z, iv, _int_floor(Z[i - n, 1], xp),
-                                      n, contraction_marks, xp)
+    stack = [i]
+    while stack:
+        i = stack.pop()
+        if i >= n:
+            contraction_marks.append((iv, Z[i - n, 2]))
+            # Push the right child first to preserve left-to-right traversal.
+            stack.append(_int_floor(Z[i - n, 1], xp))
+            stack.append(_int_floor(Z[i - n, 0], xp))
 
 
 def _dendrogram_calculate_info(Z, p, truncate_mode,
@@ -3569,178 +3571,135 @@ def _dendrogram_calculate_info(Z, p, truncate_mode,
     if i == -1:
         raise ValueError("Invalid root cluster index i.")
 
-    if truncate_mode == 'lastp':
-        # If the node is a leaf node but corresponds to a non-singleton
-        # cluster, its label is either the empty string or the number of
-        # original observations belonging to cluster i.
-        if 2*n - p > i >= n:
-            d = Z[i - n, 2]
-            _append_nonsingleton_leaf_node(Z, p, n, level, lvs, ivl,
-                                           leaf_label_func, i, labels,
-                                           show_leaf_counts)
-            if contraction_marks is not None:
-                _append_contraction_marks(Z, iv + 5.0, i, n, contraction_marks, xp)
-            return (iv + 5.0, 10.0, 0.0, d)
-        elif i < n:
-            _append_singleton_leaf_node(Z, p, n, level, lvs, ivl,
-                                        leaf_label_func, i, labels)
-            return (iv + 5.0, 10.0, 0.0, 0.0)
-    elif truncate_mode == 'level':
-        if i > n and level > p:
-            d = Z[i - n, 2]
-            _append_nonsingleton_leaf_node(Z, p, n, level, lvs, ivl,
-                                           leaf_label_func, i, labels,
-                                           show_leaf_counts)
-            if contraction_marks is not None:
-                _append_contraction_marks(Z, iv + 5.0, i, n, contraction_marks, xp)
-            return (iv + 5.0, 10.0, 0.0, d)
-        elif i < n:
-            _append_singleton_leaf_node(Z, p, n, level, lvs, ivl,
-                                        leaf_label_func, i, labels)
-            return (iv + 5.0, 10.0, 0.0, 0.0)
-
-    # Otherwise, only truncate if we have a leaf node.
+    # Traverse the tree iteratively to avoid exceeding Python's
+    # recursion limit for highly unbalanced trees.
     #
-    # Only place leaves if they correspond to original observations.
-    if i < n:
-        _append_singleton_leaf_node(Z, p, n, level, lvs, ivl,
-                                    leaf_label_func, i, labels)
-        return (iv + 5.0, 10.0, 0.0, 0.0)
+    # ENTER: handle leaves or schedule the left subtree.
+    # AFTER_LEFT: determine the link color and schedule the right subtree.
+    # AFTER_RIGHT: combine subtree results and append link coordinates.
+    #
+    # The result of the most recently completed subtree is stored in
+    # result. The left subtree's result is retained in the stack while
+    # the right subtree is processed.
+    ENTER, AFTER_LEFT, AFTER_RIGHT = range(3)
+    stack = [(ENTER, i, iv, level)]
 
-    # !!! Otherwise, we don't have a leaf node, so work on plotting a
-    # non-leaf node.
-    # Actual indices of a and b
-    aa = _int_floor(Z[i - n, 0], xp)
-    ab = _int_floor(Z[i - n, 1], xp)
-    if aa >= n:
-        # The number of singletons below cluster a
-        na = Z[aa - n, 3]
-        # The distance between a's two direct children.
-        da = Z[aa - n, 2]
-    else:
-        na = 1
-        da = 0.0
-    if ab >= n:
-        nb = Z[ab - n, 3]
-        db = Z[ab - n, 2]
-    else:
-        nb = 1
-        db = 0.0
+    result = None
 
-    if count_sort == 'ascending' or count_sort is True:
-        # If a has a count greater than b, it and its descendents should
-        # be drawn to the right. Otherwise, to the left.
-        if na > nb:
-            # The cluster index to draw to the left (ua) will be ab
-            # and the one to draw to the right (ub) will be aa
-            ua = ab
-            ub = aa
+    while stack:
+        frame = stack.pop()
+        phase = frame[0]
+
+        if phase == ENTER:
+            _, i, iv, level = frame
+
+            # A truncated cluster is displayed as a single leaf.
+            if ((truncate_mode == 'lastp' and 2*n - p > i >= n)
+                    or (truncate_mode == 'level' and i > n and level > p)):
+                d = Z[i - n, 2]
+                _append_nonsingleton_leaf_node(
+                    Z, p, n, level, lvs, ivl, leaf_label_func,
+                    i, labels, show_leaf_counts)
+                if contraction_marks is not None:
+                    _append_contraction_marks(
+                        Z, iv + 5.0, i, n, contraction_marks, xp)
+                result = (iv + 5.0, 10.0, 0.0, d)
+                continue
+
+            if i < n:
+                _append_singleton_leaf_node(
+                    Z, p, n, level, lvs, ivl,
+                    leaf_label_func, i, labels)
+                result = (iv + 5.0, 10.0, 0.0, 0.0)
+                continue
+
+            aa = _int_floor(Z[i - n, 0], xp)
+            ab = _int_floor(Z[i - n, 1], xp)
+
+            if aa >= n:
+                na = Z[aa - n, 3]
+                da = Z[aa - n, 2]
+            else:
+                na = 1
+                da = 0.0
+
+            if ab >= n:
+                nb = Z[ab - n, 3]
+                db = Z[ab - n, 2]
+            else:
+                nb = 1
+                db = 0.0
+
+            # Preserve the original child ordering, including ties.
+            if count_sort == 'ascending' or count_sort is True:
+                if na > nb:
+                    ua, ub = ab, aa
+                else:
+                    ua, ub = aa, ab
+            elif count_sort == 'descending':
+                if na > nb:
+                    ua, ub = aa, ab
+                else:
+                    ua, ub = ab, aa
+            elif distance_sort == 'ascending' or distance_sort is True:
+                if da > db:
+                    ua, ub = ab, aa
+                else:
+                    ua, ub = aa, ab
+            elif distance_sort == 'descending':
+                if da > db:
+                    ua, ub = aa, ab
+                else:
+                    ua, ub = ab, aa
+            else:
+                ua, ub = aa, ab
+
+            stack.append((AFTER_LEFT, i, iv, level, ub))
+            stack.append((ENTER, ua, iv, level + 1))
+
+        elif phase == AFTER_LEFT:
+            _, i, iv, level, ub = frame
+            uiva, uwa, uah, uamd = result
+
+            # Update the color state between the two child visits,
+            # as in the original recursive traversal.
+            h = Z[i - n, 2]
+            if h >= color_threshold or color_threshold <= 0:
+                c = above_threshold_color
+                if currently_below_threshold[0]:
+                    current_color[0] = (
+                        (current_color[0] + 1) % len(_link_line_colors)
+                    )
+                currently_below_threshold[0] = False
+            else:
+                currently_below_threshold[0] = True
+                c = _link_line_colors[current_color[0]]
+
+            stack.append((AFTER_RIGHT, i, result, h, c))
+            stack.append((ENTER, ub, iv + uwa, level + 1))
+
         else:
-            ua = aa
-            ub = ab
-    elif count_sort == 'descending':
-        # If a has a count less than or equal to b, it and its
-        # descendents should be drawn to the left. Otherwise, to
-        # the right.
-        if na > nb:
-            ua = aa
-            ub = ab
-        else:
-            ua = ab
-            ub = aa
-    elif distance_sort == 'ascending' or distance_sort is True:
-        # If a has a distance greater than b, it and its descendents should
-        # be drawn to the right. Otherwise, to the left.
-        if da > db:
-            ua = ab
-            ub = aa
-        else:
-            ua = aa
-            ub = ab
-    elif distance_sort == 'descending':
-        # If a has a distance less than or equal to b, it and its
-        # descendents should be drawn to the left. Otherwise, to
-        # the right.
-        if da > db:
-            ua = aa
-            ub = ab
-        else:
-            ua = ab
-            ub = aa
-    else:
-        ua = aa
-        ub = ab
+            _, i, left_result, h, c = frame
+            uiva, uwa, uah, uamd = left_result
+            uivb, uwb, ubh, ubmd = result
 
-    # Updated iv variable and the amount of space used.
-    (uiva, uwa, uah, uamd) = \
-        _dendrogram_calculate_info(
-            Z=Z, p=p,
-            truncate_mode=truncate_mode,
-            color_threshold=color_threshold,
-            get_leaves=get_leaves,
-            orientation=orientation,
-            labels=labels,
-            count_sort=count_sort,
-            distance_sort=distance_sort,
-            show_leaf_counts=show_leaf_counts,
-            i=ua, iv=iv, ivl=ivl, n=n,
-            icoord_list=icoord_list,
-            dcoord_list=dcoord_list, lvs=lvs,
-            current_color=current_color,
-            color_list=color_list,
-            currently_below_threshold=currently_below_threshold,
-            leaf_label_func=leaf_label_func,
-            level=level + 1, contraction_marks=contraction_marks,
-            link_color_func=link_color_func,
-            above_threshold_color=above_threshold_color)
+            max_dist = max(uamd, ubmd, h)
 
-    h = Z[i - n, 2]
-    if h >= color_threshold or color_threshold <= 0:
-        c = above_threshold_color
+            icoord_list.append([uiva, uiva, uivb, uivb])
+            dcoord_list.append([uah, h, h, ubh])
 
-        if currently_below_threshold[0]:
-            current_color[0] = (current_color[0] + 1) % len(_link_line_colors)
-        currently_below_threshold[0] = False
-    else:
-        currently_below_threshold[0] = True
-        c = _link_line_colors[current_color[0]]
+            if link_color_func is not None:
+                v = link_color_func(int(i))
+                if not isinstance(v, str):
+                    raise TypeError("link_color_func must return a matplotlib "
+                                    "color string!")
+                color_list.append(v)
+            else:
+                color_list.append(c)
 
-    (uivb, uwb, ubh, ubmd) = \
-        _dendrogram_calculate_info(
-            Z=Z, p=p,
-            truncate_mode=truncate_mode,
-            color_threshold=color_threshold,
-            get_leaves=get_leaves,
-            orientation=orientation,
-            labels=labels,
-            count_sort=count_sort,
-            distance_sort=distance_sort,
-            show_leaf_counts=show_leaf_counts,
-            i=ub, iv=iv + uwa, ivl=ivl, n=n,
-            icoord_list=icoord_list,
-            dcoord_list=dcoord_list, lvs=lvs,
-            current_color=current_color,
-            color_list=color_list,
-            currently_below_threshold=currently_below_threshold,
-            leaf_label_func=leaf_label_func,
-            level=level + 1, contraction_marks=contraction_marks,
-            link_color_func=link_color_func,
-            above_threshold_color=above_threshold_color)
+            result = ((uiva + uivb) / 2, uwa + uwb, h, max_dist)
 
-    max_dist = max(uamd, ubmd, h)
-
-    icoord_list.append([uiva, uiva, uivb, uivb])
-    dcoord_list.append([uah, h, h, ubh])
-    if link_color_func is not None:
-        v = link_color_func(int(i))
-        if not isinstance(v, str):
-            raise TypeError("link_color_func must return a matplotlib "
-                            "color string!")
-        color_list.append(v)
-    else:
-        color_list.append(c)
-
-    return (((uiva + uivb) / 2), uwa + uwb, h, max_dist)
+    return result
 
 
 @xp_capabilities()
