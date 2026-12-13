@@ -5273,7 +5273,8 @@ class TestParabolicCylinder:
         values, derivatives = special.pbdv_seq(v, 0)
         assert len(values) == 1
         assert len(derivatives) == 1
-        assert_allclose((values[0], derivatives[0]), special.pbdv(v, 0))
+        assert_allclose(values, special.pbdv(v, 0)[0])
+        assert_allclose(derivatives, special.pbdv(v, 0)[1])
 
     def test_pbdv_points(self):
         # simple case
@@ -5308,7 +5309,8 @@ class TestParabolicCylinder:
         values, derivatives = special.pbvv_seq(v, 0)
         assert len(values) == 1
         assert len(derivatives) == 1
-        assert_allclose((values[0], derivatives[0]), special.pbvv(v, 0))
+        assert_allclose(values, special.pbvv(v, 0)[0])
+        assert_allclose(derivatives, special.pbvv(v, 0)[1])
 
     def test_pbvv_seq(self):
         res1, res2 = special.pbvv_seq(2, 3)
