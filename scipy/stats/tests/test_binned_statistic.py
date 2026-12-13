@@ -610,10 +610,12 @@ class TestBinnedStatistic:
         (np.uint8, 200, 200, 200.0),
         # int16: (30000 + 30001) overflows int16
         (np.int16, 30000, 30001, 30000.5),
+        # complex128: imaginary part must be preserved
+        (np.complex128, 1 + 2j, 3 + 4j, 2 + 3j),
     ])
     def test_median_integer_dtype_no_overflow_gh26839(self, dtype, a, b, expected):
         # gh-26839: median of integer-typed values overflowed when computing
-        # (mid_a + mid_b) / 2 without first casting to float64.
+        # (mid_a + mid_b) / 2 without first casting to result.dtype.
         values = np.array([a, b], dtype=dtype)
         result = binned_statistic([0, 0.5], values, statistic='median',
                                   bins=[-1, 1])
