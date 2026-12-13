@@ -1432,7 +1432,9 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     a1 = _asarray_validated(a, check_finite=check_finite)
     b1 = np.atleast_1d(_asarray_validated(b, check_finite=check_finite))
     if a1.ndim < 2:
-        raise ValueError(f'Input array a should be at least 2D, got {a1.shape = }')
+        raise ValueError(
+            f'Input array a should be at least 2D, got a.shape = {a1.shape}'
+        )
 
     _deprecate_dtypes("linalg.lstsq", a1, b1)
 
