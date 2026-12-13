@@ -558,14 +558,6 @@ def xp(request):
     else:
         yield xp
 
-
-@pytest.fixture
-def skip_unpickleable_xp(xp):
-    if (is_array_api_strict(xp)
-            and version.parse(xp.__version__) < version.Version("2.5")):
-        pytest.skip("array_api_strict added array pickle support in 2.5")
-
-
 def _backends_kwargs_from_request(request, skip_or_xfail):
     """A helper for {skip,xfail}_xp_backends.
 
