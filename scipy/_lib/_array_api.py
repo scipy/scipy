@@ -1476,8 +1476,20 @@ def exit_numpy_sandwich(res, xp, device):
     return tuple_aware_to_xp(res, xp, device=device)
 
 
+def _copy_if_negative_strides(x):
+    if isinstance(x, np.ndarray) and min(x.strides, default=0) < 0:
+        return x.copy()
+    return x
+
+
 def tuple_aware_to_xp(x, xp, *, device=None):
     """Convert array x to xp array and tuple of arrays to tuple of xp arrays."""
+    if is_torch(xp):
+        # Work around PyTorch's lack of support for negative strides.
+        if isinstance(x, tuple):
+            return tuple(xp.asarray(_copy_if_negative_strides(x_i), device=device)
+                         for x_i in x)
+        return xp.asarray(_copy_if_negative_strides(x), device=device)
     if isinstance(x, tuple):
         return tuple(xp.asarray(x_i, device=device) for x_i in x)
     return xp.asarray(x, device=device)
