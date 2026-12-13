@@ -17,7 +17,7 @@ import numpy as np
 from numpy.linalg import LinAlgError
 
 from scipy._lib._array_api import (
-    xp_capabilities, enter_numpy_sandwich, is_numpy, tuple_aware_to_xp
+    xp_capabilities, enter_numpy_sandwich, exit_numpy_sandwich
 )
 from scipy._lib._util import _asarray_validated
 from .lapack import _ensure_aligned_and_native
@@ -111,10 +111,6 @@ def _empty_qr(Q, nb, m, n, economic):
     return Q1, np.empty_like(Q, shape=batch_shape + (m, n))
 
 
-def _exit_numpy(res, xp, device):
-    return res if is_numpy(xp) else tuple_aware_to_xp(res, xp, device=device)
-
-
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
     """
@@ -124,20 +120,18 @@ def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
     factorization of ``A`` where ``p`` rows or columns have been removed
     starting at row or column ``k``.
 
-    The documentation is written assuming array arguments are of specified
-    "core" shapes. However, array argument(s) of this function may have additional
-    "batch" dimensions prepended to the core shape. In this case, the array is treated
-    as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
+    Q, R and `k` may have leading batch dimensions, which are broadcast against
+    each other; each slice is downdated separately. See :ref:`linalg_batch`.
 
     Parameters
     ----------
-    Q : (M, M) or (M, N) array_like
-        Unitary/orthogonal matrix from QR decomposition.
-    R : (M, N) or (N, N) array_like
-        Upper triangular matrix from QR decomposition.
+    Q : (..., M, M) or (..., M, N) array_like
+        Unitary/orthogonal matrix from QR decomposition, or a batch of them.
+    R : (..., M, N) or (..., N, N) array_like
+        Upper triangular matrix from QR decomposition, or a batch of them.
     k : int or array_like of int
-        Index of the first row or column to delete. With batch dimensions, an
-        array of indices, one per slice, broadcast with the batch shape.
+        Index of the first row or column to delete, or an array of indices,
+        one per slice.
     p : int, optional
         Number of rows or columns to delete, defaults to 1.
     which : {'row', 'col'}, optional
@@ -155,9 +149,10 @@ def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
     Returns
     -------
     Q1 : ndarray
-        Updated unitary/orthogonal factor
+        Updated unitary/orthogonal factor, or a batch of them, with the
+        broadcast batch shape of the arguments.
     R1 : ndarray
-        Updated upper triangular factor
+        Updated upper triangular factor, or a batch of them.
 
     See Also
     --------
@@ -248,7 +243,7 @@ def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
             raise ValueError("'p' is out of range")
         m1, n1 = (m - p, n) if which == 'row' else (m, n - p)
         res = _empty_qr(Q, nb, m1, n1, Q.shape[-1] != m)
-        return _exit_numpy(res, xp, device)
+        return exit_numpy_sandwich(res, xp, device)
 
     Q1, R1, failed = _batched_linalg._qr_delete(Q, R, k, nb, p, which == 'col',
                                                 bool(overwrite_qr))
@@ -274,7 +269,7 @@ def qr_delete(Q, R, k, p=1, which='row', overwrite_qr=False, check_finite=True):
         res = Q1[..., :, :-p], R1[..., :-p, :-p]
     else:
         res = Q1, R1[..., :, :-p]
-    return _exit_numpy(res, xp, device)
+    return exit_numpy_sandwich(res, xp, device)
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
@@ -287,22 +282,22 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False,
     factorization of ``A`` where rows or columns have been inserted starting
     at row or column ``k``.
 
-    The documentation is written assuming array arguments are of specified
-    "core" shapes. However, array argument(s) of this function may have additional
-    "batch" dimensions prepended to the core shape. In this case, the array is treated
-    as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
+    Q, R, `u` and `k` may have leading batch dimensions, which are broadcast
+    against each other; each slice is updated separately. See :ref:`linalg_batch`.
 
     Parameters
     ----------
-    Q : (M, M) array_like
-        Unitary/orthogonal matrix from the QR decomposition of A.
-    R : (M, N) array_like
-        Upper triangular matrix from the QR decomposition of A.
-    u : (N,), (p, N), (M,), or (M, p) array_like
-        Rows or columns to insert
+    Q : (..., M, M) or (..., M, N) array_like
+        Unitary/orthogonal matrix from the QR decomposition of A, or a batch
+        of them.
+    R : (..., M, N) or (..., N, N) array_like
+        Upper triangular matrix from the QR decomposition of A, or a batch of
+        them.
+    u : (N,), (..., p, N), (M,), or (..., M, p) array_like
+        Rows or columns to insert. A 1-D `u` is inserted into every slice.
     k : int or array_like of int
-        Index before which `u` is to be inserted. With batch dimensions, an
-        array of indices, one per slice, broadcast with the batch shape.
+        Index before which `u` is to be inserted, or an array of indices, one
+        per slice.
     which : {'row', 'col'}, optional
         Determines if rows or columns will be inserted, defaults to 'row'
     rcond : float
@@ -322,9 +317,10 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False,
     Returns
     -------
     Q1 : ndarray
-        Updated unitary/orthogonal factor
+        Updated unitary/orthogonal factor, or a batch of them, with the
+        broadcast batch shape of the arguments.
     R1 : ndarray
-        Updated upper triangular factor
+        Updated upper triangular factor, or a batch of them.
 
     Raises
     ------
@@ -447,7 +443,7 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False,
         else:
             p = 1 if len(u_core) == 1 else u_core[1]
             res = _empty_qr(Q, nb, m, n + p, Q.shape[-1] != m)
-        return _exit_numpy(res, xp, device)
+        return exit_numpy_sandwich(res, xp, device)
 
     Q1, R1, failed, rc = _batched_linalg._qr_insert(Q, R, u, k, nb, which == 'col',
                                                     rcond, bool(overwrite_qru))
@@ -460,7 +456,7 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False,
         res = Q1[..., :, :R1.shape[-1]], R1
     else:
         res = Q1, R1
-    return _exit_numpy(res, xp, device)
+    return exit_numpy_sandwich(res, xp, device)
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
@@ -472,21 +468,21 @@ def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
     factorization of ``A + u v**T`` for real ``A`` or ``A + u v**H``
     for complex ``A``.
 
-    The documentation is written assuming array arguments are of specified
-    "core" shapes. However, array argument(s) of this function may have additional
-    "batch" dimensions prepended to the core shape. In this case, the array is treated
-    as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
+    Q, R, `u` and `v` may have leading batch dimensions, which are broadcast
+    against each other; each slice is updated separately. See :ref:`linalg_batch`.
 
     Parameters
     ----------
-    Q : (M, M) or (M, N) array_like
-        Unitary/orthogonal matrix from the qr decomposition of A.
-    R : (M, N) or (N, N) array_like
-        Upper triangular matrix from the qr decomposition of A.
-    u : (M,) or (M, k) array_like
-        Left update vector
-    v : (N,) or (N, k) array_like
-        Right update vector
+    Q : (..., M, M) or (..., M, N) array_like
+        Unitary/orthogonal matrix from the qr decomposition of A, or a batch of
+        them.
+    R : (..., M, N) or (..., N, N) array_like
+        Upper triangular matrix from the qr decomposition of A, or a batch of
+        them.
+    u : (M,) or (..., M, k) array_like
+        Left update vector. A 1-D `u` is used for every slice.
+    v : (N,) or (..., N, k) array_like
+        Right update vector. A 1-D `v` is used for every slice.
     overwrite_qruv : bool, optional
         If True, consume Q, R, u, and v, if possible, while performing the
         update, otherwise make copies as necessary. Defaults to False.
@@ -499,9 +495,10 @@ def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
     Returns
     -------
     Q1 : ndarray
-        Updated unitary/orthogonal factor
+        Updated unitary/orthogonal factor, or a batch of them, with the
+        broadcast batch shape of the arguments.
     R1 : ndarray
-        Updated upper triangular factor
+        Updated upper triangular factor, or a batch of them.
 
     See Also
     --------
@@ -647,7 +644,7 @@ def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
 
     # accommodate empty arrays
     if 0 in Q.shape[:nb] or m == 0 or n == 0:
-        return _exit_numpy(_empty_qr(Q, nb, m, n, Q.shape[-1] != m), xp, device)
+        return exit_numpy_sandwich(_empty_qr(Q, nb, m, n, Q.shape[-1] != m), xp, device)
 
     res = _batched_linalg._qr_update(Q, R, u, v, nb, bool(overwrite_qruv))
-    return _exit_numpy(res, xp, device)
+    return exit_numpy_sandwich(res, xp, device)
