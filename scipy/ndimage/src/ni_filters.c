@@ -31,6 +31,7 @@
 
 #include "ni_support.h"
 #include "ni_filters.h"
+#include <limits.h>
 #include <math.h>
 
 #define BUFFER_SIZE 256000
@@ -727,6 +728,315 @@ break
 
 
 
+#ifdef _MSC_VER
+#define NI_MED_RESTRICT __restrict
+#else
+#define NI_MED_RESTRICT restrict
+#endif
+
+#define NI_MED_TILE 128
+
+#define NI_MED_MIN(a, b) ((a) < (b) ? (a) : (b))
+#define NI_MED_MAX(a, b) ((a) < (b) ? (b) : (a))
+
+#define NI_MED_CE(type, a, b)            \
+    do {                                 \
+        type _lo = NI_MED_MIN((a), (b)); \
+        type _hi = NI_MED_MAX((a), (b)); \
+        (a) = _lo;                       \
+        (b) = _hi;                       \
+    } while (0)
+
+#define NI_MED_SORT3(type, a, b, c) \
+    do {                            \
+        NI_MED_CE(type, a, c);      \
+        NI_MED_CE(type, a, b);      \
+        NI_MED_CE(type, b, c);      \
+    } while (0)
+
+#define NI_MED_MEDIAN3(type, a, b, c) \
+    do {                              \
+        NI_MED_CE(type, a, b);        \
+        (b) = NI_MED_MIN((b), (c));   \
+        (b) = NI_MED_MAX((a), (b));   \
+    } while (0)
+
+#define NI_MED_SORT5(type, a, b, c, d, e) \
+    do {                                  \
+        NI_MED_CE(type, a, d);            \
+        NI_MED_CE(type, b, e);            \
+        NI_MED_CE(type, a, c);            \
+        NI_MED_CE(type, b, d);            \
+        NI_MED_CE(type, a, b);            \
+        NI_MED_CE(type, c, e);            \
+        NI_MED_CE(type, b, c);            \
+        NI_MED_CE(type, d, e);            \
+        NI_MED_CE(type, c, d);            \
+    } while (0)
+
+#define NI_MED_SORT_COL5(type, col, c0, c1, c2, c3, c4) \
+    do {                                                \
+        (c0) = r0[col][i];                              \
+        (c1) = r1[col][i];                              \
+        (c2) = r2[col][i];                              \
+        (c3) = r3[col][i];                              \
+        (c4) = r4[col][i];                              \
+        NI_MED_SORT5(type, c0, c1, c2, c3, c4);         \
+    } while (0)
+
+static inline npy_intp ni_med_extend_coord(npy_intp cc, npy_intp len,
+                                           NI_ExtendMode mode)
+{
+    if (cc >= 0 && cc < len) {
+        return cc;
+    }
+    switch (mode) {
+        case NI_EXTEND_MIRROR:
+            return (cc < 0) ? -cc : (2 * len - 2 - cc);
+        case NI_EXTEND_REFLECT:
+            return (cc < 0) ? (-cc - 1) : (2 * len - 1 - cc);
+        case NI_EXTEND_WRAP:
+        case NI_EXTEND_GRID_WRAP:
+            return (cc < 0) ? (cc + len) : (cc - len);
+        case NI_EXTEND_NEAREST:
+            return (cc < 0) ? 0 : (len - 1);
+        case NI_EXTEND_CONSTANT:
+        case NI_EXTEND_GRID_CONSTANT:
+        default:
+            return -1;
+    }
+}
+
+/* Sliding-window 2D median filters for 3x3 and 5x5 footprints.
+ * Each row's horizontal K-pixel runs are sorted once into a K-row ring buffer
+ * per L1-sized tile and reused across adjacent output rows. */
+#define DEFINE_NI_MEDIAN2D_KERNELS(TAG, TYPE)                                  \
+static void ni_median2d_border_##TAG(const TYPE *NI_MED_RESTRICT in,           \
+                                     TYPE *NI_MED_RESTRICT out,                \
+                                     npy_intp H, npy_intp W, int K,            \
+                                     NI_ExtendMode mode, TYPE cval)            \
+{                                                                              \
+    const int rad = K / 2;                                                     \
+    double bbuf[25];                                                           \
+    for (npy_intp y = 0; y < H; y++) {                                         \
+        int y_border = (y < rad || y >= H - rad);                              \
+        for (npy_intp x = 0; x < W; x++) {                                     \
+            if (!y_border && x == rad) {                                       \
+                x = W - rad - 1;                                               \
+                continue;                                                      \
+            }                                                                  \
+            int idx = 0;                                                       \
+            for (int dy = -rad; dy <= rad; dy++) {                             \
+                npy_intp yy = ni_med_extend_coord(y + dy, H, mode);            \
+                for (int dx = -rad; dx <= rad; dx++) {                         \
+                    npy_intp xx = ni_med_extend_coord(x + dx, W, mode);        \
+                    bbuf[idx++] = (yy < 0 || xx < 0)                           \
+                        ? (double)cval : (double)in[yy * W + xx];              \
+                }                                                              \
+            }                                                                  \
+            out[y * W + x] = (TYPE)NI_Select(bbuf, 0, K * K - 1, K * K / 2);   \
+        }                                                                      \
+    }                                                                          \
+}                                                                              \
+static void ni_sort3_##TAG(const TYPE *NI_MED_RESTRICT src,                    \
+                           TYPE dst[3][NI_MED_TILE], npy_intp w)               \
+{                                                                              \
+    for (npy_intp i = 0; i < w; i++) {                                         \
+        TYPE a = src[i + 0];                                                   \
+        TYPE b = src[i + 1];                                                   \
+        TYPE c = src[i + 2];                                                   \
+        NI_MED_SORT3(TYPE, a, b, c);                                           \
+        dst[0][i] = a;                                                         \
+        dst[1][i] = b;                                                         \
+        dst[2][i] = c;                                                         \
+    }                                                                          \
+}                                                                              \
+static void ni_median3_row_##TAG(const TYPE r0[3][NI_MED_TILE],                \
+                                 const TYPE r1[3][NI_MED_TILE],                \
+                                 const TYPE r2[3][NI_MED_TILE],                \
+                                 TYPE *NI_MED_RESTRICT out, npy_intp w)        \
+{                                                                              \
+    for (npy_intp i = 0; i < w; i++) {                                         \
+        TYPE a = NI_MED_MAX(NI_MED_MAX(r0[0][i], r1[0][i]), r2[0][i]);         \
+        TYPE b0 = r0[1][i], b1 = r1[1][i], b2 = r2[1][i];                      \
+        NI_MED_MEDIAN3(TYPE, b0, b1, b2);                                      \
+        TYPE c = NI_MED_MIN(NI_MED_MIN(r0[2][i], r1[2][i]), r2[2][i]);         \
+        NI_MED_MEDIAN3(TYPE, a, b1, c);                                        \
+        out[i] = b1;                                                           \
+    }                                                                          \
+}                                                                              \
+static void ni_median2d_3_##TAG(const TYPE *NI_MED_RESTRICT in,                \
+                                TYPE *NI_MED_RESTRICT out,                     \
+                                npy_intp H, npy_intp W,                        \
+                                NI_ExtendMode mode, TYPE cval)                 \
+{                                                                              \
+    TYPE ring[3][3][NI_MED_TILE];                                              \
+    const npy_intp x_inner = W - 2;                                            \
+    const npy_intp y_inner = H - 2;                                            \
+    for (npy_intp x0 = 0; x0 < x_inner; x0 += NI_MED_TILE) {                   \
+        npy_intp w = x_inner - x0;                                             \
+        if (w > NI_MED_TILE) {                                                 \
+            w = NI_MED_TILE;                                                   \
+        }                                                                      \
+        ni_sort3_##TAG(in + x0, ring[0], w);                                   \
+        ni_sort3_##TAG(in + W + x0, ring[1], w);                               \
+        for (npy_intp y = 0; y < y_inner; y++) {                               \
+            int cur = (int)((y + 2) % 3);                                      \
+            ni_sort3_##TAG(in + (y + 2) * W + x0, ring[cur], w);               \
+            ni_median3_row_##TAG(ring[y % 3], ring[(y + 1) % 3], ring[cur],    \
+                                 out + (y + 1) * W + x0 + 1, w);               \
+        }                                                                      \
+    }                                                                          \
+    ni_median2d_border_##TAG(in, out, H, W, 3, mode, cval);                    \
+}                                                                              \
+static void ni_sort5_##TAG(const TYPE *NI_MED_RESTRICT src,                    \
+                           TYPE dst[5][NI_MED_TILE], npy_intp w)               \
+{                                                                              \
+    for (npy_intp i = 0; i < w; i++) {                                         \
+        TYPE a = src[i + 0];                                                   \
+        TYPE b = src[i + 1];                                                   \
+        TYPE c = src[i + 2];                                                   \
+        TYPE d = src[i + 3];                                                   \
+        TYPE e = src[i + 4];                                                   \
+        NI_MED_SORT5(TYPE, a, b, c, d, e);                                     \
+        dst[0][i] = a;                                                         \
+        dst[1][i] = b;                                                         \
+        dst[2][i] = c;                                                         \
+        dst[3][i] = d;                                                         \
+        dst[4][i] = e;                                                         \
+    }                                                                          \
+}                                                                              \
+static void ni_median5_row_##TAG(const TYPE r0[5][NI_MED_TILE],                \
+                                 const TYPE r1[5][NI_MED_TILE],                \
+                                 const TYPE r2[5][NI_MED_TILE],                \
+                                 const TYPE r3[5][NI_MED_TILE],                \
+                                 const TYPE r4[5][NI_MED_TILE],                \
+                                 TYPE *NI_MED_RESTRICT out, npy_intp w)        \
+{                                                                              \
+    for (npy_intp i = 0; i < w; i++) {                                         \
+        TYPE c0, c1, c2, c3, c4;                                               \
+        NI_MED_SORT_COL5(TYPE, 0, c0, c1, c2, c3, c4);                         \
+        TYPE a30 = c3, a40 = c4;                                               \
+        NI_MED_SORT_COL5(TYPE, 1, c0, c1, c2, c3, c4);                         \
+        TYPE a21 = c2, a31 = c3, a41 = c4;                                     \
+        NI_MED_SORT_COL5(TYPE, 2, c0, c1, c2, c3, c4);                         \
+        TYPE a12 = c1, a22 = c2, a32 = c3;                                     \
+        NI_MED_SORT_COL5(TYPE, 3, c0, c1, c2, c3, c4);                         \
+        TYPE a03 = c0, a13 = c1, a23 = c2;                                     \
+        NI_MED_SORT_COL5(TYPE, 4, c0, c1, c2, c3, c4);                         \
+        TYPE a04 = c0, a14 = c1;                                               \
+        TYPE lo = NI_MED_MAX(NI_MED_MAX(a03, a12), NI_MED_MAX(a21, a30));      \
+        TYPE hi = NI_MED_MIN(NI_MED_MIN(a14, a23), NI_MED_MIN(a32, a41));      \
+        NI_MED_SORT5(TYPE, a04, a13, a22, a31, a40);                           \
+        NI_MED_MEDIAN3(TYPE, lo, a22, hi);                                     \
+        out[i] = a22;                                                          \
+    }                                                                          \
+}                                                                              \
+static void ni_median2d_5_##TAG(const TYPE *NI_MED_RESTRICT in,                \
+                                TYPE *NI_MED_RESTRICT out,                     \
+                                npy_intp H, npy_intp W,                        \
+                                NI_ExtendMode mode, TYPE cval)                 \
+{                                                                              \
+    TYPE ring[5][5][NI_MED_TILE];                                              \
+    const npy_intp x_inner = W - 4;                                            \
+    const npy_intp y_inner = H - 4;                                            \
+    for (npy_intp x0 = 0; x0 < x_inner; x0 += NI_MED_TILE) {                   \
+        npy_intp w = x_inner - x0;                                             \
+        if (w > NI_MED_TILE) {                                                 \
+            w = NI_MED_TILE;                                                   \
+        }                                                                      \
+        for (int r = 0; r < 4; r++) {                                          \
+            ni_sort5_##TAG(in + r * W + x0, ring[r], w);                       \
+        }                                                                      \
+        for (npy_intp y = 0; y < y_inner; y++) {                               \
+            int cur = (int)((y + 4) % 5);                                      \
+            ni_sort5_##TAG(in + (y + 4) * W + x0, ring[cur], w);               \
+            ni_median5_row_##TAG(ring[y % 5], ring[(y + 1) % 5],               \
+                                 ring[(y + 2) % 5], ring[(y + 3) % 5],         \
+                                 ring[cur], out + (y + 2) * W + x0 + 2, w);    \
+        }                                                                      \
+    }                                                                          \
+    ni_median2d_border_##TAG(in, out, H, W, 5, mode, cval);                    \
+}
+
+DEFINE_NI_MEDIAN2D_KERNELS(u8, npy_ubyte)
+DEFINE_NI_MEDIAN2D_KERNELS(u16, npy_ushort)
+DEFINE_NI_MEDIAN2D_KERNELS(i32, npy_int)
+DEFINE_NI_MEDIAN2D_KERNELS(f32, npy_float)
+DEFINE_NI_MEDIAN2D_KERNELS(f64, npy_double)
+
+static int ni_try_fast_median(PyArrayObject *input, int rank,
+                              PyArrayObject *footprint, npy_intp filter_size,
+                              PyArrayObject *output, NI_ExtendMode mode,
+                              double cvalue, npy_intp *origins)
+{
+    if (PyArray_NDIM(input) != 2 ||
+        PyArray_TYPE(input) != PyArray_TYPE(output) ||
+        !PyArray_ISBEHAVED_RO(input) || !PyArray_ISBEHAVED(output)) {
+        return 0;
+    }
+    const char *in_start = (const char *)PyArray_DATA(input);
+    const char *in_end = in_start + PyArray_NBYTES(input);
+    const char *out_start = (const char *)PyArray_DATA(output);
+    const char *out_end = out_start + PyArray_NBYTES(output);
+    if (in_start < out_end && out_start < in_end) {
+        return 0;
+    }
+    if (filter_size != PyArray_SIZE(footprint) || rank != filter_size / 2 ||
+        origins[0] != 0 || origins[1] != 0) {
+        return 0;
+    }
+    if (mode != NI_EXTEND_MIRROR && mode != NI_EXTEND_REFLECT &&
+        mode != NI_EXTEND_WRAP && mode != NI_EXTEND_GRID_WRAP &&
+        mode != NI_EXTEND_NEAREST && mode != NI_EXTEND_CONSTANT &&
+        mode != NI_EXTEND_GRID_CONSTANT) {
+        return 0;
+    }
+    npy_intp *fdims = PyArray_DIMS(footprint);
+    npy_intp *idims = PyArray_DIMS(input);
+    npy_intp K = fdims[0];
+    if (fdims[1] != K || (K != 3 && K != 5) || idims[0] <= K || idims[1] <= K) {
+        return 0;
+    }
+    int dtype = PyArray_TYPE(input);
+    if (dtype != NPY_UBYTE && dtype != NPY_USHORT && dtype != NPY_INT &&
+        dtype != NPY_FLOAT && dtype != NPY_DOUBLE) {
+        return 0;
+    }
+    if (mode == NI_EXTEND_CONSTANT || mode == NI_EXTEND_GRID_CONSTANT) {
+        if ((dtype == NPY_UBYTE && (isnan(cvalue) || cvalue < 0.0 || cvalue > 255.0)) ||
+            (dtype == NPY_USHORT && (isnan(cvalue) || cvalue < 0.0 || cvalue > 65535.0)) ||
+            (dtype == NPY_INT && (isnan(cvalue) || cvalue < (double)INT_MIN || cvalue > (double)INT_MAX))) {
+            return 0;
+        }
+    }
+
+    NPY_BEGIN_THREADS_DEF;
+    NPY_BEGIN_THREADS;
+#define CASE_FAST_MEDIAN(NPY_T, C_T, TAG)                                      \
+    case NPY_T:                                                                \
+        if (K == 3) {                                                          \
+            ni_median2d_3_##TAG((const C_T *)PyArray_DATA(input),              \
+                                (C_T *)PyArray_DATA(output), idims[0],         \
+                                idims[1], mode, (C_T)cvalue);                  \
+        } else {                                                               \
+            ni_median2d_5_##TAG((const C_T *)PyArray_DATA(input),              \
+                                (C_T *)PyArray_DATA(output), idims[0],         \
+                                idims[1], mode, (C_T)cvalue);                  \
+        }                                                                      \
+        break
+    switch (dtype) {
+        CASE_FAST_MEDIAN(NPY_UBYTE, npy_ubyte, u8);
+        CASE_FAST_MEDIAN(NPY_USHORT, npy_ushort, u16);
+        CASE_FAST_MEDIAN(NPY_INT, npy_int, i32);
+        CASE_FAST_MEDIAN(NPY_FLOAT, npy_float, f32);
+        CASE_FAST_MEDIAN(NPY_DOUBLE, npy_double, f64);
+    }
+#undef CASE_FAST_MEDIAN
+    NPY_END_THREADS;
+    return 1;
+}
+
 int NI_RankFilter(PyArrayObject* input, int rank,
                   PyArrayObject* footprint, PyArrayObject* output,
                   NI_ExtendMode mode, double cvalue, npy_intp *origins)
@@ -748,6 +1058,10 @@ int NI_RankFilter(PyArrayObject* input, int rank,
         if (pf[jj]) {
             ++filter_size;
         }
+    }
+    if (ni_try_fast_median(input, rank, footprint, filter_size, output, mode,
+                           cvalue, origins)) {
+        return 1;
     }
     /* buffer for rank calculation: */
     buffer = PyMem_RawMalloc(filter_size * sizeof(double));

@@ -3408,3 +3408,26 @@ def test_median_filter_output_dtype(input_dtype, output_dtype):
     actual = ndimage.median_filter(x, size=3, mode='nearest', output=output)
     assert actual is output
     xp_assert_equal(actual, np.array([1, 2, 8, 3, 3], dtype=output_dtype))
+
+
+@pytest.mark.parametrize('dtype', [np.uint8, np.float32])
+def test_median_filter_zero_one_exhaustive(dtype):
+    # Exhaustive Zero-One Principle checks for 2D 3x3 (all 2^9 = 512) and
+    # row-sorted 2D 5x5 (all 6^5 = 7,776) sliding-window median filters.
+    m = np.arange(512, dtype=np.uint16)
+    p3 = ((m[:, None] >> np.arange(9, dtype=np.uint16)) & 1).astype(dtype)
+    img3 = np.ascontiguousarray(
+        p3.reshape(16, 32, 3, 3).transpose(0, 2, 1, 3).reshape(48, 96)
+    )
+    out3 = ndimage.median_filter(img3, size=3)
+    xp_assert_equal(out3[1::3, 1::3],
+                    (p3.sum(axis=1) >= 5).astype(dtype).reshape(16, 32))
+
+    c5 = (np.arange(6**5)[:, None] // (6 ** np.arange(5))) % 6
+    p5 = (np.arange(5) < c5[..., None]).astype(dtype)
+    img5 = np.ascontiguousarray(
+        p5.reshape(72, 108, 5, 5).transpose(0, 2, 1, 3).reshape(360, 540)
+    )
+    out5 = ndimage.median_filter(img5, size=5)
+    xp_assert_equal(out5[2::5, 2::5],
+                    (c5.sum(axis=1) >= 13).astype(dtype).reshape(72, 108))
