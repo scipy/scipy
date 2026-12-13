@@ -18,6 +18,7 @@ from scipy._lib._array_api import (
     xp_copy, xp_assert_close, xp_assert_equal
 )
 
+
 xfail_xp_backends = pytest.mark.xfail_xp_backends
 skip_xp_backends = pytest.mark.skip_xp_backends
 
@@ -189,6 +190,33 @@ class TestVq:
         # codes1.dtype varies between int32 and int64 over platforms
         xp_assert_equal(codes1, xp.asarray(codes0, dtype=xp.int64), check_dtype=False)
 
+    # _vq uses different code for nfeat < 5 and nfeat >= 5; test both.
+    @pytest.mark.parametrize("nfeat", [2, 5])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test__vq_overflow_codes_in_range(self, nfeat, dtype):
+        # Regression test for gh-24216. Every distance overflows to INF.
+        big = np.sqrt(np.finfo(dtype).max) * dtype(10)
+        obs = np.full((100, nfeat), big, dtype=dtype)
+        code_book = np.stack([-obs[0], -2 * obs[0]])
+        # Free memory holding invalid codes, so uninitialized output reuses it.
+        garbage = [np.full(100, -1, dtype=np.int32) for _ in range(4)]
+        del garbage
+        codes, _ = _vq.vq(obs, code_book)
+        assert np.all((codes >= 0) & (codes < code_book.shape[0]))
+
+    @pytest.mark.parametrize("label", [-1, 2])
+    def test__update_cluster_means_label_out_of_range(self, label):
+        obs = np.ones((3, 2))
+        labels = np.asarray([0, label, 0], dtype=np.int32)
+        with pytest.raises(ValueError, match="out of range"):
+            _vq.update_cluster_means(obs, labels, 2)
+
+    def test__update_cluster_means_too_few_labels(self):
+        obs = np.ones((3, 2))
+        labels = np.zeros(2, dtype=np.int32)
+        with pytest.raises(ValueError, match="one entry per observation"):
+            _vq.update_cluster_means(obs, labels, 2)
+
     def test_vq_large_features(self, xp):
         X = np.random.rand(10, 5) * 1000000
         code_book = np.random.rand(2, 5) * 1000000
@@ -222,8 +250,9 @@ class TestKMeans:
         data[:x.shape[0]] = x
         data[x.shape[0]:] = y
 
-        # use `seed` to ensure backwards compatibility after SPEC7
-        kmeans(xp.asarray(data), 2, seed=1)
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            kmeans(xp.asarray(data), 2, seed=1)
 
     def test_kmeans_simple(self, xp):
         rng = np.random.default_rng(54321)
@@ -266,8 +295,9 @@ class TestKMeans:
         initc = data1[:3]
         code = xp_copy(initc, xp=xp)
 
-        # use `seed` to ensure backwards compatibility after SPEC7
-        kmeans2(data1, code, iter=1, seed=1)[0]
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            kmeans2(data1, code, iter=1, seed=1)[0]
         kmeans2(data1, code, iter=2)[0]
 
     def test_kmeans2_rank1_2(self, xp):
@@ -353,6 +383,15 @@ class TestKMeans:
         _, dists = vq(wh, codebook, check_finite=False)
         xp_assert_close(distortion, xp.mean(dists, axis=-1), rtol=1e-12, atol=1e-12)
 
+    # NumPy warns when computing the change in distortion, inf - inf.
+    @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
+    def test_kmeans_inf_distortion(self, xp):
+        # gh-24216: squared distances overflow, so every distortion is inf.
+        obs = xp.asarray([[1.28e2, 3.2767e4, 8.388224e6,
+                           3.13740168e57, 1.12357916e164]], dtype=xp.float64)
+        book, _ = kmeans(obs, 1)
+        xp_assert_close(book, obs)
+
 
     def test_kmeans2_kpp_low_dim(self, xp):
         # Regression test for gh-11462
@@ -393,15 +432,19 @@ class TestKMeans:
         ]
 
         for seed in seed_list:
+            if (isinstance(seed, np.random.RandomState)
+                    and np.lib.NumpyVersion(np.__version__) < "2.2.0"):
+                # `default_rng` added support for `RandomState` in NP 2.2
+                continue
             seed1 = deepcopy(seed)
             seed2 = deepcopy(seed)
             data = xp.asarray(TESTDATA_2D)
             # test for kmeans
-            res1, _ = kmeans(data, 2, seed=seed1)
-            res2, _ = kmeans(data, 2, seed=seed2)
+            res1, _ = kmeans(data, 2, rng=seed1)
+            res2, _ = kmeans(data, 2, rng=seed2)
             xp_assert_close(res1, res2)  # should be same results
             # test for kmeans2
             for minit in ["random", "points", "++"]:
-                res1, _ = kmeans2(data, 2, minit=minit, seed=seed1)
-                res2, _ = kmeans2(data, 2, minit=minit, seed=seed2)
+                res1, _ = kmeans2(data, 2, minit=minit, rng=seed1)
+                res2, _ = kmeans2(data, 2, minit=minit, rng=seed2)
                 xp_assert_close(res1, res2)  # should be same results
