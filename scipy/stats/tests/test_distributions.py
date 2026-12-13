@@ -8489,6 +8489,18 @@ class TestBurr12:
         x = stats.burr12.isf(p, c, d)
         assert_allclose(x, ref, rtol=1e-14)
 
+    # Reference values were computed with mpmath using mp.dps = 80
+    # as log(1 - (1 + x**c)**(-d)) and then cast to float.
+    @pytest.mark.parametrize(
+        'x, c, d, ref',
+        [(1e-5, 4, 1, -46.051701859880914),
+         (1e-3, 4, 1, -27.63102111592955),
+         (0.03, 10, 4, -33.679284612079925),
+         (3, 2, 3, -0.0010005003335835335)]
+    )
+    def test_logcdf(self, x, c, d, ref):
+        assert_allclose(stats.burr12.logcdf(x, c, d), ref, rtol=1e-14)
+
 
 class TestStudentizedRange:
     # For alpha = .05, .01, and .001, and for each value of
