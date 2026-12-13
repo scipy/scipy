@@ -2490,7 +2490,10 @@ def pbdv_seq(v, x):
         n1 = n
     v1 = n1 + v0
     dv, dp, pdf, pdd = _specfun.pbdv(v1, x)
-    return dv[:n1+1], dp[:n1+1]
+    # n1 is only a minimum working order for the recurrence; the
+    # documented sequence runs from v - int(v) to v, i.e. int(v) + 1
+    # entries, so do not return the extra entry computed for v < 1.
+    return dv[:max(n, 0)+1], dp[:max(n, 0)+1]
 
 
 @xp_capabilities(out_of_scope=True)
@@ -2528,7 +2531,9 @@ def pbvv_seq(v, x):
         n1 = n
     v1 = n1 + v0
     dv, dp, pdf, pdd = _specfun.pbvv(v1, x)
-    return dv[:n1+1], dp[:n1+1]
+    # As in pbdv_seq, n1 is only a minimum working order; return the
+    # documented int(v) + 1 entries (a single entry for v < 1).
+    return dv[:max(n, 0)+1], dp[:max(n, 0)+1]
 
 
 @xp_capabilities(out_of_scope=True)
