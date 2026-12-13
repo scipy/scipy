@@ -1398,7 +1398,7 @@ inline CBLAS_INT qr_k(const int64_t *k, const npy_intp idx, const CBLAS_INT lim)
  *                    factors.
  * @param k           First row or column to delete, one per slice; may be negative.
  * @param p           Number of rows or columns.
- * @param cols        Delete columns (else rows).
+ * @param which_col   Delete columns (else rows).
  * @param m, o, n     Dimensions.
  * @param failed      Receives the first slice whose reorthogonalization failed, or -1.
  * @return ok, or the failure of the call.
@@ -1406,7 +1406,7 @@ inline CBLAS_INT qr_k(const int64_t *k, const npy_intp idx, const CBLAS_INT lim)
  */
 template<typename T>
 BatchStatus
-_qr_delete(PyArrayObject *ap_Q, PyArrayObject *ap_R, const int64_t *k, const CBLAS_INT p, const bool cols, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, npy_intp *failed)
+_qr_delete(PyArrayObject *ap_Q, PyArrayObject *ap_R, const int64_t *k, const CBLAS_INT p, const bool which_col, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, npy_intp *failed)
 {
     using namespace qr_update_detail;
     const int ndim = PyArray_NDIM(ap_Q);
@@ -1426,9 +1426,9 @@ _qr_delete(PyArrayObject *ap_Q, PyArrayObject *ap_R, const int64_t *k, const CBL
     for (npy_intp idx = 0; idx < outer_size; idx++) {
         T *q = compute_slice_ptr<T>(idx, Q_data, ndim, shape, strides_Q);
         T *r = compute_slice_ptr<T>(idx, R_data, ndim, shape, strides_R);
-        const CBLAS_INT kk = qr_k(k, idx, cols ? n : m);
+        const CBLAS_INT kk = qr_k(k, idx, which_col ? n : m);
 
-        if (cols) {
+        if (which_col) {
             if (p == 1) {
                 qr_col_delete(m, o, n, q, qs, r, rs, kk);
             } else {
@@ -1467,7 +1467,7 @@ _qr_delete(PyArrayObject *ap_Q, PyArrayObject *ap_R, const int64_t *k, const CBL
  * @param u_vector    u has one core dimension.
  * @param ap_Q, ap_R  The outputs; overwritten with the updated factors.
  * @param k           Index of the first new row or column, one per slice; may be negative.
- * @param cols        Insert columns (else rows).
+ * @param which_col   Insert columns (else rows).
  * @param m, o, n, p  Dimensions.
  * @param rcond       Columns, economic: lower bound for the reciprocal condition number of Q
  *                    augmented with u/||u||.
@@ -1478,7 +1478,7 @@ _qr_delete(PyArrayObject *ap_Q, PyArrayObject *ap_R, const int64_t *k, const CBL
  */
 template<typename T>
 BatchStatus
-_qr_insert(PyArrayObject *ap_u, const bool u_vector, PyArrayObject *ap_Q, PyArrayObject *ap_R, const int64_t *k, const bool cols, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const CBLAS_INT p, const double rcond, npy_intp *failed, double *rc_found)
+_qr_insert(PyArrayObject *ap_u, const bool u_vector, PyArrayObject *ap_Q, PyArrayObject *ap_R, const int64_t *k, const bool which_col, const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, const CBLAS_INT p, const double rcond, npy_intp *failed, double *rc_found)
 {
     using namespace qr_update_detail;
     const int ndim = PyArray_NDIM(ap_Q);
@@ -1490,7 +1490,7 @@ _qr_insert(PyArrayObject *ap_u, const bool u_vector, PyArrayObject *ap_Q, PyArra
 
     // byte strides of a slice of u as a p-by-n or m-by-p matrix; a vector is its single row or column
     const npy_intp us0 = strides_u[ndim - 2];
-    const npy_intp su[2] = {u_vector ? (cols ? us0 : 0) : us0, u_vector ? (cols ? 0 : us0) : strides_u[ndim - 1]};
+    const npy_intp su[2] = {u_vector ? (which_col ? us0 : 0) : us0, u_vector ? (which_col ? 0 : us0) : strides_u[ndim - 1]};
 
     const bool economic = (m != o);
     npy_intp qs[2], rs[2];
@@ -1500,10 +1500,10 @@ _qr_insert(PyArrayObject *ap_u, const bool u_vector, PyArrayObject *ap_Q, PyArra
     *rc_found = 0.0;
 
     // u is copied for every slice, F-ordered: the kernels rotate, scale or conjugate it
-    auto buffer = alloc_workspace<T>((std::uint64_t)p * (cols ? m : n));
+    auto buffer = alloc_workspace<T>((std::uint64_t)p * (which_col ? m : n));
     T *u = buffer.get();
 
-    if (!cols) {
+    if (!which_col) {
         const CBLAS_INT mp = m + p, qcols = economic ? n + p : m + p;
         const npy_intp us[2] = {1, p};
         for (npy_intp idx = 0; idx < outer_size; idx++) {
