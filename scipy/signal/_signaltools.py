@@ -972,9 +972,10 @@ def oaconvolve(in1, in2, mode="full", axes=None):
             and all(in1.shape[a] == in2.shape[a]
                     for a in range(in1.ndim) if a != axes[0])):
         res = _fftconv.oaconvolve(in1, in2, mode, axes[0])
+        # The extension returns None for unsupported dtypes or when
+        # the block size calculation favors a single FFT.
         if res is not None:
             return res
-    # else: fall through to the existing Python overlap-add (unchanged).
 
     if not axes:
         ret = in1 * in2
@@ -1309,9 +1310,9 @@ def choose_conv_method(in1, in2, mode='full', measure=False):
         A string indicating which convolution method is fastest, one of
         'direct', 'fft', or 'oa'.
 
-        .. versionchanged:: 1.19.0
+        .. versionchanged:: 2.0.0
             May now also return 'oa' (overlap-add) when ``measure=True``
-            finds `oaconvolve` fastest. The default (predicted) path
+            finds ``oaconvolve`` fastest. The default (predicted) path
             selects only 'direct' or 'fft'.
     times : dict, optional
         A dictionary containing the times (in seconds) needed for each method.
@@ -1418,10 +1419,11 @@ def choose_conv_method(in1, in2, mode='full', measure=False):
 
 def _finalize_freq_conv(out, volume, kernel, xp):
     """Post-process an FFT-based convolution result (fftconvolve/oaconvolve):
-    round for integral result dtypes, warn on NaN/inf, and cast to result dtype.
+    round for integer and boolean results, warn on NaN/inf, and cast to result dtype.
     """
     result_type = xp.result_type(volume, kernel)
-    if xp.isdtype(result_type, 'integral'):
+    # Even tiny FFT residuals would cast to True at exact zeros.
+    if xp.isdtype(result_type, ('integral', 'bool')):
         out = xp.round(out)
     if xp.any(~xp.isfinite(volume)) or xp.any(~xp.isfinite(kernel)):
         warnings.warn("Use of FFT convolution on input with NAN or inf"
@@ -1472,7 +1474,7 @@ def convolve(in1, in2, mode='full', method='auto'):
            be much faster than ``fft`` when one input is much larger than the
            other.
 
-           .. versionadded:: 1.19.0
+           .. versionadded:: 2.0.0
         ``auto``
            Automatically chooses direct or Fourier method based on an estimate
            of which is faster (default).  See Notes for more detail.

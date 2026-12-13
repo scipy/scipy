@@ -246,6 +246,7 @@ class TestConvolve:
 
             if 'bool' in t1 and 'bool' in t2:
                 assert choose_conv_method(x1, x2) == 'direct'
+                np.testing.assert_array_equal(results['fft'], results['direct'])
                 continue
 
             # Found by experiment. Found approx smallest value for (rtol, atol)
@@ -291,6 +292,21 @@ class TestConvolve:
 
 
 class TestConvolveMethodOA:
+    @pytest.mark.parametrize("method", ["fft", "oa"])
+    def test_boolean_roundoff(self, method):
+        # Tiny FFT residuals at exact zeros must not become True.
+        a = np.zeros(20000, dtype=bool)
+        a[3] = True
+        b = np.ones(31, dtype=bool)
+        result = convolve(a, b, method=method)
+        np.testing.assert_array_equal(result, np.convolve(a, b), strict=True)
+
+    def test_oa_warns_for_nan_in_last_block(self):
+        a = np.ones(20000)
+        a[-1] = np.nan
+        with pytest.warns(RuntimeWarning, match="NAN or inf"):
+            convolve(a, np.ones(31), method="oa")
+
     @pytest.mark.parametrize("mode", ["full", "same", "valid"])
     @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
     def test_convolve_method_oa_matches_fft(self, mode, dtype):
