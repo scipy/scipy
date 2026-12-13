@@ -43,6 +43,12 @@ def _cholesky(a, lower=False, overwrite_a=False, clean=True,
     overwrite_a = (overwrite_a and (a1.ndim == 2)
                    and (a1.flags["F_CONTIGUOUS"] or a1.flags["C_CONTIGUOUS"]))
 
+    if not isinstance(lower, bool):
+        raise TypeError(
+            "scipy.linalg: the lower argument to cholesky functions should be"
+            f" a boolean, got {lower}."
+        )
+
     # accommodate empty arrays
     if a1.shape[-1] == 0:
         batch_shape = a1.shape[:-2]
@@ -219,10 +225,7 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
     c = _cholesky(a, lower=lower, overwrite_a=overwrite_a, clean=False,
                     check_finite=check_finite)
 
-    # broadcast `lower` argument for backwards compat
-    batch_shape = c.shape[:-2]
-    ret_lower = lower if not batch_shape else np.tile(lower, reps=batch_shape)
-    return exit_numpy_sandwich((c, ret_lower), xp, device)
+    return exit_numpy_sandwich(c, xp, device), lower
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
@@ -276,7 +279,7 @@ def cho_solve(c_and_lower, b, overwrite_b=False, check_finite=True):
 
 
 def _cho_solve_signature(c, b, lower, overwrite_b, check_finite):
-    return ("(i, i),(i)->(i)" if np.ndim(b) <= 1 else "(i, i),(i,j)->(i,j)")
+    return ("(i,i),(i)->(i)" if np.ndim(b) <= 1 else "(i,i),(i,j)->(i,j)")
 
 
 @_apply_over_batch(
@@ -294,6 +297,12 @@ def _cho_solve(c, b, lower, overwrite_b, check_finite):
         raise ValueError("The factored matrix c is not square.")
     if c.shape[1] != b1.shape[0]:
         raise ValueError(f"incompatible dimensions ({c.shape} and {b1.shape})")
+
+    if not isinstance(lower, bool):
+        raise TypeError(
+            "scipy.linalg: the lower argument to cholesky functions should be"
+            f" a boolean, got {lower}."
+        )
 
     # accommodate empty arrays
     if b1.size == 0:
@@ -453,7 +462,7 @@ def cho_solve_banded(cb_and_lower, b, overwrite_b=False, check_finite=True):
 
 
 def _cho_solve_banded_signature(c, b, lower, overwrite_b, check_finite):
-    return ("(i, j),(j)->(j)" if np.ndim(b) <= 1 else "(i, j),(j,k)->(j,k)")
+    return ("(i,j),(j)->(j)" if np.ndim(b) <= 1 else "(i,j),(j,k)->(j,k)")
 
 
 @_apply_over_batch(

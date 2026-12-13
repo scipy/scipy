@@ -10,6 +10,7 @@ from scipy._lib._array_api import (
     is_jax,
     is_cupy,
     is_array_api_strict,
+    is_lazy_array,
     make_xp_test_case,
     xp_size,
     xp_copy,
@@ -95,6 +96,12 @@ class TestQuantile:
         message = "`weights` must have real dtype."
         with pytest.raises(ValueError, match=message):
             stats.quantile(x, p, weights=xp.astype(x, xp.complex64))
+
+        if not is_lazy_array(x):
+            message = "`weights` must contain only finite, non-negative values."
+            for weights in ([1, -1, 1], [1, xp.inf, 1], [1, xp.nan, 1]):
+                with pytest.raises(ValueError, match=message):
+                    stats.quantile(x, p, weights=xp.asarray(weights))
 
         message = "`axis` must be an integer or None."
         with pytest.raises(ValueError, match=message):

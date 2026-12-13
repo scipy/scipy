@@ -21,7 +21,7 @@ JAX_SIGNAL_FUNCS = [
 # some cupyx.scipy.signal functions are incompatible with their scipy counterparts
 CUPY_BLACKLIST = [
     'abcd_normalize', 'bessel', 'besselap', 'envelope', 'get_window', 'lfilter_zi',
-    'sosfilt_zi', 'remez',
+    'sosfilt_zi', 'remez', 'unit_impulse', 'max_len_seq'
 ]
 
 def delegate_xp(delegator, module_name):
@@ -78,7 +78,6 @@ def delegate_xp(delegator, module_name):
 untested = {
     "band_stop_obj",
     "bode",
-    "check_NOLA",
     "coherence",
     "csd",
     "czt",
@@ -90,18 +89,12 @@ untested = {
     "freqresp",
     "istft",
     "lsim",
-    "max_len_seq",
-    "periodogram",
     "place_poles",
-    "sepfir2d",
     "ss2tf",
     "ss2zpk",
     "step",
     "sweep_poly",
-    "symiirorder1",
-    "symiirorder2",
     "tf2ss",
-    "unit_impulse",
     "zoom_fft",
     "zpk2ss",
 }
@@ -166,6 +159,13 @@ lombscargle_extra_note = \
     """CuPy delegates to ``cupyx.scipy.signal.lombscargle``, which supports only
     boolean `normalize` values and does not accept `weights` or `floating_mean`.
 
+    """
+
+periodogram_extra_note = \
+    """
+    For single-precision input (``float32`` or ``complex64``),
+    JAX returns the sample frequencies in ``float32``, whereas SciPy and CuPy
+    return them in ``float64``.
     """
 
 welch_extra_note = \
@@ -278,8 +278,10 @@ capabilities_overrides = {
                                  jax_jit=False, allow_dask_compute=True),
     "group_delay": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                    jax_jit=False, allow_dask_compute=True),
-    "invres": xp_capabilities(np_only=True, exceptions=["cupy"]),
-    "invresz": xp_capabilities(np_only=True, exceptions=["cupy"]),
+    "invres": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                              jax_jit=False, allow_dask_compute=True),
+    "invresz": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                               jax_jit=False, allow_dask_compute=True),
     "iirfilter": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                                  jax_jit=False, allow_dask_compute=True),
     "iirdesign": xp_capabilities(cpu_only=True, exceptions=["cupy"],
@@ -315,6 +317,8 @@ capabilities_overrides = {
                                  allow_dask_compute=True, jax_jit=False),
     "lti": xp_capabilities(np_only=True,
                             reason="works in CuPy but delegation isn't set up yet"),
+    "max_len_seq": xp_capabilities(out_of_scope=True,
+                                   reason="not a good fit currently"),
     "medfilt": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                allow_dask_compute=True, jax_jit=False,
                                reason="uses scipy.ndimage.rank_filter"),
@@ -338,22 +342,30 @@ capabilities_overrides = {
     "peak_widths": xp_capabilities(
         cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
     ),
+    "periodogram": xp_capabilities(cpu_only=True, exceptions=["cupy", "jax.numpy"],
+                                   allow_dask_compute=True,
+                                   extra_note=periodogram_extra_note),
     "qspline1d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
     "qspline1d_eval": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                       jax_jit=False, allow_dask_compute=True),
-    "qspline2d": xp_capabilities(np_only=True, exceptions=["cupy"]),
+    "qspline2d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                 jax_jit=False, allow_dask_compute=True),
     "remez": xp_capabilities(cpu_only=True, allow_dask_compute=True, jax_jit=False),
     "resample_poly": xp_capabilities(
         cpu_only=True, exceptions=["cupy"],
         jax_jit=False, skip_backends=[("dask.array", "XXX something in dask")],
         extra_note=resample_poly_extra_note,
     ),
-    "residue": xp_capabilities(np_only=True, exceptions=["cupy"]),
-    "residuez": xp_capabilities(np_only=True, exceptions=["cupy"]),
+    "residue": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                               jax_jit=False, allow_dask_compute=True),
+    "residuez": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                jax_jit=False, allow_dask_compute=True),
     "savgol_filter": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                      jax_jit=False,
                                      reason="convolve1d is cpu-only"),
+    "sepfir2d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                    jax_jit=False, allow_dask_compute=True),
     "sos2zpk": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                                allow_dask_compute=True),
     "sos2tf": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
@@ -376,11 +388,16 @@ capabilities_overrides = {
                                 jax_jit=False, allow_dask_compute=True),
     "spline_filter": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                      jax_jit=False, allow_dask_compute=True),
+    "symiirorder1": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                     jax_jit=False, allow_dask_compute=True),
+    "symiirorder2": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                    jax_jit=False, allow_dask_compute=True),
     "tf2sos": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                               allow_dask_compute=True),
     "tf2zpk": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                               allow_dask_compute=True),
-    "unique_roots": xp_capabilities(np_only=True, exceptions=["cupy"]),
+    "unique_roots": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                    jax_jit=False, allow_dask_compute=True),
     "upfirdn": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                                allow_dask_compute=True,
                                reason="Cython implementation",

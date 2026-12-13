@@ -50,6 +50,10 @@ def _quantile_iv(x, p, method, axis, nan_policy, keepdims, weights, fun='quantil
     p = xp.asarray(p, device=xp_device(x))
     dtype = x.dtype
 
+    if (weights is not None and not is_lazy_array(weights)
+            and xp.any((weights < 0) | ~xp.isfinite(weights))):
+        raise ValueError("`weights` must contain only finite, non-negative values.")
+
     axis_none = axis is None
     ndim = max(x.ndim, p.ndim)
     if axis_none:

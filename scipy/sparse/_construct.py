@@ -11,6 +11,7 @@ __all__ = ['kron', 'kronsum', 'hstack', 'vstack', 'block_diag',
 import numbers
 import math
 import os
+import warnings
 from warnings import warn
 import numpy as np
 
@@ -1895,4 +1896,10 @@ def rand(m, n, density=0.01, format="coo", dtype=None, rng=None):
     prefixes = (os.path.dirname(__file__),)
     warn(msg, category=DeprecationWarning, skip_file_prefixes=prefixes)
 
-    return random(m, n, density, format, dtype, rng)
+    # to preserve existing output, don't change to new kwarg until
+    # SPEC 7 deprecations expire (nominally SciPy 2.4)
+    with warnings.catch_warnings():
+        message = "Positional use of `rng`"
+        warnings.filterwarnings("ignore", message=message,
+                                category=FutureWarning)
+        return random(m, n, density, format, dtype, rng)

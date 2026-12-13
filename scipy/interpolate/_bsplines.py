@@ -3513,17 +3513,15 @@ def fpcheck(x, t, k, periodic=False):
             raise ValueError(mesg)
 
         m = x.shape[0]
-        l = k+1
         nk3 = n - k - 3
         if nk3 < 2:
             return
-        for j in range(1, nk3+1):
-            tj = t[j]
-            l += 1
-            tl = t[l]
-            i = np.argmax(x > tj)
-            if i >= m-1:
-                raise ValueError(mesg)
-            if x[i] >= tl:
-                raise ValueError(mesg)
+        # for each j, the first data point right of t[j] must also be
+        # left of t[j+k+1], so the j-th element has data in its support
+        j = np.arange(1, nk3 + 1)
+        i = np.searchsorted(x, t[j], side='right')
+        if (i >= m - 1).any():
+            raise ValueError(mesg)
+        if (x[i] >= t[j + k + 1]).any():
+            raise ValueError(mesg)
         return

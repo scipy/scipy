@@ -1,7 +1,8 @@
 import pytest
 
 import numpy as np
-from .._ni_support import _get_output
+from scipy import ndimage
+from .._ni_support import _get_output, _skip_if_dtype
 
 
 @pytest.mark.parametrize(
@@ -75,3 +76,42 @@ def test_get_output_error_cases():
 
     with pytest.raises(RuntimeError, match='shape not correct'):
         _get_output(np.zeros((3, 2)), input_)
+
+
+@pytest.mark.parametrize(
+    'dtype',
+    ['f4', 'float32', np.float32, np.dtype('f4'), float, int, bool, complex],
+)
+def test_skip_if_dtype(dtype):
+    assert _skip_if_dtype(dtype) is None
+
+
+def test_skip_if_dtype_array():
+    output = np.zeros(3)
+    assert _skip_if_dtype(output) is output
+
+
+@pytest.mark.parametrize('dtype', [float, int, bool])
+@pytest.mark.parametrize('func, args', [
+    (ndimage.correlate, (np.ones((2, 2)),)),
+    (ndimage.gaussian_filter, (1,)),
+    (ndimage.sobel, ()),
+    (ndimage.median_filter, (3,)),
+    (ndimage.zoom, (2,)),
+    (ndimage.map_coordinates, ([[0.5, 1.5], [1, 2]],)),
+])
+def test_python_type_output(dtype, func, args):
+    # Python types are valid dtype specifiers for `output`, like NumPy types
+    x = np.arange(12.).reshape(3, 4)
+    result = func(x, *args, output=dtype)
+    expected = func(x, *args, output=np.dtype(dtype))
+    assert result.dtype == np.dtype(dtype)
+    np.testing.assert_array_equal(result, expected)
+
+
+def test_python_complex_output():
+    x = np.arange(12.).reshape(3, 4) * (1 + 1j)
+    result = ndimage.correlate(x, np.ones((2, 2)), output=complex)
+    expected = ndimage.correlate(x, np.ones((2, 2)), output=np.complex128)
+    assert result.dtype == np.complex128
+    np.testing.assert_array_equal(result, expected)

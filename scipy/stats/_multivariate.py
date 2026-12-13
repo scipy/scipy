@@ -7,6 +7,7 @@ import types
 import numpy as np
 import scipy.linalg
 from scipy._lib import doccer
+from scipy._lib._array_api import array_namespace
 from scipy.special import (gammaln, psi, multigammaln, xlogy, entr, betaln,
                            ive, loggamma)
 from scipy.special._ufuncs import _iv_ratioinv
@@ -92,13 +93,13 @@ def _eigvalsh_to_eps(spectrum, cond=None, rcond=None):
         Magnitude cutoff for numerical negligibility.
 
     """
+    xp = array_namespace(spectrum)
     if rcond is not None:
         cond = rcond
     if cond in [None, -1]:
-        t = spectrum.dtype.char.lower()
-        factor = {'f': 1E3, 'd': 1E6}
-        cond = factor[t] * np.finfo(t).eps
-    eps = cond * np.max(abs(spectrum))
+        factor = 1E3 if spectrum.dtype == xp.float32 else 1E6
+        cond = factor * xp.finfo(spectrum.dtype).eps
+    eps = cond * xp.max(xp.abs(spectrum))
     return eps
 
 
