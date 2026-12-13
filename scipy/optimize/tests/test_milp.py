@@ -477,3 +477,250 @@ def test_regression_gh24141():
 
     assert res.success
     assert_allclose(a @ res.x, b)
+
+
+_CALLBACK_FIELDS = (
+    "x", "fun", "mip_node_count", "mip_dual_bound", "mip_gap",
+    "status", "message", "success", "complete",
+)
+_OMIT = object()
+
+
+def _callback_problem(callback=_OMIT, integrality=None, presolve=False):
+    # The LP optimum is integral, so one model covers a pure LP and a MIP.
+    c = np.array([-3.0, -2.0])
+    A = np.array([[2.0, 1.0], [1.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
+    b_l = np.array([-np.inf, -np.inf, -np.inf, 8.0])
+    b_u = np.array([10.0, 8.0, 4.0, 8.0])
+    kwargs = {
+        "integrality": integrality,
+        "constraints": (A, b_l, b_u),
+        "options": {"presolve": presolve},
+    }
+    if callback is not _OMIT:
+        kwargs["callback"] = callback
+    return milp(c, **kwargs)
+
+
+def _assert_callback_fields(result):
+    assert set(result.keys()) == set(_CALLBACK_FIELDS)
+
+
+@pytest.mark.parametrize("integrality", [None, 0, 1])
+def test_milp_callback_final(integrality):
+    calls = []
+
+    def cb(result):
+        calls.append(result)
+        _assert_callback_fields(result)
+
+    res = _callback_problem(cb, integrality=integrality)
+    ref = _callback_problem(integrality=integrality)
+    assert calls and calls[-1].complete is True
+    assert sum(c.complete for c in calls) == 1
+    assert_array_equal(calls[-1].x, ref.x)
+    calls[-1].x[...] = 0.0
+    assert calls[-1].fun == ref.fun
+    assert calls[-1].status == res.status == ref.status
+    assert calls[-1].message == res.message == ref.message
+    assert calls[-1].success is res.success is ref.success
+    assert calls[-1].mip_node_count == res.mip_node_count == ref.mip_node_count
+    assert calls[-1].mip_dual_bound == res.mip_dual_bound == ref.mip_dual_bound
+    assert calls[-1].mip_gap == res.mip_gap == ref.mip_gap
+    assert_array_equal(res.x, ref.x)
+    mids = [c for c in calls if not c.complete]
+    assert mids
+    c = np.array([-3.0, -2.0])
+    for mid in mids:
+        assert mid.status == 0 and mid.success is False and mid.message == ""
+        assert mid.x.shape == c.shape
+        if np.isnan(mid.x).all():
+            assert np.isnan(mid.fun)
+        else:
+            assert_allclose(mid.fun, c @ mid.x)
+
+
+@pytest.mark.parametrize("integrality", [None, 0, 1])
+@pytest.mark.parametrize("by_return", [True, False])
+def test_milp_callback_stop(integrality, by_return):
+    def cb(_result):
+        if by_return:
+            return True
+        raise StopIteration
+
+    res = _callback_problem(cb, integrality=integrality)
+    assert res.status == 5 and res.success is False
+    assert res.message.startswith("Optimization interrupted by callback.")
+
+
+@pytest.mark.parametrize("integrality", [None, 0, 1])
+def test_milp_callback_exception(integrality):
+    seen = []
+
+    def cb(result):
+        seen.append(result.complete)
+        if not result.complete:
+            raise RuntimeError("callback failed")
+
+    with pytest.raises(RuntimeError, match="callback failed"):
+        _callback_problem(cb, integrality=integrality)
+    assert seen and not any(seen)
+
+
+def test_milp_callback_final_stop_is_ignored():
+    def cb(result):
+        if result.complete:
+            raise StopIteration
+        return None
+
+    res = _callback_problem(cb, integrality=1)
+    assert res.status == 0 and res.success
+
+    def cb_true(result):
+        return True if result.complete else None
+
+    res = _callback_problem(cb_true, integrality=None)
+    assert res.status == 0 and res.success
+
+
+@pytest.mark.parametrize("by_return", [True, False])
+def test_milp_callback_first_incumbent_stops(by_return):
+    # True or StopIteration on the first improving solution must not
+    # enter the callback again. That event cannot set user_interrupt,
+    # so the solve stops at the next MIP interrupt.
+    c = np.array([-1.0, -2.0])
+    calls = []
+
+    def cb(result):
+        calls.append(result)
+        if result.complete:
+            return None
+        x = np.asarray(result.x, dtype=float)
+        if not np.all(np.isfinite(x)):
+            return None
+        if by_return:
+            return True
+        raise StopIteration
+
+    res = milp(c, integrality=1, bounds=(0, 4),
+               options={"presolve": False}, callback=cb)
+    finite = [i for i, mid in enumerate(calls)
+              if (not mid.complete
+                  and np.all(np.isfinite(np.asarray(mid.x, dtype=float))))]
+    assert len(finite) == 1
+    assert_allclose(calls[finite[0]].x, [0.0, 0.0])
+    assert all(mid.complete for mid in calls[finite[0] + 1:])
+    assert calls[-1].complete is True
+    assert res.status == 5 and res.success is False
+    assert res.message.startswith("Optimization interrupted by callback.")
+
+
+def test_milp_callback_incumbent():
+    # Presolve fixes the column, so the incumbent can be the last event.
+    c = np.array([1.0])
+    calls = []
+
+    def cb(result):
+        calls.append(result)
+        _assert_callback_fields(result)
+        if result.complete or np.isnan(result.x).all():
+            return None
+        assert_allclose(result.fun, float(c @ result.x))
+        return True
+
+    res = milp(c, integrality=1, bounds=(4, 4), callback=cb)
+    assert res.status == 5 and res.success is False
+    assert res.message.startswith("Optimization interrupted by callback.")
+    assert_allclose(res.x, [4.0])
+    assert_allclose(res.fun, 4.0)
+    got = [m for m in calls if not m.complete and not np.isnan(m.x).all()]
+    assert got
+    assert calls[-1].complete is True
+    assert_array_equal(calls[-1].x, res.x)
+
+
+def test_milp_callback_incumbent_exception_is_first():
+    # An improving solution cannot set user_interrupt. A later MIP
+    # event must not enter the callback or replace the first error.
+    c = -np.array([6., 5., 8., 9., 6., 7., 3., 6.])
+    A = np.array([[2., 3., 6., 7., 5., 9., 4., 5.]])
+    state = {"raised": False, "after": 0}
+
+    def cb(res):
+        if state["raised"]:
+            state["after"] += 1
+            raise RuntimeError("later")
+        x = None if res.x is None else np.asarray(res.x, dtype=float)
+        if x is not None and x.size and not np.isnan(x).all():
+            state["raised"] = True
+            raise RuntimeError("incumbent")
+
+    with pytest.raises(RuntimeError, match="^incumbent$"):
+        milp(c, integrality=1, bounds=(0, 1),
+             constraints=(A, -np.inf, 15.),
+             options={"presolve": False}, callback=cb)
+    assert state["raised"] and state["after"] == 0
+
+
+def test_milp_callback_semi_continuous():
+    # integrality 2 is 0 or inside the bounds. Minimizing -x picks 3.
+    # HiGHS appends an indicator; the callback still reports one column.
+    calls = []
+    c = np.array([-1.0])
+
+    def cb(res):
+        calls.append(res)
+        if res.complete or res.x is None or np.isnan(res.x).all():
+            return None
+        assert res.x.shape == c.shape
+        assert res.x[0] == 0 or 2 - 1e-8 <= res.x[0] <= 3 + 1e-8
+        assert_allclose(res.fun, float(c @ res.x))
+
+    res = milp(c, integrality=2, bounds=(2, 3), callback=cb)
+    assert res.success
+    assert_allclose(res.x, [3.0])
+    assert calls and calls[-1].complete is True
+    assert_allclose(calls[-1].x, res.x)
+    incumbents = [call for call in calls if not call.complete
+                  and call.x is not None and not np.isnan(call.x).all()]
+    assert incumbents
+
+
+def test_keyboard_interrupt_on_improving_solution():
+    # Same contract as linprog: KeyboardInterrupt propagates, and a
+    # second solve still runs.
+    c = -np.array([6., 5., 8., 9., 6., 7., 3., 6.])
+    A = np.array([[2., 3., 6., 7., 5., 9., 4., 5.]])
+    bounds = (0, 1)
+    cons = (A, -np.inf, 15.)
+    state = {"n": 0}
+
+    def cb(res):
+        x = None if res.x is None else np.asarray(res.x, dtype=float)
+        if res.complete or x is None or np.isnan(x).all():
+            return None
+        state["n"] += 1
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        milp(c, integrality=1, bounds=bounds, constraints=cons,
+             options={"presolve": False}, callback=cb)
+    assert state["n"] == 1
+    res = milp(c, integrality=1, bounds=bounds, constraints=cons,
+               options={"presolve": False})
+    assert res.success
+
+
+def test_milp_callback_none_matches_omitted():
+    ref = _callback_problem()
+    res = _callback_problem(callback=None)
+    assert res.success is ref.success
+    assert res.status == ref.status
+    assert res.message == ref.message
+    assert res.fun == ref.fun
+    assert_array_equal(res.x, ref.x)
+    assert res.mip_node_count == ref.mip_node_count
+    assert res.mip_dual_bound == ref.mip_dual_bound
+    assert res.mip_gap == ref.mip_gap
+    assert "complete" not in res
+    assert milp(1, callback=None).fun == milp(1).fun

@@ -2478,9 +2478,16 @@ class TestHiGHSCallback:
         linprog([-1., -1.], bounds=(0, 1), callback=lambda res: None)
         assert any(fn is not None for fn in seen)
 
-    def test_milp_has_no_callback(self):
-        with pytest.raises(TypeError):
-            milp([1.0], callback=lambda res: None)
+    def test_milp_accepts_callback(self):
+        # The milp callback contract is covered in test_milp.py.
+        seen = []
+
+        def cb(res):
+            seen.append(res.complete)
+
+        res = milp([1.0], callback=cb)
+        assert res.success
+        assert seen and seen[-1]
 
     @pytest.mark.parametrize("by_return", [True, False])
     def test_first_improving_solution_stops_once(self, by_return):
