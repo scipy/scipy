@@ -1,6 +1,7 @@
 from multiprocessing import Pool
 from multiprocessing.pool import Pool as PWL
 import re
+import copy
 import math
 import pickle
 import functools
@@ -625,6 +626,26 @@ class _ArrayContainer:
 
 class _SlottedArrayContainer(_ArrayContainer):
     __slots__ = ("_xp", "slot", "unset")
+
+
+class _SlotsOnlyArrayContainer:
+    __slots__ = ("x", "_xp", "unset")
+
+    __init__ = _ArrayContainer.__init__
+    __getstate__ = _ArrayContainer.__getstate__
+    __setstate__ = _ArrayContainer.__setstate__
+
+
+class _SlotsOnlyCached:
+    """Slots-only class with __getstate__ and no __setstate__ (like FixedRule)."""
+    __slots__ = ("order", "_cache", "unset")
+
+    def __init__(self, order):
+        self.order = order
+        self._cache = {array_namespace(np.arange(1)): np.arange(order)}
+
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_cache",))
 
 
 @pytest.fixture(params=[
