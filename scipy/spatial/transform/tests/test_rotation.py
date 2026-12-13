@@ -2609,7 +2609,6 @@ def test_rotation_within_numpy_array():
 
 @make_xp_test_case((Rotation, "__init__"))
 @pytest.mark.parametrize("shape", [(), (2, 3)])
-@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickling(xp, shape):
     data = xp.asarray([0., 0., 1., 1.])
     data = xp.broadcast_to(data, shape + (4,))

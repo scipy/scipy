@@ -297,7 +297,6 @@ class TestNearestNDInterpolator:
             assert nndi.scale is None
             assert not hasattr(nndi, "offset")
 
-    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_nearest_pickle(self, xp):
         rng = np.random.default_rng(1234)
         x, y = xp.asarray(rng.random((10, 2))), xp.asarray(rng.random(10))
@@ -468,7 +467,6 @@ class TestSimplexInterpolators:
             assert not hasattr(ip, "offset")
 
     @parametrize_simplex_interpolators
-    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_xp_pickle(self, interpolator, xp):
         rng = np.random.default_rng(1234)
         x, y = xp.asarray(rng.random((20, 2))), xp.asarray(rng.random(20))

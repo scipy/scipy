@@ -1491,7 +1491,6 @@ def test_empty_transform_indexing(xp):
 
 @make_xp_test_case((RigidTransform, "__init__"))
 @pytest.mark.parametrize("shape", [(), (2, 3)])
-@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickling(xp, shape):
     mat = xpx.at(xp.eye(4))[0, 3].set(2.0)
     mat = xp.broadcast_to(mat, shape + (4, 4))

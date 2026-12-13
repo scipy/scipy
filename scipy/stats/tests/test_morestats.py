@@ -3604,7 +3604,6 @@ _binomtest_for_pickle = partial(stats.binomtest)
 
 
 @make_xp_test_case(stats.binomtest)
-@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickle_binomtest_result(xp):
     result = _binomtest_for_pickle(xp.asarray([4]), xp.asarray([11]),
                                   alternative="less")

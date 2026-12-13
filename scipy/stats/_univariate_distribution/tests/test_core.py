@@ -1124,7 +1124,6 @@ def test_input_validation(xp):
 
 
 @make_xp_test_case(stats.Uniform)
-@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_rng_deepcopy_pickle(xp):
     # test behavior of `rng` attribute and copy behavior
     kwargs = dict(a=xp.asarray([-1, 2]), b=xp.asarray(10))

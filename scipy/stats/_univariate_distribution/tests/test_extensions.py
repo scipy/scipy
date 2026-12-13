@@ -928,7 +928,6 @@ class TestOrderStatistic:
 
 
 @make_xp_test_case(stats.Mixture)
-@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickle_mixture(xp):
     component = Uniform(a=xp.asarray(0.), b=xp.asarray(3.))
     dist = Mixture([component])

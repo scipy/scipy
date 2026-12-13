@@ -3892,7 +3892,6 @@ class TestNdBSpline:
         xp_assert_close(bspl2(xi),
                         [bspl2_0(xp) for xp in xi], atol=1e-14)
 
-    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_pickle(self, xp):
         t2, c2, k = self.make_2d_case(xp=xp)
         xi = xp.asarray([(1.5, 2.5), (2.5, 1.0), (0.5, 1.5)], dtype=xp.float64)
@@ -6354,7 +6353,6 @@ class TestBatch:
 
 
 @make_xp_test_case(BSpline)
-@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickle_bspline(xp):
     spl = BSpline(xp.asarray([0., 0., 1., 1.]), xp.asarray([2., 3.]), 1)
     spl.extra = "metadata"

@@ -9934,7 +9934,6 @@ _ttest_1samp_for_pickle = partial(stats.ttest_1samp)
 
 @make_xp_test_case(stats.ttest_1samp)
 @skip_xp_backends("jax.numpy", reason="Generic stdtrit mutates arrays.")
-@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickle_ttest_result(xp):
     result = _ttest_1samp_for_pickle(xp.asarray([[1., 2., 4.], [2., 4., 5.]]),
                                     0., axis=-1)

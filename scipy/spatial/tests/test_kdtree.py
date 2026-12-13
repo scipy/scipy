@@ -647,7 +647,6 @@ class Test_rectangle:
         xp_assert_equal(greater.maxes, xp.asarray([1, 1], dtype=dtype))
         xp_assert_equal(greater.mins, xp.asarray(mins, dtype=dtype))
 
-    @pytest.mark.usefixtures("skip_unpickleable_xp")
     def test_pickle(self, rect, xp):
         rect.extra = "metadata"
         restored = pickle.loads(pickle.dumps(rect))

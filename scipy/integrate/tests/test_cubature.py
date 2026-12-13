@@ -1385,7 +1385,6 @@ def _exponential_integrand(x):
 
 
 @make_xp_test_case(cubature)
-@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickle_cubature_result(xp):
     a, b = xp.asarray([0.]), xp.asarray([1.])
     result = cubature(_exponential_integrand, a, b)

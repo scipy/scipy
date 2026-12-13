@@ -503,7 +503,6 @@ class TestFloaterHormann:
     make_xp_pytest_param(AAA),
     make_xp_pytest_param(FloaterHormannInterpolator),
 ])
-@pytest.mark.usefixtures("skip_unpickleable_xp")
 def test_pickle_barycentric_rational(cls, xp):
     x = xp.linspace(0., 1., 6, dtype=xp.float64)
     interpolator = cls(x, x**2)
