@@ -553,6 +553,21 @@ def test_milp_callback_stop(integrality, by_return):
     assert res.message.startswith("Optimization interrupted by callback.")
 
 
+@pytest.mark.parametrize("signal", [1, "stop", np.True_, None, False, 0, np.False_])
+def test_milp_callback_truthiness(signal):
+    # None and other falsy returns continue. Any truthy return stops.
+    def cb(_result):
+        return signal
+
+    res = _callback_problem(cb, integrality=None)
+    if signal:
+        assert res.status == 5 and res.success is False
+        assert res.message.startswith(
+            "Optimization interrupted by callback.")
+    else:
+        assert res.status == 0 and res.success
+
+
 @pytest.mark.parametrize("integrality", [None, 0, 1])
 def test_milp_callback_exception(integrality):
     seen = []

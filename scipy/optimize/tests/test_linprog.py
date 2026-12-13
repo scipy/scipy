@@ -2396,6 +2396,24 @@ class TestHiGHSCallback:
         assert res.message.startswith("Optimization interrupted by callback.")
 
     @pytest.mark.parametrize("method", _HIGHS)
+    @pytest.mark.parametrize("signal", [1, "stop", np.True_])
+    def test_truthy_stop(self, method, signal):
+        # Identity with True is not required. None stays a continue.
+        def cb(_res):
+            return signal
+        res = _solve_lp(method, cb)
+        assert res.status == 5 and not res.success
+        assert res.message.startswith("Optimization interrupted by callback.")
+
+    @pytest.mark.parametrize("method", _HIGHS)
+    @pytest.mark.parametrize("signal", [None, False, 0, np.False_])
+    def test_falsy_continues(self, method, signal):
+        def cb(_res):
+            return signal
+        res = _solve_lp(method, cb)
+        _assert_success(res, desired_fun=-18.0, desired_x=[2, 6])
+
+    @pytest.mark.parametrize("method", _HIGHS)
     def test_exception(self, method):
         def cb(res):
             # Raising from the final call would hide a swallowed error.

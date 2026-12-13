@@ -448,8 +448,10 @@ def _listen(highs, callback, c, A, rhs, n_x, n_slack, solver, is_mip):
                     "mip_dual_bound": float(data_out.mip_dual_bound),
                     "mip_gap": float(data_out.mip_gap),
                 }
-            stop = callback(_callback_result(
-                x, fun, slack, con, nit, phase, False, mip=mip)) is True
+            # Same rule as differential_evolution: any truthy return
+            # stops. None and other falsy values continue.
+            stop = bool(callback(_callback_result(
+                x, fun, slack, con, nit, phase, False, mip=mip)))
         except StopIteration:
             stop = True
         except BaseException as exc:

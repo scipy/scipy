@@ -305,12 +305,13 @@ def milp(c, *, integrality=None, bounds=None, constraints=None, options=None,
         is empty. ``status`` is 0, which means the solve is still in
         progress, not that the solution is optimal.
 
-        Return ``True`` or raise ``StopIteration`` to stop the solve.
+        Return a truthy value or raise ``StopIteration`` to stop the
+        solve. ``None`` and other falsy returns leave it running.
         The result status is 5 and ``message`` starts with
         ``Optimization interrupted by callback.`` Any other exception
         is raised after the solver returns. The callback is not
-        called again, and the final call is not made. ``True`` or
-        ``StopIteration`` from the final call is ignored. An
+        called again, and the final call is not made. A truthy return
+        or ``StopIteration`` from the final call is ignored. An
         interrupted MIP keeps the incumbent when HiGHS has one. An
         interrupted continuous solve reports the point HiGHS had when
         it stopped, when HiGHS still has that point.

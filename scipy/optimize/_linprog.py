@@ -278,16 +278,17 @@ def linprog(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None,
         returned result has those fields when ``x`` has a nonzero
         entry, including a continuous solve.
 
-        Only a literal ``True`` return, or raising ``StopIteration``,
-        stops the solve. The result status is 5 and ``message`` starts
+        A truthy return, or raising ``StopIteration``, stops the
+        solve. ``None`` and other falsy returns leave it running.
+        The result status is 5 and ``message`` starts
         with ``Optimization interrupted by callback.`` Status 4 remains
         numerical difficulties. An interrupted MIP keeps the incumbent
         when HiGHS has one. An interrupted LP reports the point HiGHS
         had when it stopped, when HiGHS still has that point. Any other
         exception is raised after the solver returns. The callback is
         not called again after it raises, and the final call is not
-        made. ``True`` or ``StopIteration`` from the final call is
-        ignored.
+        made. A truthy return or ``StopIteration`` from the final call
+        is ignored.
 
         x : 1-D array
             The current solution vector.
