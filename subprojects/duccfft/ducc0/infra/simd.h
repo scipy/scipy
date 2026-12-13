@@ -58,8 +58,26 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // NOTE: this header is only there to potentially #define __GLIBCXX__
 // Do not delete this #include or move it farther below!
 #include <cstdint>
-
 #include "ducc0/infra/useful_macros.h"
+#include "ducc0/infra/misc_utils.h"
+#include "ducc0/infra/cpp17_compat.h"
+#include "ducc0/infra/type_concepts.h"
+#include <cstddef>
+#include <utility>
+
+#ifndef DUCC0_CPP17_MODE
+namespace DUCC0_NAMESPACE {
+namespace detail_simd {
+/// Satisfied by vtp<T,len> and std::experimental::simd<T,Abi>.
+template<typename T> concept simd_like = requires(T v, size_t i)
+  { typename T::value_type; { T::size() } -> std::convertible_to<size_t>; v[i]; };
+}
+using detail_simd::simd_like;
+#define DUCC0_SIMDLIKE simd_like
+}
+#else
+#define DUCC0_SIMDLIKE typename
+#endif
 
 // for some reason, MacOS doesn't seem to have stdx::simd_abi::deduce_t (yet?),
 // so we don't use the standard library SIMD support on MacOS.
@@ -82,17 +100,19 @@ using stdx::native_simd;
 template<typename T, int len> struct simd_select
   { using type = stdx::simd<T, stdx::simd_abi::deduce_t<T, len>>; };
 
-template<typename T, bool vect> struct vectorizable_helper;
-
-template<typename T> struct vectorizable_helper<T,false>
-  { static constexpr bool value = false; };
-
-template<typename T> struct vectorizable_helper<T,true>
-  { static constexpr bool value = native_simd<T>::size()>1; };
-
 using stdx::element_aligned_tag;
-template<typename T> constexpr inline bool vectorizable = vectorizable_helper<T,
-  std::is_arithmetic_v<T> && (!std::is_same_v<T,bool>)>::value;
+#ifdef DUCC0_CPP17_MODE
+template<typename T> constexpr bool vectorizable_h()
+  {
+  if constexpr (std::is_arithmetic_v<T> && (!std::is_same_v<T,bool>))
+    return native_simd<T>::size()>1;
+  return false;
+  }
+template<typename T> inline constexpr bool vectorizable = vectorizable_h<T>();
+#else
+template<typename T> concept vectorizable = std::is_arithmetic_v<T>
+  && (!std::same_as<T,bool>) && (native_simd<T>::size()>1);
+#endif
 
 template<typename T, int N> constexpr bool simd_exists_h()
   {
@@ -107,7 +127,11 @@ template<typename T, int N> constexpr bool simd_exists_h()
   }
 template<typename T, int N> constexpr inline bool simd_exists = simd_exists_h<T,N>();
 
-template<typename Func, typename T, typename Abi> inline stdx::simd<T, Abi> apply(stdx::simd<T, Abi> in, Func func)
+#ifdef DUCC0_CPP17_MODE
+template<typename T, typename Abi, typename Func> inline stdx::simd<T, Abi> apply(stdx::simd<T, Abi> in, Func func)
+#else
+template<typename T, typename Abi> inline stdx::simd<T, Abi> apply(stdx::simd<T, Abi> in, std::invocable<T> auto func)
+#endif
   {
   stdx::simd<T, Abi> res;
   for (size_t i=0; i<in.size(); ++i)
@@ -122,9 +146,9 @@ template<typename T, typename Abi> inline stdx::simd<T,Abi> cos(stdx::simd<T,Abi
 template<typename M, typename T> inline T blend(M mask, T a, T b)
   { T res=b; where(mask, res) = a; return res; }
 
-template<typename Tsimd> inline Tsimd loadu(const typename Tsimd::value_type *ptr)
+template<DUCC0_SIMDLIKE Tsimd> inline Tsimd loadu(const typename Tsimd::value_type *ptr)
   { return Tsimd(ptr, element_aligned_tag()); }
-template<typename Tsimd> inline void storeu(Tsimd v, typename Tsimd::value_type *ptr)
+template<DUCC0_SIMDLIKE Tsimd> inline void storeu(Tsimd v, typename Tsimd::value_type *ptr)
   { v.copy_to(ptr, element_aligned_tag()); }
 
 }
@@ -138,7 +162,7 @@ using detail_simd::blend;
 using detail_simd::loadu;
 using detail_simd::storeu;
 
-template<typename Tsimd> inline void unaligned_add(typename Tsimd::value_type *ptr, Tsimd v)
+template<DUCC0_SIMDLIKE Tsimd> inline void unaligned_add(typename Tsimd::value_type *ptr, Tsimd v)
   { storeu(loadu<Tsimd>(ptr)+v, ptr); }
 }
 
@@ -199,11 +223,17 @@ namespace DUCC0_NAMESPACE {
 namespace detail_simd {
 
 /// true iff SIMD support is provided for \a T.
-template<typename T> constexpr inline bool vectorizable = false;
-#if (!defined(DUCC0_NO_SIMD))
-#if defined(__SSE2__) || defined (DUCC0_USE_SVE) || defined (DUCC0_USE_NEON)
-template<> constexpr inline bool vectorizable<float> = true;
-template<> constexpr inline bool vectorizable<double> = true;
+#if (!defined(DUCC0_NO_SIMD)) && (defined(__SSE2__) || defined (DUCC0_USE_SVE) || defined (DUCC0_USE_NEON))
+#ifdef DUCC0_CPP17_MODE
+template<typename T> inline constexpr bool vectorizable = std::is_same_v<T,float> || std::is_same_v<T,double>;
+#else
+template<typename T> concept vectorizable = std::same_as<T,float> || std::same_as<T,double>;
+#endif
+#else
+#ifdef DUCC0_CPP17_MODE
+template<typename T> inline constexpr bool vectorizable = false;
+#else
+template<typename T> concept vectorizable = false;
 #endif
 #endif
 
@@ -353,14 +383,22 @@ template<typename T, size_t len> inline bool all_of(const vmask_<T, len> &mask)
   { return mask.all(); }
 template<typename T, size_t len> inline vtp<T,len> blend (const vmask_<T, len> &mask, const vtp<T,len> &a, const vtp<T,len> &b)
   { return vtp<T,len>::blend(mask, a, b); }
-template<typename Op, typename T, size_t len> T reduce(const vtp<T, len> &v, Op op)
+#ifdef DUCC0_CPP17_MODE
+template<typename T, size_t len, typename Op> T reduce(const vtp<T, len> &v, Op op)
+#else
+template<typename T, size_t len> T reduce(const vtp<T, len> &v, std::regular_invocable<T,T> auto op)
+#endif
   {
   T res=v[0];
   for (size_t i=1; i<len; ++i)
     res = op(res, v[i]);
   return res;
   }
-template<typename Func, typename T, size_t vlen> vtp<T, vlen> apply(vtp<T, vlen> in, Func func)
+#ifdef DUCC0_CPP17_MODE
+template<typename T, size_t vlen, typename Func> vtp<T, vlen> apply(vtp<T, vlen> in, Func func)
+#else
+template<typename T, size_t vlen> vtp<T, vlen> apply(vtp<T, vlen> in, std::invocable<T> auto func)
+#endif
   {
   vtp<T, vlen> res;
   for (size_t i=0; i<in.size(); ++i)
@@ -867,9 +905,9 @@ template<typename T, size_t len> inline vtp<T,len> sin(vtp<T,len> in)
 template<typename T, size_t len> inline vtp<T,len> cos(vtp<T,len> in)
   { return apply(in,[](T v){return std::cos(v);}); }
 
-template<typename Tsimd> inline Tsimd loadu(const typename Tsimd::value_type *ptr)
+template<DUCC0_SIMDLIKE Tsimd> inline Tsimd loadu(const typename Tsimd::value_type *ptr)
   { return Tsimd(ptr, element_aligned_tag()); }
-template<typename Tsimd> inline void storeu(Tsimd v, typename Tsimd::value_type *ptr)
+template<DUCC0_SIMDLIKE Tsimd> inline void storeu(Tsimd v, typename Tsimd::value_type *ptr)
   { v.copy_to(ptr, element_aligned_tag()); }
 }
 
@@ -881,8 +919,131 @@ using detail_simd::vectorizable;
 using detail_simd::loadu;
 using detail_simd::storeu;
 
-template<typename Tsimd> inline void unaligned_add(typename Tsimd::value_type *ptr, Tsimd v)
+template<DUCC0_SIMDLIKE Tsimd> inline void unaligned_add(typename Tsimd::value_type *ptr, Tsimd v)
   { storeu(loadu<Tsimd>(ptr)+v, ptr); }
 }
 #endif
+
+// shuffle operations
+
+namespace DUCC0_NAMESPACE {
+
+namespace detail_simd {
+
+using namespace std;
+
+#if (defined(__GNUC__) && (__GNUC__>=12)) || defined(__clang__)
+template<auto F, typename Tfv, size_t... P> DUCC0_ALWAYS_INLINE Tfv shuf_impl
+  (const Tfv &a, const Tfv &b, index_sequence<P...>)
+  {
+  typedef typename Tfv::value_type G __attribute__((vector_size(sizeof(Tfv))));
+  return __builtin_bit_cast(Tfv, __builtin_shufflevector(__builtin_bit_cast(G, a),
+    __builtin_bit_cast(G, b), F(P)...));
+  }
+#endif
+
+/* Lane shuffles on SIMD types: lane P of the result is lane F(P) of the
+   concatenation of a and b. The index patterns are constexpr functions, not
+   lambdas, because clang does not accept constants of an enclosing lambda
+   inside a lambda used as template argument. */
+template<auto F, typename Tfv> DUCC0_ALWAYS_INLINE Tfv shuf(const Tfv &a, const Tfv &b)
+  {
+#if (defined(__GNUC__) && (__GNUC__>=12)) || defined(__clang__)
+  return detail_simd::shuf_impl<F>(a, b, make_index_sequence<Tfv::size()>());
+#else
+  constexpr size_t n = Tfv::size();
+  Tfv res;
+  for (size_t p=0; p<n; ++p) res[p] = (F(p)<n) ? a[F(p)] : b[F(p)-n];
+  return res;
+#endif
+  }
+constexpr size_t sh_even(size_t i) { return 2*i; }
+constexpr size_t sh_odd(size_t i) { return 2*i+1; }
+template<size_t n> constexpr size_t sh_zip_lo(size_t i) { return (i&1) ? n+i/2 : i/2; }
+template<size_t n> constexpr size_t sh_zip_hi(size_t i) { return (i&1) ? n+n/2+i/2 : n/2+i/2; }
+template<size_t n> constexpr size_t sh_rev(size_t i) { return n-1-i; }
+template<size_t b, size_t n> constexpr size_t sh_tr_lo(size_t p) { return (p&b) ? p-b+n : p; }
+template<size_t b, size_t n> constexpr size_t sh_tr_hi(size_t p) { return (p&b) ? p+n : p+b; }
+template<size_t J, size_t M, size_t R, size_t n> constexpr size_t sh_gather(size_t t)
+  { return ((J+R*t)/n==M) ? n+(J+R*t)%n : t; }
+
+/* the R x vl block of reals at p, transposed: x[j] lane t = p[j+R*t]; for
+   R==0 the runtime size n, through a buffer */
+template<size_t R, typename Tfv, typename Tfs, size_t L> DUCC0_ALWAYS_INLINE void vgather(const Tfs *p, array<Tfv,L> &x, size_t n=R)
+  {
+  constexpr size_t vl = Tfv::size();
+  if constexpr (R==0)
+    {
+    array<Tfs,L*vl> b;
+    for (size_t t=0; t<vl; ++t) for (size_t j=0; j<n; ++j) b[j*vl+t] = p[j+n*t];
+    for (size_t j=0; j<n; ++j) x[j] = loadu<Tfv>(&b[j*vl]);
+    return;
+    }
+  array<Tfv,R> v;
+  static_for<R>([&](auto m) DUCC0_LAMBDA_INLINE{ v[m] = loadu<Tfv>(p+m*vl); });
+  static_for<R>([&](auto j) DUCC0_LAMBDA_INLINE
+    {
+    constexpr size_t J = decltype(j)::value;
+    static_for<R>([&](auto m) DUCC0_LAMBDA_INLINE  // collect the lanes lying in v[m]
+      {
+      constexpr size_t M = decltype(m)::value;
+      x[j] = shuf<sh_gather<J,M,R,vl>>(M==0 ? v[0] : x[j], v[m]);
+      });
+    });
+  }
+// the inverse: p[j+R*t] = x[j] lane t
+template<size_t J, size_t M, size_t R, size_t n> constexpr size_t sh_scatter(size_t p)
+  { return ((M*n+p)%R==J) ? n+(M*n+p)/R : p; }
+template<size_t R, typename Tfv, typename Tfs, size_t L> DUCC0_ALWAYS_INLINE void vscatter(const array<Tfv,L> &x, Tfs *p, size_t n=R)
+  {
+  constexpr size_t vl = Tfv::size();
+  if constexpr (R==0)
+    {
+    array<Tfs,L*vl> b;
+    for (size_t j=0; j<n; ++j) storeu(x[j], &b[j*vl]);
+    for (size_t t=0; t<vl; ++t) for (size_t j=0; j<n; ++j) p[j+n*t] = b[j*vl+t];
+    return;
+    }
+  static_for<R>([&](auto m) DUCC0_LAMBDA_INLINE
+    {
+    constexpr size_t M = decltype(m)::value;
+    Tfv v = x[0];
+    static_for<R>([&](auto j) DUCC0_LAMBDA_INLINE  // collect the lanes going to memory vector m
+      { v = shuf<sh_scatter<decltype(j)::value,M,R,vl>>(v, x[j]); });
+    storeu(v, p+M*vl);
+    });
+  }
+// transpose a vlen x vlen block of numbers held in vlen SIMD values (real or complex)
+template<size_t vlen, typename Tfv> DUCC0_ALWAYS_INLINE void transpose(array<Tfv,vlen> &v)
+  {
+  static_for<countr_zero(vlen)>([&](auto sc) DUCC0_LAMBDA_INLINE
+    {
+    constexpr size_t b = size_t(1)<<decltype(sc)::value;
+    static_for<vlen>([&](auto ic) DUCC0_LAMBDA_INLINE
+      {
+      constexpr size_t i = decltype(ic)::value;
+      if constexpr ((i&b)==0)
+        {
+        auto a=v[i], c=v[i+b];
+        v[i]   = shuf<sh_tr_lo<b,vlen>>(a,c);
+        v[i+b] = shuf<sh_tr_hi<b,vlen>>(a,c);
+        }
+      });
+    });
+  }
+
+}
+
+using detail_simd::shuf;
+using detail_simd::sh_even;
+using detail_simd::sh_odd;
+using detail_simd::sh_zip_lo;
+using detail_simd::sh_zip_hi;
+using detail_simd::sh_rev;
+using detail_simd::vgather;
+using detail_simd::vscatter;
+using detail_simd::transpose;
+
+}
+
 #endif
