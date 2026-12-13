@@ -1446,13 +1446,17 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
     I is the `input` and k is the coordinate of the center of
     W, specified by `origin` in the input parameters.
 
-    The origin parameter determines the placement of the filter weights relative to each input element. 
-     In the convolution algorithm, the central pixel of the weights array is calculated as 
+    The origin parameter determines the placement of the filter weights relative
+    to each input element.
+    In the convolution algorithm, the central pixel of the weights array is
+    calculated as
     ``c = np.ceil((np.array(weights.shape) - 1)/2)``.
-    This means that for even-length weights, the algorithm rounds up to select the central pixel.
-     The origin value then shifts this central position (``k = c + origin``), allowing precise control over how the filter is applied to the input.
+    This means that for even-length weights, the algorithm rounds up to select
+    the central pixel.
+    The origin value then shifts this central position (``k = c + origin``),
+    allowing precise control over how the filter is applied to the input.
     The `origin` parameter shifts the effective center of the filter.
-     When origin=0, the filter is centered at its geometric center (`c` above).
+    When origin=0, the filter is centered at its geometric center (`c` above).
     Positive values shift the filter towards higher indices, while
     negative values shift towards lower indices.
 
@@ -1526,7 +1530,7 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
     >>> d = np.array([[1, 2, 3],
     ...               [4, 5, 6],
     ...               [7, 8, 9]])
-    >>> w_simple = np.array([[0,1],
+    >>> w_simple = np.array([[0, 1],
     ...                      [1, 0]])
     >>> # Default origin=0 centers the filter
     >>> ndimage.convolve(d, w_simple, mode='constant')
