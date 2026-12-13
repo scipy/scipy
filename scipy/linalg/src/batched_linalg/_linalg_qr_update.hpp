@@ -105,8 +105,9 @@ inline void lartg(T *a, T *b, T *c, T *s) noexcept
 {
     T g;
     if constexpr (is_complex_v<T>) {
-        *c = T(0);
-        lapack::lartg(*a, *b, reinterpret_cast<real_of_t<T> *>(c), s, &g);
+        real_of_t<T> cr;
+        lapack::lartg(*a, *b, &cr, s, &g);
+        *c = T(cr);
     } else {
         lapack::lartg(*a, *b, c, s, &g);
     }
@@ -249,7 +250,8 @@ inline CBLAS_INT ormqr_right(const CBLAS_INT m, const CBLAS_INT nq, const CBLAS_
     if (f_layout(qs)) {
         return ormqr('R', 'N', m, nq, k, a, lda, tau, q, qs[1], work, lwork);
     }
-    // q^T is F-ordered, and (q Q)^T = Q^T q^T = conj(Q^H conj(q^T))
+    // a C-ordered q is the F-ordered q^T in memory, so updating q^T in place updates q, and
+    // (q Q)^T = Q^T q^T = conj(Q^H conj(q^T))
     const bool conj = is_complex_v<T> && lwork != -1;
     if (conj) { conj_matrix(m, nq, q, qs); }
     const CBLAS_INT info = ormqr('L', is_complex_v<T> ? 'C' : 'T', nq, m, k, a, lda, tau, q, qs[0], work, lwork);
@@ -333,11 +335,11 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, con
 template<typename T>
 bool orthogonal_unit_vector(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *u, T *work) noexcept
 {
-    T min_row_norm = blas::nrm2(n, q, qs[1]);
+    real_of_t<T> min_row_norm = blas::nrm2(n, q, qs[1]);
     CBLAS_INT argmin_row_norm = 0;
     for (CBLAS_INT j = 1; j < m; j++) {
-        const T row_norm = blas::nrm2(n, &q[j*qs[0]], qs[1]);
-        if (std::real(row_norm) < std::real(min_row_norm)) {
+        const real_of_t<T> row_norm = blas::nrm2(n, &q[j*qs[0]], qs[1]);
+        if (row_norm < min_row_norm) {
             min_row_norm = row_norm;
             argmin_row_norm = j;
         }
@@ -367,11 +369,11 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
     const T inv_root2 = T(0.70710678118654752440);   // 1/sqrt(2)
     T unorm, snorm, wnorm, wpnorm, sigma_max, sigma_min, rc;
 
-    // normalize u; a zero u is q 0 + 0 w for any w
+    // normalize u; a zero u is q 0 + 0 w for any w, and ill-conditioned for a positive RCOND
     unorm = blas::nrm2(m, u, 1);
     if (unorm == T(0)) {
         std::fill_n(s, n + 1, T(0));
-        const bool below = std::real(T(0)) < std::real(*RCOND);
+        const bool below = 0 < std::real(*RCOND);
         *RCOND = T(0);
         return below ? 2 : 1;
     }
@@ -380,7 +382,10 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
     // decompose u into q's columns.
     gemv_h(m, n, q, qs, u, 1, s, 1);
 
-    // sigma_max is the largest singular value of q augmented with u/unorm
+    // The singular values of [q, v], with v = u/unorm and s = q^H v, are the square roots of the
+    // eigenvalues of its Gram matrix [[I, s], [s^H, 1]]: 1 (n - 1 times) and 1 +- ||s||. So
+    // sigma_max = sqrt(1 + ||s||) and sigma_min = sqrt(1 - ||s||) = ||w|| / sigma_max, where
+    // w = v - q s has ||w||^2 = 1 - ||s||^2; the last form avoids the cancellation in 1 - ||s||.
     snorm = blas::nrm2(n, s, 1);
     sigma_max = static_cast<real_of_t<T>>(std::sqrt(static_cast<double>(std::real(T(1) + snorm))));   // in double precision
 
@@ -388,8 +393,7 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
     gemv_n(m, n, T(-1), q, qs, s, 1, T(1), u, 1);
     wnorm = blas::nrm2(m, u, 1);
 
-    // sigma_min is the smallest singular value of q augmented with u/unorm;
-    // the others are 1, since q is orthonormal.
+    // sigma_min = ||w|| / sigma_max, see above
     sigma_min = wnorm / sigma_max;
     rc = sigma_min / sigma_max;
 
@@ -433,11 +437,11 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
  * @brief Reduce an upper Hessenberg matrix r to upper triangular form from column k on with
  *        Givens rotations, applying them to q. Full and economic decompositions.
  *
- * @param m   Rows of q and r.
+ * @param m   Rows of q.
  * @param n   Columns of r.
- * @param q   m-by-m (full) or m-by-n (economic) matrix.
+ * @param q   m-by-m (full) or m-by-(n + 1) (economic) matrix.
  * @param qs  Element strides of @p q.
- * @param r   Upper Hessenberg matrix.
+ * @param r   Upper Hessenberg matrix with as many rows as q has columns.
  * @param rs  Element strides of @p r.
  * @param k   First column to reduce.
  */
@@ -451,7 +455,7 @@ void hessenberg_qr(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *q
         lartg(&r[j*rs[0] + j*rs[1]], &r[(j + 1)*rs[0] + j*rs[1]], &c, &s);
 
         // update the rest of r
-        if (j + 1 < m) {
+        if (j + 1 < n) {
             rot(n - j - 1, &r[j*rs[0] + (j + 1)*rs[1]], rs[1], &r[(j + 1)*rs[0] + (j + 1)*rs[1]], rs[1], c, s);
         }
 
@@ -481,6 +485,7 @@ void p_subdiag_qr(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, T *q,
 {
     T tau, rjj;
     const CBLAS_INT limit = std::min(m - 1, n);
+    const bool r_f_layout = f_layout(rs), q_f_layout = f_layout(qs);
 
     // R now has p subdiagonal values to be removed starting from col k.
     for (CBLAS_INT j = k; j < limit; j++) {
@@ -494,7 +499,7 @@ void p_subdiag_qr(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, T *q,
         // apply H^H to r from the left if necessary; for a C-ordered r, apply conj(H) to r^T
         // from the right, with the conjugated reflector
         if (j + 1 < n) {
-            if (f_layout(rs)) {
+            if (r_f_layout) {
                 lapack::larf('L', last, n - j - 1, v, rs[0], conj_scalar(tau), &r[j*rs[0] + (j + 1)*rs[1]], rs[1], work);
             } else {
                 conj_vector(last, v, rs[0]);
@@ -504,7 +509,7 @@ void p_subdiag_qr(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, T *q,
         }
 
         // apply H to q from the right; for a C-ordered q, apply H^T to q^T from the left
-        if (f_layout(qs)) {
+        if (q_f_layout) {
             lapack::larf('R', m, last, v, rs[0], tau, &q[j*qs[1]], qs[1], work);
         } else {
             conj_vector(last, v, rs[0]);
