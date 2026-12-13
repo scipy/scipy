@@ -817,7 +817,9 @@ class TestSplu:
                 done.put(splu(matrix))
 
         def maxrss_mb():
-            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+            # ru_maxrss is bytes on macOS, KiB on other supported platforms.
+            divisor = 1024**2 if sys.platform == "darwin" else 1024
+            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // divisor
 
         def factor_and_drop():
             work.put(A)
