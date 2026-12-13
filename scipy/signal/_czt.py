@@ -3,9 +3,14 @@
 """Chirp z-transform and zoom-FFT implementations. """
 
 import cmath
+import math
 import numbers
-import numpy as np
-from numpy import pi, arange
+import warnings
+from scipy._lib._array_api import (
+    array_namespace, xp_arange, xp_compat_namespace, xp_result_device,
+    xp_result_type, is_numpy, xp_capabilities, xp_promote, is_array_api_obj
+)
+import scipy._external.array_api_extra as xpx
 from scipy.fft import fft, ifft, next_fast_len
 
 __all__ = ['czt', 'zoom_fft', 'CZT', 'ZoomFFT', 'czt_points']
@@ -27,7 +32,52 @@ def _validate_sizes(n, m):
     return m
 
 
-def czt_points(m, w=None, a=1+0j):
+def _prepare_czt_args(a, w, *, xp, device, dtype):
+    # Convert inputs for validation and dtype inference. Retain the originals
+    # to avoid premature rounding before conversion to the target dtype.
+    a_array = xp.asarray(a, device=device)
+    w_array = xp.asarray(w, device=device) if w is not None else None
+
+    if not xp.isdtype(a_array.dtype, ("numeric", "bool")):
+        raise ValueError("`a` must be numerical.")
+    if w_array is not None and not xp.isdtype(w_array.dtype, ("numeric", "bool")):
+        raise ValueError("`w` must be numerical or None.")
+
+    if a_array.ndim != 0:
+        if is_numpy(xp):
+            warnings.warn(
+                "Passing non-scalar `a` is deprecated as of SciPy 2.0.0 "
+                "and will raise an error in SciPy 2.1.0.",
+                DeprecationWarning, stacklevel=3,
+            )
+        else:
+            raise ValueError("`a` must be a scalar.")
+    if w_array is not None and w_array.ndim != 0:
+        if is_numpy(xp):
+            warnings.warn(
+                "Passing non-scalar `w` is deprecated as of SciPy 2.0.0 "
+                "and will raise an error in SciPy 2.1.0.",
+                DeprecationWarning, stacklevel=3,
+            )
+        else:
+            raise ValueError("`w` must be a scalar or None.")
+
+    if dtype is None:
+        default_dtype = xpx.default_dtype(
+            xp, kind="complex floating", device=device
+        )
+        dtype = xp_result_type(
+            a_array, w_array, default_dtype, force_floating=True, xp=xp
+        )
+    if not xp.isdtype(dtype, "complex floating"):
+        raise ValueError("`dtype` must be a complex floating-point dtype.")
+
+    a = xp.asarray(a, dtype=dtype, device=device)
+    w = xp.asarray(w, dtype=dtype, device=device) if w is not None else None
+    return a, w
+
+
+def czt_points(m, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
     """
     Return the points at which the chirp z-transform is computed.
 
@@ -38,8 +88,24 @@ def czt_points(m, w=None, a=1+0j):
     w : complex, optional
         The ratio between points in each step.
         Defaults to equally spaced points around the entire unit circle.
+
+        .. deprecated:: 2.0.0
+            Passing non-scalar `w` is deprecated and will raise an error
+            in SciPy 2.1.0.
     a : complex, optional
         The starting point in the complex plane.  Default is 1+0j.
+
+        .. deprecated:: 2.0.0
+            Passing non-scalar `a` is deprecated and will raise an error
+            in SciPy 2.1.0.
+    xp : array_namespace, optional
+        The namespace for the return array. Default is None, where NumPy is used.
+    device : device, optional
+        The device for the return array. Default is None.
+    dtype : dtype, optional
+        Complex floating-point dtype of the output. Defaults to the complex dtype
+        resulting from promotion of `a`, `w` together with the default complex
+        dtype of `xp`.
 
     Returns
     -------
@@ -74,21 +140,30 @@ def czt_points(m, w=None, a=1+0j):
     >>> plt.axis('equal')
     >>> plt.show()
     """
+    xp = xp_compat_namespace(xp)
     m = _validate_sizes(1, m)
 
-    k = arange(m)
-
-    a = 1.0 * a  # at least float
+    a, w = _prepare_czt_args(a, w, xp=xp, device=device, dtype=dtype)
+    real_dtype = xp.real(a).dtype
+    k = xp_arange(m, dtype=real_dtype, device=device, xp=xp)
 
     if w is None:
         # Nothing specified, default to FFT
-        return a * np.exp(2j * pi * k / m)
+        return a * xp.exp(2j * math.pi * k / m)
     else:
         # w specified
-        w = 1.0 * w  # at least float
         return a * w**-k
 
 
+@xp_capabilities(
+    skip_backends=[("dask.array", "FFT requires a single chunk")],
+    method_capabilities={
+        "__init__": dict(
+            jax_jit=False,
+            skip_backends=[("dask.array", "FFT requires a single chunk")],
+        ),
+    },
+)
 class CZT:
     """
     Create a callable chirp z-transform function.
@@ -108,8 +183,26 @@ class CZT:
         The ratio between points in each step.  This must be precise or the
         accumulated error will degrade the tail of the output sequence.
         Defaults to equally spaced points around the entire unit circle.
+
+        .. deprecated:: 2.0.0
+            Passing non-scalar `w` is deprecated and will raise an error
+            in SciPy 2.1.0.
     a : complex, optional
         The starting point in the complex plane.  Default is 1+0j.
+
+        .. deprecated:: 2.0.0
+            Passing non-scalar `a` is deprecated and will raise an error
+            in SciPy 2.1.0.
+    xp : array_namespace, optional
+        The namespace in which to construct the chirps. Default is None,
+        signifying NumPy.
+    device : device, optional
+        The device on which to construct the chirps. Default is None.
+    dtype : dtype, optional
+        Complex floating-point dtype of the precomputed chirps. Defaults to
+        the complex dtype resulting from promotion of `a`, `w`, and the
+        default complex dtype of `xp`. The dtype of the transform result
+        is determined by promotion of the input signal with the chirps.
 
     Returns
     -------
@@ -187,30 +280,46 @@ class CZT:
     >>> plt.show()
     """
 
-    def __init__(self, n, m=None, w=None, a=1+0j):
+    def __init__(self, n, m=None, w=None, a=1+0j, *, xp=None, device=None, dtype=None):
         m = _validate_sizes(n, m)
+        xp = xp_compat_namespace(xp)
+        a, w = _prepare_czt_args(a, w, xp=xp, device=device, dtype=dtype)
 
-        k = arange(max(m, n), dtype=np.min_scalar_type(-max(m, n)**2))
+        real_dtype = xp.real(a).dtype
+        self.m, self.n = m, n
+        k = self._chirp_indices(xp, device)
+        k2 = k**2
 
         if w is None:
             # Nothing specified, default to FFT-like
-            w = cmath.exp(-2j*pi/m)
-            wk2 = np.exp(-(1j * pi * ((k**2) % (2*m))) / m)
+            w = cmath.exp(-2j * math.pi / m)
+            phase = xp.astype(k2 % (2*m), real_dtype)
+            wk2 = xp.exp(-(1j * math.pi * phase) / m)
         else:
             # w specified
-            wk2 = w**(k**2/2.)
+            wk2 = w**(xp.astype(k2, real_dtype) / 2)
 
-        a = 1.0 * a  # at least float
-
+        ak = a**-xp.astype(k[:n], real_dtype)
         self.w, self.a = w, a
-        self.m, self.n = m, n
+        self._init_chirps(ak, wk2, xp)
 
+    def _init_chirps(self, ak, wk2, xp):
+        n, m = self.n, self.m
         nfft = next_fast_len(n + m - 1)
-        self._Awk2 = a**-k[:n] * wk2[:n]
+
+        self._Awk2 = ak * wk2[:n]
         self._nfft = nfft
-        self._Fwk2 = fft(1/np.hstack((wk2[n-1:0:-1], wk2[:m])), nfft)
+        self._Fwk2 = fft(
+            1 / xp.concat((xp.flip(wk2[1:n]), wk2[:m])), nfft
+        )
         self._wk2 = wk2[:m]
         self._yidx = slice(n-1, n+m-1)
+
+    def _chirp_indices(self, xp, device):
+        N = int(max(self.m, self.n))
+        # Choose an integer dtype large enough to square the indices.
+        dtype = xp.int32 if N**2 <= 2**31 - 1 else xp.int64
+        return xp.arange(N, dtype=dtype, device=device)
 
     def __call__(self, x, *, axis=-1):
         """
@@ -230,17 +339,21 @@ class CZT:
             An array of the same dimensions as `x`, but with the length of the
             transformed axis set to `m`.
         """
-        x = np.asarray(x)
+        xp = array_namespace(x, self._Awk2)
+        device = xp_result_device(x, self._Awk2)
+        x = xp.asarray(x, device=device)
+
         if x.shape[axis] != self.n:
             raise ValueError(f"CZT defined for length {self.n}, not "
                              f"{x.shape[axis]}")
-        # Calculate transpose coordinates, to allow operation on any given axis
-        trnsp = np.arange(x.ndim)
-        trnsp[[axis, -1]] = [-1, axis]
-        x = x.transpose(*trnsp)
-        y = ifft(self._Fwk2 * fft(x*self._Awk2, self._nfft))
+
+        dtype = xp_result_type(x, self._Awk2, force_floating=True, xp=xp)
+        x = xp.astype(x, dtype, copy=False)
+        x = xp.moveaxis(x, axis, -1)
+
+        y = ifft(self._Fwk2 * fft(x * self._Awk2, self._nfft))
         y = y[..., self._yidx] * self._wk2
-        return y.transpose(*trnsp)
+        return xp.moveaxis(y, -1, axis)
 
     def points(self):
         """
@@ -251,9 +364,22 @@ class CZT:
         ndarray
             The points in the Z plane at which `CZT` samples the z-transform.
         """
-        return czt_points(self.m, self.w, self.a)
+        xp = array_namespace(self._wk2)
+        device = xp_result_device(self._wk2)
+        return czt_points(
+            self.m, self.w, self.a, xp=xp, device=device, dtype=self._wk2.dtype
+        )
 
 
+@xp_capabilities(
+    skip_backends=[("dask.array", "FFT requires a single chunk")],
+    method_capabilities={
+        "__init__": dict(
+            jax_jit=False,
+            skip_backends=[("dask.array", "FFT requires a single chunk")],
+        ),
+    },
+)
 class ZoomFFT(CZT):
     """
     Create a callable zoom FFT transform function.
@@ -340,37 +466,39 @@ class ZoomFFT(CZT):
 
     def __init__(self, n, fn, m=None, *, fs=2, endpoint=False):
         m = _validate_sizes(n, m)
+        xp = array_namespace(fn, fs)
+        device = xp_result_device(fn, fs)
+        fn, fs = xp_promote(fn, fs, force_floating=True, xp=xp)
+        dtype = xp.result_type(fn.dtype, xpx.default_dtype(xp, device=device))
+        fn = xp.astype(fn, dtype, copy=False)
+        fs = xp.astype(fs, dtype, copy=False)
 
-        k = arange(max(m, n), dtype=np.min_scalar_type(-max(m, n)**2))
-
-        if np.size(fn) == 2:
-            f1, f2 = fn
-        elif np.size(fn) == 1:
+        if fn.ndim == 0:
             f1, f2 = 0.0, fn
+        elif fn.shape == (1,):
+            f1, f2 = 0.0, fn[0]
+        elif fn.shape == (2,):
+            f1, f2 = fn[0], fn[1]
         else:
             raise ValueError('fn must be a scalar or 2-length sequence')
 
         self.f1, self.f2, self.fs = f1, f2, fs
 
+        self.m, self.n = m, n
+        k = self._chirp_indices(xp, device)
+        k2 = k**2
+
         if endpoint:
             scale = ((f2 - f1) * m) / (fs * (m - 1))
         else:
             scale = (f2 - f1) / fs
-        a = cmath.exp(2j * pi * f1/fs)
-        wk2 = np.exp(-(1j * pi * scale * k**2) / m)
 
-        self.w = cmath.exp(-2j*pi/m * scale)
-        self.a = a
-        self.m, self.n = m, n
+        self.w = xp.exp(-2j * math.pi / m * scale)
+        self.a = xp.exp(2j * math.pi * f1 / fs)
 
-        ak = np.exp(-2j * pi * f1/fs * k[:n])
-        self._Awk2 = ak * wk2[:n]
-
-        nfft = next_fast_len(n + m - 1)
-        self._nfft = nfft
-        self._Fwk2 = fft(1/np.hstack((wk2[n-1:0:-1], wk2[:m])), nfft)
-        self._wk2 = wk2[:m]
-        self._yidx = slice(n-1, n+m-1)
+        wk2 = xp.exp(-(1j * math.pi * scale * xp.astype(k2, dtype)) / m)
+        ak = xp.exp(-2j * math.pi * f1 / fs * xp.astype(k[:n], dtype))
+        self._init_chirps(ak, wk2, xp)
 
 
 def czt(x, m=None, w=None, a=1+0j, *, axis=-1):
@@ -388,8 +516,16 @@ def czt(x, m=None, w=None, a=1+0j, *, axis=-1):
         The ratio between points in each step.  This must be precise or the
         accumulated error will degrade the tail of the output sequence.
         Defaults to equally spaced points around the entire unit circle.
+
+        .. deprecated:: 2.0.0
+            Passing non-scalar `w` is deprecated and will raise an error
+            in SciPy 2.1.0.
     a : complex, optional
         The starting point in the complex plane.  Default is 1+0j.
+
+        .. deprecated:: 2.0.0
+            Passing non-scalar `a` is deprecated and will raise an error
+            in SciPy 2.1.0.
     axis : int, optional
         Axis over which to compute the FFT. If not given, the last axis is
         used.
@@ -486,8 +622,13 @@ def czt(x, m=None, w=None, a=1+0j, *, axis=-1):
     >>> plt.margins(0, 0.1)
     >>> plt.show()
     """
-    x = np.asarray(x)
-    transform = CZT(x.shape[axis], m=m, w=w, a=a)
+    xp = array_namespace(x, w, a)
+    device = xp_result_device(x, w, a)
+    x = xp.asarray(x, device=device)
+
+    transform = CZT(
+        x.shape[axis], m=m, w=w, a=a, xp=xp, device=device
+    )
     return transform(x, axis=axis)
 
 
@@ -556,6 +697,12 @@ def zoom_fft(x, fn, m=None, *, fs=2, endpoint=False, axis=-1):
     >>> plt.plot(f, 20*np.log10(np.abs(X)))
     >>> plt.show()
     """
-    x = np.asarray(x)
+    xp = array_namespace(x, fn, fs)
+    device = xp_result_device(x, fn, fs)
+    x = xp.asarray(x, device=device)
+
+    if not is_array_api_obj(fn) and not is_array_api_obj(fs):
+        fn = xp.asarray(fn, device=device)
+
     transform = ZoomFFT(x.shape[axis], fn, m=m, fs=fs, endpoint=endpoint)
     return transform(x, axis=axis)
