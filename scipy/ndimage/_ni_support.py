@@ -134,6 +134,6 @@ def _skip_if_dtype(arg):
     if isinstance(arg, str):
         return None
     if type(arg) is type:
-        return None if issubclass(arg, np.generic | int | float | complex) else arg
+        return None if issubclass(arg, np.generic) or arg in (int, float, complex, bool) else arg
     else:
         return None if isinstance(arg, np.dtype) else arg
