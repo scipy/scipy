@@ -1413,15 +1413,13 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
         is 0.0
     origin : int or sequence, optional
         Controls the placement of the filter on the input array's pixels.
-        A value of 0 (the default) centers the filter over the pixel, with
-        positive values shifting the filter to the right, and negative ones
-        to the left. This parameter determines the offset of the filter
-        center from its default position. For example, with a 3x3 filter,
-        ``origin=0`` places the filter center at position (1,1), while
-        ``origin=-1`` shifts it to position (0,0) of the filter.
-        By passing a sequence of origins with length equal to
-        the number of dimensions of the input array, different shifts can
-        be specified along each axis.
+        This is an offset from the default center of `weights`. Positive
+        values shift the center towards higher indices of `weights`, and
+        negative values towards lower indices. For example, with a 3x3
+        filter, ``origin=0`` (the default) selects the center at index
+        ``(1, 1)``, while ``origin=-1`` selects index ``(0, 0)``.
+        By passing a sequence of origins with length equal to the number
+        of filtered axes, different shifts can be specified along each axis.
     axes : tuple of int or None, optional
         If None, `input` is filtered along all axes. Otherwise,
         `input` is filtered along the specified axes. When `axes` is
@@ -1443,22 +1441,15 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
     Each value in result is :math:`C_i = \\sum_j{I_{i+k-j} W_j}`, where
     W is the `weights` kernel,
     j is the N-D spatial index over :math:`W`,
-    I is the `input` and k is the coordinate of the center of
-    W, specified by `origin` in the input parameters.
+    I is the `input` and k is the coordinate of the effective center of W.
 
-    The origin parameter determines the placement of the filter weights relative
-    to each input element.
-    In the convolution algorithm, the central pixel of the weights array is
-    calculated as
-    ``c = np.ceil((np.array(weights.shape) - 1)/2)``.
-    This means that for even-length weights, the algorithm rounds up to select
-    the central pixel.
-    The origin value then shifts this central position (``k = c + origin``),
-    allowing precise control over how the filter is applied to the input.
-    The `origin` parameter shifts the effective center of the filter.
-    When origin=0, the filter is centered at its geometric center (`c` above).
-    Positive values shift the filter towards higher indices, while
-    negative values shift towards lower indices.
+    The default center is ``c = np.array(weights.shape) // 2``, calculated
+    independently along each axis of `weights`. For an axis of even length,
+    this selects the central element with the higher index. The effective
+    center in the formula above is ``k = c + origin``. A scalar `origin`
+    applies the same offset along every filtered axis; a sequence specifies
+    an offset for each filtered axis. Thus, ``origin=0`` selects the default
+    center, rather than index zero of `weights`.
 
     Examples
     --------
@@ -1525,23 +1516,24 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
            [5, 0, 2],
            [3, 0, 1]])
 
-    The `origin` parameter controls filter placement. Here's a simple example:
+    For a 2x2 kernel, ``origin=0`` selects index ``(1, 1)`` as its center:
 
     >>> d = np.array([[1, 2, 3],
     ...               [4, 5, 6],
     ...               [7, 8, 9]])
     >>> w_simple = np.array([[0, 1],
     ...                      [1, 0]])
-    >>> # Default origin=0 centers the filter
     >>> ndimage.convolve(d, w_simple, mode='constant')
-    array([[3, 4, 2],
-           [6, 7, 3],
-           [9, 8, 0]])
-    >>> # origin=-1 shifts filter towards upper-left
+    array([[ 6,  8,  6],
+           [12, 14,  9],
+           [ 8,  9,  0]])
+
+    With ``origin=-1``, the effective center is at index ``(0, 0)``:
+
     >>> ndimage.convolve(d, w_simple, mode='constant', origin=-1)
-    array([[5, 6, 3],
-           [8, 9, 6],
-           [7, 8, 9]])
+    array([[ 0,  1,  2],
+           [ 1,  6,  8],
+           [ 4, 12, 14]])
 
     """
     return _correlate_or_convolve(input, weights, output, mode, cval,
