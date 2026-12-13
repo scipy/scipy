@@ -731,6 +731,149 @@ def test_keyboard_interrupt_on_improving_solution():
     assert res.success
 
 
+def _binary_incumbent_stop():
+    # Stop on the first finite incumbent. HiGHS cannot honor that stop
+    # until the next interrupt, and this model still has one, so the
+    # returned point is that incumbent.
+    c = np.array([-14.0, -18.0, -17.0, -10.0, -18.0])
+    A = np.array([[19.0, 19.0, 2.0, 9.0, 12.0],
+                  [6.0, 8.0, 12.0, 16.0, 12.0]])
+    b_u = np.array([30.5, 27.0])
+    calls = []
+
+    def cb(result):
+        calls.append(result)
+        if result.complete:
+            return None
+        x = np.asarray(result.x, dtype=float)
+        if x.size and np.all(np.isfinite(x)) and np.isfinite(result.fun):
+            return True
+        return None
+
+    return c, A, b_u, calls, cb
+
+
+def _assert_interrupted_incumbent(res, calls, c, A, b_u):
+    assert res.status == 5 and res.success is False
+    assert res.message.startswith("Optimization interrupted by callback.")
+    x = np.asarray(res.x, dtype=float)
+    assert x.shape == c.shape and np.all(np.isfinite(x))
+    assert_allclose(res.fun, float(c @ x))
+    assert np.all(x >= -1e-8) and np.all(x <= 1 + 1e-8)
+    assert np.all(np.abs(x - np.rint(x)) <= 1e-6)
+    assert np.all(b_u - A @ x >= -1e-6)
+    assert isinstance(res.mip_node_count, int)
+    assert calls and calls[-1].complete is True
+    assert_allclose(calls[-1].x, res.x)
+    assert calls[-1].fun == res.fun
+    finite = [i for i, mid in enumerate(calls)
+              if (not mid.complete
+                  and np.all(np.isfinite(np.asarray(mid.x, dtype=float))))]
+    assert len(finite) == 1
+    assert all(mid.complete for mid in calls[finite[0] + 1:])
+
+
+def test_milp_interrupted_mip_keeps_incumbent():
+    c, A, b_u, calls, cb = _binary_incumbent_stop()
+    res = milp(c, integrality=1, bounds=(0, 1),
+               constraints=(A, -np.inf, b_u),
+               options={"presolve": False}, callback=cb)
+    _assert_interrupted_incumbent(res, calls, c, A, b_u)
+    assert_allclose(res.x, [0.0, 0.0, 1.0, 0.0, 1.0])
+    assert_allclose(res.fun, -35.0)
+
+
+def test_milp_callback_intermediate_result():
+    # Keyword-only intermediate_result matches minimize. A positional
+    # callback is unchanged.
+    seen = []
+
+    def cb(*, intermediate_result):
+        seen.append(intermediate_result)
+        _assert_callback_fields(intermediate_result)
+        if not intermediate_result.complete:
+            return 1
+        return None
+
+    res = _callback_problem(cb, integrality=None)
+    assert res.status == 5 and res.success is False
+    assert res.message.startswith("Optimization interrupted by callback.")
+    assert seen and seen[-1].complete is True
+    assert any(not item.complete for item in seen)
+
+
+@pytest.mark.thread_unsafe(reason="replaces Highs.setCallback")
+def test_milp_repeated_node_interrupt_keeps_incumbent(monkeypatch):
+    # checkLimits can raise kCallbackMipInterrupt again before the node
+    # count changes. The second event has to reach the callback, and
+    # stopping there keeps the incumbent.
+    from scipy.optimize._highspy import _core as core
+
+    kinds = core.cb.HighsCallbackType
+    node = int(kinds.kCallbackMipInterrupt)
+    improv = int(kinds.kCallbackMipImprovingSolution)
+    state = {"saw_incumbent": False, "inject": False, "injected": False}
+    calls = []
+
+    def adapt(fn):
+        def wrap(kind, message, data_out, data_in, user):
+            kind_i = int(kind)
+            if kind_i == improv:
+                state["saw_incumbent"] = True
+            state["inject"] = False
+            fn(kind, message, data_out, data_in, user)
+            if (state["saw_incumbent"] and not state["injected"]
+                    and kind_i == node):
+                state["injected"] = True
+                state["inject"] = True
+                data_out.mip_dual_bound = -1234567.0
+                fn(kind, message, data_out, data_in, user)
+                state["inject"] = False
+        return wrap
+
+    orig = core._Highs.setCallback
+    monkeypatch.setattr(
+        core._Highs, "setCallback",
+        lambda self, fn, data: orig(self, adapt(fn), data))
+
+    c, A, b_u, _, _ = _binary_incumbent_stop()
+
+    def cb(result):
+        calls.append((state["inject"], result))
+        if result.complete or not state["inject"]:
+            return None
+        return True
+
+    res = milp(c, integrality=1, bounds=(0, 1),
+               constraints=(A, -np.inf, b_u),
+               options={"presolve": False}, callback=cb)
+    assert state["injected"]
+    mids = [item for flag, item in calls if not item.complete]
+    injected = [item for flag, item in calls if flag and not item.complete]
+    assert len(injected) == 1
+    stop = injected[0]
+    assert np.isnan(stop.x).all()
+    assert mids[-1] is stop and len(mids) >= 2
+    assert mids[-2].mip_node_count == stop.mip_node_count
+    assert stop.mip_dual_bound == -1234567.0
+    stop_at = next(i for i, (_, item) in enumerate(calls) if item is stop)
+    assert all(item.complete for _, item in calls[stop_at + 1:])
+    finite = [item for item in mids
+              if np.all(np.isfinite(np.asarray(item.x, dtype=float)))]
+    assert finite
+    assert res.status == 5 and res.success is False
+    assert res.message.startswith("Optimization interrupted by callback.")
+    x = np.asarray(res.x, dtype=float)
+    assert x.shape == c.shape and np.all(np.isfinite(x))
+    assert_allclose(res.fun, float(c @ x))
+    assert np.all(x >= -1e-8) and np.all(x <= 1 + 1e-8)
+    assert np.all(b_u - A @ x >= -1e-6)
+    assert isinstance(res.mip_node_count, int)
+    assert calls[-1][1].complete is True
+    assert_allclose(calls[-1][1].x, res.x)
+    assert_allclose(res.x, finite[-1].x)
+
+
 def test_milp_callback_none_matches_omitted():
     ref = _callback_problem()
     res = _callback_problem(callback=None)

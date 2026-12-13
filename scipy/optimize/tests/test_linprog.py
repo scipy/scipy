@@ -2714,6 +2714,48 @@ class TestHiGHSCallback:
         res = linprog([-1., -1.], bounds=(0, 1), method="highs-ds")
         _assert_success(res, desired_fun=-2., desired_x=[1., 1.])
 
+    def test_interrupted_mip_keeps_incumbent(self):
+        # Same model as the milp regression. Stop on the first finite
+        # incumbent. The next interrupt honors it, and the incumbent
+        # is the returned point.
+        c = np.array([-14., -18., -17., -10., -18.])
+        A = np.array([[19., 19., 2., 9., 12.],
+                      [6., 8., 12., 16., 12.]])
+        b_u = np.array([30.5, 27.])
+        calls = []
+
+        def cb(res):
+            calls.append(res)
+            if res.complete:
+                return None
+            x = np.asarray(res.x, dtype=float)
+            if np.all(np.isfinite(x)) and np.isfinite(res.fun):
+                return True
+            return None
+
+        res = linprog(c, A_ub=A, b_ub=b_u, bounds=(0, 1), integrality=1,
+                      options={"presolve": False}, callback=cb)
+        assert res.status == 5 and not res.success
+        assert res.message.startswith(
+            "Optimization interrupted by callback.")
+        x = np.asarray(res.x, dtype=float)
+        assert x.shape == c.shape and np.all(np.isfinite(x))
+        assert_allclose(res.fun, c @ x)
+        assert np.all(x >= -1e-8) and np.all(x <= 1 + 1e-8)
+        assert np.all(np.abs(x - np.rint(x)) <= 1e-6)
+        assert np.all(b_u - A @ x >= -1e-6)
+        assert "mip_node_count" in res
+        assert calls and calls[-1].complete
+        assert_allclose(calls[-1].x, res.x)
+        assert calls[-1].fun == res.fun
+        finite = [i for i, mid in enumerate(calls)
+                  if (not mid.complete
+                      and np.all(np.isfinite(np.asarray(mid.x, dtype=float))))]
+        assert len(finite) == 1
+        assert all(mid.complete for mid in calls[finite[0] + 1:])
+        assert_allclose(res.x, [0., 0., 1., 0., 1.])
+        assert_allclose(res.fun, -35.)
+
     def test_continuous_nonzero_keeps_historical_mip_keys(self):
         # On 7eb5bd72 a continuous nonzero HiGHS result includes the
         # MIP keys, with or without a callback. A zero solution does not.
