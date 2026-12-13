@@ -282,7 +282,7 @@ def test(*, parent_callback, pytest_args, tests, coverage,
         pytest_args += ('--durations', durations)
 
     if len(array_api_backend) != 0:
-        os.environ['SCIPY_ARRAY_API'] = json.dumps(list(array_api_backend))
+        os.environ['SCIPY_TESTED_BACKENDS'] = json.dumps(list(array_api_backend))
 
     parent_callback(**{"pytest_args": pytest_args, "tests": tests,
                     "coverage": coverage, **kwargs})
@@ -915,7 +915,7 @@ def bench(ctx, tests, submodule, compare, verbose, quick,
         bench_args = ['--launch-method', 'forkserver'] + bench_args
 
     if len(array_api_backend) != 0:
-        os.environ['SCIPY_ARRAY_API'] = json.dumps(list(array_api_backend))
+        os.environ['SCIPY_TESTED_BACKENDS'] = json.dumps(list(array_api_backend))
 
     if not compare:
         # No comparison requested; we build and benchmark the current version
