@@ -124,6 +124,7 @@ def test_warning_calls_filters(warning_calls):
         os.path.join('stats', '_discrete_distns.py'),  # gh-14901
         os.path.join('stats', '_continuous_distns.py'),
         os.path.join('stats', '_binned_statistic.py'),  # gh-19345
+        os.path.join('stats', '_sampling.py'),  # SPEC 7 transition
         os.path.join('stats', '_sensitivity_analysis.py'),  # SPEC 7 transition
         os.path.join('stats', '_stats_py.py'),  # gh-20743
         os.path.join('stats', '_variation.py'),  # gh-22827
