@@ -2872,6 +2872,7 @@ def _ppoly4d_eval(c, xs, xnew, ynew, znew, unew, nu=None):
     return out
 
 @pytest.mark.parametrize("interp", [make_interp_spline,  # BSpline
+                                    interp1d,
                                     CubicSpline,
                                     PchipInterpolator,
                                     Akima1DInterpolator,

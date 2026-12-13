@@ -3,7 +3,8 @@ import io
 import numpy as np
 
 from scipy._lib._array_api import (
-    xp_assert_equal, xp_assert_close, assert_almost_equal, make_xp_test_case
+    xp_assert_equal, xp_assert_close, assert_almost_equal, make_xp_test_case,
+    is_numpy
 )
 from pytest import raises as assert_raises
 import pytest
@@ -159,132 +160,153 @@ def test_complex():
     xp_assert_close(p(x, 1), np.asarray(dydx))
 
 
+@make_xp_test_case(KroghInterpolator)
 class TestKrogh:
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def _setup(self, xp):
         self.true_poly = np.polynomial.Polynomial([-4, 5, 1, 3, -2])
-        self.test_xs = np.linspace(-1,1,100)
-        self.xs = np.linspace(-1,1,5)
-        self.ys = self.true_poly(self.xs)
+        self.test_xs_np = np.linspace(-1, 1, 100)
+        self.xs_np = np.linspace(-1, 1, 5)
+        self.test_xs = xp.asarray(self.test_xs_np)
+        self.xs = xp.asarray(self.xs_np)
+        self.ys = xp.asarray(self.true_poly(self.xs_np))
 
-    def test_lagrange(self):
+    def test_lagrange(self, xp):
         P = KroghInterpolator(self.xs,self.ys)
-        assert_almost_equal(self.true_poly(self.test_xs),P(self.test_xs))
+        assert_almost_equal(P(self.test_xs),
+                            xp.asarray(self.true_poly(self.test_xs_np)))
 
-    def test_scalar(self):
+    def test_scalar(self, xp):
         P = KroghInterpolator(self.xs,self.ys)
-        assert_almost_equal(self.true_poly(7), P(7), check_0d=False)
-        assert_almost_equal(self.true_poly(np.array(7)), P(np.array(7)), check_0d=False)
+        expected = xp.asarray(self.true_poly(7))
+        if is_numpy(xp):  # array-like
+            assert_almost_equal(P(7), expected, check_0d=False)
+        assert_almost_equal(P(xp.asarray(7)), expected, check_0d=False)
 
-    def test_derivatives(self):
+    def test_derivatives(self, xp):
         P = KroghInterpolator(self.xs,self.ys)
         D = P.derivatives(self.test_xs)
         for i in range(D.shape[0]):
-            assert_almost_equal(self.true_poly.deriv(i)(self.test_xs),
-                                D[i])
+            expected = xp.asarray(self.true_poly.deriv(i)(self.test_xs_np))
+            assert_almost_equal(D[i, :], expected)
 
-    def test_low_derivatives(self):
+    def test_low_derivatives(self, xp):
         P = KroghInterpolator(self.xs,self.ys)
-        D = P.derivatives(self.test_xs,len(self.xs)+2)
+        D = P.derivatives(self.test_xs, self.xs.shape[0] + 2)
         for i in range(D.shape[0]):
-            assert_almost_equal(self.true_poly.deriv(i)(self.test_xs),
-                                D[i])
+            expected = xp.asarray(self.true_poly.deriv(i)(self.test_xs_np))
+            assert_almost_equal(D[i, :], expected)
 
     def test_derivative(self):
         P = KroghInterpolator(self.xs,self.ys)
         m = 10
         r = P.derivatives(self.test_xs,m)
         for i in range(m):
-            assert_almost_equal(P.derivative(self.test_xs,i),r[i])
+            assert_almost_equal(P.derivative(self.test_xs, i), r[i, :])
 
-    def test_high_derivative(self):
+    def test_high_derivative(self, xp):
         P = KroghInterpolator(self.xs,self.ys)
-        for i in range(len(self.xs), 2*len(self.xs)):
-            assert_almost_equal(P.derivative(self.test_xs,i),
-                                np.zeros(len(self.test_xs)))
+        n = self.xs.shape[0]
+        expected = xp.zeros_like(self.test_xs)
+        for i in range(n, 2*n):
+            assert_almost_equal(P.derivative(self.test_xs, i), expected)
 
-    def test_ndim_derivatives(self):
+    def test_ndim_derivatives(self, xp):
         poly1 = self.true_poly
         poly2 = np.polynomial.Polynomial([-2, 5, 3, -1])
         poly3 = np.polynomial.Polynomial([12, -3, 4, -5, 6])
-        ys = np.stack((poly1(self.xs), poly2(self.xs), poly3(self.xs)), axis=-1)
+        xs = self.xs_np
+        ys = xp.asarray(np.stack((poly1(xs), poly2(xs), poly3(xs)), axis=-1))
 
         P = KroghInterpolator(self.xs, ys, axis=0)
         D = P.derivatives(self.test_xs)
+        test_xs = self.test_xs_np
         for i in range(D.shape[0]):
-            xp_assert_close(D[i],
-                            np.stack((poly1.deriv(i)(self.test_xs),
-                                      poly2.deriv(i)(self.test_xs),
-                                      poly3.deriv(i)(self.test_xs)),
-                                     axis=-1))
+            expected = np.stack((poly1.deriv(i)(test_xs),
+                                 poly2.deriv(i)(test_xs),
+                                 poly3.deriv(i)(test_xs)), axis=-1)
+            xp_assert_close(D[i, ...], xp.asarray(expected))
 
-    def test_ndim_derivative(self):
+    def test_ndim_derivative(self, xp):
         poly1 = self.true_poly
         poly2 = np.polynomial.Polynomial([-2, 5, 3, -1])
         poly3 = np.polynomial.Polynomial([12, -3, 4, -5, 6])
-        ys = np.stack((poly1(self.xs), poly2(self.xs), poly3(self.xs)), axis=-1)
+        xs = self.xs_np
+        ys = xp.asarray(np.stack((poly1(xs), poly2(xs), poly3(xs)), axis=-1))
 
         P = KroghInterpolator(self.xs, ys, axis=0)
+        test_xs = self.test_xs_np
         for i in range(P.n):
-            xp_assert_close(P.derivative(self.test_xs, i),
-                            np.stack((poly1.deriv(i)(self.test_xs),
-                                      poly2.deriv(i)(self.test_xs),
-                                      poly3.deriv(i)(self.test_xs)),
-                                     axis=-1))
+            expected = np.stack((poly1.deriv(i)(test_xs),
+                                 poly2.deriv(i)(test_xs),
+                                 poly3.deriv(i)(test_xs)), axis=-1)
+            xp_assert_close(P.derivative(self.test_xs, i), xp.asarray(expected))
 
-    def test_hermite(self):
+    def test_hermite(self, xp):
         P = KroghInterpolator(self.xs,self.ys)
-        assert_almost_equal(self.true_poly(self.test_xs),P(self.test_xs))
+        assert_almost_equal(P(self.test_xs),
+                            xp.asarray(self.true_poly(self.test_xs_np)))
 
-    def test_vector(self):
-        xs = [0, 1, 2]
-        ys = np.array([[0,1],[1,0],[2,1]])
+    def test_vector(self, xp):
+        xs = xp.asarray([0, 1, 2])
+        ys = xp.asarray([[0, 1], [1, 0], [2, 1]])
         P = KroghInterpolator(xs,ys)
         Pi = [KroghInterpolator(xs,ys[:,i]) for i in range(ys.shape[1])]
-        test_xs = np.linspace(-1,3,100)
+        test_xs = xp.linspace(-1, 3, 100, dtype=xp.float64)
         assert_almost_equal(P(test_xs),
-                            np.asarray([p(test_xs) for p in Pi]).T)
+                            xp.stack([p(test_xs) for p in Pi], axis=-1))
         assert_almost_equal(P.derivatives(test_xs),
-                np.transpose(np.asarray([p.derivatives(test_xs) for p in Pi]),
-                    (1,2,0)))
+                            xp.stack([p.derivatives(test_xs) for p in Pi], axis=-1))
 
-    def test_empty(self):
+    def test_empty(self, xp):
         P = KroghInterpolator(self.xs,self.ys)
-        xp_assert_equal(P([]), np.asarray([]))
+        xp_assert_equal(P(xp.asarray([])), xp.asarray([], dtype=xp.float64))
 
-    def test_shapes_scalarvalue(self):
+    def test_shapes_scalarvalue(self, xp):
         P = KroghInterpolator(self.xs,self.ys)
-        assert np.shape(P(0)) == ()
-        assert np.shape(P(np.array(0))) == ()
-        assert np.shape(P([0])) == (1,)
-        assert np.shape(P([0,1])) == (2,)
+        assert P(xp.asarray(0)).shape == ()
+        if is_numpy(xp):  # array-like
+            assert P(0).shape == ()
+            assert P([0]).shape == (1,)
+            assert P([0, 1]).shape == (2,)
 
-    def test_shapes_scalarvalue_derivative(self):
+    def test_shapes_scalarvalue_derivative(self, xp):
         P = KroghInterpolator(self.xs,self.ys)
         n = P.n
-        assert np.shape(P.derivatives(0)) == (n,)
-        assert np.shape(P.derivatives(np.array(0))) == (n,)
-        assert np.shape(P.derivatives([0])) == (n, 1)
-        assert np.shape(P.derivatives([0, 1])) == (n, 2)
+        assert P.derivatives(xp.asarray(0)).shape == (n,)
+        if is_numpy(xp):  # array-like
+            assert P.derivatives(0).shape == (n,)
+            assert P.derivatives([0]).shape == (n, 1)
+            assert P.derivatives([0, 1]).shape == (n, 2)
 
-    def test_shapes_vectorvalue(self):
-        P = KroghInterpolator(self.xs,np.outer(self.ys,np.arange(3)))
-        assert np.shape(P(0)) == (3,)
-        assert np.shape(P([0])) == (1, 3)
-        assert np.shape(P([0, 1])) == (2, 3)
+    def test_shapes_vectorvalue(self, xp):
+        ys = self.ys[:, None] * xp.arange(3, dtype=xp.float64)
+        P = KroghInterpolator(self.xs, ys)
+        assert P(xp.asarray(0)).shape == (3,)
+        if is_numpy(xp):  # array-like
+            assert P(0).shape == (3,)
+            assert P([0]).shape == (1, 3)
+            assert P([0, 1]).shape == (2, 3)
 
-    def test_shapes_1d_vectorvalue(self):
-        P = KroghInterpolator(self.xs,np.outer(self.ys,[1]))
-        assert np.shape(P(0)) == (1,)
-        assert np.shape(P([0])) == (1, 1)
-        assert np.shape(P([0,1])) == (2, 1)
+    def test_shapes_1d_vectorvalue(self, xp):
+        P = KroghInterpolator(self.xs, self.ys[:, None])
+        assert P(xp.asarray(0)).shape == (1,)
+        if is_numpy(xp):  # array-like
+            assert P(0).shape == (1,)
+            assert P([0]).shape == (1, 1)
+            assert P([0, 1]).shape == (2, 1)
 
-    def test_shapes_vectorvalue_derivative(self):
-        P = KroghInterpolator(self.xs,np.outer(self.ys,np.arange(3)))
+    def test_shapes_vectorvalue_derivative(self, xp):
+        ys = self.ys[:, None] * xp.arange(3, dtype=xp.float64)
+        P = KroghInterpolator(self.xs, ys)
         n = P.n
-        assert np.shape(P.derivatives(0)) == (n, 3)
-        assert np.shape(P.derivatives([0])) == (n, 1, 3)
-        assert np.shape(P.derivatives([0,1])) == (n, 2, 3)
+        assert P.derivatives(xp.asarray(0)).shape == (n, 3)
+        if is_numpy(xp):  # array-like
+            assert P.derivatives(0).shape == (n, 3)
+            assert P.derivatives([0]).shape == (n, 1, 3)
+            assert P.derivatives([0, 1]).shape == (n, 2, 3)
 
+    @make_xp_test_case(krogh_interpolate)
     def test_wrapper(self):
         P = KroghInterpolator(self.xs, self.ys)
         ki = krogh_interpolate
@@ -294,32 +316,36 @@ class TestKrogh:
         assert_almost_equal(P.derivatives(self.test_xs, 2),
                             ki(self.xs, self.ys, self.test_xs, der=[0, 1]))
 
-    def test_int_inputs(self):
+    def test_int_inputs(self, xp):
         # Check input args are cast correctly to floats, gh-3669
-        x = [0, 234, 468, 702, 936, 1170, 1404, 2340, 3744, 6084, 8424,
-             13104, 60000]
-        offset_cdf = np.array([-0.95, -0.86114777, -0.8147762, -0.64072425,
-                               -0.48002351, -0.34925329, -0.26503107,
-                               -0.13148093, -0.12988833, -0.12979296,
-                               -0.12973574, -0.08582937, 0.05])
+        x = xp.asarray([0, 234, 468, 702, 936, 1170, 1404, 2340, 3744, 6084, 8424,
+                        13104, 60000])
+        offset_cdf = xp.asarray(
+            [-0.95, -0.86114777, -0.8147762, -0.64072425,
+             -0.48002351, -0.34925329, -0.26503107,
+             -0.13148093, -0.12988833, -0.12979296,
+             -0.12973574, -0.08582937, 0.05], dtype=xp.float64
+        )
         f = KroghInterpolator(x, offset_cdf)
 
-        xp_assert_close(abs((f(x) - offset_cdf) / f.derivative(x, 1)),
-                        np.zeros_like(offset_cdf), atol=1e-10)
+        xp_assert_close(xp.abs((f(x) - offset_cdf) / f.derivative(x, 1)),
+                        xp.zeros_like(offset_cdf), atol=1e-10)
 
-    def test_derivatives_complex(self):
+    def test_derivatives_complex(self, xp):
         # regression test for gh-7381: krogh.derivatives(0) fails complex y
-        x, y = np.array([-1, -1, 0, 1, 1]), np.array([1, 1.0j, 0, -1, 1.0j])
+        x = xp.asarray([-1, -1, 0, 1, 1])
+        y = xp.asarray([1, 1.0j, 0, -1, 1.0j], dtype=xp.complex128)
         func = KroghInterpolator(x, y)
-        cmplx = func.derivatives(0)
+        cmplx = func.derivatives(xp.asarray(0))
 
-        cmplx2 = (KroghInterpolator(x, y.real).derivatives(0) +
-                  1j*KroghInterpolator(x, y.imag).derivatives(0))
+        real = KroghInterpolator(x, xp.real(y)).derivatives(xp.asarray(0))
+        imag = KroghInterpolator(x, xp.imag(y)).derivatives(xp.asarray(0))
+        cmplx2 = xp.astype(real, y.dtype) + 1j*xp.astype(imag, y.dtype)
         xp_assert_close(cmplx, cmplx2, atol=1e-15)
 
-    def test_high_degree_warning(self):
+    def test_high_degree_warning(self, xp):
         with pytest.warns(UserWarning, match="40 degrees provided,"):
-            KroghInterpolator(np.arange(40), np.ones(40))
+            KroghInterpolator(xp.arange(40), xp.ones(40, dtype=xp.float64))
 
     @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
     def test_concurrency(self):
