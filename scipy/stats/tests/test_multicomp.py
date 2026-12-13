@@ -252,6 +252,15 @@ class TestDunnett:
             assert_allclose(res.statistic, ref.statistic, rtol=1e-3, atol=1e-5)
             assert_allclose(res.pvalue, ref.pvalue, rtol=1e-3, atol=1e-5)
 
+    @pytest.mark.parametrize('alternative, shift',
+                             [('two-sided', 3), ('greater', 3), ('less', -3)])
+    def test_ttest_ind_small_pvalue(self, alternative, shift):
+        control = np.tile([-1.0, 0.0, 1.0], 10)
+        sample = control + shift
+        res = stats.dunnett(sample, control=control, alternative=alternative, rng=0)
+        ref = stats.ttest_ind(sample, control, alternative=alternative)
+        assert_allclose(res.pvalue, [ref.pvalue], rtol=1e-12, atol=0)
+
     @pytest.mark.parametrize(
         'alternative, pvalue',
         [
@@ -386,6 +395,10 @@ class TestDunnett:
         control_ = []
         with pytest.raises(ValueError, match="at least 1 observation"):
             stats.dunnett(*samples, control=control_)
+
+        # Both groups have one observation, so the residual df is zero.
+        with np.errstate(invalid='ignore'), pytest.raises(ValueError, match="'df'"):
+            stats.dunnett([1], control=[0])
 
         res = stats.dunnett(*samples, control=control)
         with pytest.raises(ValueError, match="Confidence level must"):
