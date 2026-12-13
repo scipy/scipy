@@ -601,8 +601,9 @@ def test_milp_callback_final_stop_is_ignored():
 @pytest.mark.parametrize("by_return", [True, False])
 def test_milp_callback_first_incumbent_stops(by_return):
     # True or StopIteration on the first improving solution must not
-    # enter the callback again. That event cannot set user_interrupt,
-    # so the solve stops at the next MIP interrupt.
+    # enter the callback again. That event cannot set user_interrupt.
+    # This model is proved optimal before the next interrupt, so the
+    # result is that optimum.
     c = np.array([-1.0, -2.0])
     calls = []
 
@@ -626,12 +627,16 @@ def test_milp_callback_first_incumbent_stops(by_return):
     assert_allclose(calls[finite[0]].x, [0.0, 0.0])
     assert all(mid.complete for mid in calls[finite[0] + 1:])
     assert calls[-1].complete is True
-    assert res.status == 5 and res.success is False
-    assert res.message.startswith("Optimization interrupted by callback.")
+    assert res.status == 0 and res.success
+    assert res.message.startswith("Optimization terminated successfully.")
+    assert_allclose(res.x, [4.0, 4.0])
+    assert_allclose(res.fun, -12.0)
 
 
 def test_milp_callback_incumbent():
-    # Presolve fixes the column, so the incumbent can be the last event.
+    # Presolve fixes the column and has proved optimality by the time
+    # the incumbent is reported. There is no later interrupt callback.
+    # HiGHS returns optimal, so the stop is a success.
     c = np.array([1.0])
     calls = []
 
@@ -644,8 +649,8 @@ def test_milp_callback_incumbent():
         return True
 
     res = milp(c, integrality=1, bounds=(4, 4), callback=cb)
-    assert res.status == 5 and res.success is False
-    assert res.message.startswith("Optimization interrupted by callback.")
+    assert res.status == 0 and res.success
+    assert res.message.startswith("Optimization terminated successfully.")
     assert_allclose(res.x, [4.0])
     assert_allclose(res.fun, 4.0)
     got = [m for m in calls if not m.complete and not np.isnan(m.x).all()]

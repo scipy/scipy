@@ -2502,10 +2502,13 @@ class TestHiGHSCallback:
         with pytest.warns(OptimizeWarning, match="integrality"):
             _solve_lp("highs-ds", no_mip, integrality=1)
 
+        # The first finite incumbent cannot set user_interrupt, and
+        # this model is proved optimal before another interrupt.
         def stop(res):
             return None if res.complete or np.isnan(res.x).all() else True
         res = _solve_mip(stop)
-        assert res.status == 5 and res.x is not None and "mip_node_count" in res
+        _assert_success(res)
+        assert "mip_node_count" in res
         assert_allclose(res.fun, _MIP_C @ res.x)
 
     @pytest.mark.thread_unsafe(reason="replaces Highs.setCallback")
@@ -2536,7 +2539,9 @@ class TestHiGHSCallback:
     def test_first_improving_solution_stops_once(self, by_return):
         # Same model as the milp regression. integrality uses the MIP
         # listener. True or StopIteration on the first incumbent must
-        # not enter the callback again, and the solve is interrupted.
+        # not enter the callback again. That event cannot set
+        # user_interrupt, and this model is proved optimal before the
+        # next interrupt, so HiGHS returns kOptimal.
         calls = []
 
         def cb(res):
@@ -2559,21 +2564,34 @@ class TestHiGHSCallback:
         assert_allclose(calls[finite[0]].x, [0., 0.])
         assert all(mid.complete for mid in calls[finite[0] + 1:])
         assert calls[-1].complete is True
+        _assert_success(res, desired_fun=-12., desired_x=[4., 4.])
+        assert res.message.startswith(
+            "Optimization terminated successfully.")
+
+    def test_mip_interrupt_before_optimality(self):
+        # The first MIP interrupt is before an incumbent, so
+        # user_interrupt can be set. HiGHS reports kInterrupt.
+        def stop(res):
+            if res.complete:
+                return None
+            return True
+        res = linprog([-1., -2.], integrality=1, bounds=(0, 4),
+                      options={"presolve": False}, callback=stop)
         assert res.status == 5 and not res.success
         assert res.message.startswith(
             "Optimization interrupted by callback.")
 
     def test_stop_when_incumbent_is_the_last_event(self):
-        # Presolve fixes the column, so there is no later node callback.
+        # Presolve fixes the column and proves optimality before the
+        # incumbent callback. There is no later interrupt callback, and
+        # HiGHS returns kOptimal, so the stop stays a success.
         def stop(res):
             if res.complete or np.isnan(res.x).all():
                 return None
             return True
         res = linprog([1.], bounds=(4, 4), integrality=1, callback=stop)
-        assert res.status == 5 and not res.success
-        assert res.message.startswith("Optimization interrupted by callback.")
-        assert_allclose(res.x, [4.])
-        assert_allclose(res.fun, 4.)
+        _assert_success(res, desired_fun=4., desired_x=[4.])
+        assert res.message.startswith("Optimization terminated successfully.")
         assert "mip_node_count" in res
 
     @pytest.mark.parametrize("method", ("highs-ds", "highs-ipm"))

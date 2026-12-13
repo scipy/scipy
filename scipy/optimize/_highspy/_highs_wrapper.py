@@ -230,8 +230,12 @@ def _highs_wrapper(c, indptr, indices, data, lhs, rhs, lb, ub, integrality,
     model_status = highs.getModelStatus()
     # An improving solution cannot set user_interrupt. IPX also
     # reports a stop during crash-basis construction as a time limit.
+    # A proved optimum stays kOptimal. checkLimits writes kInterrupt
+    # only while the model status is still unset, and presolve can
+    # report the incumbent and return kOptimal with no later callback.
     if (state is not None and state["stop"]
-            and model_status != _h.HighsModelStatus.kInterrupt
+            and model_status not in (_h.HighsModelStatus.kInterrupt,
+                                      _h.HighsModelStatus.kOptimal)
             and (isMip or model_status == _h.HighsModelStatus.kTimeLimit)):
         model_status = _h.HighsModelStatus.kInterrupt
 

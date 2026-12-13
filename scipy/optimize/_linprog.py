@@ -281,7 +281,10 @@ def linprog(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None,
         A truthy return, or raising ``StopIteration``, stops the
         solve. ``None`` and other falsy returns leave it running.
         The result status is 5 and ``message`` starts
-        with ``Optimization interrupted by callback.`` Status 4 remains
+        with ``Optimization interrupted by callback.`` If HiGHS has
+        already proved the model optimal, the status stays 0, the
+        solve is successful, and the returned point is that optimum.
+        Status 4 remains
         numerical difficulties. An interrupted MIP keeps the incumbent
         when HiGHS has one. An interrupted LP reports the point HiGHS
         had when it stopped, when HiGHS still has that point. Any other

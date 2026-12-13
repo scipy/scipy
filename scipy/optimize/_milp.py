@@ -308,7 +308,10 @@ def milp(c, *, integrality=None, bounds=None, constraints=None, options=None,
         Return a truthy value or raise ``StopIteration`` to stop the
         solve. ``None`` and other falsy returns leave it running.
         The result status is 5 and ``message`` starts with
-        ``Optimization interrupted by callback.`` Any other exception
+        ``Optimization interrupted by callback.`` If HiGHS has
+        already proved the model optimal, the status stays 0, the
+        solve is successful, and the returned point is that optimum.
+        Any other exception
         is raised after the solver returns. The callback is not
         called again, and the final call is not made. A truthy return
         or ``StopIteration`` from the final call is ignored. An
