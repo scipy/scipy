@@ -2422,6 +2422,31 @@ class TestHiGHSCallback:
         with pytest.raises(RuntimeError, match="callback failed"):
             _solve_lp(method, cb)
 
+    def test_exception_is_collectable(self):
+        # highs holds the callback from C++. Keeping the exception on
+        # state["exc"] cycles through that pointer, so the GC cannot
+        # collect it after the solve returns.
+        import gc
+        import weakref
+
+        class CallbackFailed(Exception):
+            pass
+
+        seen = []
+
+        def cb(res):
+            if not res.complete:
+                err = CallbackFailed("callback failed")
+                seen.append(weakref.ref(err))
+                raise err
+
+        info = pytest.raises(CallbackFailed, match="callback failed")
+        with info:
+            _solve_lp("highs-ds", cb)
+        del info
+        gc.collect()
+        assert seen and seen[0]() is None
+
     @pytest.mark.thread_unsafe(reason="replaces Highs.setCallback")
     def test_no_sentinel_count(self, monkeypatch):
         def adapt(fn):

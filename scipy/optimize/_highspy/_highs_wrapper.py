@@ -212,7 +212,11 @@ def _highs_wrapper(c, indptr, indices, data, lhs, rhs, lb, ub, integrality,
 
     run_status = highs.run()
     if state is not None and state["exc"] is not None:
-        raise state["exc"]
+        # highs keeps the callback from C++, which the GC cannot
+        # trace. Drop the stored exception before attaching this
+        # frame, or state["exc"] cycles with that callback.
+        exc, state["exc"] = state["exc"], None
+        raise exc
     if run_status == _h.HighsStatus.kError:
         res.update(
             {
