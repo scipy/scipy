@@ -39,7 +39,7 @@ jobs:
 
       - uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
         with:
-          pixi-version: v0.71.0
+          pixi-version: v0.85.0
           cache: false
           environments: >-
             build
@@ -81,11 +81,10 @@ jobs:
       - name: pip-packages
         run: |
           # 2.0.0 is currently our oldest supported NumPy version
-          python -m pip install numpy==2.0.0 --group build --group dev-cli --group test-core --group openblas32
+          python -m pip install numpy==2.0.0 --group build --group dev-cli --group test-core --group test-hypothesis --group openblas32
 
       - name: Build
         run: |
-          $env:FORCE_PKGCONF_PYPI=1
           spin build --with-scipy-openblas=32
 
       - name: Test

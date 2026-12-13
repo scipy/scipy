@@ -10,8 +10,8 @@ from scipy._lib._array_api import (
     is_jax,
     is_cupy,
     is_array_api_strict,
+    is_lazy_array,
     make_xp_test_case,
-    SCIPY_ARRAY_API,
     xp_size,
     xp_copy,
 )
@@ -19,6 +19,11 @@ from scipy._lib._array_api_no_0d import xp_assert_close, xp_assert_equal
 from scipy._lib._util import _apply_over_batch
 import scipy._external.array_api_extra as xpx
 from scipy.stats._axis_nan_policy import _broadcast_arrays
+
+pytestmark = [
+    pytest.mark.filterwarnings(r"ignore:^`scipy\.stats\.mstats\.[^`]+` is deprecated:DeprecationWarning"),  # noqa: E501
+    pytest.mark.filterwarnings("ignore:`scipy.stats.mstats` is deprecated:DeprecationWarning"),  # noqa: E501
+]
 
 skip_xp_backends = pytest.mark.skip_xp_backends
 
@@ -91,6 +96,12 @@ class TestQuantile:
         message = "`weights` must have real dtype."
         with pytest.raises(ValueError, match=message):
             stats.quantile(x, p, weights=xp.astype(x, xp.complex64))
+
+        if not is_lazy_array(x):
+            message = "`weights` must contain only finite, non-negative values."
+            for weights in ([1, -1, 1], [1, xp.inf, 1], [1, xp.nan, 1]):
+                with pytest.raises(ValueError, match=message):
+                    stats.quantile(x, p, weights=xp.asarray(weights))
 
         message = "`axis` must be an integer or None."
         with pytest.raises(ValueError, match=message):
@@ -226,8 +237,6 @@ class TestQuantile:
             weights, x_rep = None, x
 
         if nan_policy == 'marray':
-            if not SCIPY_ARRAY_API:
-                pytest.skip("MArray is only available if SCIPY_ARRAY_API=1")
             if weights is not None:
                 pytest.skip("MArray is not yet compatible with weights")
             marray = pytest.importorskip('marray')
@@ -298,6 +307,16 @@ class TestQuantile:
         res = stats.quantile(xp.asarray(x), xp.asarray(p), method=method)
         ref = np.quantile(x, p, method=method[1:] if method.startswith('_') else method)
         xp_assert_equal(res, xp.asarray(ref, dtype=xp.float64))
+
+    def test_closest_observation_weighted_ties(self, xp):
+        x = np.array([1., 2., 3.])
+        weights = np.array([2, 1, 1])
+        p = xp.asarray([0.625, 0.875, 0.75])
+        method = 'closest_observation'
+        res = stats.quantile(xp.asarray(x), p, method=method,
+                             weights=xp.asarray(weights))
+        ref = stats.quantile(xp.asarray(np.repeat(x, weights)), p, method=method)
+        xp_assert_equal(res, ref)
 
     @pytest.mark.parametrize('zero_weights', [False, True])
     def test_weights_against_numpy(self, zero_weights, xp):
@@ -584,8 +603,6 @@ class TestEstimatedCDF:
         dtype = getattr(xp, dtype)
 
         if nan_policy == 'marray':
-            if not SCIPY_ARRAY_API:
-                pytest.skip("MArray is only available if SCIPY_ARRAY_API=1")
             marray = pytest.importorskip('marray')
             kwargs = dict(axis=axis, keepdims=keepdims, method=meth)
             mxp = marray._get_namespace(xp)
@@ -666,8 +683,6 @@ class TestEstimatedCDF:
         elif nan_policy == 'marray':
             if is_jax(xp):
                 pytest.skip("JAX currently incompatible with `marray`")
-            if not SCIPY_ARRAY_API:
-                pytest.skip("MArray is only available if SCIPY_ARRAY_API=1")
             marray = pytest.importorskip('marray')
             mxp = marray._get_namespace(xp)
             mask = (x > 0.)
@@ -695,8 +710,6 @@ class TestEstimatedCDF:
             x = xpx.at(x)[:].set(xp.nan)
             kwargs = {'nan_policy': 'omit'}
         elif nan_policy == 'marray':
-            if not SCIPY_ARRAY_API:
-                pytest.skip("MArray is only available if SCIPY_ARRAY_API=1")
             if is_jax(xp):
                 pytest.skip("JAX currently incompatible with `marray`")
             marray = pytest.importorskip('marray')

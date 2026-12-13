@@ -9,7 +9,7 @@ from libc.math cimport (
     isnan, isinf, isfinite, log1p, fabs, exp, log, sin, cos, sqrt, pow
 )
 
-cdef extern from "npy_2_complexcompat.h":
+cdef extern from "numpy/npy_math.h":
     void NPY_CSETREAL(np.npy_cdouble *c, double real) nogil
     void NPY_CSETIMAG(np.npy_cdouble *c, double imag) nogil
 

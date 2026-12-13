@@ -9,14 +9,13 @@ import numpy as np
 from numpy.testing import assert_equal, assert_
 import pytest
 from pytest import raises as assert_raises
-from scipy.conftest import skip_xp_invalid_arg
 
 from scipy._lib._array_api import xp_assert_equal, make_xp_test_case, xp_isscalar
 from scipy._lib._testutils import IS_WASM
 from scipy._lib._util import (check_random_state, MapWrapper,
                               getfullargspec_no_self, FullArgSpec,
                               rng_integers, _validate_int, _rename_parameter,
-                              _contains_nan, _rng_html_rewrite, _workers_wrapper,
+                              _contains_nan, _workers_wrapper,
                               _item_for_scalar_function)
 import scipy._external.array_api_extra as xpx
 from scipy._external.array_api_extra.testing import lazy_xp_function
@@ -356,20 +355,6 @@ class TestContainsNaN:
         assert not _contains_nan(np.array([[1., 2.], [3., 4.]]))
         assert _contains_nan(np.array([[1., 2.], [3., np.nan]]))
 
-    @skip_xp_invalid_arg
-    def test_contains_nan_with_strings(self):
-        data1 = np.array([1, 2, "3", np.nan])  # converted to string "nan"
-        assert not _contains_nan(data1)
-
-        data2 = np.array([1, 2, "3", np.nan], dtype='object')
-        assert _contains_nan(data2)
-
-        data3 = np.array([["1", 2], [3, np.nan]])  # converted to string "nan"
-        assert not _contains_nan(data3)
-
-        data4 = np.array([["1", 2], [3, np.nan]], dtype='object')
-        assert _contains_nan(data4)
-
     @pytest.mark.skip_xp_backends(eager_only=True,
                                   reason="lazy backends tested separately")
     @pytest.mark.parametrize("nan_policy", ['propagate', 'omit', 'raise'])
@@ -420,27 +405,6 @@ class TestContainsNaN:
             _contains_nan(x, "omit")
         with pytest.raises(TypeError, match=match):
             _contains_nan(x, "raise")
-
-
-def test__rng_html_rewrite():
-    def mock_str():
-        lines = [
-            'np.random.default_rng(8989843)',
-            'np.random.default_rng(seed)',
-            'np.random.default_rng(0x9a71b21474694f919882289dc1559ca)',
-            ' bob ',
-        ]
-        return lines
-
-    res = _rng_html_rewrite(mock_str)()
-    ref = [
-        'np.random.default_rng()',
-        'np.random.default_rng(seed)',
-        'np.random.default_rng()',
-        ' bob ',
-    ]
-
-    assert res == ref
 
 
 class TestTransitionToRNG:

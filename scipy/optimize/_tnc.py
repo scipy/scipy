@@ -36,7 +36,7 @@ from scipy.optimize import _moduleTNC as moduleTNC
 from ._optimize import (MemoizeJac, OptimizeResult, _check_unknown_options,
                        _prepare_scalar_function)
 from ._constraints import old_bound_to_new
-from scipy._lib._array_api import array_namespace
+from scipy._lib._array_api import array_namespace, xp_capabilities
 from scipy._external import array_api_extra as xpx
 
 from numpy import inf, array, zeros
@@ -86,6 +86,7 @@ RCSTRINGS = {
 #  SciPy
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_tnc(func, x0, fprime=None, args=(), approx_grad=0,
              bounds=None, epsilon=1e-8, scale=None, offset=None,
              messages=MSG_ALL, maxCGit=-1, maxfun=None, eta=-1,

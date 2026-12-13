@@ -1,5 +1,4 @@
 import os
-import re
 from contextlib import contextmanager
 import functools
 import operator
@@ -16,14 +15,23 @@ from typing import Literal
 import numpy as np
 from scipy._lib._array_api import (Array, array_namespace, is_lazy_array, is_numpy,
                                    is_marray, xp_size, xp_result_device, xp_result_type,
-                                   xp_capabilities, xp_isscalar, xp_device)
+                                   xp_capabilities, xp_isscalar, xp_device, np_compat,
+                                   tuple_aware_to_xp, is_numeric_scalar_or_ndarray)
+
 from scipy._lib._docscrape import FunctionDoc, Parameter
 from scipy._lib._sparse import issparse
+from scipy.__config__ import CONFIG
 
 from numpy.exceptions import AxisError
 
 _config = np.show_config('dicts')
 USING_ACCELERATE = _config['Build Dependencies']['blas']['name'].lower() == 'accelerate'
+
+# If `_fblas` was built, it means the Cython BLAS ABI is LP64, and we're then also
+# keeping `linalg.blas` as LP64.
+HAS_LP64 = not CONFIG['Build Dependencies']['blas']['cython blas ilp64']
+HAS_ILP64 = CONFIG['Build Dependencies']['lapack']['has ilp64']
+del CONFIG
 
 type IntNumber = int | np.integer
 type DecimalNumber = float | np.floating | np.integer
@@ -796,29 +804,6 @@ def ignore_warns(expected_warning, *, match=None):
         yield
 
 
-def _rng_html_rewrite(func):
-    """Rewrite the HTML rendering of ``np.random.default_rng``.
-
-    This is intended to decorate
-    ``numpydoc.docscrape_sphinx.SphinxDocString._str_examples``.
-
-    Examples are only run by Sphinx when there are plot involved. Even so,
-    it does not change the result values getting printed.
-    """
-    # hexadecimal or number seed, case-insensitive
-    pattern = re.compile(r'np.random.default_rng\((0x[0-9A-F]+|\d+)\)', re.I)
-
-    def _wrapped(*args, **kwargs):
-        res = func(*args, **kwargs)
-        lines = [
-            re.sub(pattern, 'np.random.default_rng()', line)
-            for line in res
-        ]
-        return lines
-
-    return _wrapped
-
-
 def _contains_nan(
     a: Array,
     nan_policy: Literal["propagate", "raise", "omit"] = "propagate",
@@ -840,7 +825,7 @@ def _contains_nan(
         return False
 
     if xp is None:
-        xp = array_namespace(a)
+        xp = array_namespace(a, masked_ok=True)
 
     if xp.isdtype(a.dtype, "real floating"):
         # Faster and less memory-intensive than xp.any(xp.isnan(a)), and unlike other
@@ -1173,7 +1158,7 @@ def output_from_signature(arrays, signature, batch_shape, letter_to_length,
         for signature_dtype in signature_dtypes:
             if signature_dtype in output:
                 output_dtypes = {'bool': xp.bool,
-                                 'int': xp.result_type(1),
+                                 'int': xp.int64 if HAS_ILP64 else xp.int32,
                                  'float': xp.real(xp.asarray(1, dtype=dtype,
                                                   device=device)).dtype,
                                  'complex': xp.result_type(complex(1), dtype)}
@@ -1192,7 +1177,7 @@ def output_from_signature(arrays, signature, batch_shape, letter_to_length,
 
 
 def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
-                      ignore_dtypes=0):
+                      ignore_dtypes=0, as_numpy=False):
     """
     Factory for decorator that applies a function over batched arguments.
 
@@ -1219,6 +1204,10 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
     ignore_dtypes : int
         The number of consecutive array arguments (from the left) that are to be
         ignored when computing the output dtype (e.g. for zero-size batches).
+    as_numpy : bool
+        If True, convert the input arrays to NumPy before performing any
+        batching operations, and convert the results back to the original
+        namespace and device. Default: False.
 
     Example:
     --------
@@ -1247,13 +1236,28 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
                     else:
                         arrays.append(kwargs.pop(name))
 
+            if all(is_numeric_scalar_or_ndarray(arg) for arg in arrays):
+                return apply(arrays, other_args, kwargs, np_compat, None)
+
             xp = array_namespace(*arrays)
 
+            if is_numpy(xp):
+                return apply(arrays, other_args, kwargs, np_compat, None)
+
+            device = xp_result_device(*arrays)
+
+            if as_numpy:
+                result = apply(arrays, other_args, kwargs, np_compat, None)
+                return tuple_aware_to_xp(result, xp, device=device)
+
+            return apply(arrays, other_args, kwargs, xp, device)
+
+        def apply(arrays, other_args, kwargs, xp, device):
             # Determine core and batch shapes
             batch_shapes = []
             core_shapes = []
             for i, (array, ndim) in enumerate(zip(arrays, ndims)):
-                array = None if array is None else xp.asarray(array)
+                array = None if array is None else xp.asarray(array, device=device)
                 shape = () if array is None else array.shape
 
                 if ndim == "1|2":  # special case for `solve`, etc.
@@ -1325,7 +1329,7 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
 
             # Assume `result` should be a single array if there is only one element or
             # a `tuple` otherwise. This is easily generalized by allowing the
-            # contributor to pass an `pack_result` callable to the decorator factory.
+            # contributor to pass a `pack_result` callable to the decorator factory.
             return results[0] if len(results) == 1 else tuple(results)
 
         doc = FunctionDoc(wrapper)
@@ -1347,8 +1351,10 @@ def _dedent_for_py313(s):
     return s if sys.version_info < (3, 13) else textwrap.dedent(s)
 
 
-def broadcastable(shape_a: tuple[int, ...], shape_b: tuple[int, ...]) -> bool:
-    """Check if two shapes are broadcastable."""
-    return all(
-        (m == n) or (m == 1) or (n == 1) for m, n in zip(shape_a[::-1], shape_b[::-1])
-    )
+def broadcastable(*shapes: tuple[int, ...]) -> bool:
+    """Check if shapes are broadcastable."""
+    try:
+        np.broadcast_shapes(*shapes)
+    except ValueError:
+        return False
+    return True

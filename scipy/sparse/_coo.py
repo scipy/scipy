@@ -915,8 +915,8 @@ class _coo_base(_data_matrix, _minmax_mixin):
                 f"coo_matvec not implemented for ndim={self.ndim}")
 
         coo_matvec(self.nnz, row, col, self.data, other, result)
-        # Array semantics return a scalar here, not a single-element array.
-        if isinstance(self, sparray) and result_shape == 1:
+        # The product of two 1-D arrays is a scalar.
+        if isinstance(self, sparray) and self.ndim == 1:
             return result[0]
         return result
 
@@ -1418,7 +1418,7 @@ class _coo_base(_data_matrix, _minmax_mixin):
         # Ensure the old shape can be broadcast to the new shape
         if any((o != 1 and o != n) for o, n in zip(shape, new_shape)):
             raise ValueError(f"current shape {old_shape} cannot be "
-                             "broadcast to new shape {new_shape}")
+                             f"broadcast to new shape {new_shape}")
 
         # Reshape the COO array to match the new dimensions
         self = self.reshape(shape)

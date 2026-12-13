@@ -6,6 +6,7 @@ import os
 import warnings
 from abc import ABC, abstractmethod
 from functools import partial
+from types import ModuleType
 from typing import (
     ClassVar,
     Literal,
@@ -16,12 +17,15 @@ from collections.abc import Callable
 
 import numpy as np
 
-from scipy._lib._util import _RNG, DecimalNumber, IntNumber, SeedType
+from scipy._lib._array_api import (
+    Array, ArrayLike, array_namespace, xp_capabilities, xp_promote
+)
+from scipy._lib._util import _RNG, DecimalNumber, IntNumber, SeedType, _validate_int
 
 if TYPE_CHECKING:
     import numpy.typing as npt
 
-import scipy.stats as stats
+from scipy.stats._continuous_distns import norm
 from scipy._lib._util import rng_integers, _rng_spawn, _transition_to_rng
 from scipy.sparse.csgraph import minimum_spanning_tree
 from scipy.spatial import distance, Voronoi
@@ -81,13 +85,14 @@ def check_random_state(seed=None):
                          ' numpy.random.Generator instance')
 
 
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def scale(
-    sample: "npt.ArrayLike",
-    l_bounds: "npt.ArrayLike",
-    u_bounds: "npt.ArrayLike",
+    sample: ArrayLike,
+    l_bounds: ArrayLike,
+    u_bounds: ArrayLike,
     *,
     reverse: bool = False
-) -> np.ndarray:
+) -> Array:
     r"""Sample scaling from unit hypercube to different bounds.
 
     To convert a sample from :math:`[0, 1)` to :math:`[a, b), b>a`,
@@ -140,25 +145,28 @@ def scale(
            [0.75, 0.25]])
 
     """
-    sample = np.asarray(sample)
+    xp = array_namespace(sample, l_bounds, u_bounds)
+    sample, l_bounds, u_bounds = xp_promote(
+        sample, l_bounds, u_bounds, force_floating=True, xp=xp
+    )
 
     # Checking bounds and sample
     if not sample.ndim == 2:
         raise ValueError('Sample is not a 2D array')
 
     lower, upper = _validate_bounds(
-        l_bounds=l_bounds, u_bounds=u_bounds, d=sample.shape[1]
+        l_bounds=l_bounds, u_bounds=u_bounds, d=sample.shape[1], xp=xp
     )
 
     if not reverse:
         # Checking that sample is within the hypercube
-        if (sample.max() > 1.) or (sample.min() < 0.):
+        if (xp.max(sample) > 1.) or (xp.min(sample) < 0.):
             raise ValueError('Sample is not in unit hypercube')
 
         return sample * (upper - lower) + lower
     else:
         # Checking that sample is within the bounds
-        if not (np.all(sample >= lower) and np.all(sample <= upper)):
+        if not (xp.all(sample >= lower) and xp.all(sample <= upper)):
             raise ValueError('Sample is out of bounds')
 
         return (sample - lower) / (upper - lower)
@@ -194,6 +202,7 @@ def _ensure_in_unit_hypercube(sample: "npt.ArrayLike") -> np.ndarray:
     return sample
 
 
+@xp_capabilities(np_only=True)
 def discrepancy(
         sample: "npt.ArrayLike",
         *,
@@ -332,6 +341,7 @@ def discrepancy(
                          f" {set(methods)!r}")
 
 
+@xp_capabilities(np_only=True)
 def geometric_discrepancy(
         sample: "npt.ArrayLike",
         method: Literal["mindist", "mst"] = "mindist",
@@ -458,6 +468,7 @@ def geometric_discrepancy(
                          f"It must be one of {{'mindist', 'mst'}}")
 
 
+@xp_capabilities(np_only=True)
 def update_discrepancy(
         x_new: "npt.ArrayLike",
         sample: "npt.ArrayLike",
@@ -796,6 +807,7 @@ def van_der_corput(
         return _cy_van_der_corput(n, base, start_index, workers)
 
 
+@xp_capabilities(np_only=True)
 class QMCEngine(ABC):
     """A generic Quasi-Monte Carlo sampler class meant for subclassing.
 
@@ -1111,6 +1123,7 @@ class QMCEngine(ABC):
         return self
 
 
+@xp_capabilities(np_only=True)
 class Halton(QMCEngine):
     """Halton sequence.
 
@@ -1280,6 +1293,7 @@ class Halton(QMCEngine):
         return np.array(sample).T.reshape(n, self.d)
 
 
+@xp_capabilities(np_only=True)
 class LatinHypercube(QMCEngine):
     r"""Latin hypercube sampling (LHS).
 
@@ -1602,6 +1616,7 @@ class LatinHypercube(QMCEngine):
         return oa_lhs_sample[:, :self.d]
 
 
+@xp_capabilities(np_only=True)
 class Sobol(QMCEngine):
     """Engine for generating (scrambled) Sobol' sequences.
 
@@ -1936,6 +1951,7 @@ class Sobol(QMCEngine):
             The fast-forwarded engine.
 
         """
+        n = _validate_int(n, 'n')
         if self.num_generated == 0:
             _fast_forward(
                 n=n - 1, num_gen=self.num_generated, dim=self.d,
@@ -1950,6 +1966,7 @@ class Sobol(QMCEngine):
         return self
 
 
+@xp_capabilities(np_only=True)
 class PoissonDisk(QMCEngine):
     """Poisson disk sampling.
 
@@ -2300,6 +2317,7 @@ class PoissonDisk(QMCEngine):
         return p
 
 
+@xp_capabilities(np_only=True)
 class MultivariateNormalQMC:
     r"""QMC sampling from a multivariate Normal :math:`N(\mu, \Sigma)`.
 
@@ -2460,7 +2478,7 @@ class MultivariateNormalQMC:
         if self._inv_transform:
             # apply inverse transform
             # (values to close to 0/1 result in inf values)
-            return stats.norm.ppf(0.5 + (1 - 1e-10) * (samples - 0.5))
+            return norm.ppf(0.5 + (1 - 1e-10) * (samples - 0.5))
         else:
             # apply Box-Muller transform (note: indexes starting from 1)
             even = np.arange(0, samples.shape[-1], 2)
@@ -2474,6 +2492,7 @@ class MultivariateNormalQMC:
             return transf_samples[:, : self._d]
 
 
+@xp_capabilities(np_only=True)
 class MultinomialQMC:
     r"""QMC sampling from a multinomial distribution.
 
@@ -2913,8 +2932,8 @@ def _validate_workers(workers: IntNumber = 1) -> IntNumber:
 
 
 def _validate_bounds(
-    l_bounds: "npt.ArrayLike", u_bounds: "npt.ArrayLike", d: int
-) -> tuple[np.ndarray, np.ndarray]:
+    l_bounds: ArrayLike, u_bounds: ArrayLike, d: int, *, xp: ModuleType = np
+) -> tuple[Array, Array]:
     """Bounds input validation.
 
     Parameters
@@ -2923,6 +2942,8 @@ def _validate_bounds(
         Lower and upper bounds.
     d : int
         Dimension to use for broadcasting.
+    xp : array namespace, optional
+        The array namespace to use. Default is NumPy.
 
     Returns
     -------
@@ -2930,15 +2951,18 @@ def _validate_bounds(
         Lower and upper bounds.
 
     """
-    try:
-        lower = np.broadcast_to(l_bounds, d)
-        upper = np.broadcast_to(u_bounds, d)
-    except ValueError as exc:
+    lower = xp.asarray(l_bounds)
+    upper = xp.asarray(u_bounds)
+    shapes = ((), (1,), (d,))
+    if lower.shape not in shapes or upper.shape not in shapes:
         msg = ("'l_bounds' and 'u_bounds' must be broadcastable and respect"
                " the sample dimension")
-        raise ValueError(msg) from exc
+        raise ValueError(msg)
 
-    if not np.all(lower < upper):
+    lower = xp.broadcast_to(lower, (d,))
+    upper = xp.broadcast_to(upper, (d,))
+
+    if not xp.all(lower < upper):
         raise ValueError("Bounds are not consistent 'l_bounds' < 'u_bounds'")
 
     return lower, upper

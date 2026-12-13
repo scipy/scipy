@@ -16,6 +16,9 @@ from .test_continuous_basic import check_distribution_rvs
 import numpy as np
 
 import scipy.linalg
+from scipy._lib._array_api import (xp_assert_close, xp_assert_equal, is_numpy,
+                                   is_dask, make_xp_test_case)
+from scipy._lib._testutils import IS_WASM
 
 from scipy.stats._multivariate import (_PSD,
                                        _lnB,
@@ -50,6 +53,14 @@ def assert_close(res, ref, *args, **kwargs):
     assert_equal(res.shape, ref.shape)
 
 
+def _to_xp(arg, xp):
+    # convert the (array, tuple of arrays, or `_PSD`) input of a `CovVia*` class
+    if isinstance(arg, tuple):
+        return tuple(_to_xp(a, xp) for a in arg)
+    return arg if isinstance(arg, _PSD) else xp.asarray(arg, copy=True)
+
+
+@pytest.mark.skipif(IS_WASM, reason="linear algebra is problematic")
 class TestCovariance:
 
     def test_input_validation(self):
@@ -98,59 +109,80 @@ class TestCovariance:
                   "diagonal singular": _all_covariance_types[[0, -2, -1]],
                   "general singular": _all_covariance_types[-2:]}
 
+    @make_xp_test_case(Covariance)
     @pytest.mark.parametrize("cov_type_name", _all_covariance_types[:-1])
-    def test_factories(self, cov_type_name):
-        A = np.diag([1, 2, 3])
-        x = [-4, 2, 5]
+    @pytest.mark.parametrize("A_dtype", ["int32", "float32", "float64"])
+    @pytest.mark.parametrize("x_dtype", ["int32", "float32", "float64"])
+    def test_factories(self, cov_type_name, A_dtype, x_dtype, xp):
+        A = np.diag([1, 2, 3]).astype(A_dtype)
+        x = xp.asarray([-4., 2., 5.], dtype=getattr(xp, x_dtype))
 
         cov_type = getattr(_covariance, f"CovVia{cov_type_name}")
         preprocessing = self._covariance_preprocessing[cov_type_name]
         factory = getattr(Covariance, f"from_{cov_type_name.lower()}")
 
-        res = factory(preprocessing(A))
-        ref = cov_type(preprocessing(A))
+        res = factory(_to_xp(preprocessing(A), xp))
+        ref = cov_type(_to_xp(preprocessing(A), xp))
         assert type(res) is type(ref)
-        assert_allclose(res.whiten(x), ref.whiten(x))
+        xp_assert_close(res.whiten(x), ref.whiten(x))
+        xp_assert_close(res.colorize(x), ref.colorize(x))
 
+    @make_xp_test_case(Covariance)
     @pytest.mark.parametrize("matrix_type", list(_matrices))
     @pytest.mark.parametrize("cov_type_name", _all_covariance_types)
-    def test_covariance(self, matrix_type, cov_type_name):
+    def test_covariance(self, matrix_type, cov_type_name, xp):
         message = (f"CovVia{cov_type_name} does not support {matrix_type} "
                    "matrices")
         if cov_type_name not in self._cov_types[matrix_type]:
             pytest.skip(message)
+        if cov_type_name == "PSD" and not is_numpy(xp):
+            pytest.skip("`CovViaPSD` wraps a NumPy-only `_PSD` object")
+        if (
+            cov_type_name == "Precision"
+            and matrix_type == "general full rank"
+            and is_dask(xp)
+        ):
+            pytest.xfail("fails under dask")
 
-        A = self._matrices[matrix_type]
+        A = np.asarray(self._matrices[matrix_type], dtype=np.float64)
         cov_type = getattr(_covariance, f"CovVia{cov_type_name}")
         preprocessing = self._covariance_preprocessing[cov_type_name]
 
         psd = _PSD(A, allow_singular=True)
 
         # test properties
-        cov_object = cov_type(preprocessing(A))
-        assert_close(cov_object.log_pdet, psd.log_pdet)
-        assert_equal(cov_object.rank, psd.rank)
+        cov_object = cov_type(_to_xp(preprocessing(A), xp))
+        xp_assert_close(cov_object.log_pdet, xp.asarray(psd.log_pdet), check_0d=False)
+        xp_assert_equal(cov_object.rank, xp.asarray(psd.rank), check_0d=False)
         assert_equal(cov_object.shape, np.asarray(A).shape)
-        assert_close(cov_object.covariance, np.asarray(A))
+        # `CovViaPSD` keeps the dtype of its input
+        xp_assert_close(cov_object.covariance, xp.asarray(A, dtype=xp.float64),
+                        check_dtype=cov_type_name != "PSD")
 
         # test whitening/coloring 1D x
         rng = np.random.default_rng(5292808890472453840)
         x = rng.random(size=3)
-        res = cov_object.whiten(x)
+        res = cov_object.whiten(xp.asarray(x))
         ref = x @ psd.U
         # res != ref in general; but res @ res == ref @ ref
-        assert_close(res @ res, ref @ ref)
+        xp_assert_close(xp.sum(res * res), xp.asarray(ref @ ref), check_0d=False)
         if hasattr(cov_object, "_colorize") and "singular" not in matrix_type:
             # CovViaPSD does not have _colorize
-            assert_close(cov_object.colorize(res), x)
+            xp_assert_close(cov_object.colorize(res), xp.asarray(x))
 
         # test whitening/coloring 3D x
         x = rng.random(size=(2, 4, 3))
-        res = cov_object.whiten(x)
+        res = cov_object.whiten(xp.asarray(x))
         ref = x @ psd.U
-        assert_close((res**2).sum(axis=-1), (ref**2).sum(axis=-1))
+        xp_assert_close(xp.sum(res**2, axis=-1), xp.asarray((ref**2).sum(axis=-1)))
         if hasattr(cov_object, "_colorize") and "singular" not in matrix_type:
-            assert_close(cov_object.colorize(res), x)
+            xp_assert_close(cov_object.colorize(res), xp.asarray(x))
+
+        # test support
+        if hasattr(cov_object, "_support_mask"):
+            for x in (x, np.asarray(A, dtype=float)):
+                xp_assert_equal(cov_object._support_mask(xp.asarray(x)),
+                                xp.asarray(psd._support_mask(x)))
 
         # gh-19197 reported that multivariate normal `rvs` produced incorrect
         # results when a singular Covariance object was produce using
@@ -158,8 +190,8 @@ class TestCovariance:
         # singular covariance matrices. Check this edge case, which is skipped
         # in the previous tests.
         if hasattr(cov_object, "_colorize"):
-            res = cov_object.colorize(np.eye(len(A)))
-            assert_close(res.T @ res, A)
+            res = cov_object.colorize(xp.eye(len(A), dtype=xp.float64))
+            xp_assert_close(res.T @ res, xp.asarray(A, dtype=xp.float64))
 
     @pytest.mark.parametrize("size", [None, tuple(), 1, (2, 4, 3)])
     @pytest.mark.parametrize("matrix_type", list(_matrices))
@@ -1051,6 +1083,135 @@ class TestMultivariateNormal:
         assert_allclose(cdf3, cdf1, rtol=1e-4)
         assert_allclose(cdf4, cdf1, rtol=1e-4)
 
+    @pytest.mark.parametrize(
+        "cov",
+        [
+            [[4.0, 0.6, -0.3], [0.6, 9.0, 0.6], [-0.3, 0.6, 0.25],],
+            [[4.0, 0.6, 0.1], [0.6, 9.0, 1.5], [0.1, 1.5, 0.25],],
+        ],
+        ids=["correlated", "singular"],
+    )
+    @pytest.mark.parametrize(
+        "lower, upper",
+        [
+            ([-1.2, -0.8, -0.4], [0.3, 0.7, 1.1],),
+            ([-1.2, -np.inf, -0.4], [np.inf, 0.7, 1.1],),
+        ],
+        ids=["finite-box", "mixed-bounds"],
+    )
+    def test_trivariate_cdf_vs_qmvn(self, cov, lower, upper):
+        # Compare with the QMC integrator used before the trivariate fast path.
+        from scipy.stats._qmvnt import _qmvn
+        # `_qmvn` returns a Python float; `multivariate_normal.cdf`` returns
+        # a NumPy scalar.
+        from scipy._lib._array_api_no_0d import xp_assert_close
+        mean = np.array([1.0, -2.0, 3.0])
+        rng = np.random.default_rng(34987)
+        ref = _qmvn(100_000, cov, lower, upper, rng)[0]
+        res = multivariate_normal.cdf(
+            mean + upper,
+            mean,
+            cov,
+            lower_limit=mean + lower,
+            allow_singular=True,
+            rng=rng,
+        )
+        xp_assert_close(res, ref, rtol=1e-5, atol=1e-6)
+
+    @pytest.mark.parametrize("cov, ref", [
+        ([[1., 0., 0.], [0.5, 1., 0.], [0.5, 0.5, 1.]], 0.25),
+        ([[0., 0., 0.], [0., 1., 0.], [0., 0.5, 1.]], 1/3),
+    ], ids=["trivariate", "bivariate-reduction"])
+    def test_trivariate_cdf_lower_triangle(self, cov, ref):
+        # Only the lower triangle defines the covariance. The orthant
+        # probabilities for these correlations are known analytically.
+        res = multivariate_normal.cdf(np.zeros(3), cov=cov, allow_singular=True)
+        xp_assert_close(res, np.float64(ref), rtol=1e-14)
+
+    @pytest.mark.parametrize("ndim", [1, 2, 3])
+    @pytest.mark.parametrize("upper", [7., np.inf])
+    def test_trivariate_cdf_upper_tail(self, ndim, upper):
+        variance = np.zeros(3)
+        variance[:ndim] = 1
+        lower = np.full(3, -np.inf)
+        lower[:ndim] = 6
+        res = multivariate_normal.cdf(
+            np.full(3, upper), cov=np.diag(variance), lower_limit=lower,
+            allow_singular=True
+        )
+        ref = (norm.sf(6) - norm.sf(upper))**ndim
+        xp_assert_close(res, ref, rtol=1e-12, atol=0)
+
+    def test_trivariate_cdf_mixed_tails(self):
+        # X = (Z, -Z, Z): reflecting the first and third coordinates
+        # must also change the signs of their correlations with the second.
+        signs = np.array([1., -1., 1.])
+        res = multivariate_normal.cdf(
+            [7., -6., 7.], cov=np.outer(signs, signs),
+            lower_limit=[6., -7., 6.], allow_singular=True
+        )
+        ref = norm.sf(6) - norm.sf(7)
+        xp_assert_close(res, ref, rtol=1e-12, atol=0)
+
+    @pytest.mark.parametrize("ndim, lower, upper", [
+        (0, 0., 0.), (1, 0., 0.), (2, 0., 0.),
+        (2, 0., 1.), (2, -1., 0.), (2, 0.1, 1.), (2, -1., -0.1)
+    ])
+    def test_trivariate_cdf_zero_variance_bounds(self, ndim, lower, upper):
+        # Exercises the 2D/1D/0D reductions in `_tvn` for zero-variance coordinates.
+        variance = np.zeros(3)
+        variance[:ndim] = 1.
+        a, b = np.full(3, -np.inf), np.array([0.3, 0.7, 1.])
+        a[ndim:], b[ndim:] = lower, upper
+        res = multivariate_normal.cdf(
+            b, cov=np.diag(variance), lower_limit=a, allow_singular=True
+        )
+        ref = np.float64(np.prod(norm.cdf(b[:ndim]))
+                         if lower <= 0 <= upper else 0.)
+        xp_assert_close(res, ref, rtol=1e-14)
+
+    def test_trivariate_cdf_nearly_singular(self):
+        # SciPy accepts this covariance within its singularity tolerance,
+        # but its slightly negative determinant is rejected by XSF.
+        from scipy.stats._qmvnt import _tvn
+
+        cov = np.full((3, 3), -0.5 - 1e-12)
+        np.fill_diagonal(cov, 1.)
+        # Ensure this covers the QMC fallback.
+        assert np.isnan(_tvn(np.full(3, -np.inf), np.ones(3), cov))
+        # At correlation -0.5, X + Y + Z = 0, so all three cannot exceed 1.
+        pair = multivariate_normal.cdf([-1., -1.],
+                                       cov=[[1., -0.5], [-0.5, 1.]])
+        ref = 1 - 3*norm.sf(1) + 3*pair
+        res = multivariate_normal.cdf(
+            np.ones(3), cov=cov, allow_singular=True,
+            rng=np.random.default_rng(34987)
+        )
+        # The fallback uses stochastic QMC integration.
+        xp_assert_close(res, ref, rtol=1e-4)
+
+    def test_trivariate_cdf_negative_zero_variance(self):
+        # A slightly negative variance from round-off is treated as zero.
+        cov = [[-1e-13, 0., 0.], [0., 1., 0.5], [0., 0.5, 1.]]
+        ref = multivariate_normal.cdf([1., 1.], cov=[[1., 0.5], [0.5, 1.]])
+        res = multivariate_normal.cdf(np.ones(3), cov=cov, allow_singular=True)
+        xp_assert_close(res, ref, rtol=1e-14)
+
+    @pytest.mark.parametrize("bound", ["upper", "lower"])
+    @pytest.mark.parametrize("ndim, singular", [
+        (1, False), (2, False), (3, False), (4, False), (3, True)
+    ])
+    def test_cdf_nan_bounds(self, bound, ndim, singular):
+        lower, upper = np.full(ndim, -np.inf), np.ones(ndim)
+        (upper if bound == "upper" else lower)[0] = np.nan
+        variance = np.ones(ndim)
+        variance[0] = 0. if singular else 1.
+        res = multivariate_normal.cdf(
+            upper, cov=np.diag(variance), lower_limit=lower,
+            allow_singular=True
+        )
+        assert np.isnan(res)
+
     def test_cdf_signs(self):
         # check that sign of output is correct when np.any(lower > x)
         mean = np.zeros(3)
@@ -1075,6 +1236,16 @@ class TestMultivariateNormal:
         dist_i = multivariate_normal(mean=[0]*ndim, cov=cov)
         cdf_i = cubature(dist_i.pdf, [-np.inf]*ndim, x - m).estimate
         assert_allclose(cdf, cdf_i, atol=5e-6)
+
+    @pytest.mark.parametrize("cov, expected", [
+        ([[1., 0.5], [0.5, 1.]], 1/3),
+        ([[1., 0.], [0.5, 1.]], 1/3),
+        ([[1., 0.5], [0., 1.]], 1/4),
+    ])
+    def test_bivariate_cdf_lower_triangle(self, cov, expected):
+        # Regression test for gh-26296: only the lower triangle is used.
+        res = multivariate_normal.cdf([0., 0.], cov=cov)
+        assert_allclose(res, expected, rtol=1e-14)
 
     def test_cdf_known(self):
         # https://github.com/scipy/scipy/pull/17410#issuecomment-1312628547

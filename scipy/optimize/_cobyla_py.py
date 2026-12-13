@@ -11,6 +11,7 @@ Functions
 """
 
 import numpy as np
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import wrapped_inspect_signature
 from ._optimize import (OptimizeResult, _check_unknown_options,
     _prepare_scalar_function)
@@ -20,6 +21,7 @@ from ._constraints import NonlinearConstraint
 __all__ = ['fmin_cobyla']
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_cobyla(func, x0, cons, args=(), consargs=None, rhobeg=1.0,
                 rhoend=1e-4, maxfun=1000, disp=None, catol=2e-4,
                 *, callback=None):

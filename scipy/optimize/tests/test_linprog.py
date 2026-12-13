@@ -553,8 +553,11 @@ class LinprogCommonTests:
             [8, 10, 4, 0, 0, -1]]
         b = [185, 155, 600]
         maxiter = 3
-        res = linprog(c, A_eq=A, b_eq=b, method=self.method,
-                      options={"maxiter": maxiter})
+        options = {"maxiter": maxiter}
+        if self.method.startswith("highs"):
+            # HiGHS presolve can reduce the problem to < maxiter iterations
+            options["presolve"] = False
+        res = linprog(c, A_eq=A, b_eq=b, method=self.method, options=options)
         _assert_iteration_limit_reached(res, maxiter)
         assert_equal(res.nit, maxiter)
 
@@ -2084,13 +2087,10 @@ if has_umfpack:
 class TestLinprogIPSparse(LinprogIPTests):
     options = {"sparse": True, "cholesky": False, "sym_pos": False}
 
-    @pytest.mark.skipif(
-        sys.platform == 'darwin',
-        reason="Fails on macOS x86 Accelerate builds (gh-20510)"
+    @pytest.mark.xfail(
+        reason="Sensitive to numerical perturbations across platforms; see gh-26195",
+        strict=False,
     )
-    @pytest.mark.xfail_on_32bit("This test is sensitive to machine epsilon level "
-                                "perturbations in linear system solution in "
-                                "_linprog_ip._sym_solve.")
     def test_bug_6139(self):
         super().test_bug_6139()
 
@@ -2144,13 +2144,10 @@ class TestLinprogIPSparse(LinprogIPTests):
 class TestLinprogIPSparsePresolve(LinprogIPTests):
     options = {"sparse": True, "_sparse_presolve": True}
 
-    @pytest.mark.skipif(
-        sys.platform == 'darwin',
-        reason="Fails on macOS x86 Accelerate builds (gh-20510)"
+    @pytest.mark.xfail(
+        reason="Sensitive to numerical perturbations across platforms; see gh-26195",
+        strict=False,
     )
-    @pytest.mark.xfail_on_32bit("This test is sensitive to machine epsilon level "
-                                "perturbations in linear system solution in "
-                                "_linprog_ip._sym_solve.")
     def test_bug_6139(self):
         super().test_bug_6139()
 

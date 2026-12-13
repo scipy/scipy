@@ -6,7 +6,7 @@ from numpy.testing import (assert_equal, assert_,
         assert_array_equal, assert_array_almost_equal_nulp)
 import pytest
 from pytest import raises as assert_raises
-from scipy._lib._testutils import check_free_memory
+from .test_base import with_64bit_maxval_limit
 
 from scipy.sparse import (csr_matrix, coo_matrix,
                           csr_array, coo_array,
@@ -764,17 +764,16 @@ class TestConstructUtils:
         assert isinstance(bmat([[Gm.tocsc(), Gm]], format="csr"), spmatrix)
         assert isinstance(bmat([[Gm, Gm]], format="csc"), spmatrix)
 
-    @pytest.mark.xslow
-    @pytest.mark.xfail_on_32bit("Can't create large array for test")
+    @with_64bit_maxval_limit(101)
     def test_concatenate_int32_overflow(self):
         """ test for indptr overflow when concatenating matrices """
-        check_free_memory(30000)
-
-        n = 33000
+        # overflow here modeled as maxval_limit. Must convert to int64
+        n = 10
         A = csr_array(np.ones((n, n), dtype=bool))
         B = A.copy()
-        C = construct._compressed_sparse_stack((A, B), axis=0,
-                                               return_spmatrix=False)
+        assert_equal(A.indices.dtype, np.int32)
+        assert_equal(A.indptr.dtype, np.int32)
+        C = construct._compressed_sparse_stack((A, B), axis=0, return_spmatrix=False)
 
         assert_(np.all(np.equal(np.diff(C.indptr), n)))
         assert_equal(C.indices.dtype, np.int64)
@@ -800,6 +799,22 @@ class TestConstructUtils:
         X = coo_array([[1, 0, 0], [0, 1, 0], [0, 1, 0]])
         X.coords = tuple(co.astype(np.int64) for co in X.coords)
         assert construct.block_diag([X, X]).coords[0].dtype == np.int64
+
+    @pytest.mark.parametrize("n_empty", [1, 2])
+    def test_block_diag_idx_dtype_overflow(self, n_empty):
+        # see gh-23417
+        A = coo_array((1, 2**31 - 10))
+        B = coo_array(np.eye(1, 16, k=15))
+        c_offset = n_empty * (2**31 - 10)
+
+        C = construct.block_diag([A] * n_empty + [B])
+
+        assert_array_equal(C.coords[1], [c_offset + 15])
+        assert_array_equal(C.coords[0], [n_empty])
+
+        assert C.coords[1].dtype == np.int64
+        assert C.coords[0].dtype == np.int64
+        assert C.shape == (n_empty + 1, c_offset + 16)
 
     @pytest.mark.filterwarnings("ignore:.* is being repl:DeprecationWarning")
     def test_block_diag_scalar_1d_args(self):

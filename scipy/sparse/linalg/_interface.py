@@ -51,11 +51,9 @@ import numpy as np
 from scipy import sparse
 from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api import (
-    SCIPY_ARRAY_API,
     _asarray,
     array_namespace,
     is_array_api_obj,
-    is_pydata_sparse_array,
     np_compat,
     xp_capabilities,
     xp_copy,
@@ -67,6 +65,7 @@ from scipy.sparse._sputils import asmatrix, is_pydata_spmatrix, isintlike, issha
 
 __all__ = ["LinearOperator", "aslinearoperator"]
 
+_UNDEFINED = object()
 
 @xp_capabilities()
 class LinearOperator:
@@ -85,10 +84,11 @@ class LinearOperator:
     A subclass must implement either one of the methods ``_matvec``
     and ``_matmat``, and the attributes/properties ``shape`` (pair of
     integers, optionally with additional batch dimensions at the front)
-    and ``dtype`` (may be None). It may call the ``__init__``
-    on this class to have these attributes validated. Implementing
-    ``_matvec`` automatically implements ``_matmat`` (using a naive
-    algorithm) and vice-versa.
+    and ``dtype`` (may be None). It must call the ``__init__`` method
+    of this class. When passing the ``shape`` or the ``dtype`` argument to the
+    ``__init__`` method, the arguments are validated and the corresponding
+    attributes are set. Implementing ``_matvec`` automatically implements
+    ``_matmat`` (using a naive algorithm) and vice-versa.
 
     Optionally, a subclass may implement ``_rmatvec`` or ``_adjoint``
     to implement the Hermitian adjoint (conjugate transpose). As with
@@ -106,15 +106,17 @@ class LinearOperator:
     shape : tuple
         Matrix dimensions ``(..., M, N)``,
         where ``...`` represents any additional batch dimensions.
-    matvec : callable f(v)
+    matvec : callable f(v), optional
         Applies ``A`` to ``v``, where ``v`` is a dense vector
         with shape ``(..., N)``.
+        At least one of `matvec` and `matmat` must be provided.
     rmatvec : callable f(v)
         Applies ``A^H`` to ``v``, where ``A^H`` is the conjugate transpose of ``A``,
         and ``v`` is a dense vector of shape ``(..., M)``.
-    matmat : callable f(V)
+    matmat : callable f(V), optional
         Returns ``A @ V``, where ``V`` is a dense matrix
         with dimensions ``(..., N, K)``.
+        At least one of `matvec` and `matmat` must be provided.
     rmatmat : callable f(V)
         Returns ``A^H @ V``, where ``A^H`` is the conjugate transpose of ``A``,
         and where ``V`` is a dense matrix with dimensions ``(..., M, K)``.
@@ -218,7 +220,9 @@ class LinearOperator:
     # generic type compatibility with scipy-stubs
     __class_getitem__: classmethod = classmethod(types.GenericAlias)
 
-    ndim: int
+    @property
+    def ndim(self):
+        return len(self.shape)
 
     def __new__(cls, *args, **kwargs):
         if cls is LinearOperator:
@@ -240,26 +244,30 @@ class LinearOperator:
 
             return obj
 
-    def __init__(self, dtype, shape, xp=None):
+    def __init__(self, dtype=_UNDEFINED, shape=_UNDEFINED, xp=None):
         """Initialize this LinearOperator.
 
         To be called by subclasses. ``dtype`` may be None; ``shape`` should
         be convertible to a length >=2 tuple.
         """
         xp = np_compat if xp is None else xp
-        if dtype is not None:
+
+        if dtype is not _UNDEFINED and dtype is not None:
             # throwaway 0-size array to canonicalize `dtype`; no array in scope
             dtype = xp.empty(0, dtype=dtype).dtype  # skip device check
 
-        shape = tuple(shape)
-        if len(shape) < 2:
-            raise ValueError(f"invalid shape {shape!r} (must be at least 2-d)")
-        if not isshape(shape, check_nd=False):
-            raise ValueError(f"invalid shape {shape!r}")
+        if dtype is not _UNDEFINED:
+            self.dtype = dtype
 
-        self.dtype = dtype
-        self.shape = shape
-        self.ndim = len(shape)
+        if shape is not _UNDEFINED:
+            shape = tuple(shape)
+            if len(shape) < 2:
+                raise ValueError(f"invalid shape {shape!r} (must be at least 2-d)")
+            if not isshape(shape, check_nd=False):
+                raise ValueError(f"invalid shape {shape!r}")
+
+            self.shape = shape
+
         self._xp = xp
 
     def __getstate__(self):
@@ -277,11 +285,15 @@ class LinearOperator:
         # keep loading those without crashing.
         dict_state, slots_state = state if isinstance(state, tuple) else (state, None)
         dict_state = dict(dict_state) if dict_state else {}
-        self._xp = array_namespace(dict_state.pop("_xp"))
+        # scipy 1.17 pickles have no `_xp` (always numpy) and no instance `ndim`.
+        xp = dict_state.pop("_xp", None)
+        self._xp = np_compat if xp is None else array_namespace(xp)
         self.__dict__.update(dict_state)
         if slots_state:
             for slot, value in slots_state.items():
                 setattr(self, slot, value)
+        if not hasattr(self, "ndim"):
+            self.ndim = len(self.shape)
 
     def _init_dtype(self):
         """Determine the dtype by executing `matvec` on an `int8` test vector.
@@ -480,7 +492,9 @@ class LinearOperator:
         try:
             Y = self._rmatmat(X) if adjoint else self._matmat(X)
         except Exception as e:
-            if issparse(X) or is_pydata_spmatrix(X):
+            if (issparse(X) or is_pydata_spmatrix(X)) and not isinstance(
+                e, NotImplementedError
+            ):
                 raise TypeError(
                     "Multipliying LinearOperator with a sparse matrix failed."
                     " Try wrapping the matrix with `aslinearoperator` first,"
@@ -900,14 +914,16 @@ class _CustomLinearOperator(LinearOperator):
     def __init__(
         self,
         shape,
-        matvec,
+        matvec=None,
         rmatvec=None,
         matmat=None,
         dtype=None,
         rmatmat=None,
         xp=None,
     ):
-        super().__init__(dtype, shape, xp)
+        if matvec is None and matmat is None:
+            raise ValueError("At least one of matvec and matmat must be provided.")
+        super().__init__(dtype=dtype, shape=shape, xp=xp)
 
         self.args = ()
 
@@ -918,37 +934,63 @@ class _CustomLinearOperator(LinearOperator):
 
         self._init_dtype()
 
+    def _check_forward(self):
+        if self.__matvec_impl is None and self.__matmat_impl is None:
+            raise NotImplementedError(
+                "Cannot apply this operator: it is the adjoint or transpose of an "
+                "operator defined without `rmatvec` or `rmatmat`."
+            )
+
+    def _check_adjoint(self):
+        if self.__rmatvec_impl is None and self.__rmatmat_impl is None:
+            raise NotImplementedError(
+                "Cannot apply the adjoint or transpose of this operator: "
+                "neither `rmatvec` nor `rmatmat` was provided."
+            )
+
     def _matmat(self, X):
         if self.__matmat_impl is not None:
             return self.__matmat_impl(X)
-        else:
-            return super()._matmat(X)
+        self._check_forward()
+        return super()._matmat(X)
 
     def _matvec(self, x):
-        return self.__matvec_impl(x)
+        if self.__matvec_impl is not None:
+            return self.__matvec_impl(x)
+        self._check_forward()
+        return super()._matvec(x)
 
     def _rmatvec(self, x):
-        func = self.__rmatvec_impl
-        if func is None:
-            raise NotImplementedError("rmatvec is not defined")
-        return self.__rmatvec_impl(x)
+        if self.__rmatvec_impl is not None:
+            return self.__rmatvec_impl(x)
+        self._check_adjoint()
+        return super()._rmatvec(x)
 
     def _rmatmat(self, X):
         if self.__rmatmat_impl is not None:
             return self.__rmatmat_impl(X)
-        else:
-            return super()._rmatmat(X)
+        self._check_adjoint()
+        return super()._rmatmat(X)
 
     def _adjoint(self):
-        return _CustomLinearOperator(
-            shape=(*self.shape[:-2], self.shape[-1], self.shape[-2]),
-            matvec=self.__rmatvec_impl,
-            rmatvec=self.__matvec_impl,
-            matmat=self.__rmatmat_impl,
-            rmatmat=self.__matmat_impl,
+        # Swap the forward and adjoint implementations. Either pair may be
+        # missing; e.g. the adjoint of an operator defined only by `matvec` still
+        # supports `rmatvec`, and raises when its own `matvec` is called.
+        # Bypass `__init__`, which requires a forward implementation and
+        # would probe the dtype.
+        A = LinearOperator.__new__(_CustomLinearOperator)
+        LinearOperator.__init__(
+            A,
             dtype=self.dtype,
+            shape=(*self.shape[:-2], self.shape[-1], self.shape[-2]),
             xp=self._xp,
         )
+        A.args = ()
+        A.__matvec_impl = self.__rmatvec_impl
+        A.__rmatvec_impl = self.__matvec_impl
+        A.__matmat_impl = self.__rmatmat_impl
+        A.__rmatmat_impl = self.__matmat_impl
+        return A
 
 
 class _AdjointLinearOperator(LinearOperator):
@@ -1175,6 +1217,12 @@ class _AdjointMatrixOperator(MatrixLinearOperator):
         super().__init__(xp.conj(A_T), xp=xp)
         self.args = (A,)  # override to ensure `self.args[0]` is accurate
 
+    def __setstate__(self, state):
+        super().__setstate__(state)
+        # scipy 1.17 pickles have no `dtype` (it was a property).
+        if "dtype" not in self.__dict__:
+            self.dtype = self.A.dtype
+
     def _adjoint(self):
         return MatrixLinearOperator(self.args[0], xp=self._xp)
 
@@ -1200,7 +1248,7 @@ class IdentityOperator(LinearOperator):
 
 
 @xp_capabilities()
-def aslinearoperator(A):
+def aslinearoperator(A) -> LinearOperator:
     """Return `A` as a `LinearOperator`.
 
     See the `LinearOperator` documentation for additional information.
@@ -1215,7 +1263,12 @@ def aslinearoperator(A):
         - `scipy.sparse` array
           (e.g. `~scipy.sparse.csr_array`, `~scipy.sparse.lil_array`, etc.)
         - `LinearOperator`
-        - An object with ``.shape`` and ``.matvec`` attributes
+        - An object with attributes:
+
+          - ``shape``
+          - ``matvec`` and/or ``matmat``
+          - ``rmatvec`` and/or ``rmatmat`` (optional)
+          - ``dtype`` (optional)
 
     Returns
     -------
@@ -1242,10 +1295,7 @@ def aslinearoperator(A):
     # https://github.com/data-apis/array-api-compat/issues/388
     if is_array_api_obj(A) and not isinstance(A, np.matrix):
         xp = array_namespace(A)
-        if is_pydata_sparse_array(A) and not SCIPY_ARRAY_API:
-            pass  # skip `atleast_nd`, since `xp=np` does not work with `sparse`
-        else:
-            A = xpx.atleast_nd(A, ndim=2, xp=xp)
+        A = xpx.atleast_nd(A, ndim=2, xp=xp)
         return MatrixLinearOperator(A, xp=xp)
 
     if issparse(A):
@@ -1255,19 +1305,19 @@ def aslinearoperator(A):
         A = np.atleast_2d(np.asarray(A))
         return MatrixLinearOperator(A)
 
-    if hasattr(A, "shape") and hasattr(A, "matvec"):
-        rmatvec = None
-        rmatmat = None
-        dtype = None
+    if hasattr(A, "shape") and (hasattr(A, 'matvec') or hasattr(A, 'matmat')):
+        matvec  = getattr(A, 'matvec',  None)
+        rmatvec = getattr(A, 'rmatvec', None)
+        matmat  = getattr(A, 'matmat',  None)
+        rmatmat = getattr(A, 'rmatmat', None)
+        dtype   = getattr(A, 'dtype',   None)
 
-        if hasattr(A, "rmatvec"):
-            rmatvec = A.rmatvec
-        if hasattr(A, "rmatmat"):
-            rmatmat = A.rmatmat
-        if hasattr(A, "dtype"):
-            dtype = A.dtype
-        return LinearOperator(
-            A.shape, A.matvec, rmatvec=rmatvec, rmatmat=rmatmat, dtype=dtype
+        return _CustomLinearOperator(
+            shape=A.shape, matvec=matvec, matmat=matmat,
+            rmatvec=rmatvec, rmatmat=rmatmat, dtype=dtype,
         )
 
-    raise TypeError("type not understood")
+    raise TypeError(
+        f"type not understood: {type(A)}. "
+        "Object must have `shape` and `matvec` and/or `matmat` attributes."
+    )

@@ -12,7 +12,7 @@ from scipy._lib._array_api import (
 from scipy._external.array_api_compat import numpy as np_compat
 import scipy._external.array_api_extra as xpx
 
-from . import PPoly
+from ._interpolate import PPoly
 from ._polyint import _isscalar
 
 __all__ = ["CubicHermiteSpline", "PchipInterpolator", "pchip_interpolate",
@@ -80,7 +80,7 @@ def prepare_input(x, y, axis, dydx=None, xp=None):
     jax_jit=False,
     exceptions=["cupy"],
     skip_backends=[
-        ("dask.array", "https://github.com/data-apis/array-api-extra/issues/488")
+        ("dask.array", "https://github.com/scipy/scipy/issues/24205")
     ],
 )
 class CubicHermiteSpline(PPoly):
@@ -179,7 +179,7 @@ class CubicHermiteSpline(PPoly):
     cpu_only=True, jax_jit=False, exceptions=["cupy"],
     skip_backends=[
         ("dask.array",
-         "https://github.com/data-apis/array-api-extra/issues/488")
+         "https://github.com/scipy/scipy/issues/24205")
     ]
 )
 class PchipInterpolator(CubicHermiteSpline):
@@ -351,6 +351,13 @@ class PchipInterpolator(CubicHermiteSpline):
         return xp.reshape(dk, y_shape)
 
 
+@xp_capabilities(
+    cpu_only=True, jax_jit=False, exceptions=["cupy"],
+    skip_backends=[
+        ("dask.array",
+         "https://github.com/scipy/scipy/issues/24205")
+    ]
+)
 def pchip_interpolate(xi, yi, x, der=0, axis=0):
     """
     Convenience function for pchip interpolation.
@@ -640,7 +647,7 @@ class Akima1DInterpolator(CubicHermiteSpline):
     jax_jit=False,
     exceptions=["cupy"],
     skip_backends=[
-        ("dask.array", "https://github.com/data-apis/array-api-extra/issues/488")
+        ("dask.array", "https://github.com/scipy/scipy/issues/24205")
     ],
 )
 class CubicSpline(CubicHermiteSpline):

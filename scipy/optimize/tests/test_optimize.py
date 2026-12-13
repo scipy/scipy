@@ -1819,6 +1819,13 @@ class TestLBFGSBBounds:
         assert res['success'], res['message']
         assert_allclose(res.x, self.solution, atol=1e-6)
 
+
+    def test_bounds_x0_different_len(self):
+        # Minimize with method='L-BFGS-B' with bounds
+        with pytest.raises(ValueError, match='length of x0*'):
+            optimize.fmin_l_bfgs_b(self.fun, [0],
+                                   bounds=self.bounds)
+
     @pytest.mark.parametrize('bounds', [
         ([(10, 1), (1, 10)]),
         ([(1, 10), (10, 1)]),

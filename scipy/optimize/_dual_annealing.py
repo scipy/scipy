@@ -8,8 +8,9 @@ A Dual Annealing global optimization algorithm
 """
 
 import numpy as np
-from scipy.optimize import OptimizeResult
-from scipy.optimize import minimize, Bounds
+from scipy.optimize._optimize import OptimizeResult
+from scipy.optimize._minimize import minimize
+from scipy.optimize._constraints import Bounds
 from scipy.special import gammaln
 from scipy._lib._util import check_random_state, _transition_to_rng
 from scipy.optimize._constraints import new_bounds_to_old
@@ -227,8 +228,7 @@ class StrategyChain:
         Instance of `ObjectiveFunWrapper` class.
     minimizer_wrapper: LocalSearchWrapper
         Instance of `LocalSearchWrapper` class.
-    rand_gen : {None, int, `numpy.random.Generator`,
-                `numpy.random.RandomState`}, optional
+    rand_gen : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         If `seed` is None (or `np.random`), the `numpy.random.RandomState`
         singleton is used.
@@ -239,7 +239,7 @@ class StrategyChain:
     energy_state: EnergyState
         Instance of `EnergyState` class.
 
-    """
+    """  # noqa: E501
 
     def __init__(self, acceptance_param, visit_dist, func_wrapper,
                  minimizer_wrapper, rand_gen, energy_state):

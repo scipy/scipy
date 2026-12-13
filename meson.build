@@ -2,7 +2,8 @@ project(
   'scipy',
   'c', 'cpp', 'cython',
   version: run_command(['tools/building/gitversion.py'], check: true).stdout().strip(),
-  license: 'BSD-3',
+  license: 'BSD-3-Clause',
+  license_files: ['LICENSE.txt'],
   meson_version: '>= 1.5.0',
   default_options: [
     'buildtype=debugoptimized',
@@ -164,9 +165,6 @@ if not fs.exists('subprojects/array_api_compat/README.md')
 endif
 if not fs.exists('subprojects/array_api_extra/README.md')
   error('Missing the `array_api_extra` submodule! Run `git submodule update --init` to fix this.')
-endif
-if not fs.exists('subprojects/cobyqa/README.rst')
-  error('Missing the `cobyqa` submodule! Run `git submodule update --init` to fix this.')
 endif
 if not fs.exists('subprojects/unuran/README.md')
   error('Missing the `unuran` submodule! Run `git submodule update --init` to fix this.')

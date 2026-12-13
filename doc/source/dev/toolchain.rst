@@ -28,7 +28,8 @@ section for an example.)
 - BLAS and LAPACK numerical libraries need to be installed.
 - Compilers for C and C++ code are needed, as well as for Cython & Pythran (the latter is opt-out currently)
 - The Python environment needs the ``numpy`` package to be installed.
-- Testing requires the ``pytest`` and ``hypothesis`` Python packages.
+- Testing requires the ``pytest`` Python package; ``hypothesis`` is optional
+  (property-based tests are skipped when it is not installed).
 - Building the documentation requires the ``matplotlib``, Sphinx and MyST-NB_ packages along with PyData theme.
 
 .. _MyST-NB: https://myst-nb.readthedocs.io/
@@ -153,15 +154,14 @@ Currently, SciPy wheels are being built as follows:
  Linux arm                   ``docker-builder-arm64``         GCC 11.3.0                             ``cibuildwheel``
  OSX x86_64 (OpenBLAS)       ``macos-15-intel``               Apple clang 13.1.6                     ``cibuildwheel``
  OSX x86_64 (Accelerate)     ``macos-15-intel``               Apple clang 15.0.0                     ``cibuildwheel``
- OSX arm64 (OpenBLAS)        ``macos-14``                     Apple clang 15.0.0                     ``cibuildwheel``
- OSX arm64 (Accelerate)      ``macos-14``                     Apple clang 15.0.0                     ``cibuildwheel``
- Windows                     ``windows-2025``                 GCC 15.2.0 (`rtools`_)                 ``cibuildwheel``
+ OSX arm64 (OpenBLAS)        ``macos-15``                     Apple clang 15.0.0                     ``cibuildwheel``
+ OSX arm64 (Accelerate)      ``macos-15``                     Apple clang 15.0.0                     ``cibuildwheel``
+ Windows                     ``windows-2025``                 clang-cl 20.1.8                        ``cibuildwheel``
 =========================   ==============================   ====================================   =============================
 
 .. _CI: https://github.com/actions/runner-images
 .. _Base: https://cirrus-ci.org/guide/docker-builder-vm/#under-the-hood
 .. _Images: https://github.com/orgs/cirruslabs/packages?tab=packages&q=macos
-.. _rtools: https://community.chocolatey.org/packages/rtools#versionhistory
 
 Note that the OSX wheels additionally vendor the libgfortran dylib.
 
@@ -451,7 +451,7 @@ Testing and benchmarking require recent versions of:
  Tool                      Version    URL
 =========================  ========  ====================================
 pytest                     Recent     https://docs.pytest.org/en/latest/
-Hypothesis                 Recent     https://hypothesis.readthedocs.io/
+Hypothesis (optional)      Recent     https://hypothesis.readthedocs.io/
 asv (airspeed velocity)    Recent     https://asv.readthedocs.io/
 =========================  ========  ====================================
 
