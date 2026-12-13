@@ -627,15 +627,23 @@ class _SlottedArrayContainer(_ArrayContainer):
     __slots__ = ("_xp", "slot", "unset")
 
 
+@pytest.fixture(params=[
+    lambda obj: pickle.loads(pickle.dumps(obj)),
+    copy.deepcopy,
+], ids=["pickle", "deepcopy"])
+def state_roundtrip(request):
+    return request.param
+
+
 @pytest.mark.parametrize("cls", [_ArrayContainer, _SlottedArrayContainer])
-def test_pickle_state_roundtrip(cls):
+def test_pickle_state_roundtrip(cls, state_roundtrip):
     obj = cls(np.arange(5))
     obj.extra = [obj]
     obj.alias = obj.extra
     if cls is _SlottedArrayContainer:
         obj.slot = obj.extra
 
-    restored = pickle.loads(pickle.dumps(obj))
+    restored = state_roundtrip(obj)
     assert type(restored) is cls
     xp_assert_equal(restored.x, obj.x)
     assert restored._xp is array_namespace(restored.x)
@@ -649,18 +657,39 @@ def test_pickle_state_roundtrip(cls):
         assert not hasattr(restored, "unset")
 
 
-class _SlotsOnlyArrayContainer:
-    __slots__ = ("x", "_xp", "unset")
-
-    __init__ = _ArrayContainer.__init__
-    __getstate__ = _ArrayContainer.__getstate__
-    __setstate__ = _ArrayContainer.__setstate__
-
-
-def test_pickle_state_slots_only():
+def test_pickle_state_slots_only(state_roundtrip):
     obj = _SlotsOnlyArrayContainer(np.arange(5))
-    restored = pickle.loads(pickle.dumps(obj))
+    restored = state_roundtrip(obj)
+
+    assert type(restored) is type(obj)
     xp_assert_equal(restored.x, obj.x)
     assert restored._xp is array_namespace(restored.x)
     assert obj._xp is array_namespace(obj.x)
+    assert not hasattr(restored, "unset")
+
+
+def test_pickle_state_without_setstate(state_roundtrip):
+    # Exercise Python's default state restoration for slots-only classes.
+    obj = _SlotsOnlyCached(4)
+    restored = state_roundtrip(obj)
+
+    assert type(restored) is type(obj)
+    assert restored.order == obj.order
+    assert not hasattr(restored, "_cache")
+    assert not hasattr(restored, "unset")
+    assert len(obj._cache) == 1
+
+
+@pytest.mark.parametrize("with_cache", [False, True])
+def test_pickle_state_empty_slots(state_roundtrip, with_cache):
+    obj = _SlotsOnlyCached(4)
+    del obj.order
+    if not with_cache:
+        del obj._cache
+
+    restored = state_roundtrip(obj)
+
+    assert type(restored) is type(obj)
+    assert not hasattr(restored, "order")
+    assert not hasattr(restored, "_cache")
     assert not hasattr(restored, "unset")
