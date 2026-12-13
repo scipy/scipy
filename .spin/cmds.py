@@ -777,6 +777,11 @@ def _run_asv(cmd, mem_limit=True):
     env = os.environ
     env['PATH'] = f'{EXTRA_PATH}{os.pathsep}{PATH}'
 
+    # Compatibility with historical versions of SciPy. This variable was renamed
+    # from SCIPY_ARRAY_API to SCIPY_TESTED_BACKENDS in SciPy 2.0.
+    if "SCIPY_TESTED_BACKENDS" in os.environ:
+        os.environ["SCIPY_ARRAY_API"] = os.environ["SCIPY_TESTED_BACKENDS"]
+
     # Control BLAS/LAPACK threads
     env['OPENBLAS_NUM_THREADS'] = '1'
     env['MKL_NUM_THREADS'] = '1'
