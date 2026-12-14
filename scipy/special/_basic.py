@@ -2999,8 +2999,11 @@ def comb(N, k, *, exact=False, repetition=False):
             vals = binom(N + k - 1, k)
             if isinstance(vals, np.ndarray):
                 vals[cond] = 1.0
+                np.copyto(vals, 0.0, where=N < 0)
             elif cond:
                 vals = np.float64(1.0)
+            elif N < 0:
+                vals = np.float64(0.0)
             return vals
         return comb(N + k - 1, k, exact=exact)
     if exact:
