@@ -3226,10 +3226,13 @@ def test_minimize_does_not_mutate_bounds(method):
 def test_minimize_bounds_reusable_across_sizes():
     # consequence of the above: a dimension-agnostic `Bounds` was only usable once
     bounds = optimize.Bounds(0., np.inf)
-    optimize.minimize(optimize.rosen, [0.5, 0.5], method='trust-constr',
-                      bounds=bounds)
-    optimize.minimize(optimize.rosen, [0.5, 0.5, 0.5], method='trust-constr',
-                      bounds=bounds)
+    with warnings.catch_warnings():
+        # can be emitted near convergence, depending on the sparse solver/BLAS
+        warnings.filterwarnings("ignore", "delta_grad == 0.*", UserWarning)
+        optimize.minimize(optimize.rosen, [0.5, 0.5], method='trust-constr',
+                          bounds=bounds)
+        optimize.minimize(optimize.rosen, [0.5, 0.5, 0.5],
+                          method='trust-constr', bounds=bounds)
 
 
 @pytest.mark.parametrize('method', (
