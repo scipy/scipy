@@ -232,7 +232,7 @@ jobs:
         # `--with-scipy-openblas` is a `spin build` flag with no `spin install` equivalent
         uses: ./.github/apt-get
         with:
-          packages: libopenblas-dev pkg-config ccache
+          packages: libopenblas-dev pkg-config ccache libsuitesparse-dev
 
       - name: Install Python packages
         run: |
@@ -319,7 +319,7 @@ jobs:
         with:
           packages: >-
             python3-dbg python3-dev libatlas-base-dev liblapack-dev
-            libgmp-dev libmpfr-dev libmpc-dev
+            libgmp-dev libmpfr-dev libmpc-dev libsuitesparse-dev
 
       - name: Check python3-dbg
         run: |
@@ -348,7 +348,7 @@ jobs:
     if: >
       needs.get_commit_message.outputs.message == 1
       && (github.repository == 'scipy/scipy' || github.repository == '')
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -433,7 +433,7 @@ jobs:
       - name: Install Ubuntu dependencies
         uses: ./.github/apt-get
         with:
-          packages: libgmp-dev libmpfr-dev libmpc-dev ccache lcov
+          packages: libgmp-dev libmpfr-dev libmpc-dev ccache lcov libsuitesparse-dev
 
       - name: Install Python packages
         run: |
