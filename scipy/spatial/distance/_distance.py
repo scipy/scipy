@@ -2031,13 +2031,7 @@ def pdist(X, metric='euclidean', *, out=None, **kwargs):
     # between all pairs of vectors in X using the distance metric 'abc' but
     # with a more succinct, verifiable, but less efficient implementation.
 
-    try:
-        xp = array_namespace(X)
-    except TypeError:
-        # Object arrays have no array API namespace, but custom metrics may support
-        # them, so we fall back to NumPy
-        _validate_array_cls(type(X))  # Raise on sparse or masked arrays
-        xp = np_compat
+    xp = array_namespace(X)
     X = _asarray(X, xp=xp)
     if X.ndim != 2:
         raise ValueError('A 2-dimensional array must be passed. '
