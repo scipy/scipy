@@ -41,7 +41,7 @@ def use_solver(**kwargs):
 
     .. deprecated:: 2.0.0
         This function is deprecated and will be removed in SciPy 2.2.0. Use the
-        ``use_umfpack`` argument in ``spsolve`` and ``factorized`` instead. The
+        ``use_umfpack`` argument in `spsolve` and `factorized` instead. The
         ``assumeSortedIndices`` argument is no longer supported, since
         scikit-umfpack automatically detects whether the input matrix has
         sorted indices.
@@ -133,7 +133,7 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_siz
     A : (N, N) ndarray or sparse array or matrix
         The square matrix, ``A``, will be converted into CSC form. As of
         v2.0.0, input CSR matrices will also be converted to CSC and
-        a ``SparseEfficiencyWarning`` will be raised.
+        a `~scipy.sparse.SparseEfficiencyWarning` will be raised.
     b : (N,) or (N, K) ndarray or sparse array or matrix
         The vector or matrix representing the right hand side(s) of the equation.
     permc_spec : str, optional
