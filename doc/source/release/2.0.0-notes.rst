@@ -28,6 +28,9 @@ Highlights of this release
   substantially, and input array devices are now propagated throughout SciPy.
   Nearly all of `scipy.linalg` and `scipy.spatial.distance`, and all public
   `scipy.special` ufuncs, now support alternative array backends.
+- As a consequence, functions with array API support are now stricter about their
+  inputs, which is the main compatibility break motivating a major release.
+  See `Backwards incompatible changes`_.
 - The `scipy.sparse` ``*_matrix`` classes are now deprecated in favor of sparse arrays.
   `scipy.stats.mstats` and ``uarray`` backend support in `scipy.fft` are also deprecated.
 - Long-deprecated functionality has been removed, including the ``scipy.misc`` and
@@ -374,6 +377,19 @@ Expired Deprecations
 ******************************
 Backwards incompatible changes
 ******************************
+- Functions and classes with array API standard support now only support numerical
+  or boolean arrays from a single array API compatible library, array-likes of
+  numbers (e.g., lists and tuples), and Python and NumPy scalars:
+
+  - ``np.matrix``, object and string arrays, and (outside of `scipy.stats`, where
+    support is deprecated) NumPy masked arrays now raise an error.
+  - Non-NumPy arrays (e.g., PyTorch tensors) are no longer silently converted to
+    NumPy arrays; the output type matches the input type. Mixing them with NumPy
+    arrays or lists generally raises an error.
+  - Other inputs that happen to be convertible to numerical NumPy arrays, such as
+    ``pandas`` dataframes, may still work, but this is not supported and may be
+    removed without a deprecation period.
+
 - The private ``_cpointer`` attribute on `scipy.linalg.blas` and `scipy.linalg.lapack`
   functions, an f2py implementation detail, is no longer present. Use
   `scipy.linalg.cython_blas` / `scipy.linalg.cython_lapack` for direct access from
@@ -397,10 +413,6 @@ Backwards incompatible changes
   consistent dtype rules. For example, `scipy.spatial.distance.cityblock` now
   returns a floating point result for integer input, and complex input no longer
   produces complex output.
-- The `scipy.io.arff` and `scipy.io.wavfile` submodules are no longer imported
-  implicitly by ``import scipy.io``, and are no longer included in
-  ``from scipy.io import *``. Import them explicitly instead, e.g.
-  ``from scipy.io import wavfile``.
 - ``LinearOperator.ndim`` is now a read-only property computed from ``shape``.
   `scipy.sparse.linalg.LinearOperator` subclasses that assign ``self.ndim`` will
   now raise an ``AttributeError``.
