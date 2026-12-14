@@ -1,3 +1,4 @@
+import pickle
 import math
 import os
 
@@ -925,3 +926,14 @@ class TestOrderStatistic:
         Z2 = stats.order_statistic(X2, r=r, n=n)
         xp_assert_close(Z1.cdf(xp.asarray(x)), xp.asarray(Z2.cdf(x)).tolist())
 
+
+@make_xp_test_case(stats.Mixture)
+def test_pickle_mixture(xp):
+    component = Uniform(a=xp.asarray(0.), b=xp.asarray(3.))
+    dist = Mixture([component])
+    dist.extra = "metadata"
+    restored = pickle.loads(pickle.dumps(dist))
+    assert type(restored) is Mixture
+    assert restored.extra == dist.extra
+    x = xp.asarray([1., 2.])
+    xp_assert_close(restored.pdf(x), dist.pdf(x))

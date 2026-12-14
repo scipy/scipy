@@ -297,13 +297,13 @@ class TestNearestNDInterpolator:
             assert nndi.scale is None
             assert not hasattr(nndi, "offset")
 
-    @pytest.mark.skip_xp_backends("jax.numpy",
-                                  reason="JAX devices can't be pickled")
     def test_nearest_pickle(self, xp):
         rng = np.random.default_rng(1234)
         x, y = xp.asarray(rng.random((10, 2))), xp.asarray(rng.random(10))
         nndi = NearestNDInterpolator(x, y)
+        nndi.extra = "metadata"
         nndi2 = pickle.loads(pickle.dumps(nndi))
+        assert nndi2.extra == nndi.extra
         xp_assert_equal(nndi2(x), nndi(x))
         xp_assert_equal(nndi2.values, y)
 
@@ -467,8 +467,6 @@ class TestSimplexInterpolators:
             assert not hasattr(ip, "offset")
 
     @parametrize_simplex_interpolators
-    @pytest.mark.skip_xp_backends("jax.numpy",
-                                  reason="JAX devices can't be pickled")
     def test_xp_pickle(self, interpolator, xp):
         rng = np.random.default_rng(1234)
         x, y = xp.asarray(rng.random((20, 2))), xp.asarray(rng.random(20))

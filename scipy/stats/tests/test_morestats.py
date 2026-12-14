@@ -2,6 +2,7 @@
 #
 # Further enhancements and tests added by numerous SciPy developers.
 #
+import pickle
 import sys
 import warnings
 from functools import partial
@@ -3596,3 +3597,20 @@ class TestCommonAxis:
         res = fun(x, **kwargs, axis=None)
         ref = fun(xp.reshape(x, (-1,)), **kwargs)
         xp_assert_close(res, ref)
+
+
+# Bind the eager function before the xp fixture wraps scipy.stats functions.
+_binomtest_for_pickle = partial(stats.binomtest)
+
+
+@make_xp_test_case(stats.binomtest)
+def test_pickle_binomtest_result(xp):
+    result = _binomtest_for_pickle(xp.asarray([4]), xp.asarray([11]),
+                                  alternative="less")
+    result.extra = {"estimate": result.statistic}
+    restored = pickle.loads(pickle.dumps(result))
+    assert type(restored) is type(result)
+    assert restored.extra["estimate"] is restored.statistic
+    ci, expected = (r.proportion_ci(method="wilson") for r in (restored, result))
+    xp_assert_close(ci.low, expected.low)
+    xp_assert_close(ci.high, expected.high)

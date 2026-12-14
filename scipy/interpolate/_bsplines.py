@@ -13,6 +13,7 @@ from scipy.linalg import (get_lapack_funcs, LinAlgError, LinAlgWarning,
 from scipy.optimize import minimize_scalar
 from . import _dierckx
 from . import _fitpack_impl
+from ._polyint import _get_delegate_pickle_state, _set_delegate_pickle_state
 from scipy.sparse import csr_array, diags_array
 from scipy.special import poch
 from itertools import combinations
@@ -1615,19 +1616,10 @@ class BSpline:
         )
 
     def __getstate__(self):
-        # need custom __getstate__ and __setstate__ methods to allow pickling
-        # while holding onto namespaces.
-        # `empty(0)` is a pickling sentinel, never combined with input data
-        return (
-            self._delegate_to,
-            self._xp.empty(0),  # skip device check
-            self._device,
-        )
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        self._delegate_to, sentinel_array, self._device = state
-        self._xp_internal = array_namespace(self._delegate_to.t)
-        self._xp = array_namespace(sentinel_array)
+        _set_delegate_pickle_state(self, state, "t")
 
 
 def _insert(xval, t, c, k, periodic=False):

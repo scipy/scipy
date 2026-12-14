@@ -25,6 +25,8 @@
 
 from math import factorial
 
+import pickle
+
 import numpy as np
 import pytest
 import scipy
@@ -495,3 +497,18 @@ class TestFloaterHormann:
         r = FloaterHormannInterpolator(x, y)
         pytest.raises(NotImplementedError, r.roots)
         pytest.raises(NotImplementedError, r.residues)
+
+
+@pytest.mark.parametrize("cls", [
+    make_xp_pytest_param(AAA),
+    make_xp_pytest_param(FloaterHormannInterpolator),
+])
+def test_pickle_barycentric_rational(cls, xp):
+    x = xp.linspace(0., 1., 6, dtype=xp.float64)
+    interpolator = cls(x, x**2)
+    interpolator.extra = ("interpolator", 1)
+    restored = pickle.loads(pickle.dumps(interpolator))
+    assert type(restored) is cls
+    assert restored.extra == interpolator.extra
+    assert restored._device == interpolator._device
+    xp_assert_close(restored(x), interpolator(x))

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from types import EllipsisType, GenericAlias, ModuleType
-from collections.abc import Callable
 
 import numpy as np
 
@@ -20,7 +19,7 @@ import scipy.spatial.transform._rigid_transform_xp as xp_backend
 import scipy._external.array_api_extra as xpx
 from scipy._external.array_api_compat import device
 from scipy._lib._array_api import xp_promote
-from scipy._lib._util import broadcastable
+from scipy._lib._util import broadcastable, get_pickle_state, set_pickle_state
 
 
 __all__ = ["RigidTransform"]
@@ -1930,17 +1929,15 @@ class RigidTransform:
             return ()
         return self._matrix.shape[:-2]
 
-    def __reduce__(self) -> tuple[Callable, tuple]:
-        """Reduce the RigidTransform for pickling.
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_xp", "_backend"))
 
-        We store modules inside RigidTransforms which cannot be pickled. To circumvent
-        this, we pickle only the matrix and restore the cached modules from the matrix
-        type in `from_matrix`.
-        """
-        matrix = self._matrix
-        if self._single:
-            matrix = matrix[0, ...]
-        return (self.__class__.from_matrix, (matrix,))
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self._matrix)
+        self._backend = select_backend(
+            self._xp, cython_compatible=self._matrix.ndim < 4
+        )
 
     def __iter__(self) -> Iterator[RigidTransform]:
         """Iterate over transforms."""

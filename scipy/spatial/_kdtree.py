@@ -6,6 +6,7 @@ import os
 import numpy as np
 from ._ckdtree import cKDTree, cKDTreeNode
 from .distance import minkowski
+from scipy._lib._util import get_pickle_state, set_pickle_state
 from scipy._lib._array_api import array_namespace, xp_capabilities, xp_promote
 from scipy._external import array_api_extra as xpx
 
@@ -160,12 +161,10 @@ class Rectangle:
         self.m, = self.maxes.shape
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        state.pop("_xp")
-        return state
+        return get_pickle_state(self, exclude=("_xp",))
 
     def __setstate__(self, state):
-        self.__dict__.update(state)
+        set_pickle_state(self, state)
         self._xp = array_namespace(self.maxes, self.mins)
 
     def __repr__(self):
