@@ -588,7 +588,32 @@ def _safely_castable_to_int(dt):
     return safe
 
 
-def _stats(input, labels=None, index=None, centered=False):
+def _sum_mass(vals):
+    if vals.dtype.kind == 'u':
+        if np.iinfo(vals.dtype).max * vals.size <= np.iinfo(np.uint64).max:
+            return vals.sum(dtype=np.uint64)
+        # There is no cancellation in a sum of unsigned masses.
+        return vals.sum(dtype=np.float64)
+    if vals.dtype.kind != 'i' or not vals.size:
+        return vals.sum()
+
+    dtype = np.iinfo(vals.dtype)
+    acc = np.iinfo(np.int64)
+    low = -(abs(acc.min) // vals.size)
+    high = acc.max // vals.size
+    if dtype.min < low or dtype.max > high:
+        lo = int(vals.min())
+        hi = int(vals.max())
+        if lo < low or hi > high:
+            if lo >= 0 or hi <= 0:
+                return vals.sum(dtype=np.float64)
+            # Mixed signs can leave a small nonzero total. Converting each
+            # mass to float before summing can lose that total.
+            return vals.sum(dtype=object)
+    return vals.sum(dtype=np.int64)
+
+
+def _stats(input, labels=None, index=None, centered=False, *, sum_mass=False):
     """Count, sum, and optionally compute (sum - centre)^2 of input by label
 
     Parameters
@@ -607,6 +632,8 @@ def _stats(input, labels=None, index=None, centered=False):
     centered : bool, optional
         If True, the centered sum of squares for each labeled group is
         also returned. Default is False.
+    sum_mass : bool, optional
+        If True, avoid overflow when summing integer masses of a single group.
 
     Returns
     -------
@@ -624,7 +651,8 @@ def _stats(input, labels=None, index=None, centered=False):
             vals_c = vals - vals.mean()
             return vals.size, vals.sum(), (vals_c * vals_c.conjugate()).sum()
         else:
-            return vals.size, vals.sum()
+            total = _sum_mass(vals) if sum_mass else vals.sum()
+            return vals.size, total
 
     input = np.asarray(input)
     if labels is None:
@@ -1544,7 +1572,7 @@ def center_of_mass(input, labels=None, index=None):
     (inf,)
     """
     input = np.asarray(input)
-    normalizer = sum_labels(input, labels, index)
+    _, normalizer = _stats(input, labels, index, sum_mass=True)
     grids = np.ogrid[[slice(0, i) for i in input.shape]]
 
     results = [sum_labels(input * grids[dir].astype(float), labels, index) / normalizer
