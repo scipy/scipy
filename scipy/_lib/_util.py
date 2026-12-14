@@ -17,7 +17,7 @@ from scipy._lib._array_api import (Array, array_namespace, is_lazy_array, is_num
                                    is_marray, xp_size, xp_result_device, xp_result_type,
                                    xp_capabilities, xp_isscalar, xp_device, np_compat,
                                    tuple_aware_to_xp, is_numeric_scalar_or_ndarray,
-                                   is_array_api_obj)
+                                   is_array_api_obj, xp_copy)
 
 from scipy._lib._docscrape import FunctionDoc, Parameter
 from scipy._lib._sparse import issparse
@@ -621,9 +621,7 @@ class _ScalarFunctionWrapper:
     """
     Object to wrap scalar user function, allowing picklability
 
-    `xp` is the array namespace of the problem being solved. Note that `x` is
-    currently always converted to NumPy via ``np.copy``, so callers should not
-    pass a non-NumPy `xp` until that is made array-API compatible.
+    `xp` is the array namespace of the problem being solved.
     """
     def __init__(self, f, args=None, *, xp=np):
         self.f = f
@@ -646,7 +644,7 @@ class _ScalarFunctionWrapper:
     def __call__(self, x):
         # Send a copy because the user may overwrite it.
         # The user of this class might want `x` to remain unchanged.
-        fx = self.f(np.copy(x), *self.args)
+        fx = self.f(xp_copy(x, xp=self._xp), *self.args)
         self.nfev += 1
 
         # Make sure the function returns a true scalar

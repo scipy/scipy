@@ -217,6 +217,25 @@ def test__item_for_scalar_function_xp_required():
 
 
 @pytest.mark.uses_xp_capabilities(False)
+def test_scalar_function_wrapper_copies_x(xp):
+    # the objective gets a copy of `x` in the problem's namespace
+    seen = []
+
+    def f(x):
+        seen.append(x)
+        return x[0]
+
+    x = xp.asarray([1.0, 2.0])
+    wrapper = _ScalarFunctionWrapper(f, xp=xp)
+    fx = wrapper(x)
+    assert seen[0] is not x
+    assert array_namespace(seen[0]) == array_namespace(x)
+    xp_assert_equal(seen[0], x)
+    assert fx == 1.0
+    assert wrapper.nfev == 1
+
+
+@pytest.mark.uses_xp_capabilities(False)
 def test_scalar_function_wrapper_pickle(xp):
     # Modules can't be pickled, so the namespace is recovered on unpickling
     wrapper = _ScalarFunctionWrapper(math.fsum, xp=xp)
