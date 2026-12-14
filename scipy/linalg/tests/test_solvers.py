@@ -8,7 +8,7 @@ from pytest import raises as assert_raises
 from scipy.linalg import solve_sylvester
 from scipy.linalg import solve_continuous_lyapunov, solve_discrete_lyapunov
 from scipy.linalg import solve_continuous_are, solve_discrete_are
-from scipy.linalg import block_diag, solve, LinAlgError
+from scipy.linalg import block_diag, solve, LinAlgError, LinAlgWarning
 from scipy.linalg.lapack import _ensure_dtype_cdsz
 from scipy._lib._array_api import (
     make_xp_pytest_param, tuple_aware_to_xp, xp_assert_close
@@ -175,6 +175,22 @@ class TestSolveLyapunov:
         x = solve_continuous_lyapunov(a, q)
         assert_allclose((a @ x + x @ a.conj().T) / 1e295, -np.eye(2),
                         rtol=1e-12, atol=1e-12)
+
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64,
+                                       np.complex64, np.complex128])
+    def test_continuous_singular_warns(self, dtype):
+        # gh-23066: the eigenvalues +-1j of `a` are on the imaginary axis, so the
+        # equation is singular and TRSYL returns info=1.
+        a = np.array([[0., 1.], [-1., 0.]], dtype=dtype)
+        # No solution exists for this right-hand side.
+        with pytest.warns(LinAlgWarning, match="singular") as rec:
+            solve_continuous_lyapunov(a, np.eye(2, dtype=dtype))
+        assert rec[0].filename == __file__
+        # Infinitely many exist for this one, and one of them is returned.
+        q = np.diag([1., -1.]).astype(dtype)
+        with pytest.warns(LinAlgWarning, match="singular"):
+            x = solve_continuous_lyapunov(a, q)
+        assert_allclose(a @ x + x @ a.conj().T, q, atol=1e-5)
 
 
 class TestSolveContinuousAre:
@@ -898,6 +914,26 @@ class TestSolveSylvester:
         x = solve_sylvester(a, b, c)
         assert_allclose((a @ x + x @ b) / 1e295, np.eye(2),
                         rtol=1e-12, atol=1e-12)
+
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64,
+                                       np.complex64, np.complex128])
+    def test_singular_warns(self, dtype):
+        # gh-23066: 3 is an eigenvalue of `a` and -3 one of `b`, so the equation
+        # is singular and TRSYL returns info=1. Triangular inputs keep the Schur
+        # forms exact.
+        a = np.array([[1., 2.], [0., 3.]], dtype=dtype)
+        b = np.array([[-3., 0.], [1., 2.]], dtype=dtype)
+        # No solution exists for this right-hand side.
+        q = np.array([[1., 2.], [3., 4.]], dtype=dtype)
+        with pytest.warns(LinAlgWarning, match="singular") as rec:
+            solve_sylvester(a, b, q)
+        assert rec[0].filename == __file__
+        # Infinitely many exist for this one, and one of them is returned.
+        x0 = np.array([[1., -1.], [2., 0.]], dtype=dtype)
+        q = a @ x0 + x0 @ b
+        with pytest.warns(LinAlgWarning, match="singular"):
+            x = solve_sylvester(a, b, q)
+        assert_allclose(a @ x + x @ b, q, atol=1e-5)
 
     # Feel free to adjust this to test fewer dtypes or random selections rather than
     # the Cartesian product. It doesn't take very long to test all combinations,
