@@ -326,15 +326,17 @@ def _onenormest_core(A, AT, t, itmax):
         S = sign_round_up(Y)
         del Y
         # (2)
-        if every_col_of_X_is_parallel_to_a_col_of_Y(S, S_old):
-            break
-        if t > 1:
-            # "Ensure that no column of S is parallel to another column of S
-            # or to a column of S_old by replacing columns of S by rand{-1,1}."
-            for i in range(t):
-                while column_needs_resampling(i, S, S_old):
-                    resample_column(i, S)
-                    nresamples += 1
+        # Higham and Tisseur omit the parallel-column tests for complex
+        # response vectors, but still use the same real starting matrix.
+        if not np.iscomplexobj(S):
+            if every_col_of_X_is_parallel_to_a_col_of_Y(S, S_old):
+                break
+            if t > 1:
+                # Replace redundant sign columns by distinct Rademacher columns.
+                for i in range(t):
+                    while column_needs_resampling(i, S, S_old):
+                        resample_column(i, S)
+                        nresamples += 1
         del S_old
         # (3)
         Z = AT_linear_operator.matmat(S)
