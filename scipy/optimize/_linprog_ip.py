@@ -26,7 +26,7 @@ from scipy.linalg import LinAlgError
 from ._optimize import OptimizeWarning, OptimizeResult, _check_unknown_options
 from ._linprog_util import _postsolve
 try:
-    from sksparse import cholmod
+    from sksparse.cholmod import cho_factor
     has_cholmod = True
 except ImportError:
     has_cholmod = False
@@ -90,7 +90,7 @@ def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
                     # or when the matrix changes due to a new problem
                     _get_solver.cholmod_factor.factorize(M)
                 except Exception:
-                    _get_solver.cholmod_factor = cholmod.cho_factor(M, order="default")
+                    _get_solver.cholmod_factor = cho_factor(M, order="default")
                 solve = _get_solver.cholmod_factor.solve
             elif has_umfpack and sym_pos:
                 solve = sps.linalg.factorized(M, use_umfpack=True)
