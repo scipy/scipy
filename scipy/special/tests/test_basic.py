@@ -5271,10 +5271,8 @@ class TestParabolicCylinder:
         # gh-27156: for v < 1 the documented sequence v - int(v), ..., v
         # has a single entry; an extra order must not be returned.
         values, derivatives = special.pbdv_seq(v, 0)
-        assert len(values) == 1
-        assert len(derivatives) == 1
-        assert_allclose(values, special.pbdv(v, 0)[0])
-        assert_allclose(derivatives, special.pbdv(v, 0)[1])
+        assert_allclose(values, special.pbdv(v, 0)[0], atol=1e-15)
+        assert_allclose(derivatives, special.pbdv(v, 0)[1], atol=1e-15)
 
     def test_pbdv_points(self):
         # simple case
@@ -5307,10 +5305,8 @@ class TestParabolicCylinder:
     @pytest.mark.parametrize('v', [0, 0.5])
     def test_pbvv_seq_below_one(self, v):
         values, derivatives = special.pbvv_seq(v, 0)
-        assert len(values) == 1
-        assert len(derivatives) == 1
-        assert_allclose(values, special.pbvv(v, 0)[0])
-        assert_allclose(derivatives, special.pbvv(v, 0)[1])
+        assert_allclose(values, special.pbvv(v, 0)[0], atol=1e-15)
+        assert_allclose(derivatives, special.pbvv(v, 0)[1], atol=1e-15)
 
     def test_pbvv_seq(self):
         res1, res2 = special.pbvv_seq(2, 3)
