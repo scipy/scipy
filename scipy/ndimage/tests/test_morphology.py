@@ -690,6 +690,49 @@ class TestNdimageMorphology:
                 distances=distances_out
             )
 
+    def test_distance_transform_edt_tiled_matches_generic(self):
+        rng = np.random.default_rng(42)
+
+        cases = [
+            (rng.integers(0, 2, size=(65, 67, 69)).astype(bool),
+             (1.0, 1.5, 2.0)),
+            (np.indices((64, 64, 64)).sum(axis=0) % 2 == 0,
+             (1.0, 1.0, 1.0)),
+            (rng.integers(0, 2, size=(64, 64, 64)).astype(bool),
+             None),
+            (np.zeros((64, 64, 64), dtype=bool),
+             (1.0, 1.0, 1.0)),
+            (np.indices((65, 66, 67))[0] == 32,
+             (0.5, 1.5, 2.5)),
+        ]
+
+        for data, sampling in cases:
+            shape = data.shape
+
+            tiled_indices = np.empty((3, *shape), dtype=np.int32)
+            tiled_distances = ndimage.distance_transform_edt(
+                data, sampling=sampling, return_indices=True,
+                indices=tiled_indices
+            )
+
+            # A strided output forces the generic implementation, allowing
+            # an exact comparison against the tiled implementation.
+            indices_buffer = np.empty(
+                (3, *shape[:-1], shape[-1] * 2), dtype=np.int32
+            )
+            generic_indices = indices_buffer[..., ::2]
+            generic_distances = ndimage.distance_transform_edt(
+                data, sampling=sampling, return_indices=True,
+                indices=generic_indices
+            )
+
+            np.testing.assert_array_equal(
+                tiled_distances, generic_distances
+            )
+            np.testing.assert_array_equal(
+                tiled_indices, generic_indices
+            )
+
     @make_xp_test_case(ndimage.generate_binary_structure)
     def test_generate_structure01(self, xp):
         struct = ndimage.generate_binary_structure(0, 1)

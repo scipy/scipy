@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <limits.h>
+#include <stdint.h>
 #include <float.h>
 
 #define LIST_SIZE 100000
@@ -1005,6 +1006,175 @@ static void _ComputeFT(char *pi, char *pf, npy_intp *ishape,
     }
 }
 
+
+/*
+ * Tiled 3D Euclidean feature transform for C-contiguous arrays.
+ *
+ * The Voronoi transform is unchanged. Lines along axes 0 and 1
+ * are gathered into a contiguous staging buffer in small tiles.
+ */
+#define EDT_TILE_SIZE 16
+
+static int
+_ComputeFT3DTiled(char *pi, char *pf, npy_intp n0, npy_intp n1,
+                  npy_intp n2, npy_intp mx,
+                  const npy_double *sampling)
+{
+    const int rank = 3;
+    const npy_intp tile = EDT_TILE_SIZE;
+    npy_intp jj, d, o, tb, ii, t, c;
+    npy_intp len, nouter, lstride, ostride, ntile;
+    npy_intp i2b, tw, base;
+    npy_intp coor[3] = {0, 0, 0};
+    npy_intp *tmp = NULL, **f = NULL, *g = NULL;
+    npy_int32 *stage = NULL;
+    npy_int32 *F[3];
+    npy_intp N;
+    size_t stage_count;
+    int success = 0;
+    NPY_BEGIN_THREADS_DEF;
+
+    N = n0 * n1 * n2;
+    F[0] = (npy_int32 *)pf;
+    F[1] = F[0] + N;
+    F[2] = F[1] + N;
+
+    /* Check all allocation-size multiplications before allocating. */
+    if ((size_t)mx > SIZE_MAX / (3 * (size_t)tile *
+                                  sizeof(npy_int32)) ||
+        (size_t)mx > SIZE_MAX / (3 * sizeof(npy_intp)) ||
+        (size_t)mx > SIZE_MAX / sizeof(npy_intp *)) {
+        PyErr_NoMemory();
+        goto exit;
+    }
+
+    if (mx > NPY_MAX_INTP / (tile * sizeof(npy_int32))) {
+        PyErr_NoMemory();
+        goto exit;
+    }
+
+    stage_count = (size_t)3 * (size_t)tile * (size_t)mx;
+    if (stage_count > SIZE_MAX / sizeof(npy_int32)) {
+        PyErr_NoMemory();
+        goto exit;
+    }
+
+    f = PyMem_RawMalloc((size_t)mx * sizeof(npy_intp *));
+    g = PyMem_RawMalloc((size_t)mx * sizeof(npy_intp));
+    tmp = PyMem_RawMalloc((size_t)mx * rank * sizeof(npy_intp));
+    stage = PyMem_RawMalloc(stage_count * sizeof(npy_int32));
+
+    if (!f || !g || !tmp || !stage) {
+        PyErr_NoMemory();
+        goto exit;
+    }
+
+    for (jj = 0; jj < mx; jj++) {
+        f[jj] = tmp + jj * rank;
+    }
+
+    NPY_BEGIN_THREADS;
+
+    for (o = 0; o < n0; o++) {
+        for (tb = 0; tb < n1; tb++) {
+            for (ii = 0; ii < n2; ii++) {
+                npy_intp offset = (o * n1 + tb) * n2 + ii;
+                if (*(npy_int8 *)(pi + offset)) {
+                    F[0][offset] = -1;
+                }
+                else {
+                    F[0][offset] = (npy_int32)o;
+                    F[1][offset] = (npy_int32)tb;
+                    F[2][offset] = (npy_int32)ii;
+                }
+            }
+        }
+    }
+
+    /* Process axes 0 and 1 in tiles along the contiguous axis 2. */
+    for (d = 0; d < 2; d++) {
+        len = d == 0 ? n0 : n1;
+        nouter = d == 0 ? n1 : n0;
+        lstride = d == 0 ? n1 * n2 : n2;
+        ostride = d == 0 ? n2 : n1 * n2;
+        ntile = 1 + (n2 - 1) / tile;
+
+        for (o = 0; o < nouter; o++) {
+            for (tb = 0; tb < ntile; tb++) {
+                i2b = tb * tile;
+                tw = n2 - i2b < tile ? n2 - i2b : tile;
+                base = o * ostride + i2b;
+
+                /* Gather component planes into (component, tile, line). */
+                for (c = 0; c < rank; c++) {
+                    for (ii = 0; ii < len; ii++) {
+                        npy_int32 *src = F[c] + base + ii * lstride;
+                        for (t = 0; t < tw; t++) {
+                            stage[(c * tile + t) * len + ii] = src[t];
+                        }
+                    }
+                }
+
+                /* Apply the original one-dimensional transform to each line. */
+                for (t = 0; t < tw; t++) {
+                    coor[0] = 0;
+                    coor[1] = 0;
+                    coor[2] = i2b + t;
+                    coor[d == 0 ? 1 : 0] = o;
+
+                    _VoronoiFT(
+                        (char *)(stage + t * len), len, coor, rank,
+                        (int)d, sizeof(npy_int32),
+                        tile * len * sizeof(npy_int32),
+                        f, g, sampling
+                    );
+                }
+
+                /* Scatter transformed lines back to the feature array. */
+                for (c = 0; c < rank; c++) {
+                    for (ii = 0; ii < len; ii++) {
+                        npy_int32 *dst = F[c] + base + ii * lstride;
+                        for (t = 0; t < tw; t++) {
+                            dst[t] = stage[(c * tile + t) * len + ii];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /* Axis 2 is already contiguous: use the original layout directly. */
+    {
+        npy_intp fs0 = N * sizeof(npy_int32);
+        npy_intp fs1 = n1 * n2 * sizeof(npy_int32);
+        npy_intp fs2 = n2 * sizeof(npy_int32);
+        npy_intp fs3 = sizeof(npy_int32);
+
+        for (o = 0; o < n0; o++) {
+            for (jj = 0; jj < n1; jj++) {
+                coor[0] = o;
+                coor[1] = jj;
+                coor[2] = 0;
+
+                _VoronoiFT(
+                    pf + o * fs1 + jj * fs2, n2, coor, rank, 2,
+                    fs3, fs0, f, g, sampling
+                );
+            }
+        }
+    }
+
+    NPY_END_THREADS;
+    success = 1;
+
+exit:
+    PyMem_RawFree(stage);
+    PyMem_RawFree(f);
+    PyMem_RawFree(g);
+    PyMem_RawFree(tmp);
+    return success;
+}
+
 /* Exact euclidean feature transform, as described in: C. R. Maurer,
      Jr., R. Qi, V. Raghavan, "A linear time algorithm for computing
      exact euclidean distance transforms of binary images in arbitrary
@@ -1027,6 +1197,37 @@ int NI_EuclideanFeatureTransform(PyArrayObject* input,
         if (PyArray_DIMS(input)[ii] > mx) {
             mx = PyArray_DIM(input, ii);
         }
+    }
+
+    /*
+     * Use the tiled implementation only for sufficiently large,
+     * C-contiguous 3D arrays with the expected dtypes and layout.
+     */
+    if (PyArray_NDIM(input) == 3 &&
+        PyArray_NDIM(features) == 4 &&
+        PyArray_DIM(features, 0) == 3 &&
+        PyArray_DIM(features, 1) == PyArray_DIM(input, 0) &&
+        PyArray_DIM(features, 2) == PyArray_DIM(input, 1) &&
+        PyArray_DIM(features, 3) == PyArray_DIM(input, 2) &&
+        PyArray_TYPE(input) == NPY_INT8 &&
+        PyArray_TYPE(features) == NPY_INT32 &&
+        PyArray_IS_C_CONTIGUOUS(input) &&
+        PyArray_IS_C_CONTIGUOUS(features) &&
+        PyArray_ISALIGNED(input) &&
+        PyArray_ISALIGNED(features) &&
+        PyArray_ISNOTSWAPPED(input) &&
+        PyArray_ISNOTSWAPPED(features) &&
+        PyArray_DIM(input, 0) >= 16 &&
+        PyArray_DIM(input, 1) >= 16 &&
+        PyArray_DIM(input, 2) >= 16 &&
+        PyArray_SIZE(input) >= 262144) {
+        return _ComputeFT3DTiled(
+            pi, pf,
+            PyArray_DIM(input, 0),
+            PyArray_DIM(input, 1),
+            PyArray_DIM(input, 2),
+            mx, sampling
+        );
     }
 
     /* Some temporaries */
