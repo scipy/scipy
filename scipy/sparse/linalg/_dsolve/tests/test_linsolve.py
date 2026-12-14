@@ -207,6 +207,36 @@ class TestLinsolve:
     def setup_method(self):
         self.spsolve = partial(spsolve, use_umfpack=False)
 
+    @pytest.mark.filterwarnings(
+        "ignore:.*_matrix is being replaced:DeprecationWarning"
+    )
+    @pytest.mark.parametrize("use_umfpack", [False, True])
+    @pytest.mark.parametrize("A_matrix", [False, True])
+    @pytest.mark.parametrize("b_matrix", [False, True])
+    def test_sparse_result_container(self, use_umfpack, A_matrix, b_matrix):
+        # A sparse result follows A: a sparse matrix if A is a sparse matrix,
+        # since `*` means matrix multiplication for those.
+        from scipy.sparse import csc_matrix
+        A = [[2.0, 0.0], [1.0, 3.0]]
+        b = [[1.0, 0.0], [0.0, 1.0]]
+        A = csc_matrix(A) if A_matrix else csc_array(A)
+        b = csc_matrix(b) if b_matrix else csc_array(b)
+        x = spsolve(A, b, use_umfpack=use_umfpack)
+        assert isinstance(x, csc_matrix if A_matrix else csc_array)
+        assert_allclose((A @ x).toarray(), np.eye(2), atol=1e-14)
+
+    @pytest.mark.filterwarnings(
+        "ignore:.*_matrix is being replaced:DeprecationWarning"
+    )
+    def test_inv_matrix_stays_matrix(self):
+        from scipy.sparse import csc_matrix
+        from scipy.sparse.linalg import inv
+        A = csc_matrix([[2.0, 0.0], [1.0, 3.0]])
+        Ainv = inv(A)
+        assert isinstance(Ainv, csc_matrix)
+        # `*` is matrix multiplication for sparse matrices
+        assert_allclose((A * Ainv).toarray(), np.eye(2), atol=1e-14)
+
     @pytest.mark.parametrize("use_umfpack", [False, True])
     def test_positional_args(self, use_umfpack):
         # `permc_spec` and `use_umfpack` keep their positions; the newer
