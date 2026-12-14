@@ -167,12 +167,19 @@ class TestMGCStat:
     def test_workers(self):
         # generate x and y
         x, y = self._simulations(samps=100, dims=1, sim_type="linear")
+        orig_x, orig_y = x.copy(), y.copy()
 
         # test stat and pvalue
         stat, pvalue, _ = stats.multiscale_graphcorr(x, y, workers=2,
                                                      random_state=self.rng)
         assert_approx_equal(stat, 0.97, significant=1)
         assert_approx_equal(pvalue, 0.001, significant=1)
+
+        # parallel code written for processes might mutate inputs, leading to
+        # problems when switching to threading, so ensure inputs were
+        # unchanged:
+        assert_equal(x, orig_x)
+        assert_equal(y, orig_y)
 
     @pytest.mark.xslow
     def test_random_state(self):

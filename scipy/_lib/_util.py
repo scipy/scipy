@@ -629,20 +629,48 @@ class MapWrapper:
         If `pool` is a map-like callable that follows the same
         calling sequence as the built-in map function, then this callable is
         used for parallelization.
+
+    allow_threads: bool
+        In cases where a ``multiprocessing.Pool`` would usually be created,
+        control whether a thread pool can be substituted when there is no GIL.
+        If ``True``, substitute a thread pool on free-threaded Python with no
+        GIL.
+        If ``False``, stick to a process pool.
+        Other options may be added in the future to support additional
+        variations involving thread-safety constraints.
     """
-    def __init__(self, pool=1):
+    def __init__(self, pool=1, allow_threads=False):
         self.pool = None
         self._mapfunc = map
         self._own_pool = False
+        self._allow_threads = allow_threads
 
         if callable(pool):
             self.pool = pool
             self._mapfunc = self.pool
         else:
-            from multiprocessing import (
-                get_all_start_methods, get_context, get_start_method
-            )
+            # user supplies a number
+            if int(pool) == -1:
+                # use as many processors as possible
+                self._create_multiprocessing_pool(None)
+            elif int(pool) == 1:
+                pass
+            elif int(pool) > 1:
+                # use the number of processors requested
+                self._create_multiprocessing_pool(int(pool))
+            else:
+                raise RuntimeError("Number of workers specified must be -1,"
+                                   " an int >= 1, or an object with a 'map' "
+                                   "method")
 
+    def _create_multiprocessing_pool(self, num_workers):
+        from multiprocessing import (
+            get_all_start_methods, get_context, get_start_method
+        )
+        from multiprocessing.pool import ThreadPool
+
+        gil_enabled = getattr(sys, "_is_gil_enabled", lambda: True)()
+        if gil_enabled or not self._allow_threads:
             method = get_start_method(allow_none=True)
 
             if (method is None and sys.version_info < (3, 14)
@@ -651,23 +679,12 @@ class MapWrapper:
                 # deadlocks. This backports that fix to older Python versions.
                 method = 'forkserver'
 
-            # user supplies a number
-            if int(pool) == -1:
-                # use as many processors as possible
-                self.pool = get_context(method=method).Pool()
-                self._mapfunc = self.pool.map
-                self._own_pool = True
-            elif int(pool) == 1:
-                pass
-            elif int(pool) > 1:
-                # use the number of processors requested
-                self.pool = get_context(method=method).Pool(processes=int(pool))
-                self._mapfunc = self.pool.map
-                self._own_pool = True
-            else:
-                raise RuntimeError("Number of workers specified must be -1,"
-                                   " an int >= 1, or an object with a 'map' "
-                                   "method")
+            self.pool = get_context(method=method).Pool(processes=num_workers)
+        else:
+            # No GIL and threads are allowed, so use a lower-overhead thread pool:
+            self.pool = ThreadPool(processes=num_workers)
+        self._mapfunc = self.pool.map
+        self._own_pool = True
 
     def __enter__(self):
         return self
