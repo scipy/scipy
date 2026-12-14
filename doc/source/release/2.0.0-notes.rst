@@ -52,6 +52,11 @@ New features
 ``scipy.optimize`` improvements
 ===============================
 
+- `scipy.optimize.linprog` and `scipy.optimize.milp` accept a
+  ``callback`` for the HiGHS methods. A truthy return or
+  ``StopIteration`` stops those methods. An interrupted solve
+  returns status 5. A solve that is already optimal keeps status 0.
+  The number of calls is not specified.
 
 ``scipy.signal`` improvements
 =============================
