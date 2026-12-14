@@ -124,13 +124,12 @@ def spsolve(A, b, permc_spec=None, trans='N', use_umfpack=True, rhs_block_size=1
 
     Parameters
     ----------
-    A : ndarray or sparse array or matrix
+    A : (N, N) ndarray or sparse array or matrix
         The square matrix, ``A``, will be converted into CSC form. As of
         v2.0.0, input CSR matrices will also be converted to CSC and
         a ``SparseEfficiencyWarning`` will be raised.
-    b : ndarray or sparse array or matrix
-        The matrix or vector representing the right hand side of the equation.
-        If a vector, ``b.shape`` must be (n,) or (n, 1).
+    b : (N,) or (N, K) ndarray or sparse array or matrix
+        The vector or matrix representing the right hand side(s) of the equation.
     permc_spec : str, optional
         How to permute the columns of the matrix for sparsity preservation.
         (default: 'COLAMD')
@@ -164,10 +163,9 @@ def spsolve(A, b, permc_spec=None, trans='N', use_umfpack=True, rhs_block_size=1
 
     Returns
     -------
-    x : ndarray or sparse array or matrix
-        the solution of the sparse linear equation.
-        If b is a vector, then x is a vector of size A.shape[1]
-        If b is a matrix, then x is a matrix of size (A.shape[1], b.shape[1])
+    x : (N,) or (N, K) ndarray or sparse array or matrix
+        The solution vector or matrix of the same sparsity and shape as the
+        input right-hand side ``b``.
 
     Notes
     -----
