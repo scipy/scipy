@@ -132,7 +132,6 @@ all = [
     "pooch",  # datasets
     "threadpoolctl",  # io.mm{...}
     "matplotlib",  # cluster.hierarchy.dendrogram, stats.probplot
-    "scikit-sparse",  # sparse matrices
 ]
 
 [dependency-groups]
@@ -140,7 +139,13 @@ optional-runtime-deps = [
     "pooch",  # datasets
     "threadpoolctl",  # io.mm{...}
     "matplotlib",  # cluster.hierarchy.dendrogram, stats.probplot
-    "scikit-sparse",  # sparse matrices
+]
+
+# Optional sparse direct solvers (sparse.linalg, optimize). Kept separate from
+# `optional-runtime-deps` because it is only distributed as an sdist and needs
+# the SuiteSparse libraries and headers installed to build.
+scikit-sparse = [
+    "scikit-sparse>=0.5.0",
 ]
 
 build = [
@@ -259,7 +264,7 @@ typecheck = [
     "dask",
     "matplotlib",
     "pybind11",
-    "scikit-sparse",
+    { include-group = "scikit-sparse" },
     "sphinx",
     "sympy",
     "uarray",
