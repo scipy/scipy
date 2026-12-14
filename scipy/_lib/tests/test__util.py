@@ -167,7 +167,7 @@ class TestItemForScalarFunction:
 
     @pytest.mark.parametrize("shape", [(0,), (2,), (1, 2)])
     def test_wrong_size(self, shape, xp):
-        with pytest.raises(ValueError, match="size"):
+        with pytest.raises(ValueError, match="single value"):
             _item_for_scalar_function(xp.ones(shape), xp=xp)
 
     @pytest.mark.parametrize("shape", [(1, 1), (1, 1, 1)])
@@ -205,10 +205,29 @@ class TestItemForScalarFunction:
         if is_numpy(xp):
             y = _item_for_scalar_function(x, xp=xp)
             assert y == 1.0
-            assert xp_isscalar(y)
+            assert np.isscalar(y)
         else:
             with pytest.raises(TypeError, match="same type as its input"):
                 _item_for_scalar_function(x, xp=xp)
+
+    @pytest.mark.parametrize("x", [[[1.0]], [[np.array(1.0)]]])
+    def test_nested_sequence_deprecated(self, x):
+        with pytest.warns(DeprecationWarning, match="more than one dimension"):
+            assert _item_for_scalar_function(x, xp=np) == 1.0
+
+    def test_legacy_numpy_return_types(self):
+        # behaviour from before gh-25606 is preserved for NumPy
+        f = functools.partial(_item_for_scalar_function, xp=np)
+        assert type(f(1.0)) is float
+        assert type(f(np.float32(1.0))) is np.float32
+        assert type(f(np.array(1.0, dtype=np.float32))) is np.float32
+        assert type(f(np.array([1], dtype=np.int64))) is np.int64
+        assert type(f([1])) is np.float64
+        assert type(f([np.float32(1.0)])) is np.float64
+        with pytest.raises(ValueError, match="single value"):
+            f([1.0, 2.0])
+        with pytest.raises(ValueError, match="single value"):
+            f([])
 
 
 def test__item_for_scalar_function_xp_required():

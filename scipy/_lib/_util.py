@@ -15,7 +15,7 @@ from typing import Literal
 import numpy as np
 from scipy._lib._array_api import (Array, array_namespace, is_lazy_array, is_numpy,
                                    is_marray, xp_size, xp_result_device, xp_result_type,
-                                   xp_capabilities, xp_isscalar, xp_device, np_compat,
+                                   xp_capabilities, xp_device, np_compat,
                                    tuple_aware_to_xp, is_numeric_scalar_or_ndarray,
                                    is_array_api_obj, xp_copy)
 
@@ -556,10 +556,20 @@ def _item_for_scalar_function(x, *, xp):
         the arrays passed *to* the objective function. It is never inferred from
         `x`, so that what the objective function returns can't decide it.
 
+    Returns
+    -------
+    scalar or array
+        Python scalars are returned unchanged. Otherwise, a NumPy scalar if `xp`
+        is NumPy, and a 0-D array of namespace `xp` if not.
+
     Notes
     -----
-    For NumPy, Python scalars, array-likes and arrays of size 1 are accepted,
-    e.g. ``1.0``, ``[1.0]``, ``np.array(1.0)``, ``np.array([1.0])``.
+    For NumPy, Python and NumPy scalars are returned unchanged, and anything
+    else that `np.asarray` converts to a size-1 array (e.g. ``[1.0]``,
+    ``np.array(1.0)``, ``np.array([1.0])``, ``[np.array(1.0)]``) is converted
+    to a NumPy scalar. Its dtype is preserved if `x` has a ``dtype``, and is
+    float64 otherwise. Values with more than one dimension (e.g.
+    ``np.array([[1.0]])`` or ``[[1.0]]``) are deprecated.
 
     For other namespaces, which have never been supported before, only Python
     scalars and arrays of that namespace with size 1 and at most one dimension
@@ -567,28 +577,25 @@ def _item_for_scalar_function(x, *, xp):
     are returned unchanged, and arrays as 0-D arrays.
     """
     if is_numpy(xp):
-        if xp_isscalar(x):
+        if np.isscalar(x):
             return x
 
-        # Handle plain Python containers by unwrapping recursively
-        if isinstance(x, (list, tuple)):
-            if len(x) != 1:
-                raise ValueError(
-                    f"can only convert a sequence of size 1 to a Python scalar,"
-                    f" got size {len(x)}"
-                )
-            return _item_for_scalar_function(x[0], xp=xp)
+        # TODO: when array API support is added for ScalarFunction (scipy/scipy#25624),
+        # we should:
+        # - start rejecting types that `array_namespace` rejects
+        # - ensure multi-dimensional array-likes are still covered by the
+        #   deprecation warning
+        # - start matching the return type of the generic branch, i.e. return a
+        #   zero-dimensional array instead of a NumPy scalar
+        #
+        # We avoided changing this behaviour for 2.0 to avoid splitting breakage
+        # across multiple versions.
 
-        xp_x = array_namespace(x)
-        if not is_numpy(xp_x):
-            raise TypeError(
-                f"Array namespace of `x`, `{xp_x}`, is not compatible with `xp=np`."
-            )
-
-        # such as np.float64([1.0]), np.array(1.0)
+        dtype = getattr(x, "dtype", None)
+        x = np.asarray(x)
         if x.size != 1:
             raise ValueError(
-                f"can only convert an array of size 1 to a 0D array, got size {x.size}"
+                f"Expected a single value, got an array of size {x.size}."
             )
         if x.ndim > 1:
             # Deprecationwarning added in 2.0
@@ -598,9 +605,8 @@ def _item_for_scalar_function(x, *, xp):
                 DeprecationWarning,
                 skip_file_prefixes=(os.path.dirname(__file__),)
             )
-        if x.ndim != 0:
-            x = xp.reshape(x, (-1,))[0]
-        return x
+        dtype = x.dtype if isinstance(dtype, np.dtype) else np.dtype(np.float64)
+        return dtype.type(x.item())
 
     # Python scalars carry no dtype or device, so leave converting them to the
     # caller, which knows the problem's dtype and device.
