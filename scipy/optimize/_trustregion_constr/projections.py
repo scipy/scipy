@@ -105,16 +105,17 @@ def augmented_system_projections(A, m, n, orth_tol, max_refin, tol):
     #       to solve the system twice as fast (because
     #       of the symmetry).
 
-    warning_categories = (UMFPACKSingularMatrixWarning) if umfpack_available else ()
+    warning_categories = (UMFPACKSingularMatrixWarning,) if umfpack_available else ()
 
     try:
         with warnings.catch_warnings():
-            warnings.filterwarnings("error", category=warning_categories)
+            for category in warning_categories:
+                warnings.filterwarnings("error", category=category)
             solve = scipy.sparse.linalg.factorized(K)
     except (RuntimeError, *warning_categories):
         warnings.warn("Singular Jacobian matrix. Using dense SVD decomposition to "
-             "perform the factorizations.",
-             stacklevel=3)
+                      "perform the factorizations.",
+                      stacklevel=3)
         return svd_factorization_projections(A.toarray(),
                                              m, n, orth_tol,
                                              max_refin, tol)
@@ -192,8 +193,8 @@ def qr_factorization_projections(A, m, n, orth_tol, max_refin, tol):
 
     if np.linalg.norm(R[-1, :], np.inf) < tol:
         warnings.warn('Singular Jacobian matrix. Using SVD decomposition to ' +
-             'perform the factorizations.',
-             stacklevel=3)
+                      'perform the factorizations.',
+                      stacklevel=3)
         return svd_factorization_projections(A, m, n,
                                              orth_tol,
                                              max_refin,
