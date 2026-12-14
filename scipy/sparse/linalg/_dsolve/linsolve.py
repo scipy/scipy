@@ -1,3 +1,4 @@
+import threading
 from functools import partial
 from warnings import warn, catch_warnings, simplefilter
 
@@ -18,6 +19,9 @@ try:
     has_umfpack = True
 except ImportError:
     has_umfpack = False
+
+# Set by the deprecated `use_solver`; per thread, as before its deprecation.
+useUmfpack = threading.local()
 
 
 
@@ -117,6 +121,8 @@ def use_solver(**kwargs):
         DeprecationWarning,
         stacklevel=2
     )
+    if 'useUmfpack' in kwargs:
+        useUmfpack.u = kwargs['useUmfpack']
 
 
 def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_size=10):
@@ -254,7 +260,8 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_siz
     if M != b.shape[0]:
         raise ValueError(f"matrix - rhs dimension mismatch ({A.shape} - {b.shape[0]})")
 
-    use_umfpack = use_umfpack and has_umfpack  # only use it if available
+    # only use it if available, and not disabled with `use_solver`
+    use_umfpack = use_umfpack and has_umfpack and getattr(useUmfpack, 'u', True)
 
     _validate_int(rhs_block_size, "rhs_block_size", minimum=1)
 
@@ -626,7 +633,8 @@ def factorized(A, use_umfpack=True):
     if is_pydata_spmatrix(A):
         A = A.to_scipy_sparse().tocsc()
 
-    use_umfpack = use_umfpack and has_umfpack  # only use it if available
+    # only use it if available, and not disabled with `use_solver`
+    use_umfpack = use_umfpack and has_umfpack and getattr(useUmfpack, 'u', True)
 
     if use_umfpack:
         return umfpack.umf_factor(A).solve
