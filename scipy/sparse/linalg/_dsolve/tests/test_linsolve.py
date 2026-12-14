@@ -207,6 +207,17 @@ class TestLinsolve:
     def setup_method(self):
         self.spsolve = partial(spsolve, use_umfpack=False)
 
+    @pytest.mark.parametrize("use_umfpack", [False, True])
+    def test_positional_args(self, use_umfpack):
+        # `permc_spec` and `use_umfpack` keep their positions; the newer
+        # `trans` and `rhs_block_size` are keyword-only.
+        A = csc_array([[4.0, 1.0], [2.0, 3.0]])
+        b = np.array([1.0, 2.0])
+        x = spsolve(A, b, None, use_umfpack)
+        assert_allclose(A @ x, b)
+        with assert_raises(TypeError):
+            spsolve(A, b, None, use_umfpack, 'T')
+
     def test_singular(self):
         A = csc_array((5,5), dtype='d')
         b = array([1, 2, 3, 4, 5],dtype='d')

@@ -119,7 +119,7 @@ def use_solver(**kwargs):
     )
 
 
-def spsolve(A, b, permc_spec=None, trans='N', use_umfpack=True, rhs_block_size=10):
+def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_size=10):
     r"""Solve the sparse linear system Ax=b, where b may be a vector or a matrix.
 
     Parameters
@@ -139,6 +139,9 @@ def spsolve(A, b, permc_spec=None, trans='N', use_umfpack=True, rhs_block_size=1
         - ``MMD_AT_PLUS_A``: minimum degree ordering on the structure of A^T+A.
         - ``COLAMD``: approximate minimum degree column ordering [1]_, [2]_.
 
+    use_umfpack : bool, optional
+        If True, then use UMFPACK for the solution [3]_, [4]_, [5]_,
+        [6]_ . This input is only valid if ``sksparse.umfpack`` is installed.
     trans : {'N', 'T', 'H'}, optional
         Type of system to solve:
 
@@ -150,9 +153,6 @@ def spsolve(A, b, permc_spec=None, trans='N', use_umfpack=True, rhs_block_size=1
 
         .. versionadded:: 2.0.0
 
-    use_umfpack : bool, optional
-        If True, then use UMFPACK for the solution [3]_, [4]_, [5]_,
-        [6]_ . This input is only valid if ``sksparse.umfpack`` is installed.
     rhs_block_size : int, optional
         If ``b`` is a 2D sparse array, this parameter controls the number of
         columns to be solved simultaneously. A larger number will increase
