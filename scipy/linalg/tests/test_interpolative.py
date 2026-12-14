@@ -258,6 +258,29 @@ class TestInterpolativeDecomposition:
         assert isinstance(res, csr_array)
         assert_array_equal(res.toarray(), A[:, idx[:2]])
 
+    @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+    @pytest.mark.parametrize("k_offset", [1, 0])
+    def test_invalid_k(self, dtype, k_offset):
+        rng = np.random.default_rng(seed=2612042042)
+        n = 5
+
+        a = rng.normal(size=(n, n))
+        if np.isdtype(dtype, "complex floating"):
+            a = a + 1j * rng.normal(size=(n, n))
+        a = np.astype(a, dtype)
+        atol = 10 * np.finfo(dtype).eps
+
+        k = n + k_offset
+        if k_offset > 0:
+            with pytest.raises(ValueError, match="Expected rank should be"):
+                idx, proj = interp_decomp(a, k)
+        else:
+            idx, proj = interp_decomp(a, k)
+
+            p = pymatrixid.reconstruct_interp_matrix(idx, proj)
+            b = pymatrixid.reconstruct_skel_matrix(a, k, idx)
+            xp_assert_close(a, b @ p, atol=atol)
+
 
 class TestAlternativeBackends:
     @pytest.mark.parametrize("func, kwargs", [
