@@ -132,8 +132,7 @@ all = [
     "pooch",  # datasets
     "threadpoolctl",  # io.mm{...}
     "matplotlib",  # cluster.hierarchy.dendrogram, stats.probplot
-    # circular dependency issues, https://github.com/scipy/scipy/issues/19783
-    # "scikit-umfpack",  # optimize, sparse.linalg
+    "scikit-sparse",  # sparse matrices
 ]
 
 [dependency-groups]
@@ -141,8 +140,7 @@ optional-runtime-deps = [
     "pooch",  # datasets
     "threadpoolctl",  # io.mm{...}
     "matplotlib",  # cluster.hierarchy.dendrogram, stats.probplot
-    # circular dependency issues, https://github.com/scipy/scipy/issues/19783
-    # "scikit-umfpack",  # optimize, sparse.linalg
+    "scikit-sparse",  # sparse matrices
 ]
 
 build = [
@@ -261,8 +259,7 @@ typecheck = [
     "dask",
     "matplotlib",
     "pybind11",
-    # circular dependency issues, https://github.com/scipy/scipy/issues/19783
-    # "scikit-umfpack",
+    "scikit-sparse",
     "sphinx",
     "sympy",
     "uarray",
