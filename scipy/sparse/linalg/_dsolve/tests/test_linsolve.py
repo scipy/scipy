@@ -203,6 +203,36 @@ def test_public_names():
         assert hasattr(sla, name)
 
 
+@pytest.mark.thread_unsafe(reason="monkeypatches sksparse.umfpack")
+@pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
+def test_use_solver_disables_umfpack(monkeypatch):
+    # `use_solver` is deprecated but must keep working until it is removed
+    from sksparse import umfpack
+    from scipy.sparse.linalg import use_solver
+    calls = []
+    for name in ("umf_solve", "umf_factor"):
+        orig = getattr(umfpack, name)
+        def spy(*args, _orig=orig, _name=name, **kwargs):
+            calls.append(_name)
+            return _orig(*args, **kwargs)
+        monkeypatch.setattr(umfpack, name, spy)
+
+    A = csc_array([[4.0, 1.0], [2.0, 3.0]])
+    b = np.array([1.0, 2.0])
+    try:
+        with pytest.deprecated_call():
+            use_solver(useUmfpack=False)
+        assert_allclose(A @ spsolve(A, b), b)
+        assert_allclose(A @ factorized(A)(b), b)
+        assert calls == []
+    finally:
+        with pytest.deprecated_call():
+            use_solver(useUmfpack=True)
+    assert_allclose(A @ spsolve(A, b), b)
+    assert_allclose(A @ factorized(A)(b), b)
+    assert calls == ["umf_solve", "umf_factor"]
+
+
 class TestLinsolve:
     def setup_method(self):
         self.spsolve = partial(spsolve, use_umfpack=False)
