@@ -3,33 +3,36 @@
 Support for Alternative Array Libraries
 =======================================
 
-Many of SciPy's functions and classes support arrays from libraries beyond
-NumPy. This support has its foundation in the `Python array API standard
+Historically, `NumPy <https://numpy.org/>`_ arrays have been the primary data
+structure used throughout SciPy. Now, many of SciPy's functions and classes
+support arrays from other Python array libraries such as `CuPy
+<https://cupy.dev/>`_, `PyTorch <https://pytorch.org/>`_ and
+`JAX <https://docs.jax.dev/en/latest/>`_.  This support has its foundation in the
+`Python array API standard
 <https://data-apis.org/array-api/latest/index.html>`_, which specifies a
 NumPy-like collection of primitive array operations along with rules for their
 behavior which Python array libraries can choose to adopt. Functions and classes
-in SciPy that can be implemented entirely in terms of these primitives following
-certain idioms associated with the standard [#]_ can be used just like
-first-class members [#]_ of any array library that has adopted the standard,
-including CuPy, PyTorch, and JAX [#]_. We will refer to such libraries as array
-API backends or simply backends for short.
+in SciPy that are implemented entirely in terms of these primitives [#]_ can
+be used just like first-class members [#]_ of any array library that has adopted
+the standard. We will refer to such libraries as array API backends or simply
+backends for short.
 
-SciPy employs strategies complementary to the array API standard to expand
-support to functions and classes which cannot be implemented in an effective
-manner following array API idioms. In some cases, this leads to second-class
-support, where a function will accept and return arrays from a given backend,
-but not be able to take advantage of advanced features such as JIT compilation
-or automatic differentiation. Alternative backend support is an area of highly
-active development in SciPy, and we intend to prioritize this development based
-on user need. If there is a part of SciPy which is not currently supported for a
-given backend or which does not have the level of support you require, please
-raise an issue and let us know about your use case.
+SciPy employs various strategies to add alternative backend support to functions
+and classes which cannot be effectively implemented in terms of the standard's
+primitives alone. In some cases, this leads to a kind of 'second-class' support,
+where a function will accept and return arrays from a given backend, but not be
+able to take advantage of advanced features such as JIT compilation or automatic
+differentiation. Alternative backend support is an area of highly active
+development in SciPy, and we intend to prioritize this development based on user
+need. If there is a part of SciPy which is not currently supported for a given
+backend or which does not have the level of support you require, please raise an
+issue and let us know about your use case.
 
 This support applies to many functions which have parameters documented as
 accepting an 'array' or 'array_like'. For detailed information on which
 functions are supported, see :ref:`array-api-coverage`.
 
-If you are interested in contributing to SciPy's alternative array API backend
+If you are interested in contributing to SciPy's alternative backend
 support, or in learning more about how it works, see :ref:`dev-arrayapi`.
 
 
@@ -84,12 +87,6 @@ PyTorch tensor results in an error.
        ...
    TypeError: Multiple namespaces for array inputs: ...
 
-The machinery and level of standardization necessary to support mixing of arrays
-from different backends would be prohibitively difficult to develop and
-coordinate. As the standard notes,  `"Ensuring only a single array type is used
-is best left to the end user"
-<https://data-apis.org/array-api/latest/purpose_and_scope.html#out-of-scope>`_.
-
 `array_like <https://numpy.org/doc/stable/glossary.html#term-array_like>`_ inputs
 such as lists and tuples of numeric values can only be used together with NumPy
 arrays.
@@ -135,7 +132,7 @@ JIT compilation and automatic differentiation
 The following example is illustrative of what's possible for parts of SciPy with
 first-class alternative backend support through the Python array API
 standard. The automatic differentiation shown off here is not yet tested or
-otherwise documented in SciPy for any backends. A similar example could also be
+systematically documented in SciPy for any backends. A similar example could also be
 set up with PyTorch's autograd features.
 
 Consider a robotic arm consisting of two links of unit length, connected
@@ -192,7 +189,7 @@ We can then use gradient descent to solve the inverse kinematics problem.
 API Coverage
 ------------
 
-The below tables show the current state of alternative backend support across
+The tables below show the current state of alternative backend support across
 SciPy's modules. Public functions, function-like callables, and classes are
 included in the tables. Parts of the public API which are deemed out-of-scope
 are excluded from consideration when calculating coverage percentages. If a
@@ -320,17 +317,12 @@ Support with JIT
    :stats.qmc: array_api_support_stats_qmc_jit
 
 
-.. [#] For more information on these idioms, see :ref:`dev-arrayapi`.
+.. [#] Strictly speaking, it is not enough to implement the function in terms
+       of these primitives, but also to follow certain idioms that have grown
+       up around the standard. For more information see :ref:`dev-arrayapi`.
 
 .. [#] By first-class members of an array library, we mean that library-specific
        features such as JIT compilation, automatic differentiation, and/or
        GPU acceleration will work out-of-the-box. Note that at the moment
        only GPU acceleration and JIT compilation are tested and documented in
        SciPy, and the latter only with JAX.
-
-.. [#] Technically, though CuPy, PyTorch, and JAX have each made substantial progress
-       towards fully adopting the standard, there are still small gaps in compatibility
-       which are papered over with compatibility wrappers in the package
-       `array_api_compat <https://data-apis.org/array-api-compat/>`_. Knowledge of this
-       compatibility machinery is not necessary to use SciPy with alternative array
-       libraries.
