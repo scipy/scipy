@@ -15,7 +15,7 @@ from pytest import raises as assert_raises, warns as assert_warns
 
 import scipy.linalg
 from scipy.linalg import norm, inv
-from scipy.sparse import (dia_array, SparseEfficiencyWarning, csc_array,
+from scipy.sparse import (dia_array, diags_array, SparseEfficiencyWarning, csc_array,
         csr_array, eye_array, issparse, dok_array, lil_array, bsr_array,
         coo_array, random_array, tril, triu, kron)
 from scipy.sparse.linalg import SuperLU
@@ -48,7 +48,7 @@ def toarray(a):
 def setup_bug_8278():
     N = 2 ** 6
     h = 1/N
-    Ah1D = dia_array(([-1, 2, -1], [-1, 0, 1]), shape=(N-1, N-1))/(h**2)
+    Ah1D = diags_array([-1, 2, -1], offsets=[-1, 0, 1], shape=(N-1, N-1))/(h**2)
     eyeN = eye_array(N - 1)
     A = (kron(eyeN, kron(eyeN, Ah1D))
          + kron(eyeN, kron(Ah1D, eyeN))
