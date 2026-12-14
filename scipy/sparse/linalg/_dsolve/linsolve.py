@@ -165,7 +165,8 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_siz
     -------
     x : (N,) or (N, K) ndarray or sparse array or matrix
         The solution vector or matrix of the same sparsity and shape as the
-        input right-hand side ``b``.
+        input right-hand side ``b``. A 2-D sparse result is a sparse matrix if
+        ``A`` is a sparse matrix, and a sparse array otherwise.
 
     Notes
     -----
@@ -222,6 +223,8 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_siz
     pydata_sparse_cls = b.__class__ if is_pydata_sparse else None
     A = convert_pydata_sparse_to_scipy(A)
     b = convert_pydata_sparse_to_scipy(b)
+    # a sparse result is a sparse matrix if A is a sparse matrix
+    csc_container = A._csc_container if issparse(A) else csc_array
 
     if not (issparse(A) and A.format == "csc"):
         warn(f"spsolve requires A be CSC format. Got {type(A)}.",
@@ -307,6 +310,9 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_siz
 
             if b_is_vector:
                 x = x[:, 0]  # convert back to 1D sparse array
+
+    if issparse(x) and x.ndim == 2 and not isinstance(x, csc_container):
+        x = csc_container(x)
 
     if is_pydata_sparse:
         x = pydata_sparse_cls.from_scipy_sparse(x)
