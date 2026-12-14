@@ -2237,6 +2237,23 @@ class TestLinprogIPSpecific:
                           method=self.method, options={"presolve": False})
         assert_(not res.success, "Incorrectly reported success")
 
+    @pytest.mark.skipif(not has_umfpack, reason="requires scikit-sparse")
+    @pytest.mark.parametrize("cholesky", [False, True])
+    def test_umfpack_singular_falls_back(self, cholesky):
+        # Redundant equality constraints make the normal equations singular.
+        # UMFPACK only warns when factorizing and raises when solving; that
+        # error must trigger the fallback to the next solver. Ignore warnings
+        # so the singular-matrix warning does not trigger the fallback early.
+        c = [1, 2, 3]
+        A_eq = [[1, 1, 1], [1, 1, 1]]
+        b_eq = [1, 1]
+        options = {"sparse": True, "cholesky": cholesky, "presolve": False}
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            res = linprog(c, A_eq=A_eq, b_eq=b_eq, method=self.method,
+                          options=options)
+        _assert_success(res, desired_fun=1, desired_x=[1, 0, 0], atol=1e-6)
+
     @pytest.mark.skipif(not has_cholmod, reason="requires scikit-sparse")
     def test_cholmod_factor_not_shared_between_solves(self):
         # Interleaving two solves (as concurrent threads may do) must not

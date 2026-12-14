@@ -31,10 +31,14 @@ try:
 except ImportError:
     has_cholmod = False
 try:
-    from sksparse import umfpack  # noqa: F401
+    from sksparse.umfpack import UMFPACKSingularMatrixError
     has_umfpack = True
+    # UMFPACK only warns when factorizing a singular matrix; the error is
+    # raised when the factor is used to solve.
+    _solver_errors = (UMFPACKSingularMatrixError,)
 except ImportError:
     has_umfpack = False
+    _solver_errors = ()
 
 
 def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
@@ -285,7 +289,7 @@ def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
                 if np.any(np.isnan(p)) or np.any(np.isnan(q)):
                     raise LinAlgError
                 solved = True
-            except (LinAlgError, ValueError, TypeError) as e:
+            except (LinAlgError, ValueError, TypeError, *_solver_errors) as e:
                 # Usually this doesn't happen. If it does, it happens when
                 # there are redundant constraints or when approaching the
                 # solution. If so, change solver.
