@@ -1,26 +1,16 @@
 import logging
-import time
 import warnings
-from multiprocessing import Pool
 
 import numpy as np
-import pytest
+import time
+from multiprocessing import Pool
 from numpy.testing import assert_allclose, assert_array_equal
-from pytest import raises as assert_raises
-from pytest import warns
+import pytest
 
 from scipy._lib._testutils import IS_WASM
-from scipy.optimize import (
-    Bounds,
-    NonlinearConstraint,
-    OptimizeWarning,
-    minimize,
-    minimize_scalar,
-    rosen,
-    rosen_der,
-    rosen_hess,
-    shgo,
-)
+from pytest import raises as assert_raises, warns
+from scipy.optimize import (shgo, Bounds, minimize_scalar, minimize, rosen,
+                            rosen_der, rosen_hess, NonlinearConstraint, OptimizeWarning)
 from scipy.optimize._constraints import new_constraint_to_old
 from scipy.optimize._shgo import SHGO
 from scipy.optimize.tests.test_minimize_constrained import MaratosTestArgs
@@ -352,6 +342,7 @@ def run_test(test, args=(), test_atol=1e-5, n=100, iters=None,
         np.testing.assert_allclose(res.funl,
                                    test.expected_funl,
                                    atol=test_atol)
+    return
 
 
 # Base test functions:
@@ -1236,19 +1227,23 @@ def test_gh16971():
     assert s.minimizer_kwargs['method'].lower() == 'cobyla'
     assert s.minimizer_kwargs['options']['catol'] == 0.05
 
-def test_sort_min_pool_x_min_ordering():
-    def f(x):
-        return x[0]**2
-    optimizer = SHGO(f, [(-2, 2)], n=10, iters=1)
-    optimizer.minimizer_pool_F = np.array([[3.0], [1.0], [2.0]])
-    optimizer.minimizer_pool = [
-        'candidate_A', 'candidate_B', 'candidate_C'
-    ]
-    optimizer.X_min = np.array([[3.0], [1.0], [2.0]])
-    optimizer.sort_min_pool()
-    assert_allclose(optimizer.minimizer_pool_F.ravel(), [1.0, 2.0, 3.0])
-    assert_array_equal(
-    optimizer.minimizer_pool,
-    ['candidate_B', 'candidate_C', 'candidate_A']
-    )
-    assert_allclose(optimizer.X_min.ravel(), [1.0, 2.0, 3.0])
+
+@pytest.mark.parametrize('dim', [1, 2])
+@pytest.mark.parametrize('column_values', [False, True])
+def test_sort_min_pool_x_min_ordering(dim, column_values):
+    # gh-25838: all three arrays must describe the same sorted candidates.
+    with SHGO(lambda x: np.sum(x**2), [(-4, 4)] * dim) as optimizer:
+        values = np.array([3., 1., 2.])
+        if column_values:
+            values = values[:, None]
+        points = np.arange(3 * dim).reshape(3, dim)
+        optimizer.minimizer_pool_F = values
+        optimizer.minimizer_pool = ['candidate_A', 'candidate_B', 'candidate_C']
+        optimizer.X_min = points
+
+        optimizer.sort_min_pool()
+
+        assert_array_equal(optimizer.minimizer_pool_F, values[[1, 2, 0]])
+        assert_array_equal(optimizer.minimizer_pool,
+                           ['candidate_B', 'candidate_C', 'candidate_A'])
+        assert_array_equal(optimizer.X_min, points[[1, 2, 0]])
