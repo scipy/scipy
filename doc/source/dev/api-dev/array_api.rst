@@ -1069,7 +1069,7 @@ equivalents, or directly,
 
   spin test -b numpy -b torch -s cluster
 
-This sets ``SCIPY_ARRAY_API`` to select which backends are used by tests with the
+This sets ``SCIPY_TESTED_BACKENDS`` to select which backends are used by tests with the
 ``xp`` fixture.
 Valid backends are ``numpy``, ``array_api_strict``, ``cupy``,
 ``dask.array``, ``jax.numpy``, and ``torch``. One may also use the

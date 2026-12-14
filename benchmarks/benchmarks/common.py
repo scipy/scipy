@@ -124,7 +124,7 @@ class XPBenchmark(Benchmark):
             else:  # scipy >= 1.17
                 backends = {p.id: p.values[0] for p in xp_available_backends}
         if array_api_imports.error:
-            # On older scipy versions, disregard SCIPY_ARRAY_API
+            # On older scipy versions, disregard SCIPY_TESTED_BACKENDS
             import numpy as np
             def array_namespace(*args, **kwargs):
                 return np
@@ -139,7 +139,7 @@ class XPBenchmark(Benchmark):
             xp = backends[backend]
         except KeyError:
             raise SkipNotImplemented(
-                f"{backend} not available or skipped by SCIPY_ARRAY_API")
+                f"{backend} not available or skipped by SCIPY_TESTED_BACKENDS")
 
         if func and func in xp_capabilities_table:
             capabilities = xp_capabilities_table[func]

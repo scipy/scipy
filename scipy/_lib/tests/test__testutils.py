@@ -40,7 +40,7 @@ def test_pytest_report_header(monkeypatch):
 
     header = environment_report_header()
     assert header == (
-        "SciPy test environment: SCIPY_ARRAY_API=<unset>, SCIPY_DEVICE=<unset>, "
+        "SciPy test environment: SCIPY_TESTED_BACKENDS=<unset>, SCIPY_DEVICE=<unset>, "
         "SCIPY_DEFAULT_DTYPE=float32, SCIPY_XSLOW=<unset>, "
         "SCIPY_HYPOTHESIS_PROFILE=<unset>, SCIPY_AVAILABLE_MEM=<unset>"
     )
