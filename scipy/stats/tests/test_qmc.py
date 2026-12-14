@@ -943,6 +943,64 @@ class TestSobol(QMCEngineTests):
             engine.fast_forward(5.5)
         assert engine.num_generated == 0
 
+    def test_fast_forward_budget(self):
+        # gh-27182: fast_forward must enforce the same 2**bits budget as random
+        ref = qmc.Sobol(d=2, scramble=False, bits=3).random(8)
+
+        engine = qmc.Sobol(d=2, scramble=False, bits=3)
+        msg = (
+            r"At most 2\*\*3=8 distinct points can be generated\. "
+            r"0 points have been previously generated, then: n=0\+9=9\. "
+            r"Consider increasing `bits`\."
+        )
+        with pytest.raises(ValueError, match=msg):
+            engine.fast_forward(9)
+        assert engine.num_generated == 0
+        assert_allclose(engine.random(8), ref)
+
+        engine.reset()
+        engine.random(4)
+        with pytest.raises(
+            ValueError,
+            match=r"4 points have been previously generated, then: n=4\+5=9\.",
+        ):
+            engine.fast_forward(5)
+        assert engine.num_generated == 4
+        assert_allclose(engine.random(4), ref[4:])
+
+        # At exact budget 2**bits: fast_forward(0) is a no-op, fast_forward(1) fails
+        assert engine.fast_forward(0) is engine
+        assert engine.num_generated == 8
+        with pytest.raises(ValueError, match=r"n=8\+1=9"):
+            engine.fast_forward(1)
+        assert engine.num_generated == 8
+
+        # fast_forward(2**bits) succeeds, and fast_forward(0) at start is a no-op
+        engine.reset()
+        assert engine.fast_forward(0) is engine
+        assert engine.num_generated == 0
+        assert_allclose(engine.random(1), ref[:1])
+
+        engine.reset()
+        engine.fast_forward(7)
+        assert engine.num_generated == 7
+        assert_allclose(engine.random(1), ref[7:])
+
+        engine.reset()
+        engine.fast_forward(8)
+        assert engine.num_generated == 8
+        with pytest.raises(ValueError, match=r"n=8\+1=9"):
+            engine.fast_forward(1)
+
+        with pytest.raises(ValueError, match="not less than 0"):
+            engine.fast_forward(-1)
+
+        engine64 = qmc.Sobol(d=1, scramble=False, bits=64)
+        with pytest.raises(ValueError, match=r"2\*\*64=") as exc_info:
+            engine64.fast_forward(2**64 + 1)
+        assert "Consider increasing" not in str(exc_info.value)
+        assert engine64.num_generated == 0
+
 
 class TestLow0Bit:
     def test_examples(self):
