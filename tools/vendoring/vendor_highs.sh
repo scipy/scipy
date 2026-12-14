@@ -24,6 +24,8 @@ popd
 git -C "$ROOT_DIR/.tmp" apply "$PWD/tools/vendoring/patches/highs-catch-test-only.patch"
 # Disable Git revision tracking in SciPy's vendored HiGHS build.
 git -C "$ROOT_DIR/.tmp" apply "$PWD/tools/vendoring/patches/highs-no-git-version.patch"
+# Disable automatic loading of highspy-extras in the Python bindings.
+git -C "$ROOT_DIR/.tmp" apply "$PWD/tools/vendoring/patches/highs-no-python-extras.patch"
 # vendor only what is needed for the Meson build, plus licenses
 mv -v $ROOT_DIR/.tmp/LICENSE.txt $ROOT_DIR/
 mv -v $ROOT_DIR/.tmp/README.md $ROOT_DIR/

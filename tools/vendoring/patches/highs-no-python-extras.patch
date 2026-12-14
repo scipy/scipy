@@ -1,0 +1,18 @@
+diff --git a/highspy/highs_bindings.cpp b/highspy/highs_bindings.cpp
+--- a/highspy/highs_bindings.cpp
++++ b/highspy/highs_bindings.cpp
+@@ -996,7 +996,13 @@ std::string highs_locatePythonPackage(const std::string module_name) {
+ }
+
+ PYBIND11_MODULE(_core, m, py::mod_gil_not_used()) {
+-  HighsExtras::initialize(highs_locatePythonPackage("highspy_extras"), false);
++  // Do not load highspy-extras. Extras must match the vendored HiGHS
++  // version and ABI, and loading them would be an untested optional
++  // dependency. Leave HiPO to the highspy package. An empty path with
++  // search disabled consumes the one-time loader, so later checks
++  // cannot dlopen libhighs_extras. linprog and milp stay on the
++  // built-in solvers (IPX for ipm).
++  HighsExtras::initialize("", false);
+
+   // static function to get the load status of the extras library
+   m.def("getExtrasLoadStatus", &HighsExternalApi::getLoadStatus);
