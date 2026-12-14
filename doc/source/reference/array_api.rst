@@ -144,17 +144,17 @@ compute the position of the end of the arm using
 
    >>> import jax
    >>> import jax.numpy as jnp
-   >>> from scipy.spatial.transform import Rotation
-   >>> link = jnp.array([1., 0., 0.])
+   >>> from scipy.spatial.transform import RigidTransform, Rotation
+   >>> arm_link = RigidTransform.from_translation(jnp.array([1., 0., 0.]))
    >>>
    >>> def endpoint(angles):
-   ...     shoulder = Rotation.from_euler('z', angles[0])
-   ...     elbow = Rotation.from_euler('z', angles[1])
-   ...     return shoulder.apply(link) + (shoulder * elbow).apply(link)
+   ...     shoulder = RigidTransform.from_rotation(Rotation.from_euler('z', angles[0]))
+   ...     elbow = RigidTransform.from_rotation(Rotation.from_euler('z', angles[1]))
+   ...      return (shoulder * arm_link * elbow * arm_link).translation
    >>>
    >>> angles = jnp.array([0.2, 1.0])
    >>> endpoint(angles)
-   Array([1.3424244, 1.1307085, 0.], dtype=float32)
+   Array([1.3424243, 1.1307083, 0. ], dtype=float32)
 
 Now suppose we wish to solve the inverse problem: find the joint angles
 which place the end of the arm at a specified target position. We can
@@ -180,9 +180,9 @@ We can then use gradient descent to solve the inverse kinematics problem.
    ...     angles = angles - 0.2 * gradient
    >>>
    >>> print(jnp.rad2deg(angles))
-   [1.0534131e-06 9.0000000e+01]
+   [1.2026555e-05 8.9999985e+01]
    >>> print(endpoint(angles))
-   [1. 1. 0.]
+   [1.0000002 1.0000004 0.]
 
 .. _array-api-coverage:
 
