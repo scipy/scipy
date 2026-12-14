@@ -564,3 +564,21 @@ def test_20904(min_only, directed, return_predecessors, index_dtype, indices):
         min_only=min_only,
         return_predecessors=return_predecessors,
     )
+
+
+@pytest.mark.parametrize("index_dtype", (np.int32, np.int64))
+@pytest.mark.parametrize("bad_index", (-1, 4))
+def test_out_of_range_index_raises(index_dtype, bad_index):
+    """A CSR object with column indices outside 0..N-1 must raise, not be read
+    out of bounds by the kernels (gh-27179)."""
+    N = 4
+    indptr = np.array([0, 2, 4, 6, 8], dtype=index_dtype)
+    indices = np.array([0, 1, 1, 2, 2, 3, 3, 3], dtype=index_dtype)
+    indices[0] = bad_index
+    graph = scipy.sparse.csr_matrix(
+        (np.ones(8), indices, indptr), shape=(N, N)
+    )
+    with pytest.raises(ValueError, match="column index out of range"):
+        dijkstra(graph, indices=0)
+    with pytest.raises(ValueError, match="column index out of range"):
+        shortest_path(graph, method="D")

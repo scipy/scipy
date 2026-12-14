@@ -68,4 +68,12 @@ def validate_graph(csgraph, directed, dtype=DTYPE,
     if csgraph.shape[0] != csgraph.shape[1]:
         raise ValueError("compressed-sparse graph must be shape (N, N)")
 
+    if issparse(csgraph) and csgraph.nnz:
+        n_nodes = csgraph.shape[0]
+        if csgraph.indices.min() < 0 or csgraph.indices.max() >= n_nodes:
+            raise ValueError(
+                "compressed-sparse graph has a column index out of range; "
+                f"indices must satisfy 0 <= index < {n_nodes}"
+            )
+
     return csgraph
