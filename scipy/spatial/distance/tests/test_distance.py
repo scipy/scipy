@@ -1291,13 +1291,17 @@ class TestPdist:
         right_y = np.asarray([0.01492537])
         xp_assert_close(pdist_y, right_y, atol=eps)
 
-    def test_pdist_custom_notdouble(self):
+    def test_pdist_custom_object(self):
         # tests that when using a custom metric the data type is not altered
+        class myclass:
+            pass
+
         def _my_metric(x, y):
-            if not isinstance(x[0], np.float32) or not isinstance(y[0], np.float32):
+            if not isinstance(x[0], myclass) or not isinstance(y[0], myclass):
                 raise ValueError("Type has been changed")
             return 1.123
-        data = np.zeros((2, 2), dtype=np.float32)
+
+        data = np.array([[myclass()], [myclass()]], dtype=object)
         pdist_y = pdist(data, metric=_my_metric)
         right_y = np.asarray([1.123])
         xp_assert_equal(pdist_y, right_y)
@@ -1435,8 +1439,8 @@ class TestPdist:
     def test_pdist_xp_jensenshannon(self, xp):
         rng = np.random.default_rng(0)
         X = rng.random((5, 4))
-        res = pdist(xp.asarray(X), metric=jensenshannon, axis=-1)
-        xp_assert_close(res, xp.asarray(pdist(X, metric=jensenshannon, axis=-1)))
+        res = pdist(xp.asarray(X), metric=jensenshannon)
+        xp_assert_close(res, xp.asarray(pdist(X, metric=jensenshannon)))
 
     @make_xp_test_case(seuclidean)
     def test_pdist_xp_seuclidean(self, xp):
@@ -1480,6 +1484,26 @@ class TestPdist:
         ref = pdist(X, metric=fn)
         # TODO: remove once pdist has unified float32 handling
         xp_assert_close(res, xp.asarray(ref, dtype=xpx.default_dtype(xp)))
+
+    def test_pdist_xp_custom_metric(self, xp):
+
+        def _my_metric(u, v):
+            assert u.ndim == v.ndim == 1  # custom metrics are not assumed to broadcast
+            return xp.sum(xp.abs(u - v))
+
+        X = xp.asarray(np.random.default_rng(0).random((5, 4)))
+        xp_assert_close(pdist(X, metric=_my_metric), pdist(X, metric=cityblock))
+
+    @pytest.mark.parametrize("m", [0, 1])
+    def test_pdist_xp_no_pairs(self, m, xp):
+        # fewer than two rows return an empty array for every kind of metric
+        def _my_metric(u, v):
+            return xp.sum(xp.abs(u - v))
+
+        X = xp.asarray(np.ones((m, 4)))
+        expected = xp.empty(0, dtype=X.dtype, device=xp_device(X))
+        for metric in ("cityblock", cityblock, _my_metric):
+            xp_assert_equal(pdist(X, metric=metric), expected)
 
 
 @make_xp_test_case(minkowski)
