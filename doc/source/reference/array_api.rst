@@ -32,38 +32,160 @@ functions are supported, see :ref:`array-api-coverage`.
 If you are interested in contributing to SciPy's alternative array API backend
 support, or in learning more about how it works, see :ref:`dev-arrayapi`.
 
+
 Example Usage
 -------------
 
-TODO:
+Array type in equals array type out
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- Explain that many replaces require arrays, not array-likes, when using non-NumPy arrays
-- Explain (lack of) mixed namespace support
+The main principle is *"array type in equals array type out"*. If a function
+receives NumPy arrays as inputs, its array outputs will also be NumPy arrays.
+If it receives PyTorch tensors, its array outputs will be PyTorch tensors.
+And so on. There is no need for users to directly configure the choice of
+backend.
 
-For more information, see the contributor guide entry: 
-
-TODO:
-
-- Explain how to use MArray where it is supported?
-- Explain how to use JAX with SciPy idiomatically?
-
-This clustering example shows usage with PyTorch tensors as inputs and return
-values:
+Here's an example with `scipy.special.logsumexp`, which computes the logarithm
+of a sum of exponentials in a numerically stable manner.
 
 .. code:: python
 
-    >>> import torch
-    >>> from scipy.cluster.vq import vq
-    >>> code_book = torch.tensor([[1., 1., 1.],
-    ...                           [2., 2., 2.]])
-    >>> features  = torch.tensor([[1.9, 2.3, 1.7],
-    ...                           [1.5, 2.5, 2.2],
-    ...                           [0.8, 0.6, 1.7]])
-    >>> code, dist = vq(features, code_book)
-    >>> code
-    tensor([1, 1, 0], dtype=torch.int32)
-    >>> dist
-    tensor([0.4359, 0.7348, 0.8307])
+   >>> import numpy as np
+   >>> import torch
+   >>> from scipy.special import logsumexp
+   >>> x = np.array([[1000., 1001.], [1002., 1003.]])
+   >>> logsumexp(x, axis=1)
+   array([1001.31326169, 1003.31326169])
+   >>> x = torch.tensor([[1000., 1001.], [1002., 1003.]],
+   ...                  dtype=torch.float64)
+   >>> logsumexp(x, axis=1)
+   tensor([1001.3133, 1003.3133], dtype=torch.float64)
+
+
+When a function accepts multiple arrays as inputs, they must all come from
+the same backend. SciPy does not implicitly convert arrays from one backend
+to another. For example, ``logsumexp`` accepts an optional array of weights
+``b``.
+
+.. code:: python
+
+   >>> b = torch.tensor([0.25, 0.75], dtype=torch.float64)
+   >>> logsumexp(x, b=b, axis=1)
+   tensor([1000.8280, 1002.8280], dtype=torch.float64)
+
+Attempting to use a NumPy array for the weights while keeping ``x`` as a
+PyTorch tensor results in an error.
+
+.. code:: python
+
+   >>> b = np.array([0.25, 0.75])
+   >>> logsumexp(x, b=b, axis=1)
+   Traceback (most recent call last):
+       ...
+   TypeError: Multiple namespaces for array inputs: ...
+
+The machinery and level of standardization necessary to support mixing of arrays
+from different backends would be prohibitively difficult to develop and
+coordinate. As the standard notes,  `"Ensuring only a single array type is used
+is best left to the end user"
+<https://data-apis.org/array-api/latest/purpose_and_scope.html#out-of-scope>`_.
+
+`array_like <https://numpy.org/doc/stable/glossary.html#term-array_like>`_ inputs
+such as lists and tuples of numeric values can only be used together with NumPy
+arrays.
+
+.. code:: python
+
+   >>> x = np.array([[1000., 1001.], [1002., 1003.]])
+   >>> b = [0.25, 0.75]
+   >>> logsumexp(x, b=b, axis=1)
+   array([1000.82798894, 1002.82798894])
+   >>> x = torch.tensor([[1000., 1001.], [1002., 1003.]],
+   ...                  dtype=torch.float64)
+   >>> logsumexp(x, b=b, axis=1)
+   Traceback (most recent call last):
+       ...
+   TypeError: Multiple namespaces for array inputs: ...
+
+When using an alternative backend, such inputs must first be explicitly
+converted to arrays of that backend.
+
+.. code:: python
+
+   >>> b = torch.asarray(b, dtype=torch.float64)
+   >>> logsumexp(x, b=b, axis=1)
+   tensor([1000.8280, 1002.8280], dtype=torch.float64)
+
+
+The intention, however, is for Python scalars to be usable with arrays
+from any backend.  The rules governing type promotion when mixing
+arrays and Python scalars are specified by the Python array API
+standard's
+`Type Promotion Rules <https://data-apis.org/array-api/latest/API_specification/type_promotion.html#mixing-arrays-with-python-scalars>`_.
+
+.. code:: python
+
+   >>> logsumexp(x, b=2., axis=1)
+   tensor([1002.0064, 1004.0064], dtype=torch.float64)
+
+
+JIT compilation and automatic differentiation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The following example is illustrative of what's possible for parts of SciPy with
+first-class alternative backend support through the Python array API
+standard. The automatic differentiation shown off here is not yet tested or
+otherwise documented in SciPy for any backends. A similar example could also be
+set up with PyTorch's autograd features.
+
+Consider a robotic arm consisting of two links of unit length, connected
+by joints which rotate about the z-axis. Given the joint angles, we can
+compute the position of the end of the arm using
+:class:`scipy.spatial.transform.Rotation`.
+
+.. code:: python
+
+   >>> import jax
+   >>> import jax.numpy as jnp
+   >>> from scipy.spatial.transform import Rotation
+   >>> link = jnp.array([1., 0., 0.])
+   >>>
+   >>> def endpoint(angles):
+   ...     shoulder = Rotation.from_euler('z', angles[0])
+   ...     elbow = Rotation.from_euler('z', angles[1])
+   ...     return shoulder.apply(link) + (shoulder * elbow).apply(link)
+   >>>
+   >>> angles = jnp.array([0.2, 1.0])
+   >>> endpoint(angles)
+   Array([1.3424244, 1.1307085, 0.], dtype=float32)
+
+Now suppose we wish to solve the inverse problem: find the joint angles
+which place the end of the arm at a specified target position. We can
+formulate this as an optimization problem and use JAX to construct a
+JIT-compiled function which evaluates both the objective function and
+its gradient.
+
+.. code:: python
+
+   >>> target = jnp.array([1., 1., 0.])
+   >>>
+   >>> def loss(angles):
+   ...     return jnp.sum((endpoint(angles) - target)**2)
+   >>>
+   >>> loss_and_grad = jax.jit(jax.value_and_grad(loss))
+
+We can then use gradient descent to solve the inverse kinematics problem.
+
+.. code:: python
+
+   >>> for _ in range(100):
+   ...     value, gradient = loss_and_grad(angles)
+   ...     angles = angles - 0.2 * gradient
+   >>>
+   >>> print(jnp.rad2deg(angles))
+   [ 0. 90.]
+   >>> print(endpoint(angles))
+   [1. 1. 0.]
 
 .. _array-api-coverage:
 
@@ -76,7 +198,8 @@ included in the tables. Parts of the public API which are deemed out-of-scope
 are excluded from consideration when calculating coverage percentages. If a
 module or submodule contains no in-scope functions, it is excluded from the
 tables. For example, `scipy.datasets` is excluded because its contents are
-considered out-of-scope.
+considered out-of-scope. Docstrings for individual public functions and classes
+also have tables documenting alternative backend support.
 
 .. toctree::
    :hidden:
@@ -199,10 +322,11 @@ Support with JIT
 
 .. [#] For more information on these idioms, see :ref:`dev-arrayapi`.
 
-.. [#] By first-class members of an array-library, we mean that library specific
-       features such as JIT compilation and automatic differentiation will work
-       out-of-the-box. Note that at the moment only the former is tested and
-       documented in SciPy, and only for JAX.
+.. [#] By first-class members of an array library, we mean that library-specific
+       features such as JIT compilation, automatic differentiation, and/or
+       GPU acceleration will work out-of-the-box. Note that at the moment
+       only GPU acceleration and JIT compilation are tested and documented in
+       SciPy, and the latter only with JAX.
 
 .. [#] Technically, though CuPy, PyTorch, and JAX have each made substantial progress
        towards fully adopting the standard, there are still small gaps in compatibility
