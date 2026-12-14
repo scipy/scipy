@@ -38,7 +38,7 @@ except ImportError:
 
 
 def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
-                cholesky=True, permc_spec='MMD_AT_PLUS_A'):
+                cholesky=True, permc_spec='MMD_AT_PLUS_A', factor_cache=None):
     """
     Given solver options, return a handle to the appropriate linear system
     solver.
@@ -72,6 +72,12 @@ def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
         - ``COLAMD``: approximate minimum degree column ordering.
 
         See SuperLU documentation.
+    factor_cache : dict, optional
+        Storage for factorizations that can be reused between calls, e.g.
+        the symbolic analysis of a sparse Cholesky factorization. It should
+        be private to a single solve so that concurrent solves (e.g. in
+        different threads) do not share factorization state. If None, no
+        factorization is reused.
 
     Returns
     -------
@@ -85,13 +91,18 @@ def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
                 def solve(r, sym_pos=False):
                     return sps.linalg.lsqr(M, r)[0]
             elif cholesky:
+                if factor_cache is None:
+                    factor_cache = {}
+                factor = factor_cache.get("cholmod")
                 try:
-                    # Will raise an exception in the first call,
-                    # or when the matrix changes due to a new problem
-                    _get_solver.cholmod_factor.factorize(M)
+                    # Reuse the symbolic analysis from a previous iteration.
+                    # Raises if there is no cached factor or `M` is
+                    # incompatible with it.
+                    factor.factorize(M)
                 except Exception:
-                    _get_solver.cholmod_factor = cho_factor(M, order="default")
-                solve = _get_solver.cholmod_factor.solve
+                    factor = cho_factor(M, order="default")
+                    factor_cache["cholmod"] = factor
+                solve = factor.solve
             elif has_umfpack and sym_pos:
                 solve = sps.linalg.factorized(M, use_umfpack=True)
             else:  # factorized doesn't pass permc_spec
@@ -131,7 +142,7 @@ def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
 
 def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
                lstsq=False, sym_pos=True, cholesky=True, pc=True, ip=False,
-               permc_spec='MMD_AT_PLUS_A'):
+               permc_spec='MMD_AT_PLUS_A', factor_cache=None):
     """
     Given standard form problem defined by ``A``, ``b``, and ``c``;
     current variable estimates ``x``, ``y``, ``z``, ``tau``, and ``kappa``;
@@ -183,6 +194,9 @@ def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
         interior point algorithm; test different values to determine which
         performs best for your problem. For more information, refer to
         ``scipy.sparse.linalg.splu``.
+    factor_cache : dict, optional
+        Storage for factorizations reused between iterations of a single
+        solve. See ``_get_solver``.
 
     Returns
     -------
@@ -215,7 +229,8 @@ def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
         M = A.dot(sps.diags_array(Dinv, format="csc").dot(A.T))
     else:
         M = A.dot(Dinv.reshape(-1, 1) * A.T)
-    solve = _get_solver(M, sparse, lstsq, sym_pos, cholesky, permc_spec)
+    solve = _get_solver(M, sparse, lstsq, sym_pos, cholesky, permc_spec,
+                        factor_cache)
 
     # pc: "predictor-corrector" [4] Section 4.1
     # In development this option could be turned off
@@ -307,7 +322,7 @@ def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
                 else:
                     raise e
                 solve = _get_solver(M, sparse, lstsq, sym_pos,
-                                    cholesky, permc_spec)
+                                    cholesky, permc_spec, factor_cache)
         # [4] Results after 8.29
         d_tau = ((rhatg + 1 / tau * rhattk - (-c.dot(u) + b.dot(v))) /
                  (1 / tau * kappa + (-c.dot(p) + b.dot(q))))
@@ -725,6 +740,10 @@ def _ip_hsd(A, b, c, c0, alpha0, beta, maxiter, disp, tol, sparse, lstsq,
     if sparse:
         A = sps.csc_array(A)
 
+    # Factorizations reused across iterations of this solve only, so that
+    # concurrent solves do not share state.
+    factor_cache = {}
+
     while go:
 
         iteration += 1
@@ -749,7 +768,8 @@ def _ip_hsd(A, b, c, c0, alpha0, beta, maxiter, disp, tol, sparse, lstsq,
             # Solve [4] 8.6 and 8.7/8.13/8.23
             d_x, d_y, d_z, d_tau, d_kappa = _get_delta(
                 A, b, c, x, y, z, tau, kappa, gamma, eta,
-                sparse, lstsq, sym_pos, cholesky, pc, ip, permc_spec)
+                sparse, lstsq, sym_pos, cholesky, pc, ip, permc_spec,
+                factor_cache)
 
             if ip:  # initial point
                 # [4] 4.4
