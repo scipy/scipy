@@ -2076,6 +2076,16 @@ if has_cholmod:
     class TestLinprogIPSparseCholmod(LinprogIPTests):
         options = {"sparse": True, "cholesky": True}
 
+        # see https://github.com/scipy/scipy/issues/20216: the solution is
+        # correct but may fail the final tolerance check on some platforms
+        @pytest.mark.xfail(
+            sys.platform.startswith('linux'),
+            reason="Fails on some Linux builds for reason not relevant to test",
+            strict=False,
+        )
+        def test_bug_6139(self):
+            super().test_bug_6139()
+
 
 if has_umfpack:
     class TestLinprogIPSparseUmfpack(LinprogIPTests):

@@ -414,6 +414,7 @@ class TestLinsolve:
     def test_bug_8278(self):
         check_free_memory(8000)
         A, b = setup_bug_8278()
+        A = A.tocsc()
         x = self.spsolve(A, b, use_umfpack=True)
         assert_array_almost_equal(A @ x, b)
 
