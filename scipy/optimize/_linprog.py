@@ -15,6 +15,7 @@ Functions
 """
 
 import numpy as np
+from scipy._lib._array_api import xp_capabilities
 
 from ._optimize import OptimizeResult, OptimizeWarning
 from warnings import warn
@@ -39,6 +40,7 @@ LINPROG_METHODS = [
 ]
 
 
+@xp_capabilities(out_of_scope=True)
 def linprog_verbose_callback(res):
     """
     A sample callback function demonstrating the linprog callback interface.

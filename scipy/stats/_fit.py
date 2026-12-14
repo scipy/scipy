@@ -315,8 +315,7 @@ class FitResult:
 
 
 @xp_capabilities(out_of_scope=True)
-def fit(dist, data, bounds=None, *, guess=None, method='mle',
-        optimizer=optimize.differential_evolution):
+def fit(dist, data, bounds=None, *, guess=None, method='mle', optimizer=None):
     r"""Fit a discrete or continuous distribution to data.
 
     Given a distribution, data, and bounds on the parameters of the
@@ -544,6 +543,10 @@ def fit(dist, data, bounds=None, *, guess=None, method='mle',
     # --- Input Validation / Standardization --- #
     user_bounds = bounds
     user_guess = guess
+
+    if optimizer is None:
+        def optimizer(*args, **kwargs):
+            return optimize.differential_evolution(*args, rng=None, **kwargs)
 
     # distribution input validation and information collection
     if hasattr(dist, "pdf"):  # can't use isinstance for types
@@ -859,18 +862,18 @@ def goodness_of_fit(dist, data, *, known_params=None, fit_params=None,
 
     In brief, this routine executes the following steps:
 
-      1. Fit unknown parameters to the given `data`, thereby forming the
-         "null-hypothesized" distribution, and compute the statistic of
-         this pair of data and distribution.
-      2. Draw random samples from this null-hypothesized distribution.
-      3. Fit the unknown parameters to each random sample.
-      4. Calculate the statistic between each sample and the distribution that
-         has been fit to the sample.
-      5. Compare the value of the statistic corresponding with `data` from (1)
-         against the values of the statistic corresponding with the random
-         samples from (4). The p-value is the proportion of samples with a
-         statistic value greater than or equal to the statistic of the observed
-         data.
+    1. Fit unknown parameters to the given `data`, thereby forming the
+       "null-hypothesized" distribution, and compute the statistic of
+       this pair of data and distribution.
+    2. Draw random samples from this null-hypothesized distribution.
+    3. Fit the unknown parameters to each random sample.
+    4. Calculate the statistic between each sample and the distribution that
+       has been fit to the sample.
+    5. Compare the value of the statistic corresponding with `data` from (1)
+       against the values of the statistic corresponding with the random
+       samples from (4). The p-value is the proportion of samples with a
+       statistic value greater than or equal to the statistic of the observed
+       data.
 
     In more detail, the steps are as follows.
 

@@ -680,6 +680,7 @@ class hypergeom_gen(rv_discrete):
         return scu._hypergeom_pmf(k, n, N, M)
 
     def _cdf(self, k, M, n, N):
+        k = floor(k)
         return scu._hypergeom_cdf(k, n, N, M)
 
     def _stats(self, M, n, N):
@@ -705,9 +706,11 @@ class hypergeom_gen(rv_discrete):
         return np.sum(entr(vals), axis=0)
 
     def _sf(self, k, M, n, N):
+        k = floor(k)
         return scu._hypergeom_sf(k, n, N, M)
 
     def _logsf(self, k, M, n, N):
+        k = floor(k)
         res = []
         for quant, tot, good, draw in zip(*np.broadcast_arrays(k, M, n, N)):
             if (quant + 0.5) * (tot + 0.5) < (good - 0.5) * (draw - 0.5):
@@ -720,6 +723,7 @@ class hypergeom_gen(rv_discrete):
         return np.asarray(res)
 
     def _logcdf(self, k, M, n, N):
+        k = floor(k)
         res = []
         for quant, tot, good, draw in zip(*np.broadcast_arrays(k, M, n, N)):
             if (quant + 0.5) * (tot + 0.5) > (good - 0.5) * (draw - 0.5):
@@ -942,6 +946,7 @@ class logser_gen(rv_discrete):
         # an unregularized beta function (yet, although we could get it from Boost),
         # and neither technically support `b=0` - despite the function being accurate
         # for `b` super close to zero. See https://github.com/scipy/scipy/issues/3890.
+        k = floor(k)
         return -special.betainc(k+1, tiny, p) * special.beta(k+1, tiny) / np.log1p(-p)
 
     def _stats(self, p):
@@ -1834,13 +1839,16 @@ class yulesimon_gen(rv_discrete):
         return log(alpha) + special.betaln(x, alpha + 1)
 
     def _cdf(self, x, alpha):
-        return 1 - x * special.beta(x, alpha + 1)
+        k = floor(x)
+        return 1 - k * special.beta(k, alpha + 1)
 
     def _sf(self, x, alpha):
-        return x * special.beta(x, alpha + 1)
+        k = floor(x)
+        return k * special.beta(k, alpha + 1)
 
     def _logsf(self, x, alpha):
-        return log(x) + special.betaln(x, alpha + 1)
+        k = floor(x)
+        return log(k) + special.betaln(k, alpha + 1)
 
     def _stats(self, alpha):
         mu = np.where(alpha <= 1, np.inf, alpha / (alpha - 1))

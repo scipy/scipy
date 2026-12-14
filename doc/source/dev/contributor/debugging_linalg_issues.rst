@@ -308,7 +308,7 @@ Other libraries available on the system can be inspected with::
     but this has proven to be more fragile and difficult to build (so this is
     YMMV). In case you do want to try:
 
-    Build reference BLAS and LAPACK:
+    Build reference BLAS and LAPACK::
 
         $ git clone https://github.com/Reference-LAPACK/lapack.git
         $ cd lapack

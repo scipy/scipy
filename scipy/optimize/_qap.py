@@ -18,7 +18,7 @@ def quadratic_assignment(A, B, method="faq", options=None):
     .. math::
 
         \min_P & \ {\ \text{trace}(A^T P B P^T)}\\
-        \mbox{s.t. } & {P \ \epsilon \ \mathcal{P}}\\
+        \mbox{s.t. } & {P \ \in \ \mathcal{P}}\\
 
     where :math:`\mathcal{P}` is the set of all permutation matrices,
     and :math:`A` and :math:`B` are square matrices.
@@ -247,7 +247,7 @@ def _quadratic_assignment_faq(A, B,
     .. math::
 
         \min_P & \ {\ \text{trace}(A^T P B P^T)}\\
-        \mbox{s.t. } & {P \ \epsilon \ \mathcal{P}}\\
+        \mbox{s.t. } & {P \ \in \ \mathcal{P}}\\
 
     where :math:`\mathcal{P}` is the set of all permutation matrices,
     and :math:`A` and :math:`B` are square matrices.
@@ -546,7 +546,7 @@ def _quadratic_assignment_2opt(A, B, maximize=False, rng=None,
     .. math::
 
         \min_P & \ {\ \text{trace}(A^T P B P^T)}\\
-        \mbox{s.t. } & {P \ \epsilon \ \mathcal{P}}\\
+        \mbox{s.t. } & {P \ \in \ \mathcal{P}}\\
 
     where :math:`\mathcal{P}` is the set of all permutation matrices,
     and :math:`A` and :math:`B` are square matrices.

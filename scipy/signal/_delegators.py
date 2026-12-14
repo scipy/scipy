@@ -30,6 +30,8 @@ are arrays.
 import numpy as np
 from scipy._lib._array_api import array_namespace, np_compat, is_jax
 
+from ._peak_finding import _unpack_condition_args
+
 
 def _skip_if_lti(arg):
     """Handle `system` arg overloads.
@@ -113,8 +115,8 @@ def correlation_lags_signature(in1_len, in2_len, mode='full'):
     return np
 
 
-def czt_points_signature(m, w=None, a=(1+0j)):
-    return np
+def czt_points_signature(m, w=None, a=(1+0j), *, xp=None, device=None, dtype=None):
+    return np if xp is None else xp
 
 
 def gammatone_signature(
@@ -143,8 +145,8 @@ def savgol_coeffs_signature(
 
 
 
-def unit_impulse_signature(shape, idx=None, dtype=float):
-    return np
+def unit_impulse_signature(shape, idx=None, dtype=None, *, xp=None, device=None):
+    return np if xp is None else xp
 ############################
 
 
@@ -285,11 +287,16 @@ def check_NOLA_signature(window, nperseg, noverlap, tol=1e-10):
     return array_namespace(_skip_if_str_or_tuple(window))
 
 
-def czt_signature(x, *args, **kwds):
+def czt_signature(x, m=None, w=None, a=1+0j, *, axis=-1):
+    return array_namespace(x, w, a)
+
+
+def decimate_signature(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
     return array_namespace(x)
 
-decimate_signature = czt_signature
-gauss_spline_signature = czt_signature
+
+def gauss_spline_signature(x, n):
+    return array_namespace(x)
 
 
 def deconvolve_signature(signal, divisor):
@@ -319,10 +326,15 @@ def find_peaks_signature(
     x, height=None, threshold=None, distance=None, prominence=None, width=None,
     wlen=None, rel_height=0.5, plateau_size=None
 ):
-    # TODO: fix me - `prominence` is not necessarily an array.
-    # return array_namespace(x, height, threshold, prominence, width, plateau_size)
-    # See https://github.com/scipy/scipy/pull/22644#issuecomment-3568443768. For now:
-    return np_compat
+    args = [x]
+
+    for interval in (height, threshold, prominence, width, plateau_size):
+        bounds = _unpack_condition_args(interval)
+        if bounds is not None:
+            args.extend(bounds)
+
+    return array_namespace(*args)
+
 
 def find_peaks_cwt_signature(
     vector, widths, wavelet=None, max_distances=None, *args, **kwds
@@ -472,11 +484,17 @@ def order_filter_signature(a, domain, rank):
     return array_namespace(a, domain)
 
 
-def peak_prominences_signature(x, peaks, *args, **kwds):
+def peak_prominences_signature(x, peaks, wlen=None):
     return array_namespace(x, peaks)
 
 
-peak_widths_signature = peak_prominences_signature
+def peak_widths_signature(
+        x, peaks, rel_height=0.5, prominence_data=None, wlen=None
+):
+    args = [x, peaks]
+    if prominence_data is not None:
+        args.extend(prominence_data)
+    return array_namespace(*args)
 
 
 def place_poles_signature(A, B, poles, method='YT', rtol=0.001, maxiter=30):
@@ -571,4 +589,4 @@ def wiener_signature(im, mysize=None, noise=None):
 
 
 def zoom_fft_signature(x, fn, m=None, *, fs=2, endpoint=False, axis=-1):
-    return array_namespace(x, fn)
+    return array_namespace(x, fn, fs)

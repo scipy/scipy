@@ -11,8 +11,7 @@ import os
 import warnings
 from collections import namedtuple
 from itertools import product
-import hypothesis.extra.numpy as npst
-import hypothesis
+from scipy._lib._hypothesis_helpers import HAS_HYPOTHESIS, hypothesis, npst
 import contextlib
 
 from numpy.testing import (assert_, assert_equal,
@@ -644,10 +643,11 @@ class TestPearsonr:
         y = rng.normal(size=(2, 100))
         res = stats.pearsonr(x, y, alternative=alternative, axis=-1)
 
-        # preserve use of old random_state during SPEC 7 transition
         rng = np.random.default_rng(724358723498249852)
-        method = stats.BootstrapMethod(random_state=rng)
-        res_ci = res.confidence_interval(method=method)
+        # use `random_state` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            method = stats.BootstrapMethod(random_state=rng)
+            res_ci = res.confidence_interval(method=method)
         ref_ci = res.confidence_interval()
         assert_allclose(res_ci, ref_ci, atol=1.5e-2)
 
@@ -4121,6 +4121,7 @@ class TestTTest_1samp:
 
     @skip_xp_backends(np_only=True, reason='Too slow.')
     @pytest.mark.xslow
+    @pytest.mark.skipif(not HAS_HYPOTHESIS, reason="hypothesis is not installed")
     @hypothesis.given(alpha=hypothesis.strategies.floats(1e-15, 1-1e-15),
                       data_axis=ttest_data_axis_strategy())
     @pytest.mark.parametrize('alternative', ['less', 'greater'])

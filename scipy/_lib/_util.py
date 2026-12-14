@@ -1,5 +1,4 @@
 import os
-import re
 from contextlib import contextmanager
 import functools
 import operator
@@ -16,7 +15,9 @@ from typing import Literal
 import numpy as np
 from scipy._lib._array_api import (Array, array_namespace, is_lazy_array, is_numpy,
                                    is_marray, xp_size, xp_result_device, xp_result_type,
-                                   xp_capabilities, xp_isscalar, xp_device)
+                                   xp_capabilities, xp_isscalar, xp_device, np_compat,
+                                   tuple_aware_to_xp, is_numeric_scalar_or_ndarray)
+
 from scipy._lib._docscrape import FunctionDoc, Parameter
 from scipy._lib._sparse import issparse
 from scipy.__config__ import CONFIG
@@ -146,7 +147,7 @@ _rng_desc = (
 
 
 # SPEC 7
-def _transition_to_rng(old_name, *, position_num=None, end_version=None,
+def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
                        replace_doc=True):
     """Example decorator to transition from old PRNG usage to new `rng` behavior
 
@@ -803,29 +804,6 @@ def ignore_warns(expected_warning, *, match=None):
         yield
 
 
-def _rng_html_rewrite(func):
-    """Rewrite the HTML rendering of ``np.random.default_rng``.
-
-    This is intended to decorate
-    ``numpydoc.docscrape_sphinx.SphinxDocString._str_examples``.
-
-    Examples are only run by Sphinx when there are plot involved. Even so,
-    it does not change the result values getting printed.
-    """
-    # hexadecimal or number seed, case-insensitive
-    pattern = re.compile(r'np.random.default_rng\((0x[0-9A-F]+|\d+)\)', re.I)
-
-    def _wrapped(*args, **kwargs):
-        res = func(*args, **kwargs)
-        lines = [
-            re.sub(pattern, 'np.random.default_rng()', line)
-            for line in res
-        ]
-        return lines
-
-    return _wrapped
-
-
 def _contains_nan(
     a: Array,
     nan_policy: Literal["propagate", "raise", "omit"] = "propagate",
@@ -1125,15 +1103,10 @@ as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
 """
 
 
-def output_from_signature(arrays, batch_shape, core_shapes, signature, zero_size_fill,
-                          ignore_dtypes):
-    xp = array_namespace(*arrays)
-    dtype = xp.result_type(*arrays[ignore_dtypes:], xp.float32)
-    device = xp_device(arrays[0]) if len(arrays) else None
-
+def validate_from_signature(names, core_shapes, signature):
     # ENH: parse more efficiently with regex.
     # Preserve functions (e.g. max, min) and `eval` below.
-    inputs, outputs = signature.split("->")
+    inputs, _ = signature.split("->")
     inputs = inputs.lstrip("(").rstrip(")").split("),(")
     input_dim_to_letter = {}
     for i, input in enumerate(inputs):
@@ -1144,15 +1117,32 @@ def output_from_signature(arrays, batch_shape, core_shapes, signature, zero_size
     for i, core_shape in enumerate(core_shapes):
         for j, length in enumerate(core_shape):
             l = input_dim_to_letter[(i, j)]
-            if letter_to_length.get(l, None):
+            if l in letter_to_length:
                 if letter_to_length[l] != length:
+                    shapes = ", ".join(
+                        [f"{names[k]}: {core_shapes[k]}"
+                         for k in range(len(names))])
+                    signatures = ", ".join(
+                        [f"{names[k]}: ({inputs[k].replace(",", ", ")})"
+                         for k in range(len(names))])
                     message = (
-                        f"The core shape(s) of the array argument(s), {core_shapes}, "
-                        f"is/are incompatible with the function signature, {signature}."
+                        "The core shape(s) of the array argument(s): \n"
+                        f"{shapes}\n"
+                        "is/are incompatible with the shape(s) in the signature: \n"
+                        f"{signatures}"
                     )
                     raise ValueError(message)
             else:
                 letter_to_length[l] = length
+    return letter_to_length
+
+
+def output_from_signature(arrays, signature, batch_shape, letter_to_length,
+                          zero_size_fill, ignore_dtypes):
+    xp = array_namespace(*arrays)
+    dtype = xp.result_type(*arrays[ignore_dtypes:], xp.float32)
+    device = xp_device(arrays[0]) if len(arrays) else None
+    _, outputs = signature.split("->")
 
     results = []
     # This is a hack to avoid having to rethink the parsing strategy, e.g.
@@ -1187,7 +1177,7 @@ def output_from_signature(arrays, batch_shape, core_shapes, signature, zero_size
 
 
 def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
-                      ignore_dtypes=0):
+                      ignore_dtypes=0, as_numpy=False):
     """
     Factory for decorator that applies a function over batched arguments.
 
@@ -1214,6 +1204,10 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
     ignore_dtypes : int
         The number of consecutive array arguments (from the left) that are to be
         ignored when computing the output dtype (e.g. for zero-size batches).
+    as_numpy : bool
+        If True, convert the input arrays to NumPy before performing any
+        batching operations, and convert the results back to the original
+        namespace and device. Default: False.
 
     Example:
     --------
@@ -1242,17 +1236,37 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
                     else:
                         arrays.append(kwargs.pop(name))
 
+            if all(is_numeric_scalar_or_ndarray(arg) for arg in arrays):
+                return apply(arrays, other_args, kwargs, np_compat, None)
+
             xp = array_namespace(*arrays)
 
+            if is_numpy(xp):
+                return apply(arrays, other_args, kwargs, np_compat, None)
+
+            device = xp_result_device(*arrays)
+
+            if as_numpy:
+                result = apply(arrays, other_args, kwargs, np_compat, None)
+                return tuple_aware_to_xp(result, xp, device=device)
+
+            return apply(arrays, other_args, kwargs, xp, device)
+
+        def apply(arrays, other_args, kwargs, xp, device):
             # Determine core and batch shapes
             batch_shapes = []
             core_shapes = []
             for i, (array, ndim) in enumerate(zip(arrays, ndims)):
-                array = None if array is None else xp.asarray(array)
+                array = None if array is None else xp.asarray(array, device=device)
                 shape = () if array is None else array.shape
 
                 if ndim == "1|2":  # special case for `solve`, etc.
                     ndim = 2 if array.ndim >= 2 else 1
+
+                if array is not None and array.ndim < ndim:
+                    message = (f"Argument `{names[i]}` has {array.ndim} dimensions, "
+                               f"but at least {ndim} dimension(s) is/are required.")
+                    raise ValueError(message)
 
                 arrays[i] = array
                 batch_shapes.append(shape[:-ndim] if ndim > 0 else shape)
@@ -1269,11 +1283,17 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
             zero_size_batch = (math.prod(batch_shape) == 0)
             zero_size_fill_ = 0 if zero_size_batch else zero_size_fill
             zero_size_core = any(math.prod(shape) == 0 for shape in core_shapes)
+
             if zero_size_batch or (zero_size_core and (zero_size_fill_ is not None)):
-                sig = signature(*args, **kwargs) if callable(signature) else signature
                 if signature is not None:
-                    return output_from_signature(arrays, batch_shape, core_shapes,
-                                                 sig, zero_size_fill_, ignore_dtypes)
+                    # Raise if core shapes are incompatible
+                    sig = (signature(*arrays, *other_args, **kwargs)
+                           if callable(signature) else signature)
+                    letter_to_length = validate_from_signature(names, core_shapes, sig)
+                    # Otherwise, produce the appropriate output
+                    return output_from_signature(
+                        arrays, sig, batch_shape, letter_to_length,
+                        zero_size_fill_, ignore_dtypes)
                 elif zero_size_batch:
                     f_name = f.__name__.lstrip('_')
                     message = f'`{f_name}` does not support zero-size batches.'
@@ -1309,7 +1329,7 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
 
             # Assume `result` should be a single array if there is only one element or
             # a `tuple` otherwise. This is easily generalized by allowing the
-            # contributor to pass an `pack_result` callable to the decorator factory.
+            # contributor to pass a `pack_result` callable to the decorator factory.
             return results[0] if len(results) == 1 else tuple(results)
 
         doc = FunctionDoc(wrapper)
@@ -1318,7 +1338,7 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
             batch_note += ("\nNote that calls with zero-size batches are unsupported "
                            "and will raise a ``ValueError``.")
         elif isinstance(signature, str):
-            batch_note += f"\nThe NEP 5 signature of this function is {signature}."
+            batch_note += f"\nThe NEP 5 signature of this function is ``{signature}``."
         doc['Extended Summary'].append(batch_note)
         wrapper.__doc__ = str(doc).split("\n", 1)[1].lstrip(" \n")  # remove signature
 

@@ -5,6 +5,7 @@ from itertools import combinations, product
 import pytest
 
 from scipy._lib._testutils import IS_WASM
+from scipy._lib._array_api import make_xp_test_case, xp_assert_close
 import numpy as np
 from numpy.testing import (assert_allclose, assert_equal, assert_array_equal,
     assert_array_less)
@@ -20,80 +21,100 @@ from scipy.stats._qmc import (
 )
 
 
-class TestUtils:
-    def test_scale(self):
+@make_xp_test_case(qmc.scale)
+class TestScale:
+    def test_scale(self, xp):
         # 1d scalar
-        space = [[0], [1], [0.5]]
-        out = [[-2], [6], [2]]
+        space = xp.asarray([[0.], [1.], [0.5]])
+        out = xp.asarray([[-2.], [6.], [2.]])
         scaled_space = qmc.scale(space, l_bounds=-2, u_bounds=6)
 
-        assert_allclose(scaled_space, out)
+        xp_assert_close(scaled_space, out)
 
         # 2d space
-        space = [[0, 0], [1, 1], [0.5, 0.5]]
-        bounds = np.array([[-2, 0], [6, 5]])
-        out = [[-2, 0], [6, 5], [2, 2.5]]
+        space = xp.asarray([[0., 0.], [1., 1.], [0.5, 0.5]])
+        bounds = xp.asarray([[-2, 0], [6, 5]])
+        out = xp.asarray([[-2., 0.], [6., 5.], [2., 2.5]])
 
-        scaled_space = qmc.scale(space, l_bounds=bounds[0], u_bounds=bounds[1])
+        scaled_space = qmc.scale(space, l_bounds=bounds[0, :], u_bounds=bounds[1, :])
 
-        assert_allclose(scaled_space, out)
+        xp_assert_close(scaled_space, out)
 
-        scaled_back_space = qmc.scale(scaled_space, l_bounds=bounds[0],
-                                      u_bounds=bounds[1], reverse=True)
-        assert_allclose(scaled_back_space, space)
+        scaled_back_space = qmc.scale(scaled_space, l_bounds=bounds[0, :],
+                                      u_bounds=bounds[1, :], reverse=True)
+        xp_assert_close(scaled_back_space, space)
 
         # broadcast
-        space = [[0, 0, 0], [1, 1, 1], [0.5, 0.5, 0.5]]
-        l_bounds, u_bounds = 0, [6, 5, 3]
-        out = [[0, 0, 0], [6, 5, 3], [3, 2.5, 1.5]]
+        space = xp.asarray([[0., 0., 0.], [1., 1., 1.], [0.5, 0.5, 0.5]])
+        l_bounds, u_bounds = 0, xp.asarray([6, 5, 3])
+        out = xp.asarray([[0., 0., 0.], [6., 5., 3.], [3., 2.5, 1.5]])
 
         scaled_space = qmc.scale(space, l_bounds=l_bounds, u_bounds=u_bounds)
 
-        assert_allclose(scaled_space, out)
+        xp_assert_close(scaled_space, out)
 
-    def test_scale_random(self):
+    def test_scale_random(self, xp):
         rng = np.random.default_rng(317589836511269190194010915937762468165)
-        sample = rng.random((30, 10))
-        a = -rng.random(10) * 10
-        b = rng.random(10) * 10
+        sample = xp.asarray(rng.random((30, 10)))
+        a = xp.asarray(-rng.random(10) * 10)
+        b = xp.asarray(rng.random(10) * 10)
         scaled = qmc.scale(sample, a, b, reverse=False)
         unscaled = qmc.scale(scaled, a, b, reverse=True)
-        assert_allclose(unscaled, sample)
+        xp_assert_close(unscaled, sample)
 
-    def test_scale_errors(self):
+    def test_array_like(self):
+        args = [[[0., 0.], [1., 1.], [0.5, 0.5]], [-2, 0], [6, 5]]
+        expected = np.asarray([[-2., 0.], [6., 5.], [2., 2.5]])
+        res = qmc.scale(*args)
+        xp_assert_close(res, expected)
+
+    def test_scale_errors(self, xp):
         with pytest.raises(ValueError, match=r"Sample is not a 2D array"):
-            space = [0, 1, 0.5]
+            space = xp.asarray([0, 1, 0.5])
             qmc.scale(space, l_bounds=-2, u_bounds=6)
 
         with pytest.raises(ValueError, match=r"Bounds are not consistent"):
-            space = [[0, 0], [1, 1], [0.5, 0.5]]
-            bounds = np.array([[-2, 6], [6, 5]])
-            qmc.scale(space, l_bounds=bounds[0], u_bounds=bounds[1])
+            space = xp.asarray([[0, 0], [1, 1], [0.5, 0.5]])
+            bounds = xp.asarray([[-2, 6], [6, 5]])
+            qmc.scale(space, l_bounds=bounds[0, :], u_bounds=bounds[1, :])
 
         with pytest.raises(ValueError, match=r"'l_bounds' and 'u_bounds'"
                                              r" must be broadcastable"):
-            space = [[0, 0], [1, 1], [0.5, 0.5]]
-            l_bounds, u_bounds = [-2, 0, 2], [6, 5]
+            space = xp.asarray([[0, 0], [1, 1], [0.5, 0.5]])
+            l_bounds, u_bounds = xp.asarray([-2, 0, 2]), xp.asarray([6, 5])
             qmc.scale(space, l_bounds=l_bounds, u_bounds=u_bounds)
 
         with pytest.raises(ValueError, match=r"'l_bounds' and 'u_bounds'"
                                              r" must be broadcastable"):
-            space = [[0, 0], [1, 1], [0.5, 0.5]]
-            bounds = np.array([[-2, 0, 2], [6, 5, 5]])
-            qmc.scale(space, l_bounds=bounds[0], u_bounds=bounds[1])
+            space = xp.asarray([[0, 0], [1, 1], [0.5, 0.5]])
+            bounds = xp.asarray([[-2, 0, 2], [6, 5, 5]])
+            qmc.scale(space, l_bounds=bounds[0, :], u_bounds=bounds[1, :])
 
         with pytest.raises(ValueError, match=r"Sample is not in unit "
                                              r"hypercube"):
-            space = [[0, 0], [1, 1.5], [0.5, 0.5]]
-            bounds = np.array([[-2, 0], [6, 5]])
-            qmc.scale(space, l_bounds=bounds[0], u_bounds=bounds[1])
+            space = xp.asarray([[0, 0], [1, 1.5], [0.5, 0.5]])
+            bounds = xp.asarray([[-2, 0], [6, 5]])
+            qmc.scale(space, l_bounds=bounds[0, :], u_bounds=bounds[1, :])
 
         with pytest.raises(ValueError, match=r"Sample is out of bounds"):
-            out = [[-2, 0], [6, 5], [8, 2.5]]
-            bounds = np.array([[-2, 0], [6, 5]])
-            qmc.scale(out, l_bounds=bounds[0], u_bounds=bounds[1],
+            out = xp.asarray([[-2, 0], [6, 5], [8, 2.5]])
+            bounds = xp.asarray([[-2, 0], [6, 5]])
+            qmc.scale(out, l_bounds=bounds[0, :], u_bounds=bounds[1, :],
                       reverse=True)
 
+    @pytest.mark.parametrize('shape', [(3,), (1, 2), (2, 1)])
+    @pytest.mark.parametrize('bound', ['l_bounds', 'u_bounds'])
+    @pytest.mark.parametrize('d', [1, 2])
+    def test_bounds_shape(self, shape, bound, d, xp):
+        sample = xp.full((1, d), 0.5)
+        bounds = {'l_bounds': 0, 'u_bounds': 1}
+        bounds[bound] = xp.zeros(shape)
+        message = "'l_bounds' and 'u_bounds' must be broadcastable"
+        with pytest.raises(ValueError, match=message):
+            qmc.scale(sample, **bounds)
+
+
+class TestUtils:
     def test_discrepancy(self):
         space_1 = np.array([[1, 3], [2, 6], [3, 2], [4, 5], [5, 1], [6, 4]])
         space_1 = (2.0 * space_1 - 1.0) / (2.0 * 6.0)
@@ -544,16 +565,17 @@ class QMCEngineTests:
         rng=170382760648021597650530316304495310428,
         **kwargs
     ) -> QMCEngine:
-        # preserve use of `seed` during SPEC 7 transition because
-        # some tests rely on behavior with integer `seed` (which is
-        # different from behavior with integer `rng`)
+        # Preserve use of `seed` during SPEC 7 transition to test DeprecationWarning.
+        message = 'Use of keyword argument...'
         if self.can_scramble:
-            return self.qmce(scramble=scramble, seed=rng, **kwargs)
+            with pytest.warns(DeprecationWarning, match=message):
+                return self.qmce(scramble=scramble, seed=rng, **kwargs)
         else:
             if scramble:
                 pytest.skip()
             else:
-                return self.qmce(seed=rng, **kwargs)
+                with pytest.warns(DeprecationWarning, match=message):
+                    return self.qmce(seed=rng, **kwargs)
 
     def reference(self, scramble: bool) -> np.ndarray:
         return self.scramble_nd if scramble else self.unscramble_nd
@@ -1110,8 +1132,9 @@ class TestMultinomialQMC:
         p = np.array([0.12, 0.26, 0.05, 0.35, 0.22])
         n_trials = 100
         expected = np.atleast_2d(n_trials * p).astype(int)
-        # preserve use of legacy keyword during SPEC 7 transition
-        engine = qmc.MultinomialQMC(p, n_trials=n_trials, seed=rng)
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            engine = qmc.MultinomialQMC(p, n_trials=n_trials, seed=rng)
         assert_allclose(engine.random(1), expected, atol=1)
 
     def test_MultinomialDistribution(self):
@@ -1177,9 +1200,10 @@ class TestNormalQMC:
     def test_NormalQMCSeeded(self):
         # test even dimension
         rng = np.random.default_rng(274600237797326520096085022671371676017)
-        # preserve use of legacy keyword during SPEC 7 transition
-        engine = qmc.MultivariateNormalQMC(
-            mean=np.zeros(2), inv_transform=False, seed=rng)
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            engine = qmc.MultivariateNormalQMC(
+                mean=np.zeros(2), inv_transform=False, seed=rng)
         samples = engine.random(n=2)
         samples_expected = np.array([[-0.932001, -0.522923],
                                      [-1.477655, 0.846851]])
@@ -1562,13 +1586,20 @@ def test_deterministic(engine):
     seed_number = 2359834584
 
     rng = np.random.RandomState(seed_number)
-    res1 = engine(d=1, seed=rng).random(4)
+    # use `seed` to check that DeprecationWarning is emitted
+    # but actually, there is an error when a RandomState is used for `rng`
+    # This should be OK with NumPy >= 2.2; look into this
+    with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+        res1 = engine(d=1, seed=rng).random(4)
     rng = np.random.RandomState(seed_number)
-    res2 = engine(d=1, seed=rng).random(4)
+    with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+        res2 = engine(d=1, seed=rng).random(4)
     assert_equal(res1, res2)
 
     rng = np.random.default_rng(seed_number)
-    res1 = engine(d=1, seed=rng).random(4)
+    # continue to check `seed` vs `rng` during deprecation period
+    with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+        res1 = engine(d=1, seed=rng).random(4)
     res2 = engine(d=1, rng=seed_number).random(4)
     assert_equal(res1, res2)
     rng = np.random.default_rng(seed_number)

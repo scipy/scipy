@@ -224,9 +224,9 @@ def lsqr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8,
     If some initial estimate ``x0`` is known and if ``damp == 0``,
     one could proceed as follows:
 
-      1. Compute a residual vector ``r0 = b - A@x0``.
-      2. Use LSQR to solve the system  ``A@dx = r0``.
-      3. Add the correction dx to obtain a final solution ``x = x0 + dx``.
+    1. Compute a residual vector ``r0 = b - A@x0``.
+    2. Use LSQR to solve the system  ``A@dx = r0``.
+    3. Add the correction dx to obtain a final solution ``x = x0 + dx``.
 
     This requires that ``x0`` be available before and after the call
     to LSQR.  To judge the benefits, suppose LSQR takes k1 iterations

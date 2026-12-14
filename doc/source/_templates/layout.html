@@ -1,0 +1,21 @@
+{% extends "pydata_sphinx_theme/layout.html" %}
+
+{#
+  On released versions of the docs, point readers of the contributor guide
+  (`dev/` pages) to the latest version, since build instructions and processes
+  change frequently between releases. See scipy/scipy#19699.
+#}
+{% block docs_body %}
+  {% if is_release_build and pagename.startswith("dev/") %}
+  <div class="admonition important">
+    <p class="admonition-title">Note</p>
+    <p>
+      You are reading the contributor guide for SciPy {{ version }}.
+      Build instructions and development processes change frequently, so you
+      probably want the
+      <a href="https://scipy.github.io/devdocs/dev/index.html">latest version of the contributor guide</a>.
+    </p>
+  </div>
+  {% endif %}
+  {{ super() }}
+{% endblock %}
