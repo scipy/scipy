@@ -7982,6 +7982,20 @@ class TestTruncWeibull:
         q_out = stats.truncweibull_min.sf(x, 2., 0., 3.)
         assert_allclose(q, q_out)
 
+    @pytest.mark.parametrize(
+        'c, a, b, ref',
+        [(1.0, 1.0, 2.0, 1.2922478795237035e-16),
+         (2.0, 1.0, 3.0, 8.941519547211884e-19),
+         (0.7, 0.5, 1.5, 1.3241916767768654e-16)]
+    )
+    def test_sf_upper_endpoint(self, c, a, b, ref):
+        # Reference values were computed with mpmath (mp.dps = 80) at the
+        # largest representable float below `b`.
+        x = np.nextafter(b, a)
+        assert_allclose(stats.truncweibull_min.sf(x, c, a, b), ref, rtol=1e-13)
+        assert_allclose(stats.truncweibull_min.logsf(x, c, a, b), np.log(ref),
+                        rtol=1e-13)
+
     def test_munp(self):
         c = 2.
         a = 1.
@@ -8435,6 +8449,16 @@ class TestBurr:
         ref = [1.9469686558286508, 124.57309395989076, 12457.309396155173,
                124573093.96155174]
         assert_allclose(stats.burr.isf(q, c, d), ref, rtol=1e-14)
+
+    def test_burr_sf_tail(self):
+        # Reference values were computed with mpmath (mp.dps = 80) using
+        # 1 - (1 + x**(-c))**(-d).
+        c, d = 2.0, 3.0
+        x = [1e4, 1e6, 1e8]
+        ref = [2.999999940000001e-08, 2.999999999994e-12,
+               2.9999999999999994e-16]
+        assert_allclose(stats.burr.sf(x, c, d), ref, rtol=1e-13)
+        assert_allclose(stats.burr.logsf(x, c, d), np.log(ref), rtol=1e-13)
 
 
 class TestBurr12:
@@ -10596,6 +10620,20 @@ class TestTruncPareto:
         # indexing avoids RuntimeWarning with `np.log(0)`
         assert_allclose(X.logcdf(x[1:]), np.log(X.cdf(x[1:])))
         assert_allclose(X.logsf(x[:-1]), np.log(X.sf(x[:-1])))
+
+    @pytest.mark.parametrize(
+        'b, c, ref',
+        [(1.0, 2.0, 1.1102230246251567e-16),
+         (2.0, 10.0, 3.5885996755560625e-18),
+         (0.5, 1.5, 3.2932839735142336e-16),
+         (-1.0, 2.0, 2.220446049250313e-16)]
+    )
+    def test_sf_upper_endpoint(self, b, c, ref):
+        # Reference values were computed with mpmath (mp.dps = 80) at the
+        # largest representable float below `c`.
+        x = np.nextafter(c, 1.0)
+        assert_allclose(stats.truncpareto.sf(x, b, c), ref, rtol=1e-13)
+        assert_allclose(stats.truncpareto.logsf(x, b, c), np.log(ref), rtol=1e-13)
 
     @pytest.mark.parametrize('fix_loc', [True, False])
     @pytest.mark.parametrize('fix_scale', [True, False])
