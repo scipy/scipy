@@ -1251,8 +1251,9 @@ class SHGO:
 
             # Find local minimum at the miniser with the greatest Euclidean
             # distance from the current solution
-            ind_xmin_l = self.Z[:, -1]
-            lres_f_min = self.minimize(self.Ss[-1, :], self.minimizer_pool[-1])
+            ind_xmin_l = self.Z[0, -1]
+            lres_f_min = self.minimize(self.X_min[ind_xmin_l],
+                                      self.minimizer_pool[ind_xmin_l])
 
             # Trim minimised point from current minimizer set
             self.trim_min_pool(ind_xmin_l)
@@ -1290,8 +1291,6 @@ class SHGO:
         self.Z = np.argsort(self.Y, axis=-1)
 
         self.Ss = X_min[self.Z][0]
-        self.minimizer_pool = self.minimizer_pool[self.Z]
-        self.minimizer_pool = self.minimizer_pool[0]
         return self.Ss
 
     # Local bound functions
