@@ -642,6 +642,17 @@ def test_gh_17146():
 
 class TestBetaNBinom:
     @pytest.mark.parametrize('x, n, a, b, ref',
+                            [[0, 2.5, 2.0, 3.0, 0.14918414918414918],
+                             [1, 2.5, 2.0, 3.0, 0.14918414918414918],
+                             [4, 2.5, 2.0, 3.0, 0.07620862110026197],
+                             [3, 0.7, 5.0, 2.0, 0.015536765152579283]])
+    def test_betanbinom_noninteger_n_pmf(self, x, n, a, b, ref):
+        assert_allclose(betanbinom.pmf(x, n, a, b), ref, rtol=1e-13)
+
+    def test_betanbinom_zero_n_invalid(self):
+        assert np.all(np.isnan(betanbinom.pmf([0, 1], 0, 2.0, 3.0)))
+
+    @pytest.mark.parametrize('x, n, a, b, ref',
                             [[5, 5e6, 5, 20, 1.1520944824139114e-107],
                             [100, 50, 5, 20, 0.002855762954310226],
                             [10000, 1000, 5, 20, 1.9648515726019154e-05]])
