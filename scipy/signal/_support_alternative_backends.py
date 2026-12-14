@@ -280,6 +280,8 @@ capabilities_overrides = {
                                  jax_jit=False, allow_dask_compute=True),
     "group_delay": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                    jax_jit=False, allow_dask_compute=True),
+    "invfreqz": xp_capabilities(cpu_only=True, jax_jit=False,
+                                allow_dask_compute=True),
     "invres": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                               jax_jit=False, allow_dask_compute=True),
     "invresz": xp_capabilities(cpu_only=True, exceptions=["cupy"],
