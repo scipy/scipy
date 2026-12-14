@@ -1041,15 +1041,35 @@ class TestApproxDerivativeArrayAPI:
     @pytest.mark.skip_xp_backends(
         'numpy', reason='only non-NumPy backends are rejected'
     )
-    @pytest.mark.parametrize(
-        'kwargs', [{'as_linear_operator': True}, {'sparsity': np.ones((3, 3))}]
-    )
-    def test_sparse_and_linear_operator_require_numpy(self, xp, kwargs):
-        # `as_linear_operator` and `sparsity` are implemented in terms of
-        # `scipy.sparse`, which is NumPy-only; they are not array-API generic,
-        # so non-NumPy `x0` must be rejected rather than silently
-        # mishandled (some backends raised confusing internal errors, and
-        # others ran to completion without actually being supported).
+    def test_sparsity_requires_numpy(self, xp):
+        # `sparsity` is implemented in terms of `scipy.sparse`, which is
+        # NumPy-only; it is not array-API generic, so non-NumPy `x0` must be
+        # rejected rather than silently mishandled (some backends raised
+        # confusing internal errors, and others ran to completion without
+        # actually being supported).
         x0 = xp.asarray([1.0, 2.0, 3.0])
         with pytest.raises(NotImplementedError):
-            approx_derivative(self.f, x0, **kwargs)
+            approx_derivative(self.f, x0, sparsity=np.ones((3, 3)))
+
+    @pytest.mark.skip_xp_backends(
+        "dask.array", reason="https://github.com/dask/dask/issues/11711"
+    )
+    @pytest.mark.parametrize('method', ['2-point', '3-point', 'cs'])
+    def test_as_linear_operator(self, xp, method):
+        # `as_linear_operator=True` builds a `LinearOperator` whose `matvec`
+        # is array-API generic: `LinearOperator` itself natively tracks an
+        # array namespace (its own `xp` constructor argument), so the
+        # returned operator stays in `x0`'s namespace instead of being
+        # restricted to NumPy.
+        x0_np = np.asarray([1.0, 2.0, 3.0])
+        p_np = np.asarray([0.3, -1.2, 2.5])
+        ref = approx_derivative(self.f, x0_np, method=method,
+                                as_linear_operator=True).dot(p_np)
+
+        x0 = xp.asarray(x0_np)
+        J = approx_derivative(self.f, x0, method=method,
+                              as_linear_operator=True)
+
+        assert J._xp == xp
+        result = J.dot(xp.asarray(p_np))
+        xp_assert_close(result, xp.asarray(ref), rtol=1e-4)

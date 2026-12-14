@@ -1,14 +1,13 @@
 """Routines for numerical differentiation."""
 import functools
 import numpy as np
-from numpy.linalg import norm
 
 from scipy.sparse.linalg import LinearOperator
 from ..sparse import issparse, spmatrix, find, csc_array, csr_array, csr_matrix
 from ._group_columns import group_dense, group_sparse
 from scipy._lib._array_api import (
     array_namespace, xp_result_type, xp_float_to_complex, xp_copy, is_numpy,
-    xp_device, xp_result_device
+    xp_device, xp_result_device, xp_vector_norm
 )
 from scipy._lib._util import MapWrapper
 from scipy._external import array_api_extra as xpx
@@ -547,13 +546,11 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
     info_dict = {'nfev': None}
 
     xp = array_namespace(x0)
-    if not is_numpy(xp) and (as_linear_operator or sparsity is not None):
+    if not is_numpy(xp) and sparsity is not None:
         raise NotImplementedError(
-            "`as_linear_operator=True` and `sparsity` are only supported "
-            "when `x0` is a NumPy array; they rely on `scipy.sparse`, which "
-            "is NumPy-only. Use the default dense `sparsity=None`, "
-            "`as_linear_operator=False` behaviour for other array API "
-            "backends."
+            "`sparsity` is only supported when `x0` is a NumPy array; it "
+            "relies on `scipy.sparse`, which is NumPy-only. Use the default "
+            "dense `sparsity=None` behaviour for other array API backends."
         )
     _x = xpx.atleast_nd(xp.asarray(x0), ndim=1, xp=xp)
     _dtype = xp.float64
@@ -606,10 +603,10 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
 
     if as_linear_operator:
         if rel_step is None:
-            rel_step = _eps_for_method(x0.dtype, f0.dtype, method)
+            rel_step = _eps_for_method(x0.dtype, f0.dtype, method, xp=xp)
 
         J, _ = _linear_operator_difference(fun_wrapped, x0,
-                                           f0, rel_step, method)
+                                           f0, rel_step, method, xp)
     else:
         # by default we use rel_step
         if abs_step is None:
@@ -670,18 +667,19 @@ def approx_derivative(fun, x0, method='3-point', rel_step=None, abs_step=None,
         return J
 
 
-def _linear_operator_difference(fun, x0, f0, h, method):
-    m = f0.size
-    n = x0.size
+def _linear_operator_difference(fun, x0, f0, h, method, xp):
+    m = f0.shape[0]
+    n = x0.shape[0]
+    device = xp_device(x0)
 
-    result_dtype = xp_result_type(x0, f0, force_floating=True, xp=np)
+    result_dtype = xp_result_type(x0, f0, force_floating=True, xp=xp)
 
     if method == '2-point':
         # nfev = 1
         def matvec(p):
-            if np.array_equal(p, np.zeros_like(p)):
-                return np.zeros(m, dtype=result_dtype)
-            dx = h / norm(p)
+            if bool(xp.all(p == 0)):
+                return xp.zeros(m, dtype=result_dtype, device=device)
+            dx = h / xp_vector_norm(p, xp=xp)
             x = x0 + dx*p
             df = fun(x) - f0
             return df / dx
@@ -689,9 +687,9 @@ def _linear_operator_difference(fun, x0, f0, h, method):
     elif method == '3-point':
         # nfev = 2
         def matvec(p):
-            if np.array_equal(p, np.zeros_like(p)):
-                return np.zeros(m, dtype=result_dtype)
-            dx = 2*h / norm(p)
+            if bool(xp.all(p == 0)):
+                return xp.zeros(m, dtype=result_dtype, device=device)
+            dx = 2*h / xp_vector_norm(p, xp=xp)
             x1 = x0 - (dx/2)*p
             x2 = x0 + (dx/2)*p
             f1 = fun(x1)
@@ -702,17 +700,18 @@ def _linear_operator_difference(fun, x0, f0, h, method):
     elif method == 'cs':
         # nfev = 1
         def matvec(p):
-            if np.array_equal(p, np.zeros_like(p)):
-                return np.zeros(m, dtype=result_dtype)
-            dx = h / norm(p)
-            x = x0 + dx*p*1.j
+            if bool(xp.all(p == 0)):
+                return xp.zeros(m, dtype=result_dtype, device=device)
+            dx = h / xp_vector_norm(p, xp=xp)
+            xc = xp_float_to_complex(x0, xp=xp)
+            x = xc + dx*p*1.j
             f1 = fun(x)
-            df = f1.imag
+            df = xp.imag(f1)
             return df / dx
     else:
         raise RuntimeError("Never be here.")
 
-    return LinearOperator(shape=(m, n), matvec=matvec, dtype=result_dtype), 0
+    return LinearOperator(shape=(m, n), matvec=matvec, dtype=result_dtype, xp=xp), 0
 
 
 def _dense_difference(fun, x0, f0, h, use_one_sided, method, workers):
