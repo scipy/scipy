@@ -158,7 +158,7 @@ Wheelhouse_, see at the wheel_ and Wheelhouse_ docs.
 .. _asv: https://asv.readthedocs.org
 .. _matplotlib: https://matplotlib.org
 .. _Pillow: https://pillow.readthedocs.org
-.. _scikits.umfpack: https://pypi.org/project/scikit-umfpack
+.. _scikit.sparse: https://pypi.org/project/scikit-sparse
 .. _mpmath: http://mpmath.org
 .. _pooch: https://www.fatiando.org/pooch/latest/
 .. _Cython: https://cython.org
