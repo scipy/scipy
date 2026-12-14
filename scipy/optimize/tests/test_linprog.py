@@ -2227,6 +2227,34 @@ class TestLinprogIPSpecific:
                           method=self.method, options={"presolve": False})
         assert_(not res.success, "Incorrectly reported success")
 
+    @pytest.mark.skipif(not has_cholmod, reason="requires scikit-sparse")
+    def test_cholmod_factor_not_shared_between_solves(self):
+        # Interleaving two solves (as concurrent threads may do) must not
+        # let one solve overwrite the cached factorization of the other.
+        from scipy.optimize._linprog_ip import _get_solver
+
+        rng = np.random.default_rng(1234)
+        n = 50
+        Ms = []
+        for _ in range(2):
+            R = scipy.sparse.random_array((n, n), density=0.05, rng=rng,
+                                          format="csc")
+            Ms.append((R @ R.T + n * scipy.sparse.eye_array(n)).tocsc())
+        b = rng.standard_normal(n)
+
+        caches = [{}, {}]
+        solve_0 = _get_solver(Ms[0], sparse=True, factor_cache=caches[0])
+        # second matrix factorized before the first solve is used
+        solve_1 = _get_solver(Ms[1], sparse=True, factor_cache=caches[1])
+        assert_allclose(Ms[0] @ solve_0(b), b, rtol=1e-10, atol=1e-10)
+        assert_allclose(Ms[1] @ solve_1(b), b, rtol=1e-10, atol=1e-10)
+
+        # factorization is reused within a solve's own cache
+        factor_0 = caches[0]["cholmod"]
+        solve_0 = _get_solver(2 * Ms[0], sparse=True, factor_cache=caches[0])
+        assert caches[0]["cholmod"] is factor_0
+        assert_allclose(2 * Ms[0] @ solve_0(b), b, rtol=1e-10, atol=1e-10)
+
 
 ########################################
 # Revised Simplex Option-Specific Tests#
