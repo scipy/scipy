@@ -58,9 +58,9 @@ from . import _add_newdocs
 from . import linsolve
 
 __all__ = [
-    'SuperLU', 'factorized',
+    'MatrixRankWarning', 'SuperLU', 'factorized',
     'spilu', 'splu', 'spsolve', 'is_sptriangular',
-    'spsolve_triangular', 'spbandwidth',
+    'spsolve_triangular', 'use_solver', 'spbandwidth',
 ]
 
 from scipy._lib._testutils import PytestTester
