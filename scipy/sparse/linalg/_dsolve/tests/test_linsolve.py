@@ -31,6 +31,7 @@ from scipy._lib._testutils import check_free_memory, IS_WASM
 # dsolve, so check whether it's available
 try:
     from sksparse.umfpack import (
+        UMFPACKOutOfMemoryError,
         UMFPACKSingularMatrixError,
         UMFPACKSingularMatrixWarning,
     )
@@ -55,6 +56,22 @@ def setup_bug_8278():
          + kron(Ah1D, kron(eyeN, eyeN)))
     b = np.random.rand((N-1)**3)
     return A, b
+
+
+def solve_bug_8278(solve, A):
+    """Return ``(A, solve(A))``, retrying with int64 indices if needed.
+
+    UMFPACK's int32 interface can run out of memory on this problem, while its
+    int64 interface succeeds (gh-8278). ``sksparse.umfpack`` picks the
+    interface from the index dtype, so retry with int64 indices.
+    """
+    try:
+        return A, solve(A)
+    except UMFPACKOutOfMemoryError:
+        A = A.copy()
+        A.indptr = A.indptr.astype(np.int64)
+        A.indices = A.indices.astype(np.int64)
+        return A, solve(A)
 
 
 class TestFactorized:
@@ -173,8 +190,7 @@ class TestFactorized:
     def test_bug_8278(self):
         check_free_memory(8000)
         A, b = setup_bug_8278()
-        A = A.tocsc()
-        f = factorized(A, use_umfpack=True)
+        A, f = solve_bug_8278(partial(factorized, use_umfpack=True), A.tocsc())
         x = f(b)
         assert_array_almost_equal(A @ x, b)
 
@@ -414,8 +430,9 @@ class TestLinsolve:
     def test_bug_8278(self):
         check_free_memory(8000)
         A, b = setup_bug_8278()
-        A = A.tocsc()
-        x = self.spsolve(A, b, use_umfpack=True)
+        A, x = solve_bug_8278(
+            lambda A: self.spsolve(A, b, use_umfpack=True), A.tocsc()
+        )
         assert_array_almost_equal(A @ x, b)
 
     @pytest.mark.parametrize("trans", ["N", "T", "H"])
