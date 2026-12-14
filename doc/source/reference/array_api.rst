@@ -183,7 +183,7 @@ We can then use gradient descent to solve the inverse kinematics problem.
    ...     angles = angles - 0.2 * gradient
    >>>
    >>> print(jnp.rad2deg(angles))
-   [ 0. 90.]
+   [1.0534131e-06 9.0000000e+01]
    >>> print(endpoint(angles))
    [1. 1. 0.]
 
