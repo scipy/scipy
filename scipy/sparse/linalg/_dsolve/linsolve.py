@@ -20,8 +20,14 @@ except ImportError:
     has_umfpack = False
 
 
-__all__ = ['spsolve', 'splu', 'spilu', 'factorized',
-           'spsolve_triangular', 'is_sptriangular', 'spbandwidth']
+
+__all__ = ['use_solver', 'spsolve', 'splu', 'spilu', 'factorized',
+           'MatrixRankWarning', 'spsolve_triangular', 'is_sptriangular', 'spbandwidth']
+
+
+class MatrixRankWarning(UserWarning):
+    """Warning for exactly singular matrices."""
+    pass
 
 
 @xp_capabilities(out_of_scope=True)
