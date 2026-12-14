@@ -2633,12 +2633,14 @@ def test_shallow_copy():
     r = Rotation.identity(2)
     r.extra = []
 
-    restored = copy.copy(r)
-    restored[0] = Rotation.from_rotvec([1., 0., 0.])
+    copied = copy.copy(r)
+    assert copied is not r
+    assert copied.extra is r.extra
 
-    assert restored.extra is r.extra
-    xp_assert_close(r.as_rotvec(), np.zeros((2, 3)))
-    xp_assert_close(restored.as_rotvec(), [[1., 0., 0.], [0., 0., 0.]])
+    copied[0] = Rotation.from_rotvec([1., 0., 0.])
+    expected = np.array([[1., 0., 0.], [0., 0., 0.]])
+    xp_assert_close(copied.as_rotvec(), expected)
+    xp_assert_close(r.as_rotvec(), expected)
 
 
 def test_as_euler_contiguous():

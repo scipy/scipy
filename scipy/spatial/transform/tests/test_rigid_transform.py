@@ -1535,9 +1535,11 @@ def test_shallow_copy():
     tf = RigidTransform.identity(2)
     tf.extra = []
 
-    restored = copy.copy(tf)
-    restored[0] = RigidTransform.from_translation([1., 0., 0.])
+    tf1 = copy.copy(tf)
+    assert tf1 is not tf
+    assert tf1.extra is tf.extra
 
-    assert restored.extra is tf.extra
-    xp_assert_close(tf.translation, np.zeros((2, 3)))
-    xp_assert_close(restored.translation, [[1., 0., 0.], [0., 0., 0.]])
+    tf1[0] = RigidTransform.from_translation([1., 0., 0.])
+    expected = np.array([[1., 0., 0.], [0., 0., 0.]])
+    xp_assert_close(tf1.translation, expected)
+    xp_assert_close(tf.translation, expected)
