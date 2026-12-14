@@ -185,6 +185,24 @@ class TestFactorized:
             with assert_raises(TypeError, match="Cannot safely cast"):
                 solve(b.astype(t))
 
+    @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
+    @pytest.mark.parametrize("func", ["factorized", "spsolve"])
+    def test_unsorted_indices(self, func):
+        # UMFPACK requires sorted indices; unsorted input must still work
+        unsorted_inds = np.array([2, 0, 1, 0])
+        data = np.array([10, 16, 5, 0.4])
+        indptr = np.array([0, 1, 2, 4])
+        A = csc_array((data, unsorted_inds, indptr), (3, 3))
+        b = ones(3)
+        expected = splu(A.copy()).solve(b)
+
+        assert not A.has_sorted_indices
+        if func == "factorized":
+            x = factorized(A, use_umfpack=True)(b)
+        else:
+            x = spsolve(A, b, use_umfpack=True)
+        assert_array_almost_equal(x, expected)
+
     @pytest.mark.slow
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_bug_8278(self):
