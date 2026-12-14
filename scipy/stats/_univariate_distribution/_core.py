@@ -574,17 +574,6 @@ class UnivariateDistribution(_ProbabilityDistribution):
             setattr(self.__class__, name, property(lambda self_, name_=name:
                                                    xp_copy(self_._parameters[name_])[()]))
 
-    def __getstate__(self):
-        state = self.__dict__.copy()
-        if "_xp" in state:
-            state["_xp"] = state["_xp"].asarray(1.)
-        return state
-
-    def __setstate__(self, state):
-        if "_xp" in state:
-            state["_xp"] = array_namespace(state["_xp"])
-        self.__dict__.update(state)
-
     def reset_cache(self):
         r""" Clear all cached values.
 

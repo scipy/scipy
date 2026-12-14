@@ -1,6 +1,8 @@
 import functools
 import types
-from scipy._lib._array_api import is_cupy, is_jax, scipy_namespace_for, xp_capabilities
+from scipy._lib._array_api import (
+    is_cupy, is_jax, scipy_namespace_for, xp_capabilities, xp_capabilities_table
+)
 
 from ._signal_api import *   # noqa: F403
 from . import _signal_api
@@ -21,7 +23,7 @@ JAX_SIGNAL_FUNCS = [
 # some cupyx.scipy.signal functions are incompatible with their scipy counterparts
 CUPY_BLACKLIST = [
     'abcd_normalize', 'bessel', 'besselap', 'envelope', 'get_window', 'lfilter_zi',
-    'sosfilt_zi', 'remez', 'unit_impulse', 'max_len_seq'
+    'sosfilt_zi', 'remez', 'unit_impulse', 'czt_points', 'max_len_seq'
 ]
 
 def delegate_xp(delegator, module_name):
@@ -80,8 +82,6 @@ untested = {
     "bode",
     "coherence",
     "csd",
-    "czt",
-    "czt_points",
     "dbode",
     "dfreqresp",
     "dlsim",
@@ -95,7 +95,6 @@ untested = {
     "step",
     "sweep_poly",
     "tf2ss",
-    "zoom_fft",
     "zpk2ss",
 }
 
@@ -237,6 +236,9 @@ capabilities_overrides = {
                                       jax_jit=False, allow_dask_compute=True),
     "cspline2d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
+    "czt": xp_capabilities(
+        skip_backends=[("dask.array", "FFT requires a single chunk")],
+    ),
     "deconvolve": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                   jax_jit=False, allow_dask_compute=True),
     "decimate": xp_capabilities(np_only=True, exceptions=["cupy"]),
@@ -410,6 +412,9 @@ capabilities_overrides = {
     "wiener": xp_capabilities(cpu_only=True, exceptions=["cupy", "jax.numpy"],
                               allow_dask_compute=True, jax_jit=False,
                               reason="uses scipy.signal.correlate"),
+    "zoom_fft": xp_capabilities(
+        skip_backends=[("dask.array", "FFT requires a single chunk")],
+    ),
     "zpk2sos": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                                allow_dask_compute=True),
     "zpk2tf": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
@@ -432,7 +437,7 @@ for obj_name in _signal_api.__all__:
     else:
         f = bare_obj
 
-    if not isinstance(f, types.ModuleType):
+    if not isinstance(f, types.ModuleType) and f not in xp_capabilities_table:
         capabilities = capabilities_overrides.get(
             obj_name, get_default_capabilities(obj_name, delegator)
         )

@@ -79,6 +79,11 @@ class Normal(ContinuousDistribution):
     def __init__(self, *, mu=0., sigma=1., **kwargs):
         super().__init__(mu=mu, sigma=sigma, **kwargs)
 
+    def __getnewargs__(self):
+        # Pickle calls __new__ without __init__. A non-None argument keeps
+        # Normal.__new__ from substituting StandardNormal during allocation.
+        return (0.,) if type(self).__new__ is Normal.__new__ else ()
+
     def _logpdf_formula(self, x, *, mu, sigma, **kwargs):
         xp = self._xp
         return StandardNormal._logpdf_formula(self, (x - mu)/sigma) - xp.log(sigma)

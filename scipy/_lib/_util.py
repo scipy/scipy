@@ -1358,3 +1358,35 @@ def broadcastable(*shapes: tuple[int, ...]) -> bool:
     except ValueError:
         return False
     return True
+
+
+# Classes whose instances store derived attributes that cannot be pickled
+# (such as array namespaces) need custom __getstate__ and __setstate__ methods
+# to allow instances to be pickled. The following two helpers are useful when
+# writing such custom methods to ensure user-added attributes, subclass state,
+# and slots are preserved.
+def get_pickle_state(obj, *, exclude=()):
+    """Copy default instance and slot state, omitting specified attributes."""
+    state = object.__getstate__(obj)
+    attrs, slots = state if isinstance(state, tuple) else (state, None)
+    attrs = {} if attrs is None else attrs.copy()
+    if slots is not None:
+        slots = slots.copy()
+    for name in exclude:
+        attrs.pop(name, None)
+        if slots is not None:
+            slots.pop(name, None)
+    if not hasattr(obj, "__dict__"):
+        # needed to allow for deepcopy for instances of slots-only classes
+        return None, slots or {}
+    return attrs if slots is None else (attrs, slots)
+
+
+def set_pickle_state(obj, state):
+    """Restore dictionary and slot state using the default pickle conventions."""
+    attrs, slots = state if isinstance(state, tuple) else (state, None)
+    if attrs:
+        obj.__dict__.update(attrs)
+    if slots:
+        for name, value in slots.items():
+            setattr(obj, name, value)

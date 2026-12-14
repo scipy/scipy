@@ -648,7 +648,9 @@ class Test_rectangle:
         xp_assert_equal(greater.mins, xp.asarray(mins, dtype=dtype))
 
     def test_pickle(self, rect, xp):
+        rect.extra = "metadata"
         restored = pickle.loads(pickle.dumps(rect))
+        assert restored.extra == rect.extra
         xp_assert_equal(restored.maxes, rect.maxes)
         xp_assert_equal(restored.mins, rect.mins)
         assert restored.m == rect.m

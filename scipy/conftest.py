@@ -39,7 +39,7 @@ except Exception:
 # These Cython examples are built and tested separately in CI.
 collect_ignore = ["linalg/tests/_cython_examples"]
 
-SCIPY_ARRAY_API: str | bool = os.environ.get("SCIPY_ARRAY_API", False)
+SCIPY_TESTED_BACKENDS: str | bool = os.environ.get("SCIPY_TESTED_BACKENDS", False)
 
 def pytest_configure(config):
     """
@@ -284,7 +284,7 @@ xp_skip_cpu_only_backends = set()
 xp_skip_eager_only_backends = set()
 xp_skip_meta_backends = set()
 
-if SCIPY_ARRAY_API:
+if SCIPY_TESTED_BACKENDS:
     device_and_backend_compatible = True
 
     # fill the dict of backends with available libraries
@@ -419,23 +419,23 @@ if SCIPY_ARRAY_API:
 
     # by default, use all available backends
     if (
-        isinstance(SCIPY_ARRAY_API, str)
-        and SCIPY_ARRAY_API.lower() not in ("1", "true", "all")
+        isinstance(SCIPY_TESTED_BACKENDS, str)
+        and SCIPY_TESTED_BACKENDS.lower() not in ("1", "true", "all")
     ):
-        SCIPY_ARRAY_API_ = set(json.loads(SCIPY_ARRAY_API))
-        if SCIPY_ARRAY_API_ != {'all'}:
-            if SCIPY_ARRAY_API_ - xp_available_backend_ids:
+        SCIPY_TESTED_BACKENDS_ = set(json.loads(SCIPY_TESTED_BACKENDS))
+        if SCIPY_TESTED_BACKENDS_ != {'all'}:
+            if SCIPY_TESTED_BACKENDS_ - xp_available_backend_ids:
                 if device_and_backend_compatible:
                     msg = ("'--array-api-backend' must be in "
-                           f"{xp_available_backend_ids}; got {SCIPY_ARRAY_API_}")
+                           f"{xp_available_backend_ids}; got {SCIPY_TESTED_BACKENDS_}")
                 else:
-                    msg = (f"The requested backend, {SCIPY_ARRAY_API_}, is "
+                    msg = (f"The requested backend, {SCIPY_TESTED_BACKENDS_}, is "
                            f"incompatible with the requested {SCIPY_DEVICE=}")
                 raise ValueError(msg)
             # Only select a subset of backends
             xp_available_backends = [
                 param for param in xp_available_backends
-                if param.id in SCIPY_ARRAY_API_
+                if param.id in SCIPY_TESTED_BACKENDS_
             ]
 
 
@@ -545,7 +545,7 @@ def xp(request):
         # via `skip_xp_backends(skip_meta=True)` above.
         xp = _CpuPinningNamespace(xp)
 
-    if SCIPY_ARRAY_API:
+    if SCIPY_TESTED_BACKENDS:
         # If xp==jax.numpy, wrap tested functions in jax.jit
         # If xp==dask.array, wrap tested functions to test that graph is not computed
         with patch_lazy_xp_functions(request=request, xp=request.param):

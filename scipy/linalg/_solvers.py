@@ -21,6 +21,7 @@ from ._decomp_lu import lu
 from ._decomp_qr import qr
 from ._decomp_qz import ordqz
 from ._decomp import _asarray_validated
+from ._misc import LinAlgWarning
 from ._special_matrices import block_diag
 
 __all__ = ['solve_sylvester',
@@ -51,13 +52,19 @@ def solve_sylvester(a, b, q):
     x : (M, N) ndarray
         The solution to the Sylvester equation.
 
-    Raises
-    ------
-    LinAlgError
-        If solution was not found
+    Warns
+    -----
+    LinAlgWarning
+        If `a` and ``-b`` have common or very close eigenvalues. The equation
+        then has no solution or infinitely many, or a solution that is very
+        sensitive to the data, and `x` is computed from perturbed values. It
+        solves the equation only if the residual ``a @ x + x @ b - q`` is small.
 
     Notes
     -----
+    The equation has a unique solution if and only if no eigenvalue of `a` is
+    the negative of an eigenvalue of `b`.
+
     Computes a solution to the Sylvester matrix equation via the Bartels-
     Stewart algorithm. The A and B matrices first undergo Schur
     decompositions. The resulting matrices are used to construct an
@@ -110,12 +117,20 @@ def solve_sylvester(a, b, q):
                            'Sylvester equation solver (TRSYL)')
     y, scale, info = trsyl(r, s, f, tranb='C')
 
+    if info < 0:
+        raise LinAlgError(f"Illegal value encountered in the {-info} term")
+    elif info == 1:
+        # TRSYL replaced a near-zero eigenvalue sum by a small value and went on.
+        # Whether the result is usable depends on q, so warn instead of raising.
+        # stacklevel 4 skips the frames of _apply_over_batch.
+        warnings.warn("The Sylvester equation is singular or nearly singular: "
+                      "`a` and `-b` have common or very close eigenvalues. The "
+                      "solution was computed from perturbed values and may be "
+                      "inaccurate.", LinAlgWarning, stacklevel=4)
+
     # TRSYL solves op(R)*Y + Y*op(S) = scale*F with scale <= 1 chosen to
     # avoid overflow, so the solution of the alternative Sylvester equation is Y/scale.
     y /= scale
-
-    if info < 0:
-        raise LinAlgError(f"Illegal value encountered in the {-info} term")
 
     return np.dot(np.dot(u, y), v.conj().transpose())
 
@@ -140,6 +155,16 @@ def solve_continuous_lyapunov(a, q):
     -------
     x : ndarray
         Solution to the continuous Lyapunov equation
+
+    Warns
+    -----
+    LinAlgWarning
+        If `a` and ``-a.conj().T`` have common or very close eigenvalues, for
+        example when `a` has an eigenvalue on or near the imaginary axis. The
+        equation then has no solution or infinitely many, or a solution that is
+        very sensitive to the data, and `x` is computed from perturbed values.
+        It solves the equation only if the residual
+        ``a @ x + x @ a.conj().T - q`` is small.
 
     See Also
     --------
@@ -213,10 +238,12 @@ def solve_continuous_lyapunov(a, q):
                          f'"illegal value in argument number {-info}.". See '
                          'LAPACK documentation for the ?TRSYL error codes.')
     elif info == 1:
-        warnings.warn('Input "a" has an eigenvalue pair whose sum is '
-                      'very close to or exactly zero. The solution is '
-                      'obtained via perturbing the coefficients.',
-                      RuntimeWarning, stacklevel=2)
+        # See solve_sylvester. LinAlgWarning subclasses the RuntimeWarning
+        # raised here before, so existing filters still catch it.
+        warnings.warn("The Lyapunov equation is singular or nearly singular: "
+                      "`a` and `-a.conj().T` have common or very close "
+                      "eigenvalues. The solution was computed from perturbed "
+                      "values and may be inaccurate.", LinAlgWarning, stacklevel=4)
     # TRSYL solves op(A)*Y + Y*op(B) = scale*C with scale <= 1 chosen to
     # avoid overflow, so the solution of the original equation is Y/scale.
     y /= scale

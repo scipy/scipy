@@ -11,7 +11,7 @@ import os
 
 # Environment variables that change how the test suite runs.
 TEST_ENV_VARS = (
-    "SCIPY_ARRAY_API",
+    "SCIPY_TESTED_BACKENDS",
     "SCIPY_DEVICE",
     "SCIPY_DEFAULT_DTYPE",
     "SCIPY_XSLOW",

@@ -7,6 +7,7 @@ from math import prod
 from types import GenericAlias
 
 from . import _dierckx
+from ._polyint import _get_delegate_pickle_state, _set_delegate_pickle_state
 
 import scipy.sparse.linalg as ssl
 from scipy.sparse import csr_array, diags_array
@@ -351,16 +352,10 @@ class NdBSpline:
         self._device = device
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        state["_xp"] = state["_xp"].empty(0)
-        state.pop("_xp_internal")
-        return state
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        self._xp = array_namespace(state.pop("_xp"))
-        _, xp_internal = _get_xp_ndbspline_cls(self._xp)
-        self._xp_internal = xp_internal
-        self.__dict__.update(state)
+        _set_delegate_pickle_state(self, state, "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_ndbspline, *, xp_external, device=None):

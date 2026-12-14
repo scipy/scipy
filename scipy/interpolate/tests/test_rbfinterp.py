@@ -470,7 +470,10 @@ class _TestRBFInterpolator:
         interp = self.build(x, y)
 
         yitp1 = interp(xitp)
-        yitp2 = pickle.loads(pickle.dumps(interp))(xitp)
+        interp.extra = "metadata"
+        restored = pickle.loads(pickle.dumps(interp))
+        assert restored.extra == interp.extra
+        yitp2 = restored(xitp)
 
         xp_assert_close(yitp1, yitp2, atol=1e-16)
 
