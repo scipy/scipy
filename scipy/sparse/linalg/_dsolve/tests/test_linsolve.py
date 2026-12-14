@@ -195,6 +195,14 @@ class TestFactorized:
         assert_array_almost_equal(A @ x, b)
 
 
+def test_public_names():
+    # deprecated, but still public until they are removed
+    import scipy.sparse.linalg as sla
+    for name in ("use_solver", "MatrixRankWarning"):
+        assert name in sla.__all__
+        assert hasattr(sla, name)
+
+
 class TestLinsolve:
     def setup_method(self):
         self.spsolve = partial(spsolve, use_umfpack=False)
