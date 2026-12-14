@@ -7,7 +7,7 @@ Historically, `NumPy <https://numpy.org/>`_ arrays have been the primary data
 structure used throughout SciPy. Now, many of SciPy's functions and classes
 support arrays from other Python array libraries such as `CuPy
 <https://cupy.dev/>`_, `PyTorch <https://pytorch.org/>`_ and
-`JAX <https://docs.jax.dev/en/latest/>`_.  This support has its foundation in the
+`JAX <https://docs.jax.dev/en/latest/>`_. This support has its foundation in the
 `Python array API standard
 <https://data-apis.org/array-api/latest/index.html>`_, which specifies a
 NumPy-like collection of primitive array operations along with rules for their
@@ -115,7 +115,7 @@ converted to arrays of that backend.
 
 
 The intention, however, is for Python scalars to be usable with arrays
-from any backend.  The rules governing type promotion when mixing
+from any backend. The rules governing type promotion when mixing
 arrays and Python scalars are specified by the Python array API
 standard's
 `Type Promotion Rules <https://data-apis.org/array-api/latest/API_specification/type_promotion.html#mixing-arrays-with-python-scalars>`_.
@@ -137,8 +137,8 @@ set up with PyTorch's autograd features.
 
 Consider a robotic arm consisting of two links of unit length, connected
 by joints which rotate about the z-axis. Given the joint angles, we can
-compute the position of the end of the arm using
-:class:`scipy.spatial.transform.Rotation`.
+compute the position of the end of the arm using `scipy.spatial.transform.RigidTransform` and
+`scipy.spatial.transform.Rotation`.
 
 .. code:: python
 
@@ -150,7 +150,7 @@ compute the position of the end of the arm using
    >>> def endpoint(angles):
    ...     shoulder = RigidTransform.from_rotation(Rotation.from_euler('z', angles[0]))
    ...     elbow = RigidTransform.from_rotation(Rotation.from_euler('z', angles[1]))
-   ...      return (shoulder * arm_link * elbow * arm_link).translation
+   ...     return (shoulder * arm_link * elbow * arm_link).translation
    >>>
    >>> angles = jnp.array([0.2, 1.0])
    >>> endpoint(angles)
