@@ -1960,7 +1960,7 @@ def fmin_ncg(f, x0, fprime, fhess_p=None, fhess=None, args=(), avextol=1e-5,
     ...     return x @ Q @ x
     ...
     >>> def quadratic_cost_grad(x, Q):
-    >>>     return 2 * Q @ x
+    ...     return 2 * Q @ x
     ...
     >>> def quadratic_cost_hess_p(x, p, Q):
     ...     # Hessian (2Q) times a vector p, without forming the Hessian
