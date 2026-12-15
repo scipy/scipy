@@ -673,3 +673,20 @@ def test_fewer_points_than_dimensions_gh17436():
     message = "Number of dimensions is greater than number of samples..."
     with pytest.raises(ValueError, match=message):
         stats.gaussian_kde(rvs)
+
+
+@pytest.mark.parametrize("estimate", ["gaussian_kernel_estimate",
+                                      "gaussian_kernel_estimate_log"])
+@pytest.mark.parametrize("n_values", [3, 12])
+def test_gaussian_kernel_estimate_values_rows_gh27181(estimate, n_values):
+    # gh-27181: `values` must have one row per point; a mismatch was
+    # silently read out of bounds instead of raising.
+    from scipy.stats import _stats
+    func = getattr(_stats, estimate)["double"]
+    points = np.linspace(0, 1, 20).reshape(10, 2)
+    values = np.ones((n_values, 1))
+    xi = points[:3].copy()
+    cho_cov = np.eye(2)
+    message = "points and values must have the same number of rows"
+    with pytest.raises(ValueError, match=message):
+        func(points, values, xi, cho_cov, np.float64)
