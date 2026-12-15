@@ -1950,6 +1950,27 @@ def fmin_ncg(f, x0, fprime, fhess_p=None, fhess=None, args=(), avextol=1e-5,
         lower and upper bounds for each variable separately.)
 
     Parameters `c1` and `c2` must satisfy ``0 < c1 < c2 < 1``.
+    
+    Examples
+    --------
+
+    >>> import numpy as np
+    >>> from scipy.optimize import fmin_ncg
+    >>> def quadratic_cost(x, Q):
+    ...     return x @ Q @ x
+    ...
+    >>> def quadratic_cost_grad(x, Q):
+    >>>     return 2 * Q @ x
+    ...
+    >>> def quadratic_cost_hess_p(x, p, Q):
+    ...     # Hessian (2Q) times a vector p, without forming the Hessian
+    ...     return 2 * Q @ p
+    ...
+    >>> x0 = np.array([-3., -4.])
+    >>> cost_weight = np.diag([1., 10.])
+    ...
+    >>> fmin_ncg(quadratic_cost, x0, quadratic_cost_grad,
+    ...          fhess_p=quadratic_cost_hess_p, args=(cost_weight,))
 
     References
     ----------
