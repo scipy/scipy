@@ -155,11 +155,11 @@ optional-runtime-deps = [
 ]
 
 build = [
-    "meson-python>=0.18.0,<0.25.0",
-    "Cython>=3.2.0,<3.4.0",
-    "pybind11>=2.13.2,<3.2.0",
-    "pythran>=0.18.1,<0.20.0",
-    "numpy>=2.0.0,<2.9",
+    "meson-python>=0.18.0",
+    "Cython>=3.2.0",
+    "pybind11>=2.13.2",
+    "pythran>=0.18.1",
+    "numpy>=2.0.0",
     "ninja>=1.8.2",
 ]
 

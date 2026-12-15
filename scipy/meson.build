@@ -34,7 +34,7 @@ np_dep = declare_dependency(
 )
 
 # Note: the undecorated `_pybind11_dep` is kept around, like `_numpy_dep`.
-_pybind11_dep = dependency('pybind11', version: ['>=2.13.2', '<3.2.0'])
+_pybind11_dep = dependency('pybind11', version: '>=2.13.2')
 pybind11_dep = declare_dependency(
   dependencies: _pybind11_dep,
   # https://github.com/pybind/pybind11/pull/6155

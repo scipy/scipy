@@ -61,8 +61,8 @@ elif cc.get_id() == 'msvc'
           'when building with MSVC')
   endif
 endif
-if not cy.version().version_compare('>=3.2.0') or not cy.version().version_compare('<3.4.0')
-  error('SciPy requires Cython >= 3.2.0 and <3.4.0')
+if not cy.version().version_compare('>=3.2.0')
+  error('SciPy requires Cython >= 3.2.0')
 endif
 
 _global_c_args = cc.get_supported_arguments(
@@ -156,7 +156,7 @@ tempita = find_program('tools/building/tempita.py')
 
 use_pythran = get_option('use-pythran')
 if use_pythran
-  pythran = find_program('pythran', native: true, version: ['>=0.18.1', '<0.20.0'])
+  pythran = find_program('pythran', native: true, version: '>=0.18.1')
 endif
 
 # Subprojects
