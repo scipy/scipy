@@ -1971,6 +1971,13 @@ def fmin_ncg(f, x0, fprime, fhess_p=None, fhess=None, args=(), avextol=1e-5,
     ...
     >>> fmin_ncg(quadratic_cost, x0, quadratic_cost_grad,
     ...          fhess_p=quadratic_cost_hess_p, args=(cost_weight,))
+    Optimization terminated successfully.
+             Current function value: 0.000000
+             Iterations: 3
+             Function evaluations: 3
+             Gradient evaluations: 3
+             Hessian evaluations: 4
+    array([ 0.00000000e+00, -2.77555756e-17])
 
     References
     ----------
