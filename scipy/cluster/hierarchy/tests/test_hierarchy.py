@@ -1207,9 +1207,8 @@ def test_cut_tree(xp):
     Z = xp.asarray(ward(X))
     cutree = cut_tree(Z)
 
-    # cutree.dtype varies between int32 and int64 over platforms
-    xp_assert_close(cutree[:, 0], xp.arange(nobs), rtol=1e-15, check_dtype=False)
-    xp_assert_close(cutree[:, -1], xp.zeros(nobs), rtol=1e-15, check_dtype=False)
+    xp_assert_equal(cutree[:, 0], xp.arange(nobs, dtype=xp.int64))
+    xp_assert_equal(cutree[:, -1], xp.zeros(nobs, dtype=xp.int64))
     assert_equal(np.asarray(cutree).max(0), np.arange(nobs - 1, -1, -1))
 
     xp_assert_close(cutree[:, [-5]], cut_tree(Z, n_clusters=5), rtol=1e-15)
@@ -1272,7 +1271,7 @@ def test_cut_tree_non_monotonic(xp):
     assert not is_monotonic(Z)
 
     xp_assert_equal(cut_tree(Z, n_clusters=2),
-                    xp.asarray([[0], [1], [0]]), check_dtype=False)
+                    xp.asarray([[0], [1], [0]], dtype=xp.int64))
 
     # the full cut tree has exactly one merge per step
     np.random.seed(23)
@@ -1296,8 +1295,8 @@ def test_cut_tree_tied_heights(xp):
                 [1, 0, 0, 0],
                 [2, 1, 1, 0],
                 [3, 2, 1, 0]]
-    xp_assert_equal(cut_tree(xp.asarray(Z)), xp.asarray(expected),
-                    check_dtype=False)
+    xp_assert_equal(cut_tree(xp.asarray(Z)),
+                    xp.asarray(expected, dtype=xp.int64))
 
 
 @make_xp_test_case(cut_tree)
@@ -1308,7 +1307,7 @@ def test_cut_tree_non_monotonic_height(xp):
     Z = centroid(X)
     # the merges happen at 1.80 and 1.68; both monotonized heights are 1.80
     xp_assert_equal(cut_tree(Z, height=xp.asarray([1.7, 1.9])),
-                    xp.asarray([[0, 0], [1, 0], [2, 0]]), check_dtype=False)
+                    xp.asarray([[0, 0], [1, 0], [2, 0]], dtype=xp.int64))
 
     # `cut_tree` applies merges strictly below `height`, `fcluster` also
     # applies merges at the threshold, so they differ at a merge height
