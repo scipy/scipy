@@ -17,6 +17,25 @@ dtypes = ['float32', 'float64', 'int32', 'int64', 'complex64', 'complex128']
 integral_dtypes = ['int32', 'int64']
 
 
+@pytest.mark.parametrize("func", [softmax, log_softmax, logsumexp])
+def test_float16_long_reduction(func):
+    values = np.zeros((2, 65536), dtype=np.float16)
+    expected = func(values.astype(np.float64), axis=1).astype(np.float16)
+    with np.errstate(over='raise'):
+        actual = func(values, axis=1)
+    np.testing.assert_array_equal(actual, expected, strict=True)
+
+
+def test_float16_weighted_logsumexp():
+    values = np.zeros((2, 32768), dtype=np.float16)
+    weights = np.full_like(values, -2)
+    result, sign = logsumexp(values, b=weights, axis=(0, 1), keepdims=True,
+                             return_sign=True)
+    expected = np.array([[math.log(131072)]], dtype=np.float16)
+    np.testing.assert_array_equal(result, expected, strict=True)
+    np.testing.assert_array_equal(sign, -np.ones_like(expected), strict=True)
+
+
 @pytest.mark.uses_xp_capabilities(False, reason="private")
 def test_wrap_radians(xp):
     x = xp.asarray([-math.pi-1, -math.pi, -1, -1e-300,

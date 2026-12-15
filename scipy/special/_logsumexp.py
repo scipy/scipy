@@ -109,6 +109,11 @@ def logsumexp(a, axis=None, b=None, keepdims=False, return_sign=False):
     """
     xp = array_namespace(a, b)
     a, b = xp_promote(a, b, broadcast=True, force_floating=True, xp=xp)
+    dtype = a.dtype
+    if dtype == getattr(xp, 'float16', None):
+        a = xp.astype(a, xp.float32)
+        if b is not None:
+            b = xp.astype(b, xp.float32)
     a = xpx.atleast_nd(a, ndim=1, xp=xp)
     b = xpx.atleast_nd(b, ndim=1, xp=xp) if b is not None else b
     axis = tuple(range(a.ndim)) if axis is None else axis
@@ -148,6 +153,11 @@ def logsumexp(a, axis=None, b=None, keepdims=False, return_sign=False):
             real = xp.real(out)
             imag = xp_float_to_complex(_wrap_radians(xp.imag(out), xp=xp), xp=xp)
             out = real + imag*1j
+
+    if dtype == getattr(xp, 'float16', None):
+        out = xp.astype(out, dtype)
+        if return_sign:
+            sgn = xp.astype(sgn, dtype)
 
     # Deal with shape details - reducing dimensions and convert 0-D to scalar for NumPy
     out = xp.squeeze(out, axis=axis) if not keepdims else out
@@ -342,9 +352,13 @@ def softmax(x, axis=None):
     """
     xp = array_namespace(x)
     x = xp.asarray(x)
+    dtype = x.dtype
+    if dtype == getattr(xp, 'float16', None):
+        x = xp.astype(x, xp.float32)
     x_max = xp.max(x, axis=axis, keepdims=True)
     exp_x_shifted = xp.exp(x - x_max)
-    return exp_x_shifted / xp.sum(exp_x_shifted, axis=axis, keepdims=True)
+    out = exp_x_shifted / xp.sum(exp_x_shifted, axis=axis, keepdims=True)
+    return xp.astype(out, dtype) if dtype == getattr(xp, 'float16', None) else out
 
 
 @xp_capabilities()
@@ -401,6 +415,9 @@ def log_softmax(x, axis=None):
     """
     xp = array_namespace(x)
     x = xp.asarray(x)
+    dtype = x.dtype
+    if dtype == getattr(xp, 'float16', None):
+        x = xp.astype(x, xp.float32)
 
     x_max = xp.max(x, axis=axis, keepdims=True)
 
@@ -417,4 +434,5 @@ def log_softmax(x, axis=None):
         s = xp.sum(exp_tmp, axis=axis, keepdims=True)
         out = xp.log(s)
 
-    return tmp - out
+    result = tmp - out
+    return xp.astype(result, dtype) if dtype == getattr(xp, 'float16', None) else result
