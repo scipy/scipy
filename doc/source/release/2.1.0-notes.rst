@@ -17,7 +17,7 @@ run your code with ``python -Wd`` and check for ``DeprecationWarning`` s).
 Our development attention will now shift to bug-fix releases on the
 2.0.x branch, and on adding new features on the main branch.
 
-This release requires Python 3.12-3.15 and NumPy 2.0.0 or greater.
+This release requires Python 3.13-3.15 and NumPy 2.1.0 or greater.
 
 
 **************************
