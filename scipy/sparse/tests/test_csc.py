@@ -4,7 +4,7 @@ import platform
 import warnings
 
 import numpy as np
-from numpy.testing import assert_array_almost_equal, assert_
+from numpy.testing import assert_array_almost_equal, assert_, assert_equal
 from scipy.sparse import csr_matrix, csc_matrix, lil_array, csr_array, csc_array
 from scipy.sparse import SparseEfficiencyWarning
 from scipy._lib._testutils import assert_mem_gain_limit
@@ -157,3 +157,61 @@ def test_set_arrayXarray_memory_scalar():
         warnings.filterwarnings("ignore", warn_msg, SparseEfficiencyWarning)
         with assert_mem_gain_limit(scale * exp_net_mem_chg):
             A[index_N[:, None], index_N] = 1
+
+
+@pytest.mark.parametrize("cls", [csc_array, csr_array])
+def test_binopt_large_minor_noncanonical(cls):
+    # gh-19984: large minor-axis non-canonical binops must match small-axis path
+    pos = np.array([3, 20_000, 50_000, 99_999])
+
+    def make(data, ind, indptr, n):
+        n_major = len(indptr) - 1
+        shape = (n, n_major) if cls is csc_array else (n_major, n)
+        return cls((data, pos[ind] if n > 4 else ind, indptr), shape=shape)
+
+    # unsorted order-sensitive dups (1e16 - 1e16 + 1 == 1), cancelling dups,
+    # -0.0, NaN, empty row, complex, and int8 + int64 upcasting
+    a = ([1e16, 2.0, -1e16, 4.0, 1.0, 5.0, -5.0, np.nan, -0.0],
+         [1, 0, 1, 3, 1, 2, 2, 0, 3], [0, 7, 7, 9])
+    b = ([-0.0, 3.0, 1.0, 7.0, 1.0, 0.0],
+         [1, 3, 0, 2, 0, 3], [0, 3, 4, 6])
+    c = (np.int8([100, 100, 5]), [2, 2, 0], [0, 3])
+    d = (np.int64([1, 2]), [2, 1], [0, 2])
+    z1 = (np.complex128([1 + 2j, -1 - 2j, 3 - 4j]), [1, 1, 0], [0, 3])
+    z2 = (np.complex128([2 + 1j, 0j]), [0, 1], [0, 2])
+    for x, y, ops in [
+        (a, b, ["__add__", "__sub__", "__ne__", "__lt__", "__gt__",
+                "__truediv__", "multiply", "maximum", "minimum"]),
+        (b, a, ["__add__", "__sub__", "__ne__", "__lt__", "__gt__",
+                "__truediv__", "multiply", "maximum", "minimum"]),
+        (a, a, ["__add__", "__sub__", "multiply", "maximum"]),
+        (c, d, ["__add__", "__sub__", "__ne__", "__lt__", "multiply", "maximum"]),
+        (z1, z2, ["__add__", "__sub__", "__ne__", "multiply"]),
+    ]:
+        for op in ops:
+            expected = getattr(make(*x, 4), op)(make(*y, 4))
+            res = getattr(make(*x, 100_000), op)(make(*y, 100_000))
+            if op == "__truediv__":
+                idx = np.concatenate([pos + 100_000 * r for r in range(len(x[2]) - 1)])
+                res = (res.T if cls is csc_array else res).ravel()[idx]
+                expected = (expected.T if cls is csc_array else expected).ravel()
+            else:
+                expected.sort_indices()
+                res.sort_indices()
+                assert_equal(res.indptr, expected.indptr)
+                assert_equal(res.indices, pos[expected.indices])
+                expected, res = expected.data, res.data
+            assert res.dtype == expected.dtype
+            assert res.tobytes() == expected.tobytes()
+
+
+@pytest.mark.xfail_on_32bit("Can't create large array for test")
+def test_binopt_huge_minor_noncanonical():
+    # gh-19984: must not allocate O(minor) memory for huge minor axis
+    n = 2**62
+    for cls, shape in [(csc_array, (n, 1)), (csr_array, (1, n)), (csr_array, (n,))]:
+        X = cls(([1.0, 2.0, 4.0], [n - 1, 0, n - 1], [0, 3]), shape=shape)
+        Y = cls(([3.0, -2.0], [5, 0], [0, 2]), shape=shape)
+        res = X + Y
+        res.sort_indices()
+        assert_equal((res.indices, res.data), ([5, n - 1], [3.0, 5.0]))
