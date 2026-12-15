@@ -264,7 +264,6 @@ typecheck = [
     "dask",
     "matplotlib",
     "pybind11",
-    { include-group = "scikit-sparse" },
     "sphinx",
     "sympy",
     "uarray",
