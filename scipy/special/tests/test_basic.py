@@ -1807,6 +1807,31 @@ class TestBetaInc:
         assert_allclose(x1, x, rtol=8e-15)
 
     @pytest.mark.parametrize(
+        "dtype, args, expected",
+        [
+            pytest.param(np.float32, (4, 60, 0.8), 2.3731698535437053e-38,
+                         id="float32"),
+            pytest.param(
+                np.float64,
+                (33.013447403758782, 322.30724648227647, 0.90055876933717827),
+                1.0094195460757265e-279,
+                marks=pytest.mark.skipif(
+                    np.finfo(np.longdouble).minexp == np.finfo(np.float64).minexp,
+                    reason="requires long double with a wider exponent range",
+                ),
+                id="float64",
+            ),
+        ],
+    )
+    def test_betaincc_intermediate_underflow(self, dtype, args, expected):
+        # References from mpmath at 100 digits, integrating the reflected lower
+        # tail with x rounded to the input dtype.
+        a, b, x = np.asarray(args, dtype=dtype)
+        with special.errstate(underflow="raise"):
+            result = special.betaincc(a, b, x)
+        assert_allclose(result, expected, rtol=32*np.finfo(dtype).eps, atol=0)
+
+    @pytest.mark.parametrize(
         'a, b, y, ref',
         [(14.208308325339239, 14.208308325339239, 7.703145458496392e-307,
           8.566004561846704e-23),

@@ -1,8 +1,11 @@
 #ifndef BOOST_SPECIAL_FUNCTIONS_H
 #define BOOST_SPECIAL_FUNCTIONS_H
 
+#include <cfenv>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include "sf_error.h"
 
 #include "boost/math/special_functions/beta.hpp"
@@ -191,7 +194,38 @@ Real ibetac_wrap(Real a, Real b, Real x)
         return x < 1 ? 1 : 0;
     }
 
+    if (x == 0 || x == 1) {
+        return 1 - x;
+    }
+
     try {
+        using DefaultPolicy = boost::math::policies::policy<>;
+        using Promoted = boost::math::policies::evaluation_t<Real, DefaultPolicy>;
+        if constexpr (std::is_same_v<Real, float>) {
+            // Promoting float to double gives the intermediates more range
+            // without using software quad precision.
+            return boost::math::ibetac(a, b, x, DefaultPolicy());
+        } else if constexpr (std::numeric_limits<Promoted>::min_exponent <
+                             std::numeric_limits<Real>::min_exponent) {
+            std::fenv_t env;
+            if (std::feholdexcept(&env) == 0) {
+                y = NAN;
+                try {
+                    y = boost::math::ibetac(a, b, x, SpecialPolicy());
+                } catch (...) {
+                    // Retry with the promoted type if the fast calculation fails.
+                }
+                // Intermediates can underflow even when the result is normal.
+                // Discard flags from the fast calculation before retrying.
+                const int flags = std::fetestexcept(
+                    FE_DIVBYZERO | FE_INVALID | FE_OVERFLOW | FE_UNDERFLOW);
+                std::fesetenv(&env);
+                if (!flags && std::isnormal(y)) {
+                    return y;
+                }
+            }
+            return boost::math::ibetac(a, b, x, DefaultPolicy());
+        }
         y = boost::math::ibetac(a, b, x, SpecialPolicy());
     } catch (const std::domain_error& e) {
         sf_error("betaincc", SF_ERROR_DOMAIN, NULL);
