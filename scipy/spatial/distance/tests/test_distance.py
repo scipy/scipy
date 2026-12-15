@@ -599,17 +599,16 @@ class TestCdist:
             cdist(x1, x2, metric='mahalanobis', VI=1.0)
 
     def test_cdist_custom_notdouble(self):
-        class myclass:
-            pass
 
         def _my_metric(x, y):
-            if not isinstance(x[0], myclass) or not isinstance(y[0], myclass):
+            if not isinstance(x[0], np.float32) or not isinstance(y[0], np.float32):
                 raise ValueError("Type has been changed")
             return 1.123
-        data = np.array([[myclass()]], dtype=object)
+
+        data = np.zeros((1, 2), dtype=np.float32)
         cdist_y = cdist(data, data, metric=_my_metric)
-        right_y = 1.123
-        xp_assert_equal(cdist_y, np.asarray([[right_y]]))
+        right_y = np.asarray([[1.123]])
+        xp_assert_equal(cdist_y, right_y)
 
     def _check_calling_conventions(self, X1, X2, metric, eps=1e-07, **kwargs):
         # helper function for test_cdist_calling_conventions
@@ -761,6 +760,71 @@ class TestCdist:
         del x1, x2, out
 
         assert all(weak_ref() is None for weak_ref in weak_refs)
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(func) for func in
+        [braycurtis, canberra, chebyshev, cityblock, correlation, cosine, euclidean,
+         hamming, minkowski, sqeuclidean]
+    ])
+    def test_cdist_xp(self, func, xp):
+        rng = np.random.default_rng(0)
+        XA = rng.random((5, 4))
+        XB = rng.random((6, 4))
+        res = cdist(xp.asarray(XA), xp.asarray(XB), metric=func)
+        xp_assert_close(res, xp.asarray(cdist(XA, XB, metric=func)))
+
+    @make_xp_test_case(jensenshannon)
+    def test_cdist_xp_jensenshannon(self, xp):
+        rng = np.random.default_rng(0)
+        XA = rng.random((5, 4))
+        XB = rng.random((6, 4))
+        res = cdist(xp.asarray(XA), xp.asarray(XB), metric=jensenshannon, axis=-1)
+        xp_assert_close(res, xp.asarray(cdist(XA, XB, metric=jensenshannon, axis=-1)))
+
+    @make_xp_test_case(seuclidean)
+    def test_cdist_xp_seuclidean(self, xp):
+        rng = np.random.default_rng(0)
+        XA = rng.random((5, 4))
+        XB = rng.random((6, 4))
+        V = rng.random(4)
+        res = cdist(xp.asarray(XA), xp.asarray(XB), metric=seuclidean, V=xp.asarray(V))
+        xp_assert_close(res, xp.asarray(cdist(XA, XB, metric=seuclidean, V=V)))
+
+    @make_xp_test_case(mahalanobis)
+    def test_cdist_xp_mahalanobis(self, xp):
+        rng = np.random.default_rng(0)
+        XA = rng.random((5, 4))
+        XB = rng.random((6, 4))
+        A = rng.random((4, 4))
+        VI = A @ A.T  # Symmetric positive definite covariance matrix
+        res = cdist(xp.asarray(XA), xp.asarray(XB), metric=mahalanobis,
+                    VI=xp.asarray(VI))
+        xp_assert_close(res, xp.asarray(cdist(XA, XB, metric=mahalanobis, VI=VI)))
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(func) for func in
+        [jaccard, rogerstanimoto, russellrao, yule]
+    ])
+    def test_cdist_xp_bool(self, func, xp):
+        # Boolean metrics turn random floats all True, so we use random 0/1 inputs
+        rng = np.random.default_rng(0)
+        XA = rng.integers(2, size=(5, 4))
+        XB = rng.integers(2, size=(6, 4))
+        res = cdist(xp.asarray(XA), xp.asarray(XB), metric=func)
+        xp_assert_close(res, xp.asarray(cdist(XA, XB, metric=func)))
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(dice), make_xp_pytest_param(sokalsneath)
+    ])
+    def test_cdist_xp_bool_nonzero(self, func, xp):
+        # TODO: Unify behavior between cdist and xp implementation
+        # dice and sokalsneath are undefined for pairs of all-False rows
+        rng = np.random.default_rng(0)
+        XA = rng.integers(2, size=(5, 4))
+        XB = rng.integers(2, size=(6, 4))
+        XA[:, 0] = XB[:, 0] = 1
+        res = cdist(xp.asarray(XA), xp.asarray(XB), metric=func)
+        xp_assert_close(res, xp.asarray(cdist(XA, XB, metric=func)))
 
 
 class TestPdist:
