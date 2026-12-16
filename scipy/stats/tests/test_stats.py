@@ -42,7 +42,8 @@ from scipy._lib._array_api import (array_namespace, eager_warns, is_lazy_array,
                                    is_numpy, is_torch, xp_size,
                                    make_xp_test_case, xp_ravel,
                                    xp_swapaxes, xp_result_type, is_jax, is_cupy,
-                                   xp_copy, xp_promote, make_xp_pytest_param,
+                                   xp_copy, xp_device, xp_promote,
+                                   make_xp_pytest_param,
                                    is_array_api_strict)
 from scipy._lib._array_api_no_0d import xp_assert_close, xp_assert_equal, xp_assert_less
 import scipy._external.array_api_extra as xpx
@@ -9168,6 +9169,7 @@ class TestQuantileTest:
         assert res.statistic.shape == res_shape
 
 
+@make_xp_test_case(stats.page_trend_test)
 class TestPageTrendTest:
     def setup_method(self):
         self.rng = np.random.default_rng(1808365978)
@@ -9236,10 +9238,11 @@ class TestPageTrendTest:
          ]
 
     @pytest.mark.parametrize("L, p, ranked, method, data", ts)
-    def test_accuracy(self, L, p, ranked, method, data):
-        res = stats.page_trend_test(data, ranked=ranked, method=method)
-        assert_equal(L, res.statistic)
-        assert_allclose(p, res.pvalue)
+    def test_accuracy(self, L, p, ranked, method, data, xp):
+        res = stats.page_trend_test(xp.asarray(data), ranked=ranked,
+                                    method=method)
+        xp_assert_close(res.statistic, xp.asarray(float(L)), check_0d=False)
+        xp_assert_close(res.pvalue, xp.asarray(p), check_0d=False)
         assert_equal(method, res.method)
 
     ts2 = [
@@ -9264,98 +9267,139 @@ class TestPageTrendTest:
     # cached and used on the rest
     @pytest.mark.parametrize("L, p, ranked, method, data", ts2)
     @pytest.mark.slow()
-    def test_accuracy2(self, L, p, ranked, method, data):
-        res = stats.page_trend_test(data, ranked=ranked, method=method)
-        assert_equal(L, res.statistic)
-        assert_allclose(p, res.pvalue)
+    def test_accuracy2(self, L, p, ranked, method, data, xp):
+        res = stats.page_trend_test(xp.asarray(data), ranked=ranked,
+                                    method=method)
+        xp_assert_close(res.statistic, xp.asarray(float(L)), check_0d=False)
+        xp_assert_close(res.pvalue, xp.asarray(p), check_0d=False)
         assert_equal(method, res.method)
 
-    def test_options(self):
+    def test_options(self, xp):
         rng = np.random.default_rng(183973867)
         m, n = 10, 20
-        predicted_ranks = np.arange(1, n+1)
+        predicted_ranks_np = np.arange(1, n+1)
         perm = rng.permutation(np.arange(n))
-        data = rng.random((m, n))
+        data_np = rng.random((m, n))
+        data = xp.asarray(data_np)
         ranks = stats.rankdata(data, axis=1)
+        device = xp_device(ranks)
+        predicted_ranks = xp.asarray(predicted_ranks_np, device=device)
         res1 = stats.page_trend_test(ranks)
         res2 = stats.page_trend_test(ranks, ranked=True)
         res3 = stats.page_trend_test(data, ranked=False)
         res4 = stats.page_trend_test(ranks, predicted_ranks=predicted_ranks)
-        res5 = stats.page_trend_test(ranks[:, perm],
-                                     predicted_ranks=predicted_ranks[perm])
-        assert_equal(res1.statistic, res2.statistic)
-        assert_equal(res1.statistic, res3.statistic)
-        assert_equal(res1.statistic, res4.statistic)
-        assert_equal(res1.statistic, res5.statistic)
+        perm_xp = xp.asarray(perm, device=device)
+        pr_perm = xp.asarray(predicted_ranks_np[perm], device=device)
+        res5 = stats.page_trend_test(xp.take(ranks, perm_xp, axis=1),
+                                     predicted_ranks=pr_perm)
+        xp_assert_equal(res1.statistic, res2.statistic, check_0d=False)
+        xp_assert_equal(res1.statistic, res3.statistic, check_0d=False)
+        xp_assert_equal(res1.statistic, res4.statistic, check_0d=False)
+        xp_assert_equal(res1.statistic, res5.statistic, check_0d=False)
 
-    def test_Ames_assay(self):
+    def test_Ames_assay(self, xp):
         # test from _page_trend_test.py [2] page 151; data on page 144
         data = [[101, 117, 111], [91, 90, 107], [103, 133, 121],
                 [136, 140, 144], [190, 161, 201], [146, 120, 116]]
-        data = np.array(data).T
-        predicted_ranks = np.arange(1, 7)
+        data = xp.asarray(np.array(data).T)
+        predicted_ranks = xp.asarray(np.arange(1, 7))
 
         res = stats.page_trend_test(data, ranked=False,
                                     predicted_ranks=predicted_ranks,
                                     method="asymptotic")
-        assert_equal(res.statistic, 257)
-        assert_almost_equal(res.pvalue, 0.0035, decimal=4)
+        xp_assert_equal(res.statistic, xp.asarray(257.0), check_0d=False)
+        xp_assert_close(res.pvalue, xp.asarray(0.0035), atol=1e-4, check_0d=False)
 
         res = stats.page_trend_test(data, ranked=False,
                                     predicted_ranks=predicted_ranks,
                                     method="exact")
-        assert_equal(res.statistic, 257)
-        assert_almost_equal(res.pvalue, 0.0023, decimal=4)
+        xp_assert_equal(res.statistic, xp.asarray(257.0), check_0d=False)
+        xp_assert_close(res.pvalue, xp.asarray(0.0023), atol=1e-4, check_0d=False)
 
-    def test_input_validation(self):
+    def test_input_validation(self, xp):
         # test data not a 2d array
+        if is_numpy(xp):
+            with assert_raises(ValueError, match="`data` must be a 2d array."):
+                stats.page_trend_test(None)
         with assert_raises(ValueError, match="`data` must be a 2d array."):
-            stats.page_trend_test(None)
+            stats.page_trend_test(xp.asarray([]))
         with assert_raises(ValueError, match="`data` must be a 2d array."):
-            stats.page_trend_test([])
+            stats.page_trend_test(xp.asarray([1, 2]))
         with assert_raises(ValueError, match="`data` must be a 2d array."):
-            stats.page_trend_test([1, 2])
-        with assert_raises(ValueError, match="`data` must be a 2d array."):
-            stats.page_trend_test([[[1]]])
+            stats.page_trend_test(xp.asarray([[[1]]]))
 
         # test invalid dimensions
         rng = np.random.default_rng(2482566048)
         with assert_raises(ValueError, match="Page's L is only appropriate"):
-            stats.page_trend_test(rng.random((1, 3)))
+            stats.page_trend_test(xp.asarray(rng.random((1, 3))))
         with assert_raises(ValueError, match="Page's L is only appropriate"):
-            stats.page_trend_test(rng.random((2, 2)))
+            stats.page_trend_test(xp.asarray(rng.random((2, 2))))
 
         # predicted ranks must include each integer [1, 2, 3] exactly once
         message = "`predicted_ranks` must include each integer"
+        d = xp.asarray([[1, 2, 3], [1, 2, 3]])
         with assert_raises(ValueError, match=message):
-            stats.page_trend_test(data=[[1, 2, 3], [1, 2, 3]],
-                                  predicted_ranks=[0, 1, 2])
+            stats.page_trend_test(data=d, predicted_ranks=xp.asarray([0, 1, 2]))
         with assert_raises(ValueError, match=message):
-            stats.page_trend_test(data=[[1, 2, 3], [1, 2, 3]],
-                                  predicted_ranks=[1.1, 2, 3])
+            stats.page_trend_test(data=d, predicted_ranks=xp.asarray([1.1, 2, 3]))
         with assert_raises(ValueError, match=message):
-            stats.page_trend_test(data=[[1, 2, 3], [1, 2, 3]],
-                                  predicted_ranks=[1, 2, 3, 3])
+            stats.page_trend_test(data=d, predicted_ranks=xp.asarray([1, 2, 3, 3]))
         with assert_raises(ValueError, match=message):
-            stats.page_trend_test(data=[[1, 2, 3], [1, 2, 3]],
-                                  predicted_ranks="invalid")
+            stats.page_trend_test(data=d, predicted_ranks="invalid")
+        with assert_raises(ValueError, match=message):
+            stats.page_trend_test(data=d,
+                                  predicted_ranks=xp.asarray([1.0, 2.0, np.nan]))
+        with assert_raises(ValueError, match=message):
+            stats.page_trend_test(data=d,
+                                  predicted_ranks=xp.asarray([1 + 0j, 2, 3]))
 
         # test improperly ranked data
         with assert_raises(ValueError, match="`data` is not properly ranked"):
-            stats.page_trend_test([[0, 2, 3], [1, 2, 3]], True)
+            stats.page_trend_test(xp.asarray([[0, 2, 3], [1, 2, 3]]), True)
         with assert_raises(ValueError, match="`data` is not properly ranked"):
-            stats.page_trend_test([[1, 2, 3], [1, 2, 4]], True)
+            stats.page_trend_test(xp.asarray([[1, 2, 3], [1, 2, 4]]), True)
 
         # various
         with assert_raises(ValueError, match="`data` contains NaNs"):
-            stats.page_trend_test([[1, 2, 3], [1, 2, np.nan]],
+            stats.page_trend_test(xp.asarray([[1, 2, 3], [1, 2, np.nan]]),
                                   ranked=False)
         with assert_raises(ValueError, match="`method` must be in"):
-            stats.page_trend_test(data=[[1, 2, 3], [1, 2, 3]],
-                                  method="ekki")
+            stats.page_trend_test(data=d, method="ekki")
         with assert_raises(TypeError, match="`ranked` must be boolean."):
-            stats.page_trend_test(data=[[1, 2, 3], [1, 2, 3]],
-                                  ranked="ekki")
+            stats.page_trend_test(data=d, ranked="ekki")
+
+    @pytest.mark.parametrize("ranked", [False, True])
+    @pytest.mark.parametrize("method", ["exact", "asymptotic"])
+    def test_float32_and_predicted_ranks(self, ranked, method, xp):
+        data_np = np.array([[1, 2, 3], [1, 3, 2], [2, 1, 3]], dtype=np.float32)
+        pr_np = np.array([3, 1, 2], dtype=np.int64)
+        res = stats.page_trend_test(
+            xp.asarray(data_np), ranked=ranked,
+            predicted_ranks=xp.asarray(pr_np), method=method
+        )
+        ref = stats.page_trend_test(
+            data_np, ranked=ranked, predicted_ranks=pr_np, method=method
+        )
+        xp_assert_close(
+            res.statistic, xp.asarray(ref.statistic, dtype=res.statistic.dtype)
+        )
+        xp_assert_close(
+            res.pvalue, xp.asarray(ref.pvalue, dtype=res.pvalue.dtype)
+        )
+        if ranked:
+            assert res.statistic.dtype == xp.float32
+            assert res.pvalue.dtype == xp.float32
+
+    def test_predicted_ranks_python_list(self, xp):
+        data_np = np.array([[1, 2, 3], [1, 3, 2], [2, 1, 3]])
+        res = stats.page_trend_test(xp.asarray(data_np), predicted_ranks=[3, 1, 2])
+        ref = stats.page_trend_test(data_np, predicted_ranks=[3, 1, 2])
+        xp_assert_close(
+            res.statistic, xp.asarray(float(ref.statistic), dtype=res.statistic.dtype)
+        )
+        xp_assert_close(
+            res.pvalue, xp.asarray(float(ref.pvalue), dtype=res.pvalue.dtype)
+        )
 
 
 @make_xp_test_case(stats.expectile)

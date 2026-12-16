@@ -5,8 +5,10 @@ import threading
 
 import numpy as np
 
-from ._continuous_distns import norm
-from scipy._lib._array_api import xp_capabilities
+from scipy import special
+from scipy._external.array_api_compat import is_array_api_obj
+from scipy._lib._array_api import (array_namespace, xp_arange, xp_capabilities,
+                                   xp_device, xp_promote, xp_size)
 from ._stats_py import rankdata
 
 
@@ -17,7 +19,10 @@ class PageTrendTestResult:
     method: str
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(
+    jax_jit=False,
+    skip_backends=[("dask.array", "no `take_along_axis`")],
+)
 def page_trend_test(data, ranked=False, predicted_ranks=None, method='auto'):
     r"""
     Perform Page's Test, a measure of trend in observations between treatments.
@@ -320,7 +325,17 @@ def page_trend_test(data, ranked=False, predicted_ranks=None, method='auto'):
     if method not in methods:
         raise ValueError(f"`method` must be in {set(methods)}")
 
-    ranks = np.asarray(data)
+    if data is None:
+        raise ValueError("`data` must be a 2d array.")
+    if isinstance(predicted_ranks, str):
+        raise ValueError("`predicted_ranks` must include each integer "
+                         "from 1 to the number of columns in `data` "
+                         "exactly once.")
+
+    xp = (array_namespace(data, predicted_ranks)
+          if is_array_api_obj(predicted_ranks)
+          else array_namespace(data))
+    ranks = xp.asarray(data)
     if ranks.ndim != 2:  # TODO: relax this to accept 3d arrays?
         raise ValueError("`data` must be a 2d array.")
 
@@ -329,43 +344,62 @@ def page_trend_test(data, ranked=False, predicted_ranks=None, method='auto'):
         raise ValueError("Page's L is only appropriate for data with two "
                          "or more rows and three or more columns.")
 
-    if np.any(np.isnan(data)):
+    if xp.isdtype(ranks.dtype, "real floating") and xp.any(xp.isnan(ranks)):
         raise ValueError("`data` contains NaNs, which cannot be ranked "
                          "meaningfully")
-
-    # ensure NumPy array and rank the data if it's not already ranked
-    if ranked:
-        # Only a basic check on whether data is ranked. Checking that the data
-        # is properly ranked could take as much time as ranking it.
-        if not (ranks.min() >= 1 and ranks.max() <= ranks.shape[1]):
-            raise ValueError("`data` is not properly ranked. Rank the data or "
-                             "pass `ranked=False`.")
-    else:
-        ranks = rankdata(data, axis=-1)
-
-    # generate predicted ranks if not provided, ensure valid NumPy array
-    if predicted_ranks is None:
-        predicted_ranks = np.arange(1, n+1)
-    else:
-        predicted_ranks = np.asarray(predicted_ranks)
-        if (predicted_ranks.ndim < 1 or
-                (set(predicted_ranks) != set(range(1, n+1)) or
-                 len(predicted_ranks) != n)):
-            raise ValueError(f"`predicted_ranks` must include each integer "
-                             f"from 1 to {n} (the number of columns in "
-                             f"`data`) exactly once.")
 
     if not isinstance(ranked, bool):
         raise TypeError("`ranked` must be boolean.")
 
+    device = xp_device(ranks)
+
+    # ensure array is ranked if it's not already ranked
+    if ranked:
+        # Only a basic check on whether data is ranked. Checking that the data
+        # is properly ranked could take as much time as ranking it.
+        if not (xp.min(ranks) >= 1 and xp.max(ranks) <= ranks.shape[1]):
+            raise ValueError("`data` is not properly ranked. Rank the data or "
+                             "pass `ranked=False`.")
+    else:
+        ranks = rankdata(ranks, axis=-1)
+
+    ranks = xp_promote(ranks, force_floating=True, xp=xp)
+    dtype = ranks.dtype
+
+    # generate predicted ranks if not provided, ensure valid array
+    if predicted_ranks is None:
+        predicted_ranks = xp_arange(1, n + 1, dtype=dtype, device=device, xp=xp)
+    else:
+        predicted_ranks = xp.asarray(predicted_ranks, device=device)
+        invalid_pr = (
+            predicted_ranks.ndim != 1
+            or predicted_ranks.shape[0] != n
+            or xp.isdtype(predicted_ranks.dtype, ("bool", "complex floating"))
+        )
+        if not invalid_pr:
+            if xp.isdtype(predicted_ranks.dtype, "integral"):
+                pr_cmp = xp.astype(predicted_ranks, xp.int64, copy=False)
+                expected_pr = xp_arange(1, n + 1, dtype=xp.int64,
+                                        device=device, xp=xp)
+            else:
+                pr_cmp = predicted_ranks
+                expected_pr = xp_arange(1, n + 1, dtype=predicted_ranks.dtype,
+                                        device=device, xp=xp)
+            invalid_pr = not xp.all(xp.sort(pr_cmp) == expected_pr)
+        if invalid_pr:
+            raise ValueError(f"`predicted_ranks` must include each integer "
+                             f"from 1 to {n} (the number of columns in "
+                             f"`data`) exactly once.")
+        predicted_ranks = xp.astype(predicted_ranks, dtype, copy=False)
+
     # Calculate the L statistic
-    L = _l_vectorized(ranks, predicted_ranks)
+    L = _l_vectorized(ranks, predicted_ranks, xp=xp)
 
     # Calculate the p-value
     if method == "auto":
         method = _choose_method(ranks)
     p_fun = methods[method]  # get the function corresponding with the method
-    p = p_fun(L, m, n)
+    p = p_fun(L, m, n, xp=xp, dtype=dtype, device=device)
 
     page_result = PageTrendTestResult(statistic=L, pvalue=p, method=method)
     return page_result
@@ -381,16 +415,16 @@ def _choose_method(ranks):
     return method
 
 
-def _l_vectorized(ranks, predicted_ranks):
+def _l_vectorized(ranks, predicted_ranks, *, xp=np):
     '''Calculate's Page's L statistic for each page of a 3d array'''
-    colsums = ranks.sum(axis=-2, keepdims=True)
+    colsums = xp.sum(ranks, axis=-2, keepdims=True)
     products = predicted_ranks * colsums
-    Ls = products.sum(axis=-1)
-    Ls = Ls[0] if Ls.size == 1 else Ls.ravel()
+    Ls = xp.sum(products, axis=-1)
+    Ls = Ls[0] if xp_size(Ls) == 1 else xp.reshape(Ls, (-1,))
     return Ls
 
 
-def _l_p_asymptotic(L, m, n):
+def _l_p_asymptotic(L, m, n, *, xp=np, dtype=None, device=None):
     '''Calculate the p-value of Page's L from the asymptotic distribution'''
     # Using [1] as a reference, the asymptotic p-value would be calculated as:
     # chi_L = (12*L - 3*m*n*(n+1)**2)**2/(m*n**2*(n**2-1)*(n+1))
@@ -400,20 +434,21 @@ def _l_p_asymptotic(L, m, n):
     # See [2] page 151
     E0 = (m*n*(n+1)**2)/4
     V0 = (m*n**2*(n+1)*(n**2-1))/144
-    Lambda = (L-E0)/np.sqrt(V0)
+    Lambda = (L - E0) / math.sqrt(V0)
     # This is a one-sided "greater" test - calculate the probability that the
     # L statistic under H0 would be greater than the observed L statistic
-    p = norm.sf(Lambda)
-    return p
+    p = special.ndtr(-Lambda)
+    return p[()]
 
 
-def _l_p_exact(L, m, n):
+def _l_p_exact(L, m, n, *, xp=np, dtype=None, device=None):
     '''Calculate the p-value of Page's L exactly'''
     # [1] uses m, n; [5] uses n, k.
     # Switch convention here because exact calculation code references [5].
     L, n, k = int(L), int(m), int(n)
     _pagel_state.state.set_k(k)
-    return _pagel_state.state.sf(L, n)
+    p = _pagel_state.state.sf(L, n)
+    return xp.asarray(p, dtype=dtype, device=device)[()]
 
 
 class _PageL:
