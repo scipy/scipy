@@ -1280,3 +1280,15 @@ def test_minimizer_pool_ordering(sampling_method, local_iter, array_value,
         assert len(starts) == 1
     else:
         assert len(starts) > 3
+
+
+def test_constraint_initialization_within_bounds():
+    samples = []
+
+    def constraint(x):
+        samples.append(x.copy())
+        return x[0] * x[1]
+
+    bounds = [(2, 4), (-6, -2)]
+    with SHGO(rosen, bounds, constraints=NonlinearConstraint(constraint, -30, 0)):
+        assert_array_equal(samples[0], [3., -4.])
