@@ -126,6 +126,14 @@ standard's
    tensor([1002.0064, 1004.0064], dtype=torch.float64)
 
 
+Functions and other callables with alternative backend support are more strict
+with their inputs than was historically the case in SciPy. Passing ``np.matrix`` instances,
+NumPy object and string arrays, and (outside of `scipy.stats` where support is deprecated)
+NumPy masked arrays will now raise an error. For situations where masked arrays
+are needed, we recommend using
+`MArray <https://scipy.github.io/devdocs/tutorial/stats/missing_data.html#the-modern-option-marray>`_.
+
+
 JIT compilation and automatic differentiation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
