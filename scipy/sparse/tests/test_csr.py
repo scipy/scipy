@@ -260,3 +260,107 @@ def test_set_arrayXarray_memory_scalar():
         warnings.filterwarnings("ignore", warn_msg, sparse.SparseEfficiencyWarning)
         with assert_mem_gain_limit(scale * exp_net_mem_chg):
             A[index_N[:, None], index_N] = 1
+
+
+@pytest.mark.thread_unsafe(
+    reason="monkeypatches np.empty, csr_row_index, and csr_column_index1"
+)
+def test_fancy_indexing_int32_overflow_promotes_to_int64(monkeypatch):
+    # gh-19205: promote index arrays to int64 when output nnz exceeds int32 max
+    # (2**31 - 1) instead of overflowing cumsum / csr_column_index1.
+    from scipy.sparse import _compressed
+
+    class _StopAllocation(Exception):
+        pass
+
+    n = 2**15  # 32_768
+    m = 2**16  # 65_536; m * n == 2**31 == int32 max + 1
+    int32_max = np.iinfo(np.int32).max
+
+    data = np.zeros((3, n), dtype=np.int8)
+    data[0, :] = 1
+    data[1, :-1] = 1
+    a_csr = csr_array(data)
+    a_csc = csc_array(data.T)
+    assert a_csr.indptr.dtype == a_csr.indices.dtype == np.int32
+    assert a_csc.indptr.dtype == a_csc.indices.dtype == np.int32
+
+    idx_exact = np.zeros(m, dtype=np.int64)
+    idx_exact[-1] = 1  # (m - 1) * n + (n - 1) == 2**31 - 1
+    idx_over = np.zeros(m, dtype=np.int64)  # 2**31 (wraps negative in int32)
+    idx_wrap0 = np.zeros(2 * m, dtype=np.int32)  # 2**32 (wraps to 0 in int32)
+    cases = [
+        (idx_exact, int32_max, np.int32),
+        (idx_over, int32_max + 1, np.int64),
+        (idx_wrap0, 2**32, np.int64),
+    ]
+
+    # Major-axis boundary (CSR rows, CSC cols): verify both allocation and csr_row_index
+    orig_empty = np.empty
+    for idx, expected_nnz, expected_dtype in cases:
+        for op in (lambda i=idx: a_csr[i, :], lambda i=idx: a_csc[:, i]):
+            allocs = []
+            arg_dtypes = []
+
+            def spy_empty(shape, dtype=float, *args, **kwargs):
+                if shape == expected_nnz:
+                    allocs.append((int(shape), np.dtype(dtype)))
+                    return orig_empty(0, dtype=dtype)
+                return orig_empty(shape, dtype=dtype, *args, **kwargs)
+
+            def spy_row_index(n_row, rows, Ap, Aj, Ax, Bj, Bx):
+                arg_dtypes.extend(arr.dtype for arr in (rows, Ap, Aj, Bj))
+                raise _StopAllocation()
+
+            with monkeypatch.context() as mp:
+                mp.setattr(np, "empty", spy_empty)
+                mp.setattr(_compressed, "csr_row_index", spy_row_index)
+                with pytest.raises(_StopAllocation):
+                    op()
+            assert allocs == [
+                (expected_nnz, np.dtype(expected_dtype)),
+                (expected_nnz, np.dtype(np.int8)),
+            ]
+            assert set(arg_dtypes) == {np.dtype(expected_dtype)}
+
+    # Major-axis upper bound exceeds int32 max, but selected row is empty -> stays int32
+    idx_empty = np.full(m, 2, dtype=np.int32)
+    empty_major = a_csr[idx_empty, :]
+    assert empty_major.indptr.dtype == empty_major.indices.dtype == np.int32
+    assert empty_major.shape == (m, n)
+    assert empty_major.nnz == 0
+
+    # Minor-axis boundary: N <= nnz (CSR cols, CSC rows) and N > nnz (wide CSR cols)
+    b_csr = csr_array(data.T)
+    b_csc = csc_array(data)
+    b_wide = csr_array(
+        (np.ones(n, dtype=np.int8),
+         np.zeros(n, dtype=np.int32),
+         np.arange(n + 1, dtype=np.int32)),
+        shape=(n, 2 * n),
+    )
+    minor_cases = [
+        (op, expected_dtype)
+        for idx, _, expected_dtype in cases
+        for op in (lambda i=idx: b_csr[:, i], lambda i=idx: b_csc[i, :])
+    ] + [(lambda: b_wide[:, idx_over], np.int64)]
+    for op, expected_dtype in minor_cases:
+        arg_dtypes = []
+
+        def spy_col_index1(k, col_idx, M, N, indptr, indices, col_off, res_indptr):
+            arg_dtypes.extend(
+                a.dtype for a in (col_idx, indptr, indices, col_off, res_indptr)
+            )
+            raise _StopAllocation()
+
+        with monkeypatch.context() as mp:
+            mp.setattr(_compressed, "csr_column_index1", spy_col_index1)
+            with pytest.raises(_StopAllocation):
+                op()
+        assert set(arg_dtypes) == {np.dtype(expected_dtype)}
+
+    # Minor-axis upper bound exceeds int32 max, but selected col is empty -> stays int32
+    empty_minor = b_csr[:, idx_empty]
+    assert empty_minor.indptr.dtype == empty_minor.indices.dtype == np.int32
+    assert empty_minor.shape == (n, m)
+    assert empty_minor.nnz == 0
