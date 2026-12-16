@@ -1347,3 +1347,49 @@ def test_find_simplex_ndim_err():
     tri = qhull.Delaunay(generators)
     with pytest.raises(ValueError):
         tri.find_simplex([2, 2, 2])
+
+
+@pytest.mark.parametrize("cls", [qhull.Delaunay, qhull.ConvexHull, Voronoi])
+def test_ndim_above_maxdims_raises(cls):
+    # Regression test for gh-27160: reject ndim > NPY_MAXDIMS (64)
+    rng = np.random.default_rng(0)
+    ndim = 65
+    pts = rng.random((ndim + 2, ndim))
+    with pytest.raises(ValueError, match="Need at most"):
+        cls(pts)
+
+
+def test_halfspace_intersection_above_maxdims_raises():
+    # HalfspaceIntersection passes (n_ineq, ndim + 1) to _Qhull
+    ndim = 64
+    halfspaces = np.zeros((ndim + 2, ndim + 1))
+    halfspaces[:ndim, :ndim] = -np.eye(ndim)
+    halfspaces[-1, :ndim] = 1.0
+    halfspaces[-1, -1] = -1.0
+    interior = np.full(ndim, 1.0 / (2 * ndim))
+    with pytest.raises(ValueError, match="Need at most"):
+        qhull.HalfspaceIntersection(halfspaces, interior)
+
+
+def test_barycentric_transforms_above_maxdims_raises():
+    # Direct entry point guard for gh-27160
+    rng = np.random.default_rng(0)
+    ndim = 65
+    pts = rng.random((ndim + 1, ndim))
+    simplices = np.arange(ndim + 1, dtype=np.int32).reshape(1, -1)
+    with pytest.raises(ValueError, match="Need at most"):
+        qhull._get_barycentric_transforms(pts, simplices, 1e-12)
+
+
+def test_delaunay_at_maxdims():
+    # Regression test for gh-27160: ndim == NPY_MAXDIMS (64) previously
+    # wrote one double past the end of `c[NPY_MAXDIMS]` in find_simplex.
+    ndim = 64
+    pts = np.vstack([np.zeros((1, ndim)), np.eye(ndim)])
+    tri = qhull.Delaunay(pts)
+    query = pts.mean(axis=0, keepdims=True)
+    assert tri.find_simplex(query)[0] >= 0
+    outside = -np.ones((1, ndim))
+    assert tri.find_simplex(outside)[0] == -1
+    dists = tri.plane_distance(query)
+    assert dists.shape == (1, tri.nsimplex)
