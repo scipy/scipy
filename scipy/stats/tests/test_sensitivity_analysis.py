@@ -133,8 +133,11 @@ class TestSobolIndices:
         assert isinstance(res._bootstrap_result, BootstrapResult)
 
         # call twice with same `rng` to get the same result
+        res._bootstrap_result = None
         rng = np.random.default_rng(28631265345463262246170309650372465332)
         ref_ci = res.bootstrap(rng=rng)
+
+        res._bootstrap_result = None
         rng = np.random.default_rng(28631265345463262246170309650372465332)
         res_ci = res.bootstrap(rng=rng)
         assert_allclose(res_ci.first_order.confidence_interval.low,
