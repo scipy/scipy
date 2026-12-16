@@ -5,7 +5,9 @@
 # functions in stats._util.
 
 from itertools import product, combinations_with_replacement, permutations
+from functools import partial
 import os
+import math
 import re
 import pickle
 import pytest
@@ -41,11 +43,14 @@ def unpack_ttest_result(res):
             res._estimate, low, high)
 
 
+def _ttest_ci(ttest, *args, **kwargs):
+    return ttest(*args, **kwargs).confidence_interval()
+
+
 def _get_ttest_ci(ttest):
-    # get a function that returns the CI bounds of provided `ttest`
-    def ttest_ci(*args, **kwargs):
-        res = ttest(*args, **kwargs)
-        return res.confidence_interval()
+    # A module-level callable lets the confidence-interval adapter be pickled.
+    ttest_ci = partial(_ttest_ci, ttest)
+    ttest_ci.__name__ = 'ttest_ci'
     return ttest_ci
 
 
@@ -78,8 +83,33 @@ def combine_pvalues_weighted(*args, **kwargs):
 def weightedtau_weighted(x, y, rank, **kwargs):
     axis = kwargs.get('axis', 0)
     nan_policy = kwargs.get('nan_policy', 'propagate')
-    rank = stats.rankdata(rank, axis=axis, nan_policy=nan_policy)
+    x, y, rank = stats._axis_nan_policy._broadcast_arrays((x, y, rank))
+    if isinstance(axis, tuple):
+        destination = tuple(range(rank.ndim - len(axis), rank.ndim))
+        moved = np.moveaxis(rank, axis, destination)
+        shape = moved.shape
+        prefix = shape[:-len(axis)] if axis else shape
+        size = math.prod(shape[-len(axis):]) if axis else 1
+        ranked = stats.rankdata(moved.reshape(prefix + (size,)),
+                                axis=-1, nan_policy=nan_policy)
+        rank = np.moveaxis(ranked.reshape(shape), destination, axis)
+    else:
+        rank = stats.rankdata(rank, axis=axis, nan_policy=nan_policy)
     return stats.weightedtau(x, y, rank, **kwargs)
+
+
+@pytest.mark.parametrize('axis', [(0, 2), (2, 0), (-1, 0)])
+def test_weightedtau_rank_adapter_tuple_axes(axis):
+    rng = np.random.default_rng(62947)
+    x = rng.permutation(24).reshape(2, 3, 4)
+    y = rng.permutation(24).reshape(2, 3, 4)
+    rank = np.arange(12).reshape(1, 3, 4)
+    # Broadcasting repeats each rank twice; average ranks are 1.5, 3.5, etc.
+    expected_rank = np.tile([1.5, 3.5, 5.5, 7.5], 2)
+    ref = [stats.weightedtau(x[:, j, :].ravel(), y[:, j, :].ravel(),
+                             rank=expected_rank).statistic for j in range(3)]
+    res = weightedtau_weighted(x, y, rank, axis=axis)
+    assert_allclose(res.statistic, ref)
 
 
 def boxcox_llf(data, lmb, axis=0, _no_deco=False, **kwargs):
@@ -732,10 +762,11 @@ def test_keepdims(hypotest, args, kwds, n_samples, n_outputs, paired, unpacker,
                            stats.shapiro}
     if hypotest == stats.circmedian:
         sample_shape = (2, 3, 4, 3)  # slow convergence along axis of size 4!
-    if sample_shape == (2, 3, 3, 4) and hypotest in small_sample_raises:
-        pytest.skip("Sample too small; test raises error.")
-    if hypotest in {weightedtau_weighted}:
-        pytest.skip("`rankdata` used in testing doesn't support axis tuple.")
+    needs_larger_sample = (sample_shape == (2, 3, 3, 4)
+                           and hypotest in small_sample_raises)
+    if needs_larger_sample:
+        # Leave at least eight observations along every individual axis.
+        sample_shape = (9, 9, 9, 9)
     # test if keepdims parameter works correctly
     if not unpacker:
         def unpacker(res):
@@ -744,6 +775,11 @@ def test_keepdims(hypotest, args, kwds, n_samples, n_outputs, paired, unpacker,
     data = [rng.random(sample_shape) for _ in range(n_samples)]
     nan_data = [sample.copy() for sample in data]
     nan_mask = [rng.random(sample_shape) < 0.2 for _ in range(n_samples)]
+    if needs_larger_sample:
+        # A single NaN leaves every reduction valid when nan_policy='omit'.
+        for mask in nan_mask:
+            mask[...] = False
+            mask[(0,) * len(sample_shape)] = True
     for sample, mask in zip(nan_data, nan_mask):
         sample[mask] = np.nan
     for axis in axis_cases:
@@ -852,9 +888,6 @@ def test_axis_nan_policy_decorated_keyword_samples():
                           "paired", "unpacker"), axis_nan_policy_cases)
 def test_axis_nan_policy_decorated_pickled(hypotest, args, kwds, n_samples,
                                            n_outputs, paired, unpacker):
-    if "ttest_ci" in hypotest.__name__:
-        pytest.skip("Can't pickle functions defined within functions.")
-
     rng = np.random.default_rng(0)
 
     # Some hypothesis tests return a non-iterable that needs an `unpacker` to
@@ -936,10 +969,6 @@ def test_empty(hypotest, args, kwds, n_samples, n_outputs, paired, unpacker):
     if hypotest in {stats.kruskal, stats.friedmanchisquare} and not SCIPY_XSLOW:
         pytest.skip("Too slow.")
 
-    if hypotest in override_propagate_funcs:
-        reason = "Doesn't follow the usual pattern. Tested separately."
-        pytest.skip(reason=reason)
-
     if unpacker is None:
         unpacker = lambda res: (res[0], res[1])  # noqa: E731
 
@@ -982,6 +1011,10 @@ def test_empty(hypotest, args, kwds, n_samples, n_outputs, paired, unpacker):
                     expected = np.mean(concat, axis=axis) * np.nan
                     mask = np.isnan(expected)
                     expected = [np.asarray(expected.copy()) for i in range(n_outputs)]
+
+                if hypotest is stats.mode:
+                    # The documented empty mode is NaN, but its count is zero.
+                    expected[1] = np.zeros_like(expected[1])
 
                 if hypotest in empty_special_case_funcs:
                     empty_val = hypotest(*([[]]*len(samples)), *args, **kwds)
