@@ -1,5 +1,10 @@
+import math
 import numpy as np
-from scipy._lib._array_api import xp_capabilities
+from scipy._external.array_api_compat import is_array_api_obj
+from scipy._lib._array_api import (
+    array_namespace, is_numpy, xp_arange, xp_capabilities, xp_promote,
+    xp_result_device, xp_size,
+)
 from scipy.sparse import coo_array
 from scipy._lib._bunch import _make_tuple_bunch
 
@@ -9,7 +14,11 @@ CrosstabResult = _make_tuple_bunch(
 )
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(
+    jax_jit=False,
+    skip_backends=[("dask.array", "no `unique_inverse`")],
+    extra_note="``sparse=True`` is only supported for NumPy arrays.",
+)
 def crosstab(*args, levels=None, sparse=False):
     """
     Return table of counts for each possible unique combination in ``*args``.
@@ -157,6 +166,16 @@ def crosstab(*args, levels=None, sparse=False):
     if nargs == 0:
         raise TypeError("At least one input sequence is required.")
 
+    check_objs = list(args)
+    if levels is not None:
+        check_objs.extend(lv for lv in levels if lv is not None)
+    use_xp = any(
+        is_array_api_obj(obj) and not isinstance(obj, np.ndarray)
+        for obj in check_objs
+    )
+    if use_xp:
+        return _crosstab_xp(args, levels=levels, sparse=sparse)
+
     len0 = len(args[0])
     if not all(len(a) == len0 for a in args[1:]):
         raise ValueError("All input sequences must have the same length.")
@@ -180,7 +199,12 @@ def crosstab(*args, levels=None, sparse=False):
                 levels_list, inv[k, :] = np.unique(arg, return_inverse=True)
                 mask[k, :] = True
             else:
-                q = arg == np.asarray(levels_list).reshape(-1, 1)
+                lv_arr = np.asarray(levels_list)
+                if lv_arr.ndim != 1:
+                    raise ValueError(
+                        "Each element of `levels` must be 1-dimensional."
+                    )
+                q = arg == lv_arr.reshape(-1, 1)
                 mask[k, :] = np.any(q, axis=0)
                 qnz = q.T.nonzero()
                 inv[k, qnz[0]] = qnz[1]
@@ -196,5 +220,94 @@ def crosstab(*args, levels=None, sparse=False):
         shape = [len(u) for u in actual_levels]
         count = np.zeros(shape, dtype=int)
         np.add.at(count, indices, 1)
+
+    return CrosstabResult(actual_levels, count)
+
+
+def _crosstab_xp(args, *, levels=None, sparse=False):
+    nargs = len(args)
+    if levels is not None and len(levels) != nargs:
+        raise ValueError('len(levels) must equal the number of input '
+                         'sequences')
+    ns_objs = list(args)
+    if levels is not None:
+        ns_objs.extend(lv for lv in levels if lv is not None)
+    array_objs = [obj for obj in ns_objs if is_array_api_obj(obj)]
+    xp = array_namespace(*array_objs)
+
+    if sparse and not is_numpy(xp):
+        raise NotImplementedError(
+            "`sparse=True` is only supported for NumPy arrays."
+        )
+
+    device = xp_result_device(*array_objs)
+    args = [xp.asarray(arg, device=device) for arg in args]
+    len0 = args[0].shape[0]
+    if not all(a.shape[0] == len0 for a in args[1:]):
+        raise ValueError("All input sequences must have the same length.")
+
+    if levels is None:
+        actual_levels, indices = zip(*(xp.unique_inverse(a) for a in args))
+    else:
+        actual_levels = []
+        inv_list = []
+        mask_all = xp.ones((len0,), dtype=xp.bool, device=device)
+        for levels_list, arg in zip(levels, args):
+            if levels_list is None:
+                lv, inv_k = xp.unique_inverse(arg)
+            else:
+                lv = xp.asarray(levels_list, device=device)
+                if lv.ndim != 1:
+                    raise ValueError(
+                        "Each element of `levels` must be 1-dimensional."
+                    )
+                if lv.shape[0] == 0:
+                    mask_all = xp.zeros((len0,), dtype=xp.bool, device=device)
+                    inv_k = xp.zeros((len0,), dtype=xp.int64, device=device)
+                else:
+                    arg_flt = xp.isdtype(arg.dtype, "real floating")
+                    lv_flt = xp.isdtype(lv.dtype, "real floating")
+                    if (arg_flt and xp.isdtype(lv.dtype, "integral")) or (
+                        lv_flt and xp.isdtype(arg.dtype, "integral")
+                    ):
+                        flt_dt, int_dt = (
+                            (arg.dtype, lv.dtype) if arg_flt else (lv.dtype, arg.dtype)
+                        )
+                        real_dtypes = xp.__array_namespace_info__().dtypes(
+                            kind="real floating", device=device
+                        )
+                        if (flt_dt == xp.float32
+                                and xp.iinfo(int_dt).max > 2**24
+                                and "float64" in real_dtypes):
+                            cmp_dt = real_dtypes["float64"]
+                        else:
+                            cmp_dt = flt_dt
+                        arg_cmp = xp.astype(arg, cmp_dt, copy=False)
+                        lv_cmp = xp.astype(lv, cmp_dt, copy=False)
+                    else:
+                        arg_cmp, lv_cmp = xp_promote(arg, lv, xp=xp)
+                    q = arg_cmp == xp.reshape(lv_cmp, (-1, 1))
+                    mask_all = mask_all & xp.any(q, axis=0)
+                    # Match NumPy: last matching level index wins on duplicates.
+                    n_lv = lv.shape[0]
+                    inv_k = (n_lv - 1) - xp.argmax(
+                        xp.astype(xp.flip(q, axis=0), xp.int64), axis=0
+                    )
+            actual_levels.append(lv)
+            inv_list.append(inv_k)
+        indices = tuple(inv_k[mask_all] for inv_k in inv_list)
+        actual_levels = tuple(actual_levels)
+
+    shape = tuple(u.shape[0] for u in actual_levels)
+    total_bins = math.prod(shape)
+    if total_bins == 0 or xp_size(indices[0]) == 0:
+        count = xp.zeros(shape, dtype=xp.int64, device=device)
+    else:
+        flat = xp.astype(indices[0], xp.int64)
+        for idx_k, dim_k in zip(indices[1:], shape[1:]):
+            flat = flat * dim_k + xp.astype(idx_k, xp.int64)
+        edges = xp_arange(total_bins + 1, dtype=xp.int64, device=device, xp=xp)
+        bounds = xp.searchsorted(xp.sort(flat), edges, side='left')
+        count = xp.reshape(bounds[1:] - bounds[:-1], shape)
 
     return CrosstabResult(actual_levels, count)
