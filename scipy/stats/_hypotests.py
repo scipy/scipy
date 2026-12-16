@@ -10,7 +10,8 @@ from ._crosstab import crosstab
 from scipy._lib._array_api import (xp_capabilities, array_namespace, xp_size,
                                    xp_promote, xp_result_type, xp_copy, is_numpy,
                                    is_lazy_array, _count_nonmasked, is_marray,
-                                   _masked_apply, xp_device, xp_result_device)
+                                   _masked_apply, xp_device, xp_result_device,
+                                   xp_arange)
 import scipy._external.array_api_extra as xpx
 from scipy.special import gamma, kv, gammaln
 from scipy.fft import ifft
@@ -742,31 +743,77 @@ def _get_wilcoxon_distr2(n):
     return res
 
 
-def _somers_d(A, alternative='two-sided'):
+def _somers_d_crosstab_xp(x, y, xp):
+    """Build 2D contingency table for 1D arrays x, y using array API primitives."""
+    device = xp_result_device(x, y)
+    if xp_size(x) == 0:
+        return xp.empty((0, 0), dtype=xp.int64, device=device)
+    ux, ix = xp.unique_inverse(x)
+    uy, iy = xp.unique_inverse(y)
+    nx = ux.shape[0]
+    ny = uy.shape[0]
+    ix = xp.astype(ix, xp.int64, copy=False)
+    iy = xp.astype(iy, xp.int64, copy=False)
+    flat = xp.sort(ix * ny + iy)
+    edges = xp_arange(nx * ny + 1, dtype=xp.int64, device=device, xp=xp)
+    bounds = xp.searchsorted(flat, edges, side='left')
+    return xp.reshape(bounds[1:] - bounds[:-1], (nx, ny))
+
+
+def _somers_d_pair_sums_xp(A, xp):
+    """Compute (PA, QA, a_ij_Aij_Dij2) in O(m*n) using 2D prefix sums."""
+    S = xp.cumulative_sum(
+        xp.cumulative_sum(A, axis=0, include_initial=True),
+        axis=1,
+        include_initial=True,
+    )
+    T = S[-1, -1]
+    UL = S[:-1, :-1]
+    UR = S[:-1, -1:] - S[:-1, 1:]
+    LL = S[-1:, :-1] - S[1:, :-1]
+    LR = T - S[1:, -1:] - S[-1:, 1:] + S[1:, 1:]
+    Aij = UL + LR
+    Dij = LL + UR
+    PA = xp.sum(A * Aij)
+    QA = xp.sum(A * Dij)
+    a_ij_Aij_Dij2 = xp.sum(A * (Aij - Dij) ** 2)
+    return PA, QA, a_ij_Aij_Dij2
+
+
+def _somers_d(A, alternative='two-sided', *, xp=np):
     """Calculate Somers' D and p-value from contingency table."""
     # See [3] page 1740
+    dtype = A.dtype
+    device = xp_device(A)
 
     # contingency table must be truly 2D
     if A.shape[0] <= 1 or A.shape[1] <= 1:
-        return np.nan, np.nan
+        nan = xp.asarray(xp.nan, dtype=dtype, device=device)[()]
+        return nan, nan
 
-    NA = A.sum()
+    NA = xp.sum(A)
     NA2 = NA**2
-    PA = _P(A)
-    QA = _Q(A)
-    Sri2 = (A.sum(axis=1)**2).sum()
+    if is_numpy(xp) and dtype == np.float64:
+        PA = xp.asarray(_P(A), dtype=dtype)
+        QA = xp.asarray(_Q(A), dtype=dtype)
+        a_term = xp.asarray(_a_ij_Aij_Dij2(A), dtype=dtype)
+    else:
+        PA, QA, a_term = _somers_d_pair_sums_xp(A, xp)
+    Sri2 = xp.sum(xp.sum(A, axis=1)**2)
 
-    d = (PA - QA)/(NA2 - Sri2)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        d = (PA - QA) / (NA2 - Sri2)
 
-    S = _a_ij_Aij_Dij2(A) - (PA-QA)**2/NA
+        S = a_term - (PA - QA)**2 / NA
+        zero = xp.asarray(0.0, dtype=dtype, device=device)
+        S = xp.maximum(S, zero)
 
-    with np.errstate(divide='ignore'):
-        Z = (PA - QA)/(4*(S))**0.5
+        Z = (PA - QA) / xp.sqrt(4.0 * S)
 
     norm = _stats_py._SimpleNormal()
-    p = _stats_py._get_pvalue(Z, norm, alternative, xp=np)
+    p = _stats_py._get_pvalue(Z, norm, alternative, xp=xp)
 
-    return d, p
+    return d[()], p[()]
 
 
 @dataclass
@@ -776,7 +823,10 @@ class SomersDResult:
     table: np.ndarray
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(
+    jax_jit=False,
+    skip_backends=[("dask.array", "no `unique_inverse`")],
+)
 def somersd(x, y=None, alternative='two-sided'):
     r"""Calculates Somers' D, an asymmetric measure of ordinal association.
 
@@ -933,26 +983,33 @@ def somersd(x, y=None, alternative='two-sided'):
     is nonzero.
 
     """
-    x, y = np.array(x), np.array(y)
+    xp = array_namespace(x) if y is None else array_namespace(x, y)
+    x = xp.asarray(x)
     if x.ndim == 1:
-        if x.size != y.size:
+        if y is None:
             raise ValueError("Rankings must be of equal length.")
-        table = crosstab(x, y)[1]
+        y = xp.asarray(y)
+        if xp_size(x) != xp_size(y):
+            raise ValueError("Rankings must be of equal length.")
+        table = crosstab(x, y)[1] if is_numpy(xp) else _somers_d_crosstab_xp(x, y, xp)
     elif x.ndim == 2:
-        if np.any(x < 0):
+        if xp.any(x < 0):
             raise ValueError("All elements of the contingency table must be "
                              "non-negative.")
-        if np.any(x != x.astype(int)):
+        if xp.isdtype(x.dtype, "real floating") and xp.any(
+            ~xp.isfinite(x) | (x != xp.trunc(x))
+        ):
             raise ValueError("All elements of the contingency table must be "
                              "integer.")
-        if x.nonzero()[0].size < 2:
+        if xp_size(xp.nonzero(x)[0]) < 2:
             raise ValueError("At least two elements of the contingency table "
                              "must be nonzero.")
         table = x
     else:
         raise ValueError("x must be either a 1D or 2D array")
     # The table type is converted to a float to avoid an integer overflow
-    d, p = _somers_d(table.astype(float), alternative)
+    table_f = xp_promote(table, force_floating=True, xp=xp)
+    d, p = _somers_d(table_f, alternative, xp=xp)
 
     # add alias for consistency with other correlation functions
     res = SomersDResult(d, p, table)

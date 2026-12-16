@@ -1252,6 +1252,80 @@ class TestSomersD(_TestPythranFunc):
         assert_allclose(val_sklearn, val_scipy, atol=1e-15)
 
 
+@make_xp_test_case(stats.somersd)
+class TestSomersDArrayAPI:
+    @pytest.mark.parametrize("dtype_name", [None, "float32", "float64"])
+    def test_2d_table(self, dtype_name, xp):
+        table_np = np.array([[27, 25, 14, 7, 0],
+                             [7, 14, 18, 35, 12],
+                             [1, 3, 2, 7, 17]])
+        ref = stats.somersd(table_np)
+        dtype = None if dtype_name is None else getattr(xp, dtype_name)
+        table_xp = xp.asarray(table_np.tolist(), dtype=dtype)
+        res = stats.somersd(table_xp)
+        out_dtype = xpx.default_dtype(xp) if dtype is None else dtype
+        rtol = 1e-5 if out_dtype == xp.float32 else 1e-12
+        ref_stat = xp.asarray(float(ref.statistic), dtype=out_dtype)
+        ref_pval = xp.asarray(float(ref.pvalue), dtype=out_dtype)
+        xp_assert_close(res.statistic, ref_stat, rtol=rtol, check_0d=False)
+        xp_assert_close(res.pvalue, ref_pval, rtol=rtol, check_0d=False)
+        xp_assert_equal(res.table, table_xp)
+
+    @pytest.mark.parametrize("alternative", ["two-sided", "less", "greater"])
+    def test_1d_rankings(self, alternative, xp):
+        x_np = np.array([1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 1, 2,
+                         2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3])
+        y_np = np.array([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2,
+                         2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2])
+        ref = stats.somersd(x_np, y_np, alternative=alternative)
+        res = stats.somersd(xp.asarray(x_np), xp.asarray(y_np),
+                            alternative=alternative)
+        out_dtype = xpx.default_dtype(xp)
+        rtol = 1e-5 if out_dtype == xp.float32 else 1e-12
+        ref_stat = xp.asarray(float(ref.statistic), dtype=out_dtype)
+        ref_pval = xp.asarray(float(ref.pvalue), dtype=out_dtype)
+        ref_tbl = xp.asarray(ref.table.tolist(), dtype=res.table.dtype)
+        xp_assert_close(res.statistic, ref_stat, rtol=rtol, check_0d=False)
+        xp_assert_close(res.pvalue, ref_pval, rtol=rtol, check_0d=False)
+        xp_assert_equal(res.table, ref_tbl)
+
+    def test_degenerate_and_perfect(self, xp):
+        out_dtype = xpx.default_dtype(xp)
+        # Empty & constant inputs -> nan
+        res_empty = stats.somersd(xp.asarray([], dtype=out_dtype),
+                                  xp.asarray([], dtype=out_dtype))
+        assert xp.isnan(res_empty.statistic)
+        assert xp.isnan(res_empty.pvalue)
+
+        res_const = stats.somersd(xp.asarray([2, 2, 2]), xp.asarray([2, 2, 2]))
+        assert xp.isnan(res_const.statistic)
+        assert xp.isnan(res_const.pvalue)
+
+        # Single nonzero row -> nan without warnings
+        res_row = stats.somersd(xp.asarray([[1, 2], [0, 0]]))
+        assert xp.isnan(res_row.statistic)
+
+        # Perfect correlation
+        x = xp.arange(10)
+        res_perf = stats.somersd(x, x)
+        xp_assert_close(res_perf.statistic, xp.asarray(1.0, dtype=out_dtype),
+                        check_0d=False)
+        xp_assert_close(res_perf.pvalue, xp.asarray(0.0, dtype=out_dtype),
+                        check_0d=False)
+
+    def test_validation(self, xp):
+        with pytest.raises(ValueError, match="non-negative"):
+            stats.somersd(xp.asarray([[-1, 2], [3, 4]]))
+        with pytest.raises(ValueError, match="integer"):
+            stats.somersd(xp.asarray([[1.5, 2.0], [3.0, 4.0]]))
+        with pytest.raises(ValueError, match="nonzero"):
+            stats.somersd(xp.asarray([[0, 1], [0, 0]]))
+        with pytest.raises(ValueError, match="equal length"):
+            stats.somersd(xp.asarray([1, 2]), xp.asarray([1, 2, 3]))
+        with pytest.raises(ValueError, match="equal length"):
+            stats.somersd(xp.asarray([1, 2]))
+
+
 class TestBarnardExact:
     """Some tests to show that barnard_exact() works correctly."""
 
