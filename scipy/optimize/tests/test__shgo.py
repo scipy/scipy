@@ -1280,3 +1280,74 @@ def test_minimizer_pool_ordering(sampling_method, local_iter, array_value,
         assert len(starts) == 1
     else:
         assert len(starts) > 3
+
+
+@pytest.mark.parametrize('sampling_method', ['sobol', 'halton'])
+@pytest.mark.parametrize('iters', [2, 3])
+def test_qmc_no_skipped_samples_gh26883(sampling_method, iters):
+    # Regression test for gh-26883: multi-iteration Sobol/Halton sampling
+    # must evaluate consecutive sequence indices 0..n*iters-1 without gaps.
+    from scipy.stats import qmc
+
+    n = 4
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        if sampling_method == 'sobol':
+            engine = qmc.Sobol(d=2, scramble=False, seed=0)
+        else:
+            engine = qmc.Halton(d=2, scramble=True, seed=0)
+    expected_pts = np.vstack([engine.random(n) for _ in range(iters)])
+
+    def objective(x):
+        return min(np.dot(x, x), 256 * np.sum((x - 0.875) ** 2) - 1.0)
+
+    seen = []
+
+    def tracking_obj(x):
+        seen.append(np.asarray(x, dtype=float).copy())
+        return objective(x)
+
+    res = shgo(tracking_obj, [(0, 1), (0, 1)], n=n, iters=iters,
+               sampling_method=sampling_method)
+
+    # Every expected QMC sample in 0..total-1 must have been evaluated
+    seen_arr = np.asarray(seen)
+    for pt in expected_pts:
+        dists = np.linalg.norm(seen_arr - pt, axis=1)
+        assert dists.min() < 1e-12
+
+    if sampling_method == 'sobol':
+        # Sobol index 5 is (0.875, 0.875), where objective attains -1.0
+        assert res.success
+        assert_allclose(res.fun, -1.0, atol=1e-6)
+        assert_allclose(res.x, [0.875, 0.875], atol=1e-5)
+
+
+def test_qmc_constrained_subspace_iters():
+    # Verify constrained sampling_subspace (infty_cons_sampl=False) with
+    # multi-iteration QMC preserves consecutive feasible Sobol points.
+    from scipy.stats import qmc
+
+    n, iters = 8, 3
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        engine = qmc.Sobol(d=2, scramble=False, seed=0)
+    all_pts = np.vstack([engine.random(n) for _ in range(iters)])
+    cons = {'type': 'ineq', 'fun': lambda x: 1.5 - (x[0] + x[1])}
+    feasible_pts = all_pts[all_pts[:, 0] + all_pts[:, 1] <= 1.5]
+    assert len(feasible_pts) > 0
+
+    seen = []
+
+    def obj(x):
+        seen.append(np.asarray(x, dtype=float).copy())
+        return (x[0] - 0.5) ** 2 + (x[1] - 0.5) ** 2
+
+    res = shgo(obj, [(0, 1), (0, 1)], n=n, iters=iters,
+               constraints=cons, sampling_method='sobol',
+               options={'infty_cons_sampl': False})
+    assert res.success
+    assert_allclose(res.x, [0.5, 0.5], atol=1e-5)
+    seen_arr = np.asarray(seen)
+    for pt in feasible_pts:
+        assert np.linalg.norm(seen_arr - pt, axis=1).min() < 1e-12

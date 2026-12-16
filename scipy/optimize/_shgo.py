@@ -689,6 +689,7 @@ class SHGO:
         self.n = n  # Sampling points per iteration
         self.nc = 0  # n  # Sampling points to sample in current iteration
         self.n_prc = 0  # Processed points (used to track Delaunay iters)
+        self._n_xl_prc = 0  # Processed local minimizer points in Delaunay iters
         self.n_sampled = 0  # To track no. of sampling points already generated
         self.fn = 0  # Number of feasible sampling points evaluations performed
         self.hgr = 0  # Homology group rank
@@ -754,8 +755,14 @@ class SHGO:
                         self.qmc_engine = qmc.Halton(d=self.dim, scramble=True,
                                                     seed=0)
 
+                self._qmc_cache = np.empty((0, self.dim))
+
                 def sampling_method(n, d):
-                    return self.qmc_engine.random(n)
+                    n_cached = self._qmc_cache.shape[0]
+                    if n > n_cached:
+                        new_pts = self.qmc_engine.random(n - n_cached)
+                        self._qmc_cache = np.vstack((self._qmc_cache, new_pts))
+                    return self._qmc_cache[:n].copy()
 
             else:
                 # A user defined sampling method:
@@ -1131,7 +1138,8 @@ class SHGO:
         else:
             if self.C.shape[0] > self.dim + 1:  # Ensure a simplex can be built
                 self.delaunay_triangulation(n_prc=self.n_prc)
-            self.n_prc = self.C.shape[0]
+                self.n_prc = self._n_sampled_pts
+                self._n_xl_prc = self.C.shape[0] - self._n_sampled_pts
 
         if self.disp:
             logging.info('Triangulation completed, evaluating all '
@@ -1467,12 +1475,16 @@ class SHGO:
         if self.disp:
             logging.info('Generating sampling points')
         self.sampling(self.nc, self.dim)
-        if len(self.LMC.xl_maps) > 0:
-            self.C = np.vstack((self.C, np.array(self.LMC.xl_maps)))
-        if not infty_cons_sampl:
+        if not infty_cons_sampl and self.g_cons is not None:
             # Find subspace of feasible points
-            if self.g_cons is not None:
-                self.sampling_subspace()
+            self.sampling_subspace()
+        self._n_sampled_pts = self.C.shape[0]
+        if len(self.LMC.xl_maps) > 0:
+            xl_pts = np.array(self.LMC.xl_maps)
+            if not infty_cons_sampl and self.g_cons is not None:
+                xl_pts = self._filter_feasible(xl_pts)
+            if xl_pts.size > 0:
+                self.C = np.vstack((self.C, xl_pts))
 
         # Sort remaining samples
         self.sorted_samples()
@@ -1495,27 +1507,30 @@ class SHGO:
                             + self.bounds[i][0])
         return self.C
 
+    def _filter_feasible(self, pts):
+        """Return subset of `pts` satisfying all constraints in `self.g_cons`."""
+        for ind, g in enumerate(self.g_cons):
+            # the constraint function may not be vectorised so step
+            # through each point sequentially.
+            feasible = np.array(
+                [np.all(g(x_c, *self.g_args[ind]) >= 0.0) for x_c in pts],
+                dtype=bool,
+            )
+            pts = pts[feasible]
+            if pts.size == 0:
+                break
+        return pts
+
     def sampling_subspace(self):
         """Find subspace of feasible points from g_func definition"""
-        # Subspace of feasible points.
-        for ind, g in enumerate(self.g_cons):
-            # C.shape = (Z, dim) where Z is the number of sampling points to
-            # evaluate and dim is the dimensionality of the problem.
-            # the constraint function may not be vectorised so have to step
-            # through each sampling point sequentially.
-            feasible = np.array(
-                [np.all(g(x_C, *self.g_args[ind]) >= 0.0) for x_C in self.C],
-                dtype=bool
-            )
-            self.C = self.C[feasible]
-
-            if self.C.size == 0:
-                self.res.message = ('No sampling point found within the '
-                                    + 'feasible set. Increasing sampling '
-                                    + 'size.')
-                # sampling correctly for both 1-D and >1-D cases
-                if self.disp:
-                    logging.info(self.res.message)
+        self.C = self._filter_feasible(self.C)
+        if self.C.size == 0:
+            self.res.message = ('No sampling point found within the '
+                                + 'feasible set. Increasing sampling '
+                                + 'size.')
+            # sampling correctly for both 1-D and >1-D cases
+            if self.disp:
+                logging.info(self.res.message)
 
     def sorted_samples(self):  # Validated
         """Find indexes of the sorted sampling points"""
@@ -1525,9 +1540,14 @@ class SHGO:
 
     def delaunay_triangulation(self, n_prc=0):
         if hasattr(self, 'Tri') and self.qhull_incremental:
-            # TODO: Uncertain if n_prc needs to add len(self.LMC.xl_maps)
-            # in self.sampled_surface
-            self.Tri.add_points(self.C[n_prc:, :])
+            n_sampled = getattr(self, '_n_sampled_pts', self.C.shape[0])
+            n_xl_prc = getattr(self, '_n_xl_prc', 0)
+            new_sampled = self.C[n_prc:n_sampled, :]
+            new_xl = self.C[n_sampled + n_xl_prc:, :]
+            new_pts = (np.vstack((new_sampled, new_xl))
+                       if new_xl.shape[0] > 0 else new_sampled)
+            if new_pts.shape[0] > 0:
+                self.Tri.add_points(new_pts)
         else:
             try:
                 self.Tri = spatial.Delaunay(self.C,
