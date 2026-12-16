@@ -1533,6 +1533,18 @@ class TestNdimageMorphology:
                                iterations=iterations, output=out)
         assert_array_almost_equal(out, expected)
 
+    @pytest.mark.parametrize("shape", [(9, 9), (8, 10)])
+    @pytest.mark.parametrize("border", [0, 1])
+    def test_binary_dilation_rectangle(self, shape, border):
+        image = np.zeros((28, 37), dtype=bool)
+        image[8, 17] = image[-1, 0] = True
+        footprint = np.ones(shape, dtype=bool)
+        kwargs = dict(structure=footprint, origin=(1, -2), border_value=border)
+        expected = ndimage.binary_dilation(image.astype(np.uint8), **kwargs)
+        result = ndimage.binary_dilation(image, output=image, **kwargs)
+        assert result is image
+        np.testing.assert_array_equal(result, expected)
+
     @pytest.mark.parametrize('dtype', types)
     @make_xp_test_case(ndimage.binary_dilation)
     def test_binary_dilation01(self, dtype, xp):

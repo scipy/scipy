@@ -263,8 +263,17 @@ def _binary_erosion(input, structure, iterations, mask, output,
         temp = output
         output = _ni_support._get_output(output.dtype, input)
     if iterations == 1:
-        _nd_image.binary_erosion(input, structure, mask, output,
-                                 border_value, origin, invert, cit, 0)
+        # A solid rectangle is separable. For boolean images the sliding
+        # maximum is dilation, with the origin already reflected by the caller.
+        if (invert and mask is None and input.dtype == output.dtype == bool
+                and input.ndim == 2 and input.size and structure.size >= 64
+                and type(border_value) is int and border_value in (0, 1)
+                and structure.all()):
+            _filters.maximum_filter(input, size=structure.shape, output=output,
+                                    mode='constant', cval=border_value, origin=origin)
+        else:
+            _nd_image.binary_erosion(input, structure, mask, output,
+                                     border_value, origin, invert, cit, 0)
     elif cit and not brute_force:
         changed, coordinate_list = _nd_image.binary_erosion(
             input, structure, mask, output,
