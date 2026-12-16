@@ -657,7 +657,11 @@ def hilbert(n, *, xp=None, device=None):
     return hankel(values[:n], r=values[n - 1:])
 
 
-def invhilbert(n, exact=False):
+@xp_capabilities(
+    extra_note="``exact=True`` with ``n > 14`` requires ``object`` dtype, "
+               "which is only supported for NumPy."
+)
+def invhilbert(n, exact=False, *, xp=None, device=None):
     """
     Compute the inverse of the Hilbert matrix of order `n`.
 
@@ -669,21 +673,28 @@ def invhilbert(n, exact=False):
     Parameters
     ----------
     n : int
-        The order of the Hilbert matrix.
+        The order of the Hilbert matrix. If zero, return an empty (0, 0) array.
     exact : bool, optional
-        If False, the data type of the array that is returned is np.float64,
-        and the array is an approximation of the inverse.
+        If False, the data type of the array that is returned is the default
+        floating-point dtype (``np.float64`` for NumPy), and the array is an
+        approximation of the inverse.
         If True, the array is the exact integer inverse array. To represent
         the exact inverse when n > 14, the returned array is an object array
-        of long integers. For n <= 14, the exact inverse is returned as an
-        array with data type np.int64.
+        of long integers (NumPy only). For n <= 14, the exact inverse is
+        returned as an array with data type int64.
+    xp : array_namespace, optional
+        Optional array namespace. Should be compatible with the array API standard,
+        or supported by array-api-compat. Default: ``numpy``.
+    device : any, optional
+        Device specification for output. Should match one of the supported device
+        specifications in ``xp``.
 
     Returns
     -------
     invh : (n, n) ndarray
-        The data type of the array is np.float64 if `exact` is False.
-        If `exact` is True, the data type is either np.int64 (for n <= 14)
-        or object (for n > 14). In the latter case, the objects in the
+        The data type of the array is the default floating-point dtype if `exact`
+        is False. If `exact` is True, the data type is either int64 (for n <= 14)
+        or object (for n > 14, NumPy only). In the latter case, the objects in the
         array will be long integers.
 
     See Also
@@ -713,29 +724,61 @@ def invhilbert(n, exact=False):
     42475099528537378560
 
     """
+    xp = xp_compat_namespace(xp)
     n = _validate_int(n, 'n', minimum=0)
     from scipy.special import comb
     if exact:
         if n > 14:
+            if not is_numpy(xp):
+                raise ValueError(
+                    "`exact=True` with `n > 14` requires object dtype, "
+                    "which is only supported for NumPy."
+                )
             dtype = object
         else:
-            dtype = np.int64
+            dtype = xp.int64
     else:
-        dtype = np.float64
-    invh = np.empty((n, n), dtype=dtype)
+        dtype = xpx.default_dtype(xp, "real floating", device=device)
+
+    if n == 0:
+        return xp.empty((0, 0), dtype=dtype, device=device)
+
+    if is_numpy(xp):
+        invh = np.empty((n, n), dtype=dtype)
+        for i in range(n):
+            for j in range(0, i + 1):
+                s = i + j
+                invh[i, j] = ((-1) ** s * (s + 1) *
+                              comb(n + i, n - j - 1, exact=exact) *
+                              comb(n + j, n - i - 1, exact=exact) *
+                              comb(s, i, exact=exact) ** 2)
+                if i != j:
+                    invh[j, i] = invh[i, j]
+        return invh
+
+    rows = [[0] * n for _ in range(n)]
     for i in range(n):
         for j in range(0, i + 1):
             s = i + j
-            invh[i, j] = ((-1) ** s * (s + 1) *
-                          comb(n + i, n - j - 1, exact=exact) *
-                          comb(n + j, n - i - 1, exact=exact) *
-                          comb(s, i, exact=exact) ** 2)
+            val = ((-1) ** s * (s + 1) *
+                   comb(n + i, n - j - 1, exact=exact) *
+                   comb(n + j, n - i - 1, exact=exact) *
+                   comb(s, i, exact=exact) ** 2)
+            if not exact:
+                val = float(val)
+            rows[i][j] = val
             if i != j:
-                invh[j, i] = invh[i, j]
-    return invh
+                rows[j][i] = val
+    return xp.asarray(rows, dtype=dtype, device=device)
 
 
-def pascal(n, kind='symmetric', exact=True):
+@xp_capabilities(
+    extra_note="``exact=True`` with ``n >= 35`` requires ``object`` dtype, "
+               "which is only supported for NumPy. For backends without "
+               "``uint64`` support (such as PyTorch), ``exact=True`` returns "
+               "``int64`` instead of ``uint64``."
+)
+def pascal(n, kind='symmetric', exact=True, *, xp=None, device=None):
     """
     Returns the n x n Pascal matrix.
 
@@ -746,17 +789,24 @@ def pascal(n, kind='symmetric', exact=True):
     ----------
     n : int
         The size of the matrix to create; that is, the result is an n x n
-        matrix.
+        matrix. If zero, return an empty (0, 0) array.
     kind : str, optional
         Must be one of 'symmetric', 'lower', or 'upper'.
         Default is 'symmetric'.
     exact : bool, optional
         If `exact` is True, the result is either an array of type
-        numpy.uint64 (if n < 35) or an object array of Python long integers.
+        uint64 (or int64 for backends without uint64 support) if n < 35, or
+        an object array of Python long integers (NumPy only).
         If `exact` is False, the coefficients in the matrix are computed using
         `scipy.special.comb` with ``exact=False``. The result will be a floating
         point array, and the values in the array will not be the exact
         coefficients, but this version is much faster than ``exact=True``.
+    xp : array_namespace, optional
+        Optional array namespace. Should be compatible with the array API standard,
+        or supported by array-api-compat. Default: ``numpy``.
+    device : any, optional
+        Device specification for output. Should match one of the supported device
+        specifications in ``xp``.
 
     Returns
     -------
@@ -794,6 +844,7 @@ def pascal(n, kind='symmetric', exact=True):
     25477612258980856902730428600
 
     """
+    xp = xp_compat_namespace(xp)
     n = _validate_int(n, 'n', minimum=0)
     from scipy.special import comb
     if kind not in ['symmetric', 'lower', 'upper']:
@@ -801,27 +852,78 @@ def pascal(n, kind='symmetric', exact=True):
 
     if exact:
         if n >= 35:
-            L_n = np.empty((n, n), dtype=object)
-            L_n.fill(0)
+            if not is_numpy(xp):
+                raise ValueError(
+                    "`exact=True` with `n >= 35` requires object dtype, "
+                    "which is only supported for NumPy."
+                )
+            dtype = object
+        elif is_numpy(xp):
+            dtype = np.uint64
         else:
-            L_n = np.zeros((n, n), dtype=np.uint64)
-        for i in range(n):
-            for j in range(i + 1):
-                L_n[i, j] = comb(i, j, exact=True)
+            unsigned_dtypes = xp.__array_namespace_info__().dtypes(
+                kind="unsigned integer", device=device
+            )
+            dtype = unsigned_dtypes.get("uint64", xp.int64)
     else:
-        L_n = comb(*np.ogrid[:n, :n])
+        dtype = xpx.default_dtype(xp, "real floating", device=device)
 
+    if n == 0:
+        return xp.empty((0, 0), dtype=dtype, device=device)
+
+    if is_numpy(xp):
+        if exact:
+            if n >= 35:
+                L_n = np.empty((n, n), dtype=object)
+                L_n.fill(0)
+            else:
+                L_n = np.zeros((n, n), dtype=np.uint64)
+            for i in range(n):
+                for j in range(i + 1):
+                    L_n[i, j] = comb(i, j, exact=True)
+        else:
+            L_n = comb(*np.ogrid[:n, :n])
+
+        if kind == 'lower':
+            return L_n
+        elif kind == 'upper':
+            return L_n.T
+        else:
+            return np.dot(L_n, L_n.T)
+
+    if exact:
+        if kind == 'lower':
+            rows = [
+                [comb(i, j, exact=True) if j <= i else 0 for j in range(n)]
+                for i in range(n)
+            ]
+        elif kind == 'upper':
+            rows = [
+                [comb(j, i, exact=True) if i <= j else 0 for j in range(n)]
+                for i in range(n)
+            ]
+        else:
+            rows = [
+                [comb(i + j, i, exact=True) for j in range(n)]
+                for i in range(n)
+            ]
+        return xp.asarray(rows, dtype=dtype, device=device)
+
+    L_n_np = comb(*np.ogrid[:n, :n])
+    L_n = xp.asarray(L_n_np.tolist(), dtype=dtype, device=device)
     if kind == 'lower':
-        p = L_n
+        return L_n
     elif kind == 'upper':
-        p = L_n.T
+        return L_n.T
     else:
-        p = np.dot(L_n, L_n.T)
-
-    return p
+        return L_n @ L_n.T
 
 
-def invpascal(n, kind='symmetric', exact=True):
+@xp_capabilities(
+    extra_note="``exact=True`` with ``n > 34`` requires ``object`` dtype, "
+               "which is only supported for NumPy."
+)
+def invpascal(n, kind='symmetric', exact=True, *, xp=None, device=None):
     """
     Returns the inverse of the n x n Pascal matrix.
 
@@ -832,17 +934,23 @@ def invpascal(n, kind='symmetric', exact=True):
     ----------
     n : int
         The size of the matrix to create; that is, the result is an n x n
-        matrix.
+        matrix. If zero, return an empty (0, 0) array.
     kind : str, optional
         Must be one of 'symmetric', 'lower', or 'upper'.
         Default is 'symmetric'.
     exact : bool, optional
         If `exact` is True, the result is either an array of type
-        ``numpy.int64`` (if `n` <= 35) or an object array of Python integers.
+        int64 (if `n` <= 34) or an object array of Python integers (NumPy only).
         If `exact` is False, the coefficients in the matrix are computed using
         `scipy.special.comb` with `exact=False`. The result will be a floating
         point array, and for large `n`, the values in the array will not be the
         exact coefficients.
+    xp : array_namespace, optional
+        Optional array namespace. Should be compatible with the array API standard,
+        or supported by array-api-compat. Default: ``numpy``.
+    device : any, optional
+        Device specification for output. Should match one of the supported device
+        specifications in ``xp``.
 
     Returns
     -------
@@ -893,43 +1001,78 @@ def invpascal(n, kind='symmetric', exact=True):
            [ 1., -4.,  6., -4.,  1.]])
 
     """
+    xp = xp_compat_namespace(xp)
     n = _validate_int(n, 'n', minimum=0)
     from scipy.special import comb
 
     if kind not in ['symmetric', 'lower', 'upper']:
         raise ValueError("'kind' must be 'symmetric', 'lower' or 'upper'.")
 
+    if exact and n > 34 and not is_numpy(xp):
+        raise ValueError(
+            "`exact=True` with `n > 34` requires object dtype, "
+            "which is only supported for NumPy."
+        )
+
     if kind == 'symmetric':
         if exact:
             if n > 34:
                 dt = object
             else:
-                dt = np.int64
+                dt = xp.int64
         else:
-            dt = np.float64
-        invp = np.empty((n, n), dtype=dt)
+            dt = xpx.default_dtype(xp, "real floating", device=device)
+
+        if n == 0:
+            return xp.empty((0, 0), dtype=dt, device=device)
+
+        if is_numpy(xp):
+            invp = np.empty((n, n), dtype=dt)
+            for i in range(n):
+                for j in range(0, i + 1):
+                    v = 0
+                    for k in range(n - i):
+                        v += comb(i + k, k, exact=exact) * comb(i + k, i + k - j,
+                                                                exact=exact)
+                    invp[i, j] = (-1)**(i - j) * v
+                    if i != j:
+                        invp[j, i] = invp[i, j]
+            return invp
+
+        rows = [[0] * n for _ in range(n)]
         for i in range(n):
             for j in range(0, i + 1):
                 v = 0
                 for k in range(n - i):
                     v += comb(i + k, k, exact=exact) * comb(i + k, i + k - j,
                                                             exact=exact)
-                invp[i, j] = (-1)**(i - j) * v
+                val = (-1)**(i - j) * v
+                if not exact:
+                    val = float(val)
+                rows[i][j] = val
                 if i != j:
-                    invp[j, i] = invp[i, j]
+                    rows[j][i] = val
+        return xp.asarray(rows, dtype=dt, device=device)
     else:
-        # For the 'lower' and 'upper' cases, we computer the inverse by
+        # For the 'lower' and 'upper' cases, we compute the inverse by
         # changing the sign of every other diagonal of the pascal matrix.
-        invp = pascal(n, kind=kind, exact=exact)
-        if invp.dtype == np.uint64:
-            # This cast from np.uint64 to int64 OK, because if `kind` is not
-            # "symmetric", the values in invp are all much less than 2**63.
-            invp = invp.view(np.int64)
+        invp = pascal(n, kind=kind, exact=exact, xp=xp, device=device)
+        if is_numpy(xp):
+            if invp.dtype == np.uint64:
+                # This cast from np.uint64 to int64 OK, because if `kind` is not
+                # "symmetric", the values in invp are all much less than 2**63.
+                invp = invp.view(np.int64)
 
-        # The toeplitz matrix has alternating bands of 1 and -1.
-        invp *= toeplitz((-1)**np.arange(n)).astype(invp.dtype)
+            # The toeplitz matrix has alternating bands of 1 and -1.
+            invp *= toeplitz((-1)**np.arange(n)).astype(invp.dtype)
+            return invp
 
-    return invp
+        if exact:
+            invp = xp.astype(invp, xp.int64, copy=False)
+        if n == 0:
+            return invp
+        signs = 1 - 2 * (xp_arange(n, device=device, xp=xp) % 2)
+        return invp * toeplitz(xp.astype(signs, invp.dtype))
 
 
 @xp_capabilities()

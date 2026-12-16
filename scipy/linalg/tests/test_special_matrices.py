@@ -2,7 +2,7 @@ import pytest
 import numpy as np
 from numpy import array, eye
 from numpy.testing import (assert_equal, assert_array_equal,
-                           assert_array_almost_equal, assert_allclose)
+                           assert_array_almost_equal)
 from pytest import raises as assert_raises
 
 from scipy.fft import fft
@@ -16,7 +16,8 @@ from numpy.linalg import cond
 from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api import (make_xp_test_case, xp_assert_equal, xp_size,
                                    make_xp_pytest_param, xp_copy,
-                                   xp_assert_close, is_lazy_array)
+                                   xp_copy_to_numpy, xp_device,
+                                   xp_assert_close, is_lazy_array, is_numpy)
 
 
 @make_xp_test_case(toeplitz)
@@ -339,38 +340,45 @@ class TestHilbert:
         xp_assert_equal(hilbert(0, xp=xp), xp.empty((0, 0)))
 
 
+@make_xp_test_case(invhilbert)
 class TestInvHilbert:
 
-    def test_basic(self):
-        invh1 = array([[1]])
-        assert_array_equal(invhilbert(1, exact=True), invh1)
-        assert_array_equal(invhilbert(1), invh1)
+    def test_basic(self, xp):
+        dtype = xpx.default_dtype(xp)
+        invh1 = [[1]]
+        xp_assert_equal(invhilbert(1, exact=True, xp=xp),
+                        xp.asarray(invh1, dtype=xp.int64))
+        xp_assert_equal(invhilbert(1, xp=xp), xp.asarray(invh1, dtype=dtype))
 
-        invh2 = array([[4, -6],
-                       [-6, 12]])
-        assert_array_equal(invhilbert(2, exact=True), invh2)
-        assert_array_almost_equal(invhilbert(2), invh2)
+        invh2 = [[4, -6],
+                 [-6, 12]]
+        xp_assert_equal(invhilbert(2, exact=True, xp=xp),
+                        xp.asarray(invh2, dtype=xp.int64))
+        xp_assert_close(invhilbert(2, xp=xp), xp.asarray(invh2, dtype=dtype))
 
-        invh3 = array([[9, -36, 30],
-                       [-36, 192, -180],
-                       [30, -180, 180]])
-        assert_array_equal(invhilbert(3, exact=True), invh3)
-        assert_array_almost_equal(invhilbert(3), invh3)
+        invh3 = [[9, -36, 30],
+                 [-36, 192, -180],
+                 [30, -180, 180]]
+        xp_assert_equal(invhilbert(3, exact=True, xp=xp),
+                        xp.asarray(invh3, dtype=xp.int64))
+        xp_assert_close(invhilbert(3, xp=xp), xp.asarray(invh3, dtype=dtype))
 
-        invh4 = array([[16, -120, 240, -140],
-                       [-120, 1200, -2700, 1680],
-                       [240, -2700, 6480, -4200],
-                       [-140, 1680, -4200, 2800]])
-        assert_array_equal(invhilbert(4, exact=True), invh4)
-        assert_array_almost_equal(invhilbert(4), invh4)
+        invh4 = [[16, -120, 240, -140],
+                 [-120, 1200, -2700, 1680],
+                 [240, -2700, 6480, -4200],
+                 [-140, 1680, -4200, 2800]]
+        xp_assert_equal(invhilbert(4, exact=True, xp=xp),
+                        xp.asarray(invh4, dtype=xp.int64))
+        xp_assert_close(invhilbert(4, xp=xp), xp.asarray(invh4, dtype=dtype))
 
-        invh5 = array([[25, -300, 1050, -1400, 630],
-                       [-300, 4800, -18900, 26880, -12600],
-                       [1050, -18900, 79380, -117600, 56700],
-                       [-1400, 26880, -117600, 179200, -88200],
-                       [630, -12600, 56700, -88200, 44100]])
-        assert_array_equal(invhilbert(5, exact=True), invh5)
-        assert_array_almost_equal(invhilbert(5), invh5)
+        invh5 = [[25, -300, 1050, -1400, 630],
+                 [-300, 4800, -18900, 26880, -12600],
+                 [1050, -18900, 79380, -117600, 56700],
+                 [-1400, 26880, -117600, 179200, -88200],
+                 [630, -12600, 56700, -88200, 44100]]
+        xp_assert_equal(invhilbert(5, exact=True, xp=xp),
+                        xp.asarray(invh5, dtype=xp.int64))
+        xp_assert_close(invhilbert(5, xp=xp), xp.asarray(invh5, dtype=dtype))
 
         invh17 = array([
             [289, -41616, 1976760, -46124400, 629598060, -5540462928,
@@ -494,96 +502,190 @@ class TestInvHilbert:
              -753830033789944188000, 346146444087219270000,
              -95382575704033754400, 11922821963004219300]
         ])
-        assert_array_equal(invhilbert(17, exact=True), invh17)
-        assert_allclose(invhilbert(17), invh17.astype(float), rtol=1e-12)
+        if is_numpy(xp):
+            assert_array_equal(invhilbert(17, exact=True, xp=xp), invh17)
+        else:
+            with pytest.raises(ValueError, match="object dtype"):
+                invhilbert(17, exact=True, xp=xp)
+        rtol = 1e-12 if dtype == xp.float64 else 1e-6
+        xp_assert_close(invhilbert(17, xp=xp),
+                        xp.asarray(invh17.astype(float).tolist(), dtype=dtype),
+                        rtol=rtol)
 
-    def test_inverse(self):
-        for n in range(1, 10):
-            a = hilbert(n)
-            b = invhilbert(n)
+    def test_empty_and_device(self, xp):
+        dtype = xpx.default_dtype(xp)
+        device = xp_device(xp.asarray(0))
+        xp_assert_equal(invhilbert(0, xp=xp, device=device),
+                        xp.empty((0, 0), dtype=dtype, device=device))
+        xp_assert_equal(invhilbert(0, exact=True, xp=xp, device=device),
+                        xp.empty((0, 0), dtype=xp.int64, device=device))
+        res = invhilbert(3, exact=True, xp=xp, device=device)
+        assert xp_device(res) == device
+
+        # Boundary n=14 fits in int64; n=15 requires object dtype (NumPy only)
+        invh14 = invhilbert(14, exact=True, xp=xp)
+        assert invh14.dtype == xp.int64
+        assert invh14.shape == (14, 14)
+        if is_numpy(xp):
+            assert invhilbert(15, exact=True, xp=xp).dtype == object
+        else:
+            with pytest.raises(ValueError, match="object dtype"):
+                invhilbert(15, exact=True, xp=xp)
+
+    def test_inverse(self, xp):
+        dtype = xpx.default_dtype(xp)
+        n_max = 10 if dtype == xp.float64 else 6
+        eps = float(xp.finfo(dtype).eps)
+        for n in range(1, n_max):
+            a = hilbert(n, xp=xp)
+            b = invhilbert(n, xp=xp)
             # The Hilbert matrix is increasingly badly conditioned,
             # so take that into account in the test
-            c = cond(a)
-            assert_allclose(a.dot(b), eye(n), atol=1e-15*c, rtol=1e-15*c)
+            c = cond(hilbert(n))
+            tol = 5 * eps * c
+            xp_assert_close(a @ b, xp.eye(n, dtype=dtype), atol=tol, rtol=tol)
 
 
+@make_xp_test_case(pascal)
 class TestPascal:
 
     cases = [
-        (1, array([[1]]), array([[1]])),
-        (2, array([[1, 1],
-                   [1, 2]]),
-            array([[1, 0],
-                   [1, 1]])),
-        (3, array([[1, 1, 1],
-                   [1, 2, 3],
-                   [1, 3, 6]]),
-            array([[1, 0, 0],
-                   [1, 1, 0],
-                   [1, 2, 1]])),
-        (4, array([[1, 1, 1, 1],
-                   [1, 2, 3, 4],
-                   [1, 3, 6, 10],
-                   [1, 4, 10, 20]]),
-            array([[1, 0, 0, 0],
-                   [1, 1, 0, 0],
-                   [1, 2, 1, 0],
-                   [1, 3, 3, 1]])),
+        (1, [[1]], [[1]]),
+        (2, [[1, 1],
+             [1, 2]],
+            [[1, 0],
+             [1, 1]]),
+        (3, [[1, 1, 1],
+             [1, 2, 3],
+             [1, 3, 6]],
+            [[1, 0, 0],
+             [1, 1, 0],
+             [1, 2, 1]]),
+        (4, [[1, 1, 1, 1],
+             [1, 2, 3, 4],
+             [1, 3, 6, 10],
+             [1, 4, 10, 20]],
+            [[1, 0, 0, 0],
+             [1, 1, 0, 0],
+             [1, 2, 1, 0],
+             [1, 3, 3, 1]]),
     ]
 
-    def check_case(self, n, sym, low):
-        assert_array_equal(pascal(n), sym)
-        assert_array_equal(pascal(n, kind='lower'), low)
-        assert_array_equal(pascal(n, kind='upper'), low.T)
-        assert_array_almost_equal(pascal(n, exact=False), sym)
-        assert_array_almost_equal(pascal(n, exact=False, kind='lower'), low)
-        assert_array_almost_equal(pascal(n, exact=False, kind='upper'), low.T)
+    def _exact_dtype(self, xp, device=None):
+        if is_numpy(xp):
+            return np.uint64
+        unsigned_dtypes = xp.__array_namespace_info__().dtypes(
+            kind="unsigned integer", device=device
+        )
+        return unsigned_dtypes.get("uint64", xp.int64)
 
-    def test_cases(self):
+    def check_case(self, n, sym, low, xp):
+        int_dt = self._exact_dtype(xp)
+        flt_dt = xpx.default_dtype(xp)
+        sym_int = xp.asarray(sym, dtype=int_dt)
+        low_int = xp.asarray(low, dtype=int_dt)
+        sym_flt = xp.asarray(sym, dtype=flt_dt)
+        low_flt = xp.asarray(low, dtype=flt_dt)
+
+        xp_assert_equal(pascal(n, xp=xp), sym_int)
+        xp_assert_equal(pascal(n, kind='lower', xp=xp), low_int)
+        xp_assert_equal(pascal(n, kind='upper', xp=xp), low_int.T)
+        xp_assert_close(pascal(n, exact=False, xp=xp), sym_flt)
+        xp_assert_close(pascal(n, exact=False, kind='lower', xp=xp), low_flt)
+        xp_assert_close(pascal(n, exact=False, kind='upper', xp=xp), low_flt.T)
+
+    def test_cases(self, xp):
         for n, sym, low in self.cases:
-            self.check_case(n, sym, low)
+            self.check_case(n, sym, low, xp)
 
-    def test_big(self):
-        p = pascal(50)
-        assert p[-1, -1] == comb(98, 49, exact=True)
+    def test_empty_and_device(self, xp):
+        device = xp_device(xp.asarray(0))
+        int_dt = self._exact_dtype(xp, device=device)
+        flt_dt = xpx.default_dtype(xp)
+        for kind in ('symmetric', 'lower', 'upper'):
+            xp_assert_equal(pascal(0, kind=kind, xp=xp, device=device),
+                            xp.empty((0, 0), dtype=int_dt, device=device))
+            xp_assert_equal(
+                pascal(0, kind=kind, exact=False, xp=xp, device=device),
+                xp.empty((0, 0), dtype=flt_dt, device=device),
+            )
+        res = pascal(4, xp=xp, device=device)
+        assert xp_device(res) == device
 
-    def test_threshold(self):
+    def test_big(self, xp):
+        if is_numpy(xp):
+            p = pascal(50, xp=xp)
+            assert p[-1, -1] == comb(98, 49, exact=True)
+        else:
+            with pytest.raises(ValueError, match="object dtype"):
+                pascal(50, xp=xp)
+
+    def test_threshold(self, xp):
         # Regression test.  An early version of `pascal` returned an
         # array of type np.uint64 for n=35, but that data type is too small
         # to hold p[-1, -1].  The second assert_equal below would fail
         # because p[-1, -1] overflowed.
-        p = pascal(34)
-        assert_equal(2*p.item(-1, -2), p.item(-1, -1), err_msg="n = 34")
-        p = pascal(35)
-        assert_equal(2.*p.item(-1, -2), 1.*p.item(-1, -1), err_msg="n = 35")
+        p = pascal(34, xp=xp)
+        p_np = xp_copy_to_numpy(p)
+        assert_equal(2 * int(p_np[-1, -2]), int(p_np[-1, -1]), err_msg="n = 34")
+        if is_numpy(xp):
+            p = pascal(35, xp=xp)
+            assert_equal(2. * p.item(-1, -2), 1. * p.item(-1, -1), err_msg="n = 35")
+        else:
+            with pytest.raises(ValueError, match="object dtype"):
+                pascal(35, xp=xp)
 
 
-def test_invpascal():
+@make_xp_test_case(invpascal)
+class TestInvPascal:
 
-    def check_invpascal(n, kind, exact):
-        ip = invpascal(n, kind=kind, exact=exact)
-        p = pascal(n, kind=kind, exact=exact)
-        # Matrix-multiply ip and p, and check that we get the identity matrix.
-        # We can't use the simple expression e = ip.dot(p), because when
-        # n < 35 and exact is True, p.dtype is np.uint64 and ip.dtype is
-        # np.int64. The product of those dtypes is np.float64, which loses
-        # precision when n is greater than 18.  Instead we'll cast both to
-        # object arrays, and then multiply.
-        e = ip.astype(object).dot(p.astype(object))
-        assert_array_equal(e, eye(n), err_msg=f"n={n}  kind={kind!r} exact={exact!r}")
+    def test_invpascal(self, xp):
+        flt_dt = xpx.default_dtype(xp)
 
-    kinds = ['symmetric', 'lower', 'upper']
+        def check_invpascal(n, kind, exact):
+            ip = invpascal(n, kind=kind, exact=exact, xp=xp)
+            p = pascal(n, kind=kind, exact=exact, xp=xp)
+            # Matrix-multiply ip and p, and check that we get the identity matrix.
+            # We can't use the simple expression e = ip.dot(p), because when
+            # n < 35 and exact is True, p.dtype is uint64 and ip.dtype is
+            # int64. The product of those dtypes is float64, which loses
+            # precision when n is greater than 18. Instead we'll cast both to
+            # object arrays, and then multiply.
+            ip_np = ip if is_numpy(xp) else xp_copy_to_numpy(ip)
+            p_np = p if is_numpy(xp) else xp_copy_to_numpy(p)
+            e = ip_np.astype(object).dot(p_np.astype(object))
+            assert_array_equal(e, eye(n),
+                               err_msg=f"n={n}  kind={kind!r} exact={exact!r}")
 
-    ns = [1, 2, 5, 18]
-    for n in ns:
-        for kind in kinds:
-            for exact in [True, False]:
-                check_invpascal(n, kind, exact)
+        kinds = ['symmetric', 'lower', 'upper']
 
-    ns = [19, 34, 35, 50]
-    for n in ns:
-        for kind in kinds:
-            check_invpascal(n, kind, True)
+        ns_exact = [1, 2, 5, 18, 19, 34]
+        if is_numpy(xp):
+            ns_exact += [35, 50]
+        for n in ns_exact:
+            for kind in kinds:
+                check_invpascal(n, kind, True)
+
+        ns_inexact = [1, 2, 5, 18] if flt_dt == xp.float64 else [1, 2, 5, 8]
+        for n in ns_inexact:
+            for kind in kinds:
+                check_invpascal(n, kind, False)
+
+    def test_empty_and_errors(self, xp):
+        flt_dt = xpx.default_dtype(xp)
+        device = xp_device(xp.asarray(0))
+        for kind in ('symmetric', 'lower', 'upper'):
+            xp_assert_equal(invpascal(0, kind=kind, xp=xp, device=device),
+                            xp.empty((0, 0), dtype=xp.int64, device=device))
+            xp_assert_equal(
+                invpascal(0, kind=kind, exact=False, xp=xp, device=device),
+                xp.empty((0, 0), dtype=flt_dt, device=device),
+            )
+            if not is_numpy(xp):
+                with pytest.raises(ValueError, match="object dtype"):
+                    invpascal(35, kind=kind, exact=True, xp=xp)
+        res = invpascal(4, kind='lower', xp=xp, device=device)
+        assert xp_device(res) == device
 
 
 @make_xp_test_case(dft)
