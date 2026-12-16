@@ -282,6 +282,10 @@ cdef class _Qhull:
             raise ValueError("No points given")
         if self.ndim < 2:
             raise ValueError("Need at least 2-D data")
+        # Halfspaces include an offset column (qhull_misc.c sets hulldim = dim - 1)
+        max_ndim = NPY_MAXDIMS + 1 if mode_option.startswith(b"H") else NPY_MAXDIMS
+        if points.shape[1] > max_ndim:
+            raise ValueError(f"Need at most {NPY_MAXDIMS}-D data")
         if np.isnan(points).any():
             raise ValueError("Points cannot contain NaN")
 
@@ -1147,6 +1151,8 @@ def _get_barycentric_transforms(np.ndarray[np.double_t, ndim=2] points,
     cdef double work[4*NPY_MAXDIMS]
     cdef blas_int iwork[NPY_MAXDIMS]
 
+    if points.shape[1] > NPY_MAXDIMS:
+        raise ValueError(f"Need at most {NPY_MAXDIMS}-D data")
     ndim = points.shape[1]
     nsimplex = simplices.shape[0]
 
@@ -2121,7 +2127,7 @@ class Delaunay(_QhullUser):
         """
         cdef DelaunayInfo info
         cdef int isimplex
-        cdef double c[NPY_MAXDIMS]
+        cdef double c[NPY_MAXDIMS+1]
         cdef double eps, eps_broad
         cdef int start
         cdef int k
@@ -2309,6 +2315,8 @@ cdef DelaunayInfo _get_delaunay_info(obj,
     cdef np.ndarray[np.double_t, ndim=1] min_bound = obj.min_bound
     cdef np.ndarray[np.double_t, ndim=1] max_bound = obj.max_bound
 
+    if points.shape[1] > NPY_MAXDIMS:
+        raise ValueError(f"Need at most {NPY_MAXDIMS}-D data")
     info.ndim = points.shape[1]
     info.npoints = points.shape[0]
     info.nsimplex = simplices.shape[0]

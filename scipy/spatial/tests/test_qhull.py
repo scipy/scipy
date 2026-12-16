@@ -1347,3 +1347,84 @@ def test_find_simplex_ndim_err():
     tri = qhull.Delaunay(generators)
     with pytest.raises(ValueError):
         tri.find_simplex([2, 2, 2])
+
+
+@pytest.mark.parametrize("cls", [qhull.Delaunay, qhull.ConvexHull, Voronoi])
+def test_ndim_above_maxdims_raises(cls):
+    # gh-27160: reject ndim > NPY_MAXDIMS (64 in NumPy >= 2.0)
+    rng = np.random.default_rng(0)
+    ndim = 65
+    pts = rng.random((ndim + 2, ndim))
+    with pytest.raises(ValueError, match="Need at most"):
+        cls(pts)
+
+
+def test_halfspace_intersection_maxdims():
+    # HalfspaceIntersection passes (n_ineq, ndim + 1) to _Qhull
+    def _simplex_halfspaces(ndim):
+        halfspaces = np.zeros((ndim + 1, ndim + 1))
+        halfspaces[:ndim, :ndim] = -np.eye(ndim)
+        halfspaces[-1, :ndim] = 1.0
+        halfspaces[-1, -1] = -1.0
+        return halfspaces, np.full(ndim, 1.0 / (2 * ndim))
+
+    hs_64, interior_64 = _simplex_halfspaces(64)
+    hi = qhull.HalfspaceIntersection(hs_64, interior_64)
+    assert hi.ndim == 64
+    assert hi.intersections.shape == (65, 64)
+
+    hs_65, interior_65 = _simplex_halfspaces(65)
+    with pytest.raises(ValueError, match="Need at most"):
+        qhull.HalfspaceIntersection(hs_65, interior_65)
+
+
+def test_barycentric_transforms_above_maxdims_raises():
+    # Direct entry point guard for gh-27160
+    rng = np.random.default_rng(0)
+    ndim = 65
+    pts = rng.random((ndim + 1, ndim))
+    simplices = np.arange(ndim + 1, dtype=np.intc).reshape(1, -1)
+    with pytest.raises(ValueError, match="Need at most"):
+        qhull._get_barycentric_transforms(pts, simplices, 1e-12)
+
+
+def test_unpickled_delaunay_above_maxdims_raises():
+    # gh-27160: guard _get_delaunay_info / transform against pre-fix ndim > 64 pickles
+    tri = qhull.Delaunay(np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]))
+    ndim = 65
+    state = tri.__getstate__()
+    state.update(
+        _points=np.zeros((ndim + 1, ndim)),
+        ndim=ndim,
+        nsimplex=1,
+        simplices=np.arange(ndim + 1, dtype=np.intc).reshape(1, -1),
+        neighbors=-np.ones((1, ndim + 1), dtype=np.intc),
+        equations=np.zeros((1, ndim + 2)),
+        min_bound=np.zeros(ndim),
+        max_bound=np.zeros(ndim),
+        _transform=None,
+    )
+    loaded = qhull.Delaunay.__new__(qhull.Delaunay)
+    loaded.__setstate__(state)
+    q = np.zeros((1, ndim))
+    for fn in (
+        lambda: loaded.find_simplex(q),
+        lambda: loaded.plane_distance(q),
+        lambda: loaded.transform,
+    ):
+        with pytest.raises(ValueError, match="Need at most"):
+            fn()
+
+
+@pytest.mark.parametrize("bruteforce", [False, True])
+def test_delaunay_at_maxdims(bruteforce):
+    # gh-27160: ndim == NPY_MAXDIMS (64) previously wrote one double past c[NPY_MAXDIMS]
+    ndim = 64
+    pts = np.vstack([np.zeros((1, ndim)), np.eye(ndim)])
+    tri = qhull.Delaunay(pts)
+    query = pts.mean(axis=0, keepdims=True)
+    assert tri.find_simplex(query, bruteforce=bruteforce)[0] >= 0
+    outside = -np.ones((1, ndim))
+    assert tri.find_simplex(outside, bruteforce=bruteforce)[0] == -1
+    if not bruteforce:
+        assert tri.plane_distance(query).shape == (1, tri.nsimplex)
