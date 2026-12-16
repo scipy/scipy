@@ -409,7 +409,7 @@ jobs:
   #################################################################################
   prerelease_deps_coverage_64bit_blas:
     # TODO: re-enable ILP64 build.
-    name: Prerelease deps & coverage report, full, py3.12/npMin & py3.13/npPre, spin, SCIPY_TESTED_BACKENDS=all
+    name: Prerelease deps & coverage report, full, py3.12/npMin & py3.13/npPre, Boost.Math develop, spin, SCIPY_TESTED_BACKENDS=all
     needs: get_commit_message
     if: >
       needs.get_commit_message.outputs.message == 1
@@ -424,6 +424,12 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+
+      - name: Use Boost.Math develop
+        run: |
+          git -C subprojects/boost_math/math fetch --depth=1 origin develop
+          git -C subprojects/boost_math/math checkout --detach FETCH_HEAD
+          git -C subprojects/boost_math/math log -1 --format='%H %s'
 
       - name: Setup Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
