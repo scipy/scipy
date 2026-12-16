@@ -3325,6 +3325,122 @@ class TestYeojohnsonNormmax(NormmaxTest):
         assert np.allclose(lmbda, 1.305, atol=1e-3)
 
 
+@make_xp_test_case(stats.yeojohnson)
+class TestYeojohnsonArrayAPI:
+    @pytest.mark.parametrize("lmbda", [-1.0, 0.0, 1.0, 2.0, 3.0])
+    def test_fixed_lmbda(self, lmbda, xp):
+        default_dt = xpx.default_dtype(xp)
+        np_dt = np.float64 if default_dt == xp.float64 else np.float32
+        rtol = 1e-6 if default_dt == xp.float32 else 1e-12
+        x_np = np.array([-3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 3.0], dtype=np_dt)
+        x_xp = xp.asarray(x_np.tolist(), dtype=default_dt)
+        ref = stats.yeojohnson(x_np, lmbda=lmbda)
+        ref_xp = xp.asarray(ref.tolist(), dtype=default_dt)
+        res = stats.yeojohnson(x_xp, lmbda=lmbda)
+        xp_assert_close(res, ref_xp, rtol=rtol)
+
+        # 0-d xp array lmbda
+        lmb_xp = xp.asarray(lmbda, dtype=default_dt)
+        res_arr = stats.yeojohnson(x_xp, lmbda=lmb_xp)
+        xp_assert_close(res_arr, ref_xp, rtol=rtol)
+
+    def test_lmbda_none_and_dtypes(self, xp):
+        default_dt = xpx.default_dtype(xp)
+        np_dt = np.float64 if default_dt == xp.float64 else np.float32
+        rtol = 1e-6 if default_dt == xp.float32 else 1e-12
+        x_np = np.array([6.1, -8.4, 1.0, 2.0, 0.7, 2.9, 3.5, 5.1, 1.8, 3.6,
+                         7.0, 3.0, 9.3, 7.5, -6.0], dtype=np_dt)
+        ref_y, ref_lmax = stats.yeojohnson(x_np)
+        y, lmax = stats.yeojohnson(xp.asarray(x_np.tolist(), dtype=default_dt))
+        xp_assert_close(y, xp.asarray(ref_y.tolist(), dtype=default_dt), rtol=rtol)
+        xp_assert_close(lmax, xp.asarray(float(ref_lmax), dtype=default_dt),
+                        rtol=rtol, check_0d=False)
+
+        # integer input promotes to default floating dtype
+        xi_np = np.array([-3, -1, 0, 1, 2, 4])
+        ref_yi, ref_li = stats.yeojohnson(xi_np.astype(np_dt))
+        yi, li = stats.yeojohnson(xp.asarray(xi_np))
+        assert yi.dtype == default_dt
+        assert li.dtype == default_dt
+        xp_assert_close(yi, xp.asarray(ref_yi.tolist(), dtype=default_dt), rtol=rtol)
+        xp_assert_close(li, xp.asarray(float(ref_li), dtype=default_dt),
+                        rtol=rtol, check_0d=False)
+
+        # float32 preserves float32
+        x32_np = x_np.astype(np.float32)
+        ref_y32, ref_l32 = stats.yeojohnson(x32_np)
+        x32 = xp.asarray(x32_np.tolist(), dtype=xp.float32)
+        y32, l32 = stats.yeojohnson(x32)
+        assert y32.dtype == xp.float32
+        assert l32.dtype == xp.float32
+        xp_assert_close(y32, xp.asarray(ref_y32.tolist(), dtype=xp.float32))
+        xp_assert_close(l32, xp.asarray(float(ref_l32), dtype=xp.float32),
+                        check_0d=False)
+
+    def test_nan_policy_and_validation(self, xp):
+        default_dt = xpx.default_dtype(xp)
+        np_dt = np.float64 if default_dt == xp.float64 else np.float32
+        x_nan = xp.asarray([1.0, float("nan"), 2.0, 3.0], dtype=default_dt)
+        y_prop, l_prop = stats.yeojohnson(x_nan, nan_policy="propagate")
+        assert xp.all(xp.isnan(y_prop))
+        assert xp.isnan(l_prop)
+
+        y_omit, l_omit = stats.yeojohnson(x_nan, nan_policy="omit")
+        ref_y, ref_l = stats.yeojohnson(
+            np.array([1.0, np.nan, 2.0, 3.0], dtype=np_dt), nan_policy="omit"
+        )
+        xp_assert_close(y_omit, xp.asarray(ref_y.tolist(), dtype=default_dt))
+        xp_assert_close(l_omit, xp.asarray(float(ref_l), dtype=default_dt),
+                        check_0d=False)
+
+        # All-NaN with omit returns lambda=1.0 (matches NumPy)
+        all_nan = xp.asarray([float("nan"), float("nan")], dtype=default_dt)
+        _, l_all = stats.yeojohnson(all_nan, nan_policy="omit")
+        xp_assert_close(l_all, xp.asarray(1.0, dtype=default_dt),
+                        check_0d=False)
+
+        with pytest.raises(ValueError, match="nan"):
+            stats.yeojohnson(x_nan, nan_policy="raise")
+        with pytest.raises(ValueError, match="finite"):
+            stats.yeojohnson(xp.asarray([1.0, float("inf"), 2.0]))
+        with pytest.raises(ValueError, match="complex"):
+            stats.yeojohnson(xp.asarray([1.0 + 1.0j, 2.0 + 0.0j]))
+
+        empty = xp.asarray([], dtype=default_dt)
+        assert stats.yeojohnson(empty).shape == (0,)
+
+
+@make_xp_test_case(stats.yeojohnson_normmax)
+class TestYeojohnsonNormmaxArrayAPI:
+    @pytest.mark.parametrize("brack", [None, (-2, 2)])
+    def test_normmax(self, brack, xp):
+        default_dt = xpx.default_dtype(xp)
+        np_dt = np.float64 if default_dt == xp.float64 else np.float32
+        rtol = 1e-6 if default_dt == xp.float32 else 1e-12
+        x_np = np.array([6.1, -8.4, 1.0, 2.0, 0.7, 2.9, 3.5, 5.1, 1.8, 3.6,
+                         7.0, 3.0, 9.3, 7.5, -6.0], dtype=np_dt)
+        ref = stats.yeojohnson_normmax(x_np, brack=brack)
+        res = stats.yeojohnson_normmax(
+            xp.asarray(x_np.tolist(), dtype=default_dt), brack=brack
+        )
+        xp_assert_close(res, xp.asarray(float(ref), dtype=default_dt),
+                        rtol=rtol, check_0d=False)
+
+    def test_all_zero_and_nan(self, xp):
+        default_dt = xpx.default_dtype(xp)
+        np_dt = np.float64 if default_dt == xp.float64 else np.float32
+        zeros = xp.asarray([0.0, 0.0, 0.0], dtype=default_dt)
+        xp_assert_close(stats.yeojohnson_normmax(zeros),
+                        xp.asarray(1.0, dtype=default_dt), check_0d=False)
+        x_nan = xp.asarray([1.0, float("nan"), 2.0, 3.0], dtype=default_dt)
+        assert xp.isnan(stats.yeojohnson_normmax(x_nan, nan_policy="propagate"))
+        ref = stats.yeojohnson_normmax(
+            np.array([1.0, np.nan, 2.0, 3.0], dtype=np_dt), nan_policy="omit"
+        )
+        xp_assert_close(stats.yeojohnson_normmax(x_nan, nan_policy="omit"),
+                        xp.asarray(float(ref), dtype=default_dt), check_0d=False)
+
+
 @make_xp_test_case(stats.median_test)
 class TestMedianTest:
 

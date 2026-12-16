@@ -1610,7 +1610,10 @@ def boxcox_normplot(x, la, lb, plot=None, N=80):
     return _normplot('boxcox', x, la, lb, plot, N)
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(
+    jax_jit=False,
+    skip_backends=[("dask.array", "Dask can't broadcast nan shapes")],
+)
 def yeojohnson(x, lmbda=None, *, nan_policy='propagate'):
     r"""Return a dataset transformed by a Yeo-Johnson power transformation.
 
@@ -1700,24 +1703,26 @@ def yeojohnson(x, lmbda=None, *, nan_policy='propagate'):
     >>> plt.show()
 
     """
-    x = np.asarray(x)
-    if x.size == 0:
+    xp = array_namespace(x) if lmbda is None else array_namespace(x, lmbda)
+    x = xp.asarray(x)
+    if xp_size(x) == 0:
         return x
 
-    if np.issubdtype(x.dtype, np.complexfloating):
+    if xp.isdtype(x.dtype, "complex floating"):
         raise ValueError('Yeo-Johnson transformation is not defined for '
                          'complex numbers.')
 
-    if np.issubdtype(x.dtype, np.integer):
-        x = x.astype(np.float64, copy=False)
+    if xp.isdtype(x.dtype, "integral"):
+        x = xp_promote(x, force_floating=True, xp=xp)
 
     if lmbda is not None:
-        _contains_nan(x, nan_policy, xp_omit_okay=True)  # handle nan_policy='raise'
-        return _yeojohnson_transform(x, lmbda)
+        # handle nan_policy='raise'
+        _contains_nan(x, nan_policy, xp_omit_okay=True, xp=xp)
+        return _yeojohnson_transform(x, lmbda, xp=xp)
 
     # if lmbda=None, find the lmbda that maximizes the log-likelihood function.
     lmax = yeojohnson_normmax(x, nan_policy=nan_policy)
-    y = _yeojohnson_transform(x, lmax)
+    y = _yeojohnson_transform(x, lmax, xp=xp)
 
     return y, lmax
 
@@ -1728,32 +1733,40 @@ def _yeojohnson_transform(x, lmbda, xp=None):
     """
     xp = array_namespace(x) if xp is None else xp
     dtype = xp_result_type(x, lmbda, force_floating=True, xp=xp)
+    device = xp_device(x)
+    x = xp.astype(x, dtype, copy=False)
+    lmbda = xp.asarray(lmbda, dtype=dtype, device=device)
     eps = xp.finfo(dtype).eps
-    out = xp.zeros_like(x, dtype=dtype)
     pos = x >= 0  # binary mask
 
     if is_jax(xp):
         return xp.select(
-            [(abs(lmbda) < eps) & pos, (abs(lmbda - 2) < eps) & ~pos, pos],
+            [(xp.abs(lmbda) < eps) & pos, (xp.abs(lmbda - 2) < eps) & ~pos, pos],
             [xp.log1p(x), -xp.log1p(-x), xp.expm1(lmbda * xp.log1p(x)) / lmbda],
             -xp.expm1((2 - lmbda) * xp.log1p(-x)) / (2 - lmbda),
         )
 
+    if xp.isnan(lmbda):
+        return xp.full_like(x, xp.nan, dtype=dtype)
+
+    zero = xp.asarray(0.0, dtype=dtype, device=device)
+    x_pos = xp.where(pos, x, zero)
+    x_neg = xp.where(pos, zero, x)
+
     # when x >= 0
-    if abs(lmbda) < eps:
-        out = xpx.at(out)[pos].set(xp.log1p(x[pos]))
+    if xp.abs(lmbda) < eps:
+        out_pos = xp.log1p(x_pos)
     else:  # lmbda != 0
         # more stable version of: ((x + 1) ** lmbda - 1) / lmbda
-        out = xpx.at(out)[pos].set(xp.expm1(lmbda * xp.log1p(x[pos])) / lmbda)
+        out_pos = xp.expm1(lmbda * xp.log1p(x_pos)) / lmbda
 
     # when x < 0
-    if abs(lmbda - 2) > eps:
-        out = xpx.at(out)[~pos].set(
-            -xp.expm1((2 - lmbda) * xp.log1p(-x[~pos])) / (2 - lmbda))
-    else:  # lmbda == 2
-        out = xpx.at(out)[~pos].set(-xp.log1p(-x[~pos]))
+    if xp.abs(lmbda - 2) < eps:
+        out_neg = -xp.log1p(-x_neg)
+    else:  # lmbda != 2
+        out_neg = -xp.expm1((2 - lmbda) * xp.log1p(-x_neg)) / (2 - lmbda)
 
-    return out
+    return xp.where(pos, out_pos, out_neg)
 
 
 @xp_capabilities(skip_backends=[("dask.array", "Dask can't broadcast nan shapes")])
@@ -1917,7 +1930,10 @@ def _yeojohnson_llf(data, *, lmb, axis=0):
     return loglike
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(
+    jax_jit=False,
+    skip_backends=[("dask.array", "Dask can't broadcast nan shapes")],
+)
 def yeojohnson_normmax(x, brack=None, *, nan_policy='propagate'):
     """Compute optimal Yeo-Johnson transform parameter.
 
@@ -1974,37 +1990,43 @@ def yeojohnson_normmax(x, brack=None, *, nan_policy='propagate'):
 
     """
     def _neg_llf(lmbda, data):
-        llf = np.asarray(yeojohnson_llf(lmbda, data))
+        llf = float(yeojohnson_llf(float(lmbda), data))
         # reject likelihoods that are inf which are likely due to small
         # variance in the transformed space
-        llf[np.isinf(llf)] = -np.inf
+        if math.isinf(llf):
+            llf = -math.inf
         return -llf
 
     with np.errstate(invalid='ignore'):
-        x = np.asarray(x)
+        xp = array_namespace(x)
+        x = xp.asarray(x)
+        device = xp_device(x)
 
-        contains_nan = _contains_nan(x, nan_policy, xp_omit_okay=True)
+        contains_nan = _contains_nan(x, nan_policy, xp_omit_okay=True, xp=xp)
         if contains_nan:
             if nan_policy == 'propagate':
-                return _get_nan(x, xp=np)[()]
-            x = x[~np.isnan(x)]  # `nan_policy='omit
+                return _get_nan(x, xp=xp)[()]
+            x = x[~xp.isnan(x)]  # `nan_policy='omit'`
 
-        if not np.all(np.isfinite(x)):
+        is_float = xp.isdtype(x.dtype, "real floating")
+        if is_float and not xp.all(xp.isfinite(x)):
             raise ValueError('Yeo-Johnson input must be finite.')
-        if np.all(x == 0):
-            return 1.0
+        dtype = x.dtype if is_float else xp_result_type(x, force_floating=True, xp=xp)
+        if xp.all(x == 0):
+            return xp.asarray(1.0, dtype=dtype, device=device)[()]
         if brack is not None:
-            return optimize.brent(_neg_llf, brack=brack, args=(x,))
+            res = optimize.brent(_neg_llf, brack=brack, args=(x,))
+            return xp.asarray(res, dtype=dtype, device=device)[()]
 
-        dtype = x.dtype if np.issubdtype(x.dtype, np.floating) else np.float64
         # Allow values up to 20 times the maximum observed value to be safely
         # transformed without over- or underflow.
-        log1p_max_x = np.log1p(20 * np.max(np.abs(x)))
+        log1p_max_x = math.log1p(20.0 * float(xp.max(xp.abs(x))))
         # Use half of floating point's exponent range to allow safe computation
         # of the variance of the transformed data.
-        log_eps = np.log(np.finfo(dtype).eps)
-        log_tiny_float = (np.log(np.finfo(dtype).tiny) - log_eps) / 2
-        log_max_float = (np.log(np.finfo(dtype).max) + log_eps) / 2
+        finfo = xp.finfo(dtype)
+        log_eps = math.log(finfo.eps)
+        log_tiny_float = (math.log(finfo.smallest_normal) - log_eps) / 2
+        log_max_float = (math.log(finfo.max) + log_eps) / 2
         # Compute the bounds by approximating the inverse of the Yeo-Johnson
         # transform on the smallest and largest floating point exponents, given
         # the largest data we expect to observe. See [1] for further details.
@@ -2012,13 +2034,14 @@ def yeojohnson_normmax(x, brack=None, *, nan_policy='propagate'):
         lb = log_tiny_float / log1p_max_x
         ub = log_max_float / log1p_max_x
         # Convert the bounds if all or some of the data is negative.
-        if np.all(x < 0):
+        if xp.all(x < 0):
             lb, ub = 2 - ub, 2 - lb
-        elif np.any(x < 0):
+        elif xp.any(x < 0):
             lb, ub = max(2 - ub, lb), min(2 - lb, ub)
         # Match `optimize.brent`'s tolerance.
         tol_brent = 1.48e-08
-        return optimize.fminbound(_neg_llf, lb, ub, args=(x,), xtol=tol_brent)
+        res = optimize.fminbound(_neg_llf, lb, ub, args=(x,), xtol=tol_brent)
+        return xp.asarray(res, dtype=dtype, device=device)[()]
 
 
 @xp_capabilities(out_of_scope=True)
