@@ -389,6 +389,10 @@ class TestSoftmax:
         xp_assert_close(softmax(xp.asarray([1000, 0, 0, 0])),
                         xp.asarray([1., 0., 0., 0.]), rtol=1e-13)
 
+    def test_softmax_unsigned_int_array(self):
+        x = np.asarray([0, 1], dtype=np.uint64)
+        xp_assert_close(softmax(x), softmax(x.astype(np.float64)), rtol=1e-13)
+
     def test_softmax_scalar(self):
         xp_assert_close(softmax(1000), np.asarray(1.), rtol=1e-13)
 
@@ -407,6 +411,11 @@ class TestLogSoftmax:
     def test_log_softmax_int_array(self, xp):
         xp_assert_close(log_softmax(xp.asarray([1000, 1])),
                         xp.asarray([0., -999.]), rtol=1e-13)
+
+    def test_log_softmax_unsigned_int_array(self):
+        x = np.asarray([0, 1], dtype=np.uint64)
+        xp_assert_close(log_softmax(x), log_softmax(x.astype(np.float64)),
+                        rtol=1e-13)
 
     def test_log_softmax_scalar(self):
         xp_assert_close(log_softmax(1.0), 0.0, rtol=1e-13)

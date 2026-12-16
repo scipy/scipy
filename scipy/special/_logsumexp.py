@@ -341,7 +341,7 @@ def softmax(x, axis=None):
 
     """
     xp = array_namespace(x)
-    x = xp.asarray(x)
+    x = xp_promote(x, force_floating=True, xp=xp)
     x_max = xp.max(x, axis=axis, keepdims=True)
     exp_x_shifted = xp.exp(x - x_max)
     return exp_x_shifted / xp.sum(exp_x_shifted, axis=axis, keepdims=True)
@@ -400,7 +400,7 @@ def log_softmax(x, axis=None):
 
     """
     xp = array_namespace(x)
-    x = xp.asarray(x)
+    x = xp_promote(x, force_floating=True, xp=xp)
 
     x_max = xp.max(x, axis=axis, keepdims=True)
 
