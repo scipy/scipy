@@ -1,10 +1,9 @@
 import numpy as np
-from numpy.testing import (assert_equal, assert_array_equal,
-                           assert_approx_equal, assert_allclose)
+from numpy.testing import (assert_equal, assert_allclose)
 import pytest
 from pytest import raises as assert_raises
 from  scipy._external import array_api_extra as xpx
-from scipy._lib._array_api import make_xp_test_case
+from scipy._lib._array_api import is_numpy, make_xp_test_case
 from scipy._lib._array_api_no_0d import xp_assert_close
 from scipy._lib._util import _apply_over_batch
 from scipy import stats
@@ -68,27 +67,28 @@ class TestExpectedFreq:
         xp_assert_close(e, correct)
 
 
+@make_xp_test_case(chi2_contingency)
 class TestChi2Contingency:
-    def test_chi2_contingency_trivial(self):
+    def test_chi2_contingency_trivial(self, xp):
         # Some very simple tests for chi2_contingency.
 
         # A trivial case
-        obs = np.array([[1, 2], [1, 2]])
+        obs = xp.asarray([[1, 2], [1, 2]])
         chi2, p, dof, expected = chi2_contingency(obs, correction=False)
-        assert_equal(chi2, 0.0)
-        assert_equal(p, 1.0)
+        xp_assert_equal(chi2, xp.asarray(0.0))
+        xp_assert_equal(p, xp.asarray(1.0))
         assert_equal(dof, 1)
-        assert_array_equal(obs, expected)
+        xp_assert_close(expected, xp.astype(obs, expected.dtype))
 
         # A *really* trivial case: 1-D data.
-        obs = np.array([1, 2, 3])
+        obs = xp.asarray([1, 2, 3])
         chi2, p, dof, expected = chi2_contingency(obs, correction=False)
-        assert_equal(chi2, 0.0)
-        assert_equal(p, 1.0)
+        xp_assert_equal(chi2, xp.asarray(0.0))
+        xp_assert_equal(p, xp.asarray(1.0))
         assert_equal(dof, 0)
-        assert_array_equal(obs, expected)
+        xp_assert_close(expected, xp.astype(obs, expected.dtype))
 
-    def test_chi2_contingency_R(self):
+    def test_chi2_contingency_R(self, xp):
         # Some test cases that were computed independently, using R.
 
         # Rcode = \
@@ -118,7 +118,7 @@ class TestChi2Contingency:
         # Test for independence of all factors:
         #         Chisq = 102.17, df = 17, p-value = 3.514e-14
         # """
-        obs = np.array(
+        obs = xp.asarray(
             [[[12, 34, 23],
               [35, 31, 11],
               [12, 32, 9],
@@ -128,8 +128,8 @@ class TestChi2Contingency:
               [18, 13, 19],
               [9, 33, 25]]])
         chi2, p, dof, expected = chi2_contingency(obs)
-        assert_approx_equal(chi2, 102.17, significant=5)
-        assert_approx_equal(p, 3.514e-14, significant=4)
+        xp_assert_close(chi2, xp.asarray(102.17), rtol=1e-4)
+        xp_assert_close(p, xp.asarray(3.514e-14), rtol=1e-3)
         assert_equal(dof, 17)
 
         # Rcode = \
@@ -168,7 +168,7 @@ class TestChi2Contingency:
         # Test for independence of all factors:
         #         Chisq = 8.758, df = 11, p-value = 0.6442
         # """
-        obs = np.array(
+        obs = xp.asarray(
             [[[[12, 17],
                [11, 16]],
               [[11, 12],
@@ -178,56 +178,76 @@ class TestChi2Contingency:
               [[14, 17],
                [15, 16]]]])
         chi2, p, dof, expected = chi2_contingency(obs)
-        assert_approx_equal(chi2, 8.758, significant=4)
-        assert_approx_equal(p, 0.6442, significant=4)
+        xp_assert_close(chi2, xp.asarray(8.758), rtol=1e-3)
+        xp_assert_close(p, xp.asarray(0.6442), rtol=1e-3)
         assert_equal(dof, 11)
 
-    def test_chi2_contingency_g(self):
-        c = np.array([[15, 60], [15, 90]])
+    def test_chi2_contingency_g(self, xp):
+        c_np = np.array([[15, 60], [15, 90]])
+        c = xp.asarray(c_np)
+        e_np = expected_freq(c_np)
         g, p, dof, e = chi2_contingency(c, lambda_='log-likelihood',
                                         correction=False)
-        assert_allclose(g, 2*xlogy(c, c/e).sum())
+        ref = 2 * xlogy(c_np, c_np / e_np).sum()
+        xp_assert_close(g, xp.asarray(ref, dtype=g.dtype))
 
         g, p, dof, e = chi2_contingency(c, lambda_='log-likelihood',
                                         correction=True)
-        c_corr = c + np.array([[-0.5, 0.5], [0.5, -0.5]])
-        assert_allclose(g, 2*xlogy(c_corr, c_corr/e).sum())
+        c_corr = c_np + np.array([[-0.5, 0.5], [0.5, -0.5]])
+        ref_corr = 2 * xlogy(c_corr, c_corr / e_np).sum()
+        xp_assert_close(g, xp.asarray(ref_corr, dtype=g.dtype))
 
-        c = np.array([[10, 12, 10], [12, 10, 10]])
+        c_np = np.array([[10, 12, 10], [12, 10, 10]])
+        c = xp.asarray(c_np)
+        e_np = expected_freq(c_np)
         g, p, dof, e = chi2_contingency(c, lambda_='log-likelihood')
-        assert_allclose(g, 2*xlogy(c, c/e).sum())
+        ref = 2 * xlogy(c_np, c_np / e_np).sum()
+        xp_assert_close(g, xp.asarray(ref, dtype=g.dtype))
 
-    def test_chi2_contingency_bad_args(self):
+    def test_chi2_contingency_bad_args(self, xp):
         # Test that "bad" inputs raise a ValueError.
 
         # Negative value in the array of observed frequencies.
-        obs = np.array([[-1, 10], [1, 2]])
+        obs = xp.asarray([[-1, 10], [1, 2]])
         assert_raises(ValueError, chi2_contingency, obs)
 
         # The zeros in this will result in zeros in the array
         # of expected frequencies.
-        obs = np.array([[0, 1], [0, 1]])
+        obs = xp.asarray([[0, 1], [0, 1]])
         assert_raises(ValueError, chi2_contingency, obs)
 
         # A degenerate case: `observed` has size 0.
-        obs = np.empty((0, 8))
+        obs = xp.empty((0, 8))
         assert_raises(ValueError, chi2_contingency, obs)
 
-    def test_chi2_contingency_yates_gh13875(self):
+    def test_chi2_contingency_yates_gh13875(self, xp):
         # Magnitude of Yates' continuity correction should not exceed difference
         # between expected and observed value of the statistic; see gh-13875
-        observed = np.array([[1573, 3], [4, 0]])
+        observed = xp.asarray([[1573, 3], [4, 0]])
         p = chi2_contingency(observed)[1]
-        assert_allclose(p, 1, rtol=1e-12)
+        xp_assert_close(p, xp.asarray(1.0), rtol=1e-12)
 
     @pytest.mark.parametrize("correction", [False, True])
-    def test_result(self, correction):
-        obs = np.array([[1, 2], [1, 2]])
+    def test_result(self, correction, xp):
+        obs = xp.asarray([[1, 2], [1, 2]])
         res = chi2_contingency(obs, correction=correction)
-        assert_equal((res.statistic, res.pvalue, res.dof, res.expected_freq), res)
+        xp_assert_equal(res.statistic, res[0])
+        xp_assert_equal(res.pvalue, res[1])
+        assert_equal(res.dof, res[2])
+        xp_assert_equal(res.expected_freq, res[3])
+
+    def test_resampling_non_numpy_raises(self, xp):
+        if is_numpy(xp):
+            return
+        table = xp.asarray([[1, 2], [3, 4]])
+        with pytest.raises(NotImplementedError, match="NumPy"):
+            chi2_contingency(table, correction=False,
+                             method=stats.PermutationMethod())
 
     @pytest.mark.slow
-    def test_exact_permutation(self):
+    def test_exact_permutation(self, xp):
+        if not is_numpy(xp):
+            pytest.skip("Resampling method is NumPy-only")
         table = np.arange(4).reshape(2, 2)
         ref_statistic = chi2_contingency(table, correction=False).statistic
         ref_pvalue = stats.fisher_exact(table).pvalue
@@ -239,7 +259,9 @@ class TestChi2Contingency:
     @pytest.mark.slow
     @pytest.mark.parametrize('method', (stats.PermutationMethod,
                                         stats.MonteCarloMethod))
-    def test_resampling_randomized(self, method):
+    def test_resampling_randomized(self, method, xp):
+        if not is_numpy(xp):
+            pytest.skip("Resampling method is NumPy-only")
         rng = np.random.default_rng(2592340925)
         # need to have big sum for asymptotic approximation to be good
         rows = [300, 1000, 800]
@@ -252,7 +274,9 @@ class TestChi2Contingency:
         assert_equal(res.dof, np.nan)
         assert_equal(res.expected_freq, ref.expected_freq)
 
-    def test_resampling_invalid_args(self):
+    def test_resampling_invalid_args(self, xp):
+        if not is_numpy(xp):
+            pytest.skip("Resampling method is NumPy-only")
         table = np.arange(8).reshape(2, 2, 2)
 
         method = stats.PermutationMethod()
@@ -306,26 +330,32 @@ class TestChi2Contingency2d:
         xp_assert_close(res[1], xp.asarray(ref[1], dtype=dtype))
 
 
-def test_bad_association_args():
+@make_xp_test_case(association)
+def test_bad_association_args(xp):
     # Invalid Test Statistic
-    assert_raises(ValueError, association, [[1, 2], [3, 4]], "X")
+    assert_raises(ValueError, association, xp.asarray([[1, 2], [3, 4]]), "X")
     # Invalid array shape
-    assert_raises(ValueError, association, [[[1, 2]], [[3, 4]]], "cramer")
+    assert_raises(ValueError, association, xp.asarray([[[1, 2]], [[3, 4]]]), "cramer")
     # chi2_contingency exception
-    assert_raises(ValueError, association, [[-1, 10], [1, 2]], 'cramer')
-    # Invalid Array Item Data Type
-    assert_raises(ValueError, association,
-                  np.array([[1, 2], ["dd", 4]], dtype=object), 'cramer')
+    assert_raises(ValueError, association, xp.asarray([[-1, 10], [1, 2]]), 'cramer')
+    # Float dtype rejected
+    assert_raises(ValueError, association, xp.asarray([[1.0, 2.0], [3.0, 4.0]]),
+                  'cramer')
+    # Invalid Array Item Data Type (NumPy object array)
+    if is_numpy(xp):
+        assert_raises(ValueError, association,
+                      np.array([[1, 2], ["dd", 4]], dtype=object), 'cramer')
 
 
+@make_xp_test_case(association)
 @pytest.mark.parametrize('stat, expected',
                          [('cramer', 0.09222412010290792),
                           ('tschuprow', 0.0775509319944633),
                           ('pearson', 0.12932925727138758)])
-def test_assoc(stat, expected):
+def test_assoc(stat, expected, xp):
     # 2d Array
-    obs1 = np.array([[12, 13, 14, 15, 16],
-                     [17, 16, 18, 19, 11],
-                     [9, 15, 14, 12, 11]])
+    obs1 = xp.asarray([[12, 13, 14, 15, 16],
+                       [17, 16, 18, 19, 11],
+                       [9, 15, 14, 12, 11]])
     a = association(observed=obs1, method=stat)
-    assert_allclose(a, expected)
+    xp_assert_close(a, xp.asarray(expected))

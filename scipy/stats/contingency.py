@@ -28,8 +28,8 @@ from ._stats_py import power_divergence, _untabulate, Power_divergenceResult
 from ._relative_risk import relative_risk
 from ._crosstab import crosstab
 from ._odds_ratio import odds_ratio
-from scipy._lib._array_api import (array_namespace, xp_capabilities, xp_promote,
-                                   xp_size, xp_device)
+from scipy._lib._array_api import (array_namespace, is_numpy, xp_capabilities,
+                                   xp_promote, xp_size, xp_device)
 from scipy._lib._bunch import _make_tuple_bunch
 from scipy import stats
 
@@ -148,7 +148,11 @@ Chi2ContingencyResult = _make_tuple_bunch(
 )
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(
+    jax_jit=False,
+    allow_dask_compute=True,
+    extra_note="Resampling ``method`` is only supported for NumPy arrays.",
+)
 def chi2_contingency(observed, correction=True, lambda_=None, *, method=None):
     """Chi-square test of independence of variables in a contingency table.
 
@@ -318,43 +322,51 @@ def chi2_contingency(observed, correction=True, lambda_=None, *, method=None):
     For a more detailed example, see :ref:`hypothesis_chi2_contingency`.
 
     """
-    observed = np.asarray(observed)
-    if np.any(observed < 0):
+    xp = array_namespace(observed)
+    observed = xp.asarray(observed)
+    if xp.any(observed < 0):
         raise ValueError("All values in `observed` must be nonnegative.")
-    if observed.size == 0:
+    if xp_size(observed) == 0:
         raise ValueError("No data; `observed` has size 0.")
 
     expected = expected_freq(observed)
-    if np.any(expected == 0):
+    if xp.any(expected == 0):
         # Include one of the positions where expected is zero in
         # the exception message.
-        zeropos = list(zip(*np.nonzero(expected == 0)))[0]
+        zeropos = tuple(int(z[0]) for z in xp.nonzero(expected == 0))
         raise ValueError("The internally computed table of expected "
                          f"frequencies has a zero element at {zeropos}.")
 
     if method is not None:
+        if not is_numpy(xp):
+            raise NotImplementedError(
+                "Resampling `method` is only supported for NumPy arrays."
+            )
         return _chi2_resampling_methods(observed, expected, correction, lambda_, method)
 
     # The degrees of freedom
-    dof = expected.size - sum(expected.shape) + expected.ndim - 1
+    dof = xp_size(expected) - sum(expected.shape) + expected.ndim - 1
 
     if dof == 0:
         # Degenerate case; this occurs when `observed` is 1D (or, more
         # generally, when it has only one nontrivial dimension).  In this
         # case, we also have observed == expected, so chi2 is 0.
-        chi2 = 0.0
-        p = 1.0
+        device = xp_device(expected)
+        chi2 = xp.asarray(0.0, dtype=expected.dtype, device=device)[()]
+        p = xp.asarray(1.0, dtype=expected.dtype, device=device)[()]
     else:
+        observed, expected = xp_promote(observed, expected, force_floating=True, xp=xp)
         if dof == 1 and correction:
             # Adjust `observed` according to Yates' correction for continuity.
             # Magnitude of correction no bigger than difference; see gh-13875
             diff = expected - observed
-            direction = np.sign(diff)
-            magnitude = np.minimum(0.5, np.abs(diff))
+            direction = xp.sign(diff)
+            half = xp.asarray(0.5, dtype=diff.dtype, device=xp_device(diff))
+            magnitude = xp.minimum(half, xp.abs(diff))
             observed = observed + magnitude * direction
 
         chi2, p = power_divergence(observed, expected,
-                                   ddof=observed.size - 1 - dof, axis=None,
+                                   ddof=xp_size(observed) - 1 - dof, axis=None,
                                    lambda_=lambda_)
 
     return Chi2ContingencyResult(chi2, p, dof, expected)
@@ -466,7 +478,7 @@ def _chi2_contingency_2d(observed, *, correction=True, lambda_=1, xp=None):
                                   ddof=ddof, axis=-1)
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def association(observed, method="cramer", correction=False, lambda_=None):
     """Calculates degree of association between two nominal variables.
 
@@ -545,8 +557,12 @@ def association(observed, method="cramer", correction=False, lambda_=None):
     >>> association(obs4x2, method="tschuprow")
     0.14146478765062995
     """
-    arr = np.asarray(observed)
-    if not np.issubdtype(arr.dtype, np.integer):
+    if (isinstance(observed, np.ndarray)
+            and not np.issubdtype(observed.dtype, np.integer)):
+        raise ValueError("`observed` must be an integer array.")
+    xp = array_namespace(observed)
+    arr = xp.asarray(observed)
+    if not xp.isdtype(arr.dtype, "integral"):
         raise ValueError("`observed` must be an integer array.")
 
     if len(arr.shape) != 2:
@@ -555,7 +571,9 @@ def association(observed, method="cramer", correction=False, lambda_=None):
     chi2_stat = chi2_contingency(arr, correction=correction,
                                  lambda_=lambda_)
 
-    phi2 = chi2_stat.statistic / arr.sum()
+    stat = chi2_stat.statistic
+    total = xp.astype(xp.sum(arr), stat.dtype)
+    phi2 = stat / total
     n_rows, n_cols = arr.shape
     if method == "cramer":
         value = phi2 / min(n_cols - 1, n_rows - 1)
@@ -567,4 +585,4 @@ def association(observed, method="cramer", correction=False, lambda_=None):
         raise ValueError("Invalid argument value: 'method' argument must "
                          "be 'cramer', 'tschuprow', or 'pearson'")
 
-    return math.sqrt(value)
+    return xp.sqrt(value)[()]
