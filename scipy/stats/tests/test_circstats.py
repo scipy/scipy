@@ -94,6 +94,21 @@ class TestCircMedian:
         res = stats.circmedian(example_9_3, **kwargs)
         xp_assert_close(res, xp.asarray(134.1, dtype=dtype), rtol=1e-3)
 
+    @pytest.mark.parametrize("axis", [0, 1, -1])
+    @pytest.mark.parametrize("dtype", ['float32', 'float64'])
+    @skip_xp_backends('jax.numpy')
+    def test_geometric_independent_convergence(self, axis, dtype, xp):
+        # gh-27188: a converged slice must not change while other slices iterate.
+        dtype = getattr(xp, dtype)
+        rng = np.random.default_rng(0)
+        sample = xp.asarray(rng.random((3, 2, 20)), dtype=dtype)
+        kwargs = dict(convention='geometric')
+        ref = xp.stack([xp.stack([stats.circmedian(row, **kwargs) for row in block])
+                        for block in sample])
+        sample = xp.moveaxis(sample, -1, axis)
+        res = stats.circmedian(sample, axis=axis, **kwargs)
+        xp_assert_close(res, ref, rtol=5*xp.finfo(dtype).eps, atol=0)
+
     @pytest.mark.parametrize("sample, ref", [
         (example_2, 52.00000000000002), (example_7_1, 136.99714451257873),
         (example_8_1, 45.6661962795516), (example_8_2, 150.00000000000003),
