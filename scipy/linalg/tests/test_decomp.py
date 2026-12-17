@@ -430,6 +430,8 @@ class TestEig:
         """Check that passing a non-square array raises a ValueError."""
         A = np.arange(6).reshape(3, 2)
         assert_raises(ValueError, eig, A)
+        assert_raises(ValueError, eig, A.tolist())
+        assert_raises(ValueError, eig, [1, 2])
 
     @pytest.mark.parametrize("n_a", [0, 2, 3])
     @pytest.mark.parametrize("n_b", [0, 2, 3])
@@ -1141,6 +1143,7 @@ class TestEigh:
         assert_raises(ValueError, eigh, np.ones([2, 2]), np.ones([2, 1]))
         # Incompatible a, b sizes
         assert_raises(ValueError, eigh, np.ones([3, 3]), np.ones([2, 2]))
+        assert_raises(ValueError, eigh, [[1, 0], [0, 1]], [[1]])
         # Wrong type parameter for generalized problem
         assert_raises(ValueError, eigh, np.ones([3, 3]), np.ones([3, 3]),
                       type=4)
