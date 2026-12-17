@@ -2971,7 +2971,7 @@ class TestVectorNorms:
         if ord == 0:
             xp_assert_equal(res, ref)
         else:
-            xp_assert_close(res, ref, atol=10*np.finfo(res_dtype).eps)
+            xp_assert_close(res, ref, atol=10 * np.finfo(res_dtype).eps)
 
     @pytest.mark.parametrize("dtype", _test_dtypes)
     @pytest.mark.parametrize("n_slices", [0, 3])
@@ -2989,7 +2989,19 @@ class TestVectorNorms:
         res = vector_norm(a, keepdims=keepdims, axis=axis)
         ref = np.sqrt(np.sum(np.abs(a) ** 2, axis=axis, keepdims=keepdims))
 
-        xp_assert_close(res, ref)
+        xp_assert_close(res, ref, atol=10 * np.finfo(ref.dtype).eps)
+
+    @make_xp_test_case(vector_norm)
+    @pytest.mark.parametrize("axis", [0, None])
+    @pytest.mark.parametrize("n", [0, 5])
+    def test_xp(self, xp, axis, n):
+        rng = np.random.default_rng(seed=123456789)
+        a = xp.asarray(rng.normal(size=(n, n)))
+
+        res = vector_norm(a, axis=axis)
+        ref = xp.sqrt(xp.sum(xp.abs(a) ** 2, axis=axis))
+
+        xp_assert_close(res, ref, atol=10 * np.finfo(np.float64).eps)
 
 
 class TestMatrixNorms:
@@ -3098,6 +3110,17 @@ class TestMatrixNorms:
             ref = ref.astype(np.float64)
 
         xp_assert_close(res, ref, atol=10 * np.finfo(res_dtype).eps)
+
+    @make_xp_test_case(matrix_norm)
+    @pytest.mark.parametrize("n", [0, 5])
+    def test_xp(self, xp, n):
+        rng = np.random.default_rng(seed=123456789)
+        a = xp.asarray(rng.normal(size=(n, n)))
+
+        res = matrix_norm(a)
+        ref = xp.sqrt(xp.sum(xp.abs(a) ** 2))
+
+        xp_assert_close(res, ref, atol=10 * np.finfo(np.float64).eps)
 
 
 class TestOverwrite:

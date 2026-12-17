@@ -191,6 +191,7 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     )
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
     """
     Specialized implementation of vector norm.
@@ -223,6 +224,8 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
         Vector norm of the input array, dimensions of the output are determined by
         the option keepdims.
     """
+    (a,), xp, device = enter_numpy_sandwich(a)
+
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("vector_norm", a1)
     a1, _ = _normalize_lapack_dtype(a1, False)
@@ -245,10 +248,10 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
         res_dtype = np.finfo(a1.dtype).dtype if ord != 0 else (
             np.dtype("int64") if HAS_ILP64 else np.dtype("int32")
         )
-        if len(res_shape) == 0:
-            return res_dtype.type(0)
-        else:
-            return np.zeros(res_shape, dtype=res_dtype)
+        res = res_dtype.type(0) if len(res_shape) == 0 else (
+            np.zeros(res_shape, dtype=res_dtype)
+        )
+        return exit_numpy_sandwich(res, xp, device)
 
     # Low level routine expects the data along the trailing (single) axis
     if axis is None:
@@ -263,9 +266,10 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
         res = np.sum(a1 != 0, axis=-1).astype(np.int64 if HAS_ILP64 else np.int32)
     else:
         res = _vector_norm(a1, ord)
-    return res.reshape(res_shape)
+    return exit_numpy_sandwich(res.reshape(res_shape), xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def matrix_norm(a, keepdims=False, ord="fro", check_finite=True):
     """
     Specialized implementation of matrix norm.
@@ -312,18 +316,19 @@ def matrix_norm(a, keepdims=False, ord="fro", check_finite=True):
             f"Unknown matrix norm, supported norms are {ord_mapping.keys()}"
         )
 
+    (a,), xp, device = enter_numpy_sandwich(a)
     a1 = _asarray_validated(a, check_finite=check_finite)
     _deprecate_dtypes("matrix_norm", a1)
     a1, _ = _normalize_lapack_dtype(a1, False)
     a1, _ = _ensure_aligned_and_native(a1, False)
+    res_shape = a1.shape[:-2] + (() if not keepdims else (1, 1))
 
     if a1.size == 0:
         res_dtype = np.finfo(a1.dtype).dtype
-        res_shape = a1.shape[:-2] + (() if not keepdims else (1, 1))
-        if len(res_shape) == 0:
-            return res_dtype.type(0)
-        else:
-            return np.zeros(res_shape, dtype=np.finfo(a1.dtype).dtype)
+        res = res_dtype.type(0) if len(res_shape) == 0 else (
+            np.zeros(res_shape, dtype=np.finfo(a1.dtype).dtype)
+        )
+        return exit_numpy_sandwich(res, xp, device)
 
     res, err_lst = _matrix_norm(a1, order)
     if err_lst:
@@ -333,7 +338,7 @@ def matrix_norm(a, keepdims=False, ord="fro", check_finite=True):
         ]
         raise ValueError(", ".join(msgs))
 
-    return res.reshape(res.shape + (() if not keepdims else (1, 1)))
+    return exit_numpy_sandwich(res.reshape(res_shape), xp, device)
 
 
 def _datacopied(arr, original):
