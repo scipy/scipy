@@ -797,6 +797,33 @@ class _TestCommon:
         assert_equal(np.around(A, decimals=decimal),
                      round(self.spcreator(A), ndigits=decimal).toarray())
 
+    def test_ufuncs_small_dtypes(self):
+        # gh-26858: ufuncs and round should not fail on int8, uint8, bool
+        # where numpy promotes to unsupported float16
+        ufuncs = [
+            "sin", "tan", "arcsin", "arctan", "sinh", "tanh",
+            "arcsinh", "arctanh", "rint", "expm1", "log1p",
+            "deg2rad", "rad2deg", "sqrt",
+        ]
+        for dtype in (np.int8, np.uint8, np.bool_):
+            arr = np.array([[0, 1], [1, 0]], dtype=dtype)
+            s = self.spcreator(arr)
+            if dtype == np.bool_:
+                res_round = round(s)
+                assert res_round.dtype == np.float32
+                assert_array_equal(
+                    res_round.toarray(), np.around(arr).astype(np.float32)
+                )
+            if not hasattr(s, "sqrt"):
+                continue
+            for f in ufuncs:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    res_f = getattr(s, f)()
+                    expected = getattr(np, f)(arr).astype(np.float32)
+                assert res_f.dtype == np.float32
+                assert_allclose(res_f.toarray(), expected, atol=1e-5)
+
     def test_elementwise_power(self):
         A = array([[-4, -3, -2], [-1, 0, 1], [2, 3, 4]], 'd')
         assert_equal(np.power(A, 2), self.spcreator(A).power(2).toarray())
