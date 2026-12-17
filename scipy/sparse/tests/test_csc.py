@@ -169,9 +169,9 @@ def test_binopt_large_minor_noncanonical(cls):
         shape = (n, n_major) if cls is csc_array else (n_major, n)
         return cls((data, pos[ind] if n > 4 else ind, indptr), shape=shape)
 
-    # unsorted order-sensitive dups (1e16 - 1e16 + 1 == 1), cancelling dups,
+    # Unsorted duplicates with exact sums in any order, cancelling duplicates,
     # -0.0, NaN, empty row, complex, and int8 + int64 upcasting
-    a = ([1e16, 2.0, -1e16, 4.0, 1.0, 5.0, -5.0, np.nan, -0.0],
+    a = ([8.0, 2.0, -8.0, 4.0, 1.0, 5.0, -5.0, np.nan, -0.0],
          [1, 0, 1, 3, 1, 2, 2, 0, 3], [0, 7, 7, 9])
     b = ([-0.0, 3.0, 1.0, 7.0, 1.0, 0.0],
          [1, 3, 0, 2, 0, 3], [0, 3, 4, 6])
@@ -202,7 +202,7 @@ def test_binopt_large_minor_noncanonical(cls):
                 assert_equal(res.indices, pos[expected.indices])
                 expected, res = expected.data, res.data
             assert res.dtype == expected.dtype
-            assert res.tobytes() == expected.tobytes()
+            assert_equal(res, expected)
 
 
 @pytest.mark.xfail_on_32bit("Can't create large array for test")

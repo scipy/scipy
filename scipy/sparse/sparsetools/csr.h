@@ -708,41 +708,33 @@ I csr_binop_scan_columns(I head, const I length, I nnz, I* next, T* A_row, T* B_
 template <class I, class T>
 void csr_sort_sum_row(const csr_array<const I, const T>& M, I i,
                       std::vector<std::pair<I, T>>& row) {
-    I start = M.indptr[i], end = M.indptr[i + 1];
+    const I start = M.indptr[i], end = M.indptr[i + 1];
     row.clear();
-    row.reserve(static_cast<size_t>(end - start));
-    for (I jj = start; jj < end; ++jj)
+    if (end <= start) {
+        return;
+    }
+
+    const size_t needed = static_cast<size_t>(end - start);
+    if (needed > row.capacity()) {
+        row.reserve(std::max(needed, row.capacity() * 2));
+    }
+    for (I jj = start; jj < end; ++jj) {
         row.emplace_back(M.indices[jj], M.data[jj]);
-    if (!std::is_sorted(row.begin(), row.end(), kv_pair_less<I, T>))
-        std::stable_sort(row.begin(), row.end(), kv_pair_less<I, T>);
+    }
+    if (!std::is_sorted(row.begin(), row.end(), kv_pair_less<I, T>)) {
+        std::sort(row.begin(), row.end(), kv_pair_less<I, T>);
+    }
+
     size_t w = 0;
     for (size_t r = 0; r < row.size(); ) {
-        I col = row[r].first;
+        const I col = row[r].first;
         T val = 0;
-        do { val += row[r++].second; } while (r < row.size() && row[r].first == col);
+        do {
+            val += row[r++].second;
+        } while (r < row.size() && row[r].first == col);
         row[w++] = {col, val};
     }
     row.resize(w);
-}
-
-template <class I, class T, class T2, class binary_op>
-I csr_binop_merge_row(const std::vector<std::pair<I, T>>& a,
-                      const std::vector<std::pair<I, T>>& b,
-                      I nnz, I* Cj, T2* Cx) {
-    const binary_op op{};
-    for (size_t ia = 0, ib = 0; ia < a.size() || ib < b.size(); ) {
-        I col; T av = 0, bv = 0;
-        if (ib == b.size() || (ia < a.size() && a[ia].first < b[ib].first)) {
-            col = a[ia].first; av = a[ia++].second;
-        } else if (ia == a.size() || b[ib].first < a[ia].first) {
-            col = b[ib].first; bv = b[ib++].second;
-        } else {
-            col = a[ia].first; av = a[ia++].second; bv = b[ib++].second;
-        }
-        T2 result = op(av, bv);
-        if (result != 0) { Cj[nnz] = col; Cx[nnz] = result; nnz++; }
-    }
-    return nnz;
 }
 
 /*
@@ -768,23 +760,48 @@ template <class I, class T, class T2>
 void csr_binop_csr_general(csr_array<const I, const T> A,
                            csr_array<const I, const T> B,
                            csr_array<I, T2> C,
-                           I (*scan_columns)(I, I, I, I*, T*, T*, I*, T2*),
-                           I (*merge_row)(const std::vector<std::pair<I, T>>&,
-                                          const std::vector<std::pair<I, T>>&, I, I*, T2*))
+                           I (*scan_columns)(I, I, I, I*, T*, T*, I*, T2*))
 {
     //Method that works for duplicate and/or unsorted indices
+
     I nnz = 0;
     C.indptr[0] = 0;
-    // Avoid O(n_col) scratch when n_col is large relative to total nnz
+
+    // Avoid O(n_col) scratch when the minor axis is large relative to nnz.
     const uint64_t total_nnz =
         static_cast<uint64_t>(A.indptr[C.n_row]) + static_cast<uint64_t>(B.indptr[C.n_row]);
     if (C.n_col > 16384 && static_cast<uint64_t>(C.n_col) / 32 > total_nnz) {
         std::vector<std::pair<I, T>> a_row, b_row;
-        for (I i = 0; i < C.n_row; i++) {
-            if (A.indptr[i] < A.indptr[i + 1] || B.indptr[i] < B.indptr[i + 1]) {
-                csr_sort_sum_row(A, i, a_row);
-                csr_sort_sum_row(B, i, b_row);
-                nnz = merge_row(a_row, b_row, nnz, C.indices, C.data);
+        std::vector<I> cols, next;
+        std::vector<T> a_vals, b_vals;
+        for (I i = 0; i < C.n_row; ++i) {
+            csr_sort_sum_row(A, i, a_row);
+            csr_sort_sum_row(B, i, b_row);
+
+            // Merge the sorted rows into a common compact column space.
+            cols.clear();
+            a_vals.clear();
+            b_vals.clear();
+            size_t ia = 0, ib = 0;
+            while (ia < a_row.size() || ib < b_row.size()) {
+                const I ca = ia < a_row.size() ? a_row[ia].first : C.n_col;
+                const I cb = ib < b_row.size() ? b_row[ib].first : C.n_col;
+                cols.push_back(std::min(ca, cb));
+                a_vals.push_back(ca <= cb ? a_row[ia++].second : T(0));
+                b_vals.push_back(cb <= ca ? b_row[ib++].second : T(0));
+            }
+
+            if (!cols.empty()) {
+                // Scan in compact order, then map only emitted entries back.
+                next.resize(cols.size());
+                std::iota(next.begin(), next.end(), I(1));
+                next.back() = -2;
+                const I row_start = nnz;
+                nnz = scan_columns(0, static_cast<I>(cols.size()), nnz, next.data(),
+                                   a_vals.data(), b_vals.data(), C.indices, C.data);
+                for (I p = row_start; p < nnz; ++p) {
+                    C.indices[p] = cols[C.indices[p]];
+                }
             }
             C.indptr[i + 1] = nnz;
         }
@@ -980,8 +997,7 @@ void csr_binop_csr(const I n_row,
     if (csr_has_canonical_format(n_row,Ap,Aj) && csr_has_canonical_format(n_row,Bp,Bj)) {
         csr_binop_csr_canonical(A, B, C, op);
     } else {
-        csr_binop_csr_general(A, B, C, &csr_binop_scan_columns<I, T, T2, binary_op>,
-                              &csr_binop_merge_row<I, T, T2, binary_op>);
+        csr_binop_csr_general(A, B, C, &csr_binop_scan_columns<I, T, T2, binary_op>);
     }
 }
 
