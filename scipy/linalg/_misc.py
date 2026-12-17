@@ -323,6 +323,9 @@ def matrix_norm(a, keepdims=False, ord="fro", check_finite=True):
     a1, _ = _ensure_aligned_and_native(a1, False)
     res_shape = a1.shape[:-2] + (() if not keepdims else (1, 1))
 
+    if a1.ndim < 2:
+        raise ValueError(f"Expected at least a 2D array, got a.ndim = {a1.ndim}")
+
     if a1.size == 0:
         res_dtype = np.finfo(a1.dtype).dtype
         res = res_dtype.type(0) if len(res_shape) == 0 else (
