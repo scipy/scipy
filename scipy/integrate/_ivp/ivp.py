@@ -671,7 +671,6 @@ def solve_ivp(fun, t_span, y0, method='RK45', t_eval=None, dense_output=False,
 
         if dense_output:
             sol = solver.dense_output()
-            interpolants.append(sol)
         else:
             sol = None
 
@@ -698,16 +697,15 @@ def solve_ivp(fun, t_span, y0, method='RK45', t_eval=None, dense_output=False,
 
             g = g_new
 
+        if dense_output:
+            # A terminal event may coincide with the previous step's endpoint.
+            if interpolants and t == t_old:
+                continue
+            interpolants.append(sol)
+
         if t_eval is None:
-            donot_append = (len(ts) > 1 and
-                            ts[-1] == t and
-                            dense_output)
-            if not donot_append:
-                ts.append(t)
-                ys.append(y)
-            else:
-                if len(interpolants) > 0:
-                    interpolants.pop()
+            ts.append(t)
+            ys.append(y)
         else:
             # The value in t_eval equal to t will be included.
             if solver.direction > 0:

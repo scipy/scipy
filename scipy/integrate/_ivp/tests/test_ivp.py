@@ -154,7 +154,8 @@ def compute_error(y, y_true, rtol, atol):
     e = (y - y_true) / (atol + rtol * np.abs(y_true))
     return np.linalg.norm(e, axis=0) / np.sqrt(e.shape[0])
 
-def test_duplicate_timestamps():
+@pytest.mark.parametrize('t_eval', [None, [0, 0.001, 0.003]])
+def test_duplicate_timestamps(t_eval):
     def upward_cannon(t, y):
         return [y[1], -9.80665]
 
@@ -166,7 +167,9 @@ def test_duplicate_timestamps():
 
     sol = solve_ivp(upward_cannon, [0, np.inf], [0, 0.01],
                     max_step=0.05 * 0.001 / 9.80665,
-                    events=hit_ground, dense_output=True)
+                    events=hit_ground, dense_output=True, t_eval=t_eval)
+    if t_eval is not None:
+        assert_equal(sol.t, [0, 0.001])
     assert_allclose(sol.sol(0.01), np.asarray([-0.00039033, -0.08806632]),
                     rtol=1e-5, atol=1e-8)
     assert_allclose(sol.t_events, np.asarray([[0.00203943]]), rtol=1e-5, atol=1e-8)
