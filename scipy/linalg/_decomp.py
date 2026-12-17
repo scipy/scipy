@@ -221,7 +221,7 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
 
     if len(a1.shape) < 2 or a1.shape[-1] != a1.shape[-2]:
         raise ValueError(
-            f"Expected a square matrix or a batch of square matrices. Got {a.shape = }"
+            f"Expected a square matrix or a batch of square matrices. Got {a1.shape = }"
         )
 
     # Also check if dtype is LAPACK compatible
@@ -509,7 +509,7 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
 
         if b1.shape[-1] != n:
             raise ValueError(f"Expected matching slice dimensions, got {n} for 'a' and"
-                f" {b.shape[-1]} for 'b'")
+                f" {b1.shape[-1]} for 'b'")
 
         if type not in [1, 2, 3]:
                     raise ValueError('"type" keyword only accepts 1, 2, and 3.')
