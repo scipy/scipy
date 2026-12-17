@@ -6,7 +6,7 @@ SciPy 2.0.0 Release Notes
 
 .. contents::
 
-SciPy 2.0.0 is the culmination of X months of hard work. It contains
+SciPy 2.0.0 is the culmination of 6 months of hard work. It contains
 many new features, numerous bug-fixes, improved test coverage and better
 documentation. There have been a number of deprecations and API changes
 in this release, which are documented below. All users are encouraged to
@@ -156,10 +156,12 @@ New features
 ``scipy.special`` improvements
 ==============================
 
-- Added `scipy.special.mathieu_ce` and `scipy.special.mathieu_se`, which accept
-  the angular argument in radians and return the function value and its
-  derivative with respect to that same argument.
-  Both functions are also available in `scipy.special.cython_special`.
+- Added `scipy.special.mathieu_ce` and `scipy.special.mathieu_se`, replacements for the
+  even and odd Mathieu functions ``mathieu_cem`` and ``mathieu_sem``, respectively. The
+  new functions accept the angular coordinate in radians and return the function
+  value and its derivative with respect to that coordinate. These functions, along with
+  the Mathieu characteristic value functions `scipy.special.mathieu_a` and
+  `scipy.special.mathieu_b`, are based on new, more accurate implementations.
 - A new function is available for calculating the Poisson binomial cumulative
   distribution function, `scipy.special.poisson_binom_cdf`.
 - `scipy.special.stdtridf`, `scipy.special.ncfdtrinc`, and `scipy.special.nctdtrinc`
@@ -168,8 +170,6 @@ New features
 - The inverse of the digamma function has been added as `scipy.special.digammainv`.
 - The logs of the lower and upper incomplete gamma functions are now available as
   `scipy.special.log_gammainc` and `scipy.special.log_gammaincc`, respectively.
-- `scipy.special.mathieu_a`, `scipy.special.mathieu_b`, have new, more accurate
-  implementations.
 - `scipy.special.roots_legendre` now computes Gauss-Legendre nodes and weights faster
   and more accurately, using an iteration-free algorithm.
 - Handling of negative real arguments of `scipy.special.spherical_jn`,
@@ -257,6 +257,8 @@ Array API standard support improvements
   `scipy.signal.peak_widths`, and `scipy.signal.peak_prominences`.
 - Array API support is now available for `scipy.signal.sawtooth`,
   `scipy.signal.chirp`, `scipy.signal.gausspulse`, `scipy.signal.welch`,
+  `scipy.signal.czt_points`, `scipy.signal.CZT`, `scipy.signal.ZoomFFT`,
+  `scipy.signal.czt`, `scipy.signal.zoom_fft`,
   `scipy.signal.periodogram`, `scipy.signal.lombscargle`,
   `scipy.signal.argrelextrema`, `scipy.signal.argrelmin`,
   `scipy.signal.argrelmax`, `scipy.signal.windows.dpss`, and
