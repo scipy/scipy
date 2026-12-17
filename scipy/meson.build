@@ -21,10 +21,18 @@ thread_dep = dependency('threads', required: false)
 
 
 # Uses the `numpy-config` executable (or a user's numpy.pc pkg-config file).
+# We want to use only `numpy-config` for native builds, to avoid .pc files
+# that a distro might have put on the path - `numpy-config` should always be
+# available for numpy>=2.0. For cross builds, try `pkg-config` first.
+#
 # The undecorated `_numpy_dep` is kept around because `dependency_map` further
 # down needs the real dependency object - a `declare_dependency()`
 # wrapper reports the project's own name and version instead.
-_numpy_dep = dependency('numpy', version: '>=' + min_numpy_version)
+_numpy_dep_method = meson.is_cross_build() ? 'auto' : 'config-tool'
+_numpy_dep = dependency('numpy',
+  version: '>=' + min_numpy_version,
+  method: _numpy_dep_method,
+)
 np_dep = declare_dependency(
   dependencies: _numpy_dep,
   # Don't use the deprecated NumPy C API. Define this to a fixed version instead
