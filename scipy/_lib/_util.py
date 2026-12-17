@@ -579,6 +579,12 @@ def _item_for_scalar_function(x, *, xp):
                 )
             return _item_for_scalar_function(x[0], xp=xp)
 
+        xp_x = array_namespace(x)
+        if not is_numpy(xp_x):
+            raise TypeError(
+                f"Array namespace of `x`, `{xp_x}`, is not compatible with `xp=np`."
+            )
+
         # such as np.float64([1.0]), np.array(1.0)
         if x.size != 1:
             raise ValueError(
