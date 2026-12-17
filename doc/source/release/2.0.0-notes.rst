@@ -145,9 +145,9 @@ New features
 - In `scipy.spatial.transform.Rotation`, the performances of ``from_quat``,
   ``from_mrp``, ``apply``, ``as_mrp``, ``as_rotvec``, ``from_euler``, ``as_euler``,
   ``from_davenport``, and ``as_davenport`` have improved.
-- Support for batched inputs was added to most `scipy.spatial.distance` functions
-  mentioned in the Array API standard support section below, as well as for
-  ``dice``, ``rogerstanimoto``, ``sokalsneath``, and ``russellrao`` functions.
+- Support for batched inputs was added to the `scipy.spatial.distance` functions
+  mentioned in the Array API standard support section below. Boolean metrics now
+  consistently cast inputs to boolean values.
 - The performances of ``Rotation.as_rotvec``, ``Rotation.from_rotvec``,
   ``Rotation.__pow__``, ``Rotation.mean``, ``Rotation.from_matrix``, and
   ``Rotation.__mul__`` have improved for at least a subset of array backends.
@@ -212,7 +212,7 @@ Array API standard support improvements
   ``num_obs_dm``, ``jaccard``, ``is_valid_y``, ``is_valid_dm``, ``correlation``,
   ``sqeuclidean``, ``seuclidean``, ``euclidean``, ``minkowski``, ``cosine``,
   ``cityblock``, ``hamming``, ``mahalanobis``, ``dice``, ``sokalsneath``,
-  ``rogerstanimoto``, ``yule``, and ``russellrao``.
+  ``rogerstanimoto``, ``yule``, ``squareform``, and ``russellrao``.
 - Array API support has been added for `scipy.spatial.geometric_slerp`,
   `scipy.spatial.procrustes`, and `scipy.spatial.Rectangle`.
 - Many functions in `scipy.special` now support mixed ``torch.tensor`` and Python
@@ -414,7 +414,9 @@ Backwards incompatible changes
 - `scipy.spatial.distance` functions with new array API support now follow more
   consistent dtype rules. For example, `scipy.spatial.distance.cityblock` now
   returns a floating point result for integer input, and complex input no longer
-  produces complex output.
+  produces complex output. The consistency improvements will continue in subsequent
+  releases. Also, note that many `scipy.spatial.distance` functions now propagate
+  NaN inputs instead of discarding them.
 - ``LinearOperator.ndim`` is now a read-only property computed from ``shape``.
   `scipy.sparse.linalg.LinearOperator` subclasses that assign ``self.ndim`` will
   now raise an ``AttributeError``.
