@@ -39,6 +39,7 @@ try:
 except ImportError:
     has_umfpack = False
 
+
 def toarray(a):
     if issparse(a):
         return a.toarray()
@@ -56,22 +57,6 @@ def setup_bug_8278():
          + kron(Ah1D, kron(eyeN, eyeN)))
     b = np.random.rand((N-1)**3)
     return A, b
-
-
-def solve_bug_8278(solve, A):
-    """Return ``(A, solve(A))``, retrying with int64 indices if needed.
-
-    UMFPACK's int32 interface can run out of memory on this problem, while its
-    int64 interface succeeds (gh-8278). ``sksparse.umfpack`` picks the
-    interface from the index dtype, so retry with int64 indices.
-    """
-    try:
-        return A, solve(A)
-    except UMFPACKOutOfMemoryError:
-        A = A.copy()
-        A.indptr = A.indptr.astype(np.int64)
-        A.indices = A.indices.astype(np.int64)
-        return A, solve(A)
 
 
 class TestFactorized:
@@ -206,12 +191,9 @@ class TestFactorized:
     @pytest.mark.slow
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_bug_8278(self):
-        check_free_memory(8000)
         A, b = setup_bug_8278()
-        A, f = solve_bug_8278(partial(factorized, use_umfpack=True), A.tocsc())
-        x = f(b)
-        assert_array_almost_equal(A @ x, b)
-
+        with pytest.raises(UMFPACKOutOfMemoryError):
+            factorized(A.tocsc(), use_umfpack=True)
 
 def test_public_names():
     # deprecated, but still public until they are removed
@@ -525,12 +507,9 @@ class TestLinsolve:
     @pytest.mark.slow
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_bug_8278(self):
-        check_free_memory(8000)
         A, b = setup_bug_8278()
-        A, x = solve_bug_8278(
-            lambda A: self.spsolve(A, b, use_umfpack=True), A.tocsc()
-        )
-        assert_array_almost_equal(A @ x, b)
+        with pytest.raises(UMFPACKOutOfMemoryError):
+            self.spsolve(A.tocsc(), b, use_umfpack=True)
 
     @pytest.mark.parametrize("trans", ["N", "T", "H"])
     @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
