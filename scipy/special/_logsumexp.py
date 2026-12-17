@@ -134,10 +134,14 @@ def logsumexp(a, axis=None, b=None, keepdims=False, return_sign=False):
         out = xp.where(out_finite, out, out_inf)
         sgn = xp.where(out_finite, sgn, sgn_inf) if return_sign else sgn
     else:
-        shape = np.asarray(a.shape)  # NumPy is convenient for shape manipulation
-        shape[axis] = 1
+        # Each reduced slice is empty, so each exponential sum is zero:
+        # the result is -inf with sign 0. `axis` may be an int or a tuple
+        # of ints (possibly negative), so normalize before indexing.
+        shape = list(a.shape)
+        for ax in (axis if isinstance(axis, tuple) else (axis,)):
+            shape[ax % a.ndim] = 1
         out = xp.full(tuple(shape), -xp.inf, dtype=a.dtype, device=xp_device(a))
-        sgn = xp.sign(out)
+        sgn = xp.zeros_like(out)
 
     if xp.isdtype(out.dtype, 'complex floating'):
         if return_sign:
