@@ -1028,18 +1028,17 @@ def generic_laplace(input, derivative2, output=None, mode="reflect",
 
     Examples
     --------
-    computing a 2-d laplace filter using a 1-d gaussian second derivative.
+    Computing a 2-D Laplace filter using a 1-D Gaussian second derivative.
 
     >>> from scipy import ndimage, datasets
     >>> import matplotlib.pyplot as plt
-    >>> fig = plt.figure()
+    >>> fig, (ax1, ax2) = plt.subplots(1, 2)
     >>> plt.gray()  # show the filtered result in grayscale
-    >>> ax1 = fig.add_subplot(121) # left-side
-    >>> ax2 = fig.add_subplot(122) # right-side
     >>> ascent = datasets.ascent().astype(float)
     >>> def derivative2(input, axis, output, mode, cval):
     ...     return ndimage.gaussian_filter1d(
-    ...         input, 2, axis, 2, output, mode, cval
+    ...         input, sigma=2, axis=axis, order=2,
+    ...         output=output, mode=mode, cval=cval
     ...     )
     >>> result = ndimage.generic_laplace(ascent, derivative2)
     >>> ax1.imshow(ascent)
