@@ -5275,13 +5275,20 @@ class TestParabolicCylinder:
         pbv = special.pbdv_seq(1,.1)
         assert_allclose(pbv, (real(pbn[0]), real(pbn[1])), atol=1.5e-4, rtol=0)
 
-    @pytest.mark.parametrize('v', [0, 0.5])
-    def test_pbdv_seq_below_one(self, v):
+    @pytest.mark.parametrize("v, x", [
+        (0, 0),
+        (0.5, 0),
+        (np.nextafter(1.0, 0.0), 0.1),
+        (np.nextafter(np.nextafter(1.0, 0.0), 0.0), 0.1),
+    ])
+    def test_pbdv_seq_below_one(self, v, x):
         # gh-27156: for v < 1 the documented sequence v - int(v), ..., v
         # has a single entry; an extra order must not be returned.
-        values, derivatives = special.pbdv_seq(v, 0)
-        assert_allclose(values, special.pbdv(v, 0)[0], atol=1e-15)
-        assert_allclose(derivatives, special.pbdv(v, 0)[1], atol=1e-15)
+        values, derivatives = special.pbdv_seq(v, x)
+        assert values.shape == derivatives.shape == (1,)
+        expected_value, expected_derivative = special.pbdv(v, x)
+        assert_allclose(values, expected_value, atol=1e-15)
+        assert_allclose(derivatives, expected_derivative, atol=1e-15)
 
     def test_pbdv_points(self):
         # simple case
@@ -5311,11 +5318,18 @@ class TestParabolicCylinder:
         dp = (special.pbvv(eta, x + eps)[0] - special.pbvv(eta, x - eps)[0]) / eps / 2.
         assert_allclose(p[1], dp, rtol=1e-6, atol=1e-6)
 
-    @pytest.mark.parametrize('v', [0, 0.5])
-    def test_pbvv_seq_below_one(self, v):
-        values, derivatives = special.pbvv_seq(v, 0)
-        assert_allclose(values, special.pbvv(v, 0)[0], atol=1e-15)
-        assert_allclose(derivatives, special.pbvv(v, 0)[1], atol=1e-15)
+    @pytest.mark.parametrize("v, x", [
+        (0, 0),
+        (0.5, 0),
+        (np.nextafter(1.0, 0.0), 0.1),
+        (np.nextafter(np.nextafter(1.0, 0.0), 0.0), 0.1),
+    ])
+    def test_pbvv_seq_below_one(self, v, x):
+        values, derivatives = special.pbvv_seq(v, x)
+        assert values.shape == derivatives.shape == (1,)
+        expected_value, expected_derivative = special.pbvv(v, x)
+        assert_allclose(values, expected_value, atol=1e-15)
+        assert_allclose(derivatives, expected_derivative, atol=1e-15)
 
     def test_pbvv_seq(self):
         res1, res2 = special.pbvv_seq(2, 3)

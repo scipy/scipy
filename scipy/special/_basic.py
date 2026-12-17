@@ -14,7 +14,7 @@ from scipy._lib._array_api import (
     array_namespace, xp_capabilities, xp_device, xp_result_device
 )
 
-from ._ufuncs import _stirling2_inexact
+from ._ufuncs import _stirling2_inexact, pbdv, pbvv
 from ._support_alternative_backends import (
     mathieu_a, mathieu_b, iv, gamma, rgamma,
     hankel1, hankel2, poch, binom,
@@ -2483,6 +2483,10 @@ def pbdv_seq(v, x):
     if not (isscalar(v) and isscalar(x)):
         raise ValueError("arguments must be scalars.")
     n = int(v)
+
+    if n == 0 and v > 0 and not isinstance(x, (str, bytes)):
+        # Evaluate the single order directly to avoid rounding in v + 1.
+        return pbdv([float(v)], float(x))
     v0 = v-n
     if (n < 1):
         n1 = 1
@@ -2524,6 +2528,10 @@ def pbvv_seq(v, x):
     if not (isscalar(v) and isscalar(x)):
         raise ValueError("arguments must be scalars.")
     n = int(v)
+
+    if n == 0 and v > 0 and not isinstance(x, (str, bytes)):
+        # Evaluate the single order directly to avoid rounding in v + 1.
+        return pbvv([float(v)], float(x))
     v0 = v-n
     if (n <= 1):
         n1 = 1
