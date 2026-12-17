@@ -174,6 +174,17 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_siz
         input right-hand side ``b``. A 2-D sparse result is a sparse matrix if
         ``A`` is a sparse matrix, and a sparse array otherwise.
 
+    Raises
+    ------
+    LinAlgError
+        If ``A`` is singular. The exact conditions under which this exception
+        is raised depend on the solver used.
+    UMFPACKOutOfMemoryError
+        If ``use_umfpack`` is True and UMFPACK runs out of memory. A common
+        occurrence of this error is when using a matrix with indices of type
+        ``np.int32``. If this error occurs, convert the matrix to ``np.int64``
+        indices. See the `UMFPACK User Guide`_ for details.
+
     Notes
     -----
     For solving the matrix expression AX = B, this solver assumes the resulting
@@ -213,6 +224,7 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_siz
            Computations, 18(1), 1997, pp. 140--158.
            :doi:`10.1137/S0895479894246905T`.
 
+    .. _UMFPACK User Guide: https://github.com/DrTimothyAldenDavis/SuiteSparse/blob/dev/UMFPACK/Doc/UMFPACK_UserGuide.pdf
 
     Examples
     --------
@@ -593,6 +605,14 @@ def factorized(A, use_umfpack=True):
         To solve the linear system of equations given in `A`, the `solve`
         callable should be passed an ndarray of shape (N,).
 
+    Raises
+    ------
+    UMFPACKOutOfMemoryError
+        If ``use_umfpack`` is True and UMFPACK runs out of memory. A common
+        occurrence of this error is when using a matrix with indices of type
+        ``np.int32``. If this error occurs, convert the matrix to ``np.int64``
+        indices. See the `UMFPACK User Guide`_ for details.
+
     References
     ----------
     .. [1] T. A. Davis, Algorithm 832:  UMFPACK - an unsymmetric-pattern
@@ -615,6 +635,7 @@ def factorized(A, use_umfpack=True):
            Computations, 18(1), 1997, pp. 140--158.
            https://doi.org/10.1137/S0895479894246905T.
 
+    .. _UMFPACK User Guide: https://github.com/DrTimothyAldenDavis/SuiteSparse/blob/dev/UMFPACK/Doc/UMFPACK_UserGuide.pdf
 
     Examples
     --------
