@@ -1026,6 +1026,24 @@ def generic_laplace(input, derivative2, output=None, mode="reflect",
     generic_laplace : ndarray
         Filtered array. Has the same shape as `input`.
 
+    Examples
+    --------
+    Computing a 2-D Laplace filter using a 1-D Gaussian second derivative.
+
+    >>> from scipy import ndimage, datasets
+    >>> import matplotlib.pyplot as plt
+    >>> fig, (ax1, ax2) = plt.subplots(1, 2)
+    >>> plt.gray()  # show the filtered result in grayscale
+    >>> ascent = datasets.ascent().astype(float)
+    >>> def derivative2(input, axis, output, mode, cval):
+    ...     return ndimage.gaussian_filter1d(
+    ...         input, sigma=2, axis=axis, order=2,
+    ...         output=output, mode=mode, cval=cval
+    ...     )
+    >>> result = ndimage.generic_laplace(ascent, derivative2)
+    >>> ax1.imshow(ascent)
+    >>> ax2.imshow(result)
+    >>> plt.show()
     """
     if extra_keywords is None:
         extra_keywords = {}
