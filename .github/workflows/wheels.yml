@@ -67,7 +67,7 @@ jobs:
         - [macos-15, macosx, arm64, accelerate, "14.0"]
         - [windows-2025, win, AMD64, "", ""]
         - [windows-11-arm, win, ARM64, "", ""]
-        python: ["cp312"]
+        python: ["cp313"]
 
     steps:
       - name: Checkout scipy
