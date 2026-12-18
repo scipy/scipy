@@ -879,8 +879,9 @@ def monte_carlo_test(data, rvs, statistic, *, vectorized=None,
         theoretical values would be exactly equal. In some cases, this could
         lead to a large error in the calculated p-value. `monte_carlo_test`
         guards against this by considering elements in the null distribution
-        that are "close" (within a relative tolerance of 100 times the
-        floating point epsilon of inexact dtypes) to the observed
+        that are "close" (within a tolerance of 100 times the floating
+        point epsilon of inexact dtypes, scaled by the magnitude of the
+        observed statistic when that magnitude exceeds one) to the observed
         value of the test statistic as equal to the observed value of the
         test statistic. However, the user is advised to inspect the null
         distribution to assess whether this method of comparison is
@@ -981,11 +982,14 @@ def monte_carlo_test(data, rvs, statistic, *, vectorized=None,
     null_distribution = xp.concat(null_distribution)
     null_distribution = xp.reshape(null_distribution, (-1,) + (1,)*observed.ndim)
 
-    # relative tolerance for detecting numerically distinct but
-    # theoretically equal values in the null distribution
+    # tolerance for detecting numerically distinct but theoretically
+    # equal values in the null distribution. The absolute term matters
+    # when the observed statistic is close to zero, where a purely
+    # relative tolerance would be too small to absorb roundoff.
     eps =  (0 if not xp.isdtype(observed.dtype, ('real floating'))
             else xp.finfo(observed.dtype).eps*100)
-    gamma = xp.abs(eps * observed)
+    gamma = xp.where(xp.isfinite(observed),
+                     xp.maximum(eps, xp.abs(eps * observed)), 0)
 
     def less(null_distribution, observed):
         cmps = null_distribution <= observed + gamma
@@ -1939,8 +1943,9 @@ def permutation_test(data, statistic, *, permutation_type='independent',
         theoretical values would be exactly equal. In some cases, this could
         lead to a large error in the calculated p-value. `permutation_test`
         guards against this by considering elements in the null distribution
-        that are "close" (within a relative tolerance of 100 times the
-        floating point epsilon of inexact dtypes) to the observed
+        that are "close" (within a tolerance of 100 times the floating
+        point epsilon of inexact dtypes, scaled by the magnitude of the
+        observed statistic when that magnitude exceeds one) to the observed
         value of the test statistic as equal to the observed value of the
         test statistic. However, the user is advised to inspect the null
         distribution to assess whether this method of comparison is
@@ -2120,11 +2125,14 @@ def permutation_test(data, statistic, *, permutation_type='independent',
     # See References [2] and [3]
     adjustment = 0 if exact_test else 1
 
-    # relative tolerance for detecting numerically distinct but
-    # theoretically equal values in the null distribution
+    # tolerance for detecting numerically distinct but theoretically
+    # equal values in the null distribution. The absolute term matters
+    # when the observed statistic is close to zero, where a purely
+    # relative tolerance would be too small to absorb roundoff.
     eps =  (0 if not xp.isdtype(observed.dtype, 'real floating')
             else xp.finfo(observed.dtype).eps*100)
-    gamma = xp.abs(eps * observed)
+    gamma = xp.where(xp.isfinite(observed),
+                     xp.maximum(eps, xp.abs(eps * observed)), 0)
 
     def less(null_distribution, observed):
         cmps = null_distribution <= observed + gamma
