@@ -428,8 +428,7 @@ template <typename T> BatchStatus _matrix_norm(PyArrayObject *ap_Am, PyArrayObje
     // Workspace allocation (when norms require SVD)
     // -------------------------------------------------------------------
 
-    char jobu = 'N', jobvt = 'N';
-    char range = (ord == Matrix_norm_ord::m_nuc) ? 'A' : 'I';
+    char jobz = 'N';
 
     npy_intp m = shape[ndim - 2], n = shape[ndim - 1];
     CBLAS_INT intm, intn;
@@ -438,49 +437,39 @@ template <typename T> BatchStatus _matrix_norm(PyArrayObject *ap_Am, PyArrayObje
     }
 
     CBLAS_INT min_mn = std::min(m, n);
-    CBLAS_INT il = (ord == Matrix_norm_ord::m_two) ? 1 : min_mn;
-    CBLAS_INT iu = il;
-    real_of_t<T> vl = 0, vu = 0;
-    CBLAS_INT ns = 0;
     T tmp = 0;
     CBLAS_INT info = 0;
 
-    std::uint64_t rwork_size = 0;
+    std::uint64_t lrwork = 0;
     CBLAS_INT lwork = 0;
     if (needs_svd) {
         if constexpr (is_complex_v<T>) {
-            rwork_size = 17 * min_mn * min_mn;
+            lrwork = 5 * min_mn;
         } else {
-            rwork_size = 0;
+            lrwork = 0;
         }
     } else {
         if (ord == Matrix_norm_ord::m_one || ord == Matrix_norm_ord::m_neg_one) {
-            rwork_size = n;
+            lrwork = n;
         } else if (ord == Matrix_norm_ord::m_inf || ord == Matrix_norm_ord::m_neg_inf) {
-            rwork_size = m;
+            lrwork = m;
         } else {
-            rwork_size = 0;
+            lrwork = 0;
         }
     }
 
-    Workspace<real_of_t<T>> rwork;
-    rwork = alloc_workspace<real_of_t<T>>(rwork_size);
-
-    Workspace<CBLAS_INT> iwork;
     if (needs_svd) {
-        iwork = alloc_workspace<CBLAS_INT>(12 * min_mn);
-
         if constexpr (!is_complex_v<T>) {
-            lapack::gesvdx(jobu, jobvt, range, intm, intn, NULL, intm, vl, vu, il, iu, &ns, NULL, NULL, intm, NULL, intn, &tmp, -1, iwork.get(), &info);
+            lapack::gesdd(jobz, intm, intn, NULL, intm, NULL, NULL, intm, NULL, intn, &tmp, -1, NULL, &info);
         } else {
-            lapack::gesvdx(jobu, jobvt, range, intm, intn, NULL, intm, vl, vu, il, iu, &ns, NULL, NULL, intm, NULL, intn, &tmp, -1, rwork.get(), iwork.get(), &info);
+            lapack::gesdd(jobz, intm, intn, NULL, intm, NULL, NULL, intm, NULL, intn, &tmp, -1, NULL, NULL, &info);
         }
 
-        if (info != 0) { return {BatchCode::lapack_error, "gesvdx", info}; }
+        if (info != 0) { return {BatchCode::lapack_error, "gesdd", info}; }
 
         int64_t size = 0;
         lwork = _calc_lwork(tmp, 1.0, &size);
-        if (lwork < 0) { return {BatchCode::too_large, "gesvdx", size}; }
+        if (lwork < 0) { return {BatchCode::too_large, "gesdd", size}; }
     }
 
     /*
@@ -493,14 +482,22 @@ template <typename T> BatchStatus _matrix_norm(PyArrayObject *ap_Am, PyArrayObje
      */
     const std::uint64_t mn = (std::uint64_t)m * n;
     auto buf = alloc_workspace<T>(lwork + mn);
-    auto S = alloc_workspace<real_of_t<T>>(min_mn + 1); // XXX: temporary shim, see gh-26824
+    auto buf_r = alloc_workspace<real_of_t<T>>(lrwork + min_mn);
 
-    // Partition buffer
-    T *cursor = buf.get();
-    T *work = cursor; cursor += lwork;
-    T *data_A = cursor;
-    real_of_t<T> *data_S = S.get();
+    CBLAS_INT *iwork = NULL;
+    if (needs_svd) {
+        auto buf_i = alloc_workspace<CBLAS_INT>(8 * min_mn);
+        iwork = buf_i.get();
+    }
 
+    // Partition buffers
+    T *cursor_T = buf.get();
+    T *work = cursor_T; cursor_T += lwork;
+    T *data_A = cursor_T;
+
+    real_of_t<T> *cursor_r = buf_r.get();
+    real_of_t<T> *rwork = cursor_r; cursor_r += lrwork;
+    real_of_t<T> *data_S = cursor_r;
 
     // -------------------------------------------------------------------
     // Main batching loop
@@ -525,9 +522,9 @@ template <typename T> BatchStatus _matrix_norm(PyArrayObject *ap_Am, PyArrayObje
             case Matrix_norm_ord::m_nuc:
                 copy_strided_to_f(data_A, slice_ptr_A, m, n, s0, s1, m);
                 if constexpr (!is_complex_v<T>) {
-                    lapack::gesvdx(jobu, jobvt, range, intm, intn, data_A, intm, vl, vu, il, iu, &ns, data_S, NULL, intm, NULL, intn, work, lwork, iwork.get(), &info);
+                    lapack::gesdd(jobz, intm, intn, data_A, intm, data_S, NULL, intm, NULL, intn, work, lwork, iwork, &info);
                 } else {
-                    lapack::gesvdx(jobu, jobvt, range, intm, intn, data_A, intm, vl, vu, il, iu, &ns, data_S, NULL, intm, NULL, intn, work, lwork, rwork.get(), iwork.get(), &info);
+                    lapack::gesdd(jobz, intm, intn, data_A, intm, data_S, NULL, intm, NULL, intn, work, lwork, rwork, iwork, &info);
                 }
                 res = 0;
                 for (npy_intp i = 0; i < min_mn; i++) { res += data_S[i]; }
@@ -535,19 +532,19 @@ template <typename T> BatchStatus _matrix_norm(PyArrayObject *ap_Am, PyArrayObje
                 break;
 
             case Matrix_norm_ord::m_one:
-                res_ptr[idx] = _matrix_norm_1<T, false>(slice_ptr_A, intm, intn, s0, s1, rwork.get());
+                res_ptr[idx] = _matrix_norm_1<T, false>(slice_ptr_A, intm, intn, s0, s1, rwork);
                 break;
 
             case Matrix_norm_ord::m_neg_one:
-                res_ptr[idx] = _matrix_norm_1<T, true>(slice_ptr_A, intm, intn, s0, s1, rwork.get());
+                res_ptr[idx] = _matrix_norm_1<T, true>(slice_ptr_A, intm, intn, s0, s1, rwork);
                 break;
 
             case Matrix_norm_ord::m_two:
                 copy_strided_to_f(data_A, slice_ptr_A, m, n, s0, s1, m);
                 if constexpr (!is_complex_v<T>) {
-                    lapack::gesvdx(jobu, jobvt, range, intm, intn, data_A, intm, vl, vu, il, iu, &ns, data_S, NULL, intm, NULL, intn, work, lwork, iwork.get(), &info);
+                    lapack::gesdd(jobz, intm, intn, data_A, intm, data_S, NULL, intm, NULL, intn, work, lwork, iwork, &info);
                 } else {
-                    lapack::gesvdx(jobu, jobvt, range, intm, intn, data_A, intm, vl, vu, il, iu, &ns, data_S, NULL, intm, NULL, intn, work, lwork, rwork.get(), iwork.get(), &info);
+                    lapack::gesdd(jobz, intm, intn, data_A, intm, data_S, NULL, intm, NULL, intn, work, lwork, rwork, iwork, &info);
                 }
                 res_ptr[idx] = data_S[0];
                 break;
@@ -555,20 +552,20 @@ template <typename T> BatchStatus _matrix_norm(PyArrayObject *ap_Am, PyArrayObje
             case Matrix_norm_ord::m_neg_two:
                 copy_strided_to_f(data_A, slice_ptr_A, m, n, s0, s1, m);
                 if constexpr (!is_complex_v<T>) {
-                    lapack::gesvdx(jobu, jobvt, range, intm, intn, data_A, intm, vl, vu, il, iu, &ns, data_S, NULL, intm, NULL, intn, work, lwork, iwork.get(), &info);
+                    lapack::gesdd(jobz, intm, intn, data_A, intm, data_S, NULL, intm, NULL, intn, work, lwork, iwork, &info);
                 } else {
-                    lapack::gesvdx(jobu, jobvt, range, intm, intn, data_A, intm, vl, vu, il, iu, &ns, data_S, NULL, intm, NULL, intn, work, lwork, rwork.get(), iwork.get(), &info);
+                    lapack::gesdd(jobz, intm, intn, data_A, intm, data_S, NULL, intm, NULL, intn, work, lwork, rwork, iwork, &info);
                 }
-                res_ptr[idx] = data_S[0];
+                res_ptr[idx] = data_S[min_mn - 1];
                 break;
 
             case Matrix_norm_ord::m_inf:
                 // Effectively transpose to iterate over rows instead of columns
-                res_ptr[idx] = _matrix_norm_1<T, false>(slice_ptr_A, intn, intm, s1, s0, rwork.get());
+                res_ptr[idx] = _matrix_norm_1<T, false>(slice_ptr_A, intn, intm, s1, s0, rwork);
                 break;
 
             case Matrix_norm_ord::m_neg_inf:
-                res_ptr[idx] = _matrix_norm_1<T, true>(slice_ptr_A, intn, intm, s1, s0, rwork.get());
+                res_ptr[idx] = _matrix_norm_1<T, true>(slice_ptr_A, intn, intm, s1, s0, rwork);
                 break;
         }
 
