@@ -228,7 +228,8 @@ def lobpcg(
         The default is ``tol=n*sqrt(eps)``.
         Solver tolerance for the stopping criterion.
     maxiter : int, default: 20
-        Maximum number of iterations.
+        Maximum number of iterations, followed by a final iteration;
+        see Notes.
     largest : bool, default: True
         When True, solve for the largest eigenvalues, otherwise the smallest.
     verbosityLevel : int, optional
@@ -258,8 +259,9 @@ def lobpcg(
 
     Notes
     -----
-    The iterative loop runs ``maxit=maxiter`` (20 if ``maxit=None``)
-    iterations at most and finishes earlier if the tolerance is met.
+    The iterative loop runs at most ``maxiter + 1`` iterations (21 if
+    ``maxiter=None``), counting the final one, and finishes earlier if the
+    tolerance is met.
     Breaking backward compatibility with the previous version, LOBPCG
     now returns the block of iterative vectors with the best accuracy rather
     than the last one iterated, as a cure for possible divergence.
