@@ -167,8 +167,8 @@ New features
 - In `scipy.spatial.transform.Rotation`, the performances of ``from_quat``,
   ``from_mrp``, ``apply``, ``as_mrp``, ``as_rotvec``, ``from_euler``, ``as_euler``,
   ``from_davenport``, and ``as_davenport`` have improved.
-- Support for batched inputs was added to the `scipy.spatial.distance` functions
-  mentioned in the Array API standard support section below. Boolean metrics now
+- Support for batched inputs was added to many `scipy.spatial.distance` functions,
+  which have now also gained Array API standard support. Boolean metrics now
   consistently cast inputs to boolean values.
 - The performances of ``Rotation.as_rotvec``, ``Rotation.from_rotvec``,
   ``Rotation.__pow__``, ``Rotation.mean``, ``Rotation.from_matrix``, and
@@ -323,7 +323,7 @@ Expired Deprecations
 - The ``method`` argument of `scipy.stats.anderson` no longer accepts ``None``.
   The default is now ``"interpolate"``, which interpolates the p-value from
   pre-calculated tables.
-- `scipy.interpolate.interp2d` has been removed; it had already been raising an error
+- ``scipy.interpolate.interp2d`` has been removed; it had already been raising an error
   when called for two years.
 - A large number of public modules that were intended to be private, and previously
   deprecated, are no longer publicly accessible.
@@ -468,7 +468,7 @@ Authors
 * Jack Chen (4) +
 * Yi-Han Chen (1) +
 * Aadya Chinubhai (54)
-* Lucas Colley (273)
+* Lucas Colley (279)
 * Tiago Cruz (1) +
 * Arthur Araujo da Silva (2) +
 * Boyi Dai (1) +
@@ -558,6 +558,7 @@ Authors
 * Elle Musoke (3)
 * Samarth D N (1) +
 * Soumya Narang (1) +
+* PATEL PRITKUMAR NARESHBHAI (1) +
 * Atanu Nath (1) +
 * Andrew Nelson (60)
 * Michael Newman (3) +
@@ -581,12 +582,13 @@ Authors
 * Tom Ragonneau (1) +
 * Krishneet Raj (1)
 * Pradyot Ranjan (8) +
-* Tyler Reddy (66)
+* Tyler Reddy (83)
 * Martin Reinecke (2)
 * Nicholas Riley (1) +
 * Hannah Rittich (1) +
 * Lucas Roberts (3)
 * Eden Rochman (2) +
+* Bernard Roesler (1)
 * Aaron Roggenland (2) +
 * Pamphile Roy (1)
 * Himesh Rupchandani (1) +
@@ -642,7 +644,7 @@ Authors
 * ਗਗਨਦੀਪ ਸਿੰਘ (Gagandeep Singh) (2)
 * 陈志谦 (2) +
 
-    A total of 206 people contributed to this release.
+    A total of 208 people contributed to this release.
     People with a "+" by their names contributed a patch for the first time.
     This list of names is automatically generated, and may not be fully complete.
 
@@ -932,6 +934,7 @@ Issues closed for 2.0.0
 * `#26967 <https://github.com/scipy/scipy/issues/26967>`__: BUG: fft: data race / crash in duccfft plan cache on Windows...
 * `#26968 <https://github.com/scipy/scipy/issues/26968>`__: BUG: signal.upfirdn crashes on single-sample input with reflect...
 * `#27004 <https://github.com/scipy/scipy/issues/27004>`__: CI: circle devdocs update is failing
+* `#27017 <https://github.com/scipy/scipy/issues/27017>`__: DOC: finalise Array API page for 2.0
 * `#27040 <https://github.com/scipy/scipy/issues/27040>`__: BUG: ``NdBSpline.design_matrix`` result is truncated to last...
 * `#27059 <https://github.com/scipy/scipy/issues/27059>`__: BUG:``cho_factor`` with batched ``lower`` argument changed shape...
 * `#27098 <https://github.com/scipy/scipy/issues/27098>`__: BUG: special.betaincc is ~140x slower than betainc on Linux aarch64
@@ -940,6 +943,8 @@ Issues closed for 2.0.0
 * `#27145 <https://github.com/scipy/scipy/issues/27145>`__: BUG: special.comb returns NaN for negative N with repetition=True
 * `#27156 <https://github.com/scipy/scipy/issues/27156>`__: BUG: special.pbdv_seq returns an extra order for 0 <= v < 1
 * `#27166 <https://github.com/scipy/scipy/issues/27166>`__: BUG: stats: TestCovariance started failing on main
+* `#27244 <https://github.com/scipy/scipy/issues/27244>`__: BUG: linalg: eig and eigh raise AttributeError on invalid array_like...
+* `#27267 <https://github.com/scipy/scipy/issues/27267>`__: BUG: linalg.expm accuracy regression in 1.18.1 (~18,500 ULPs...
 
 ************************
 Pull requests for 2.0.0
@@ -953,6 +958,7 @@ Pull requests for 2.0.0
 * `#23888 <https://github.com/scipy/scipy/pull/23888>`__: ENH: stats.median_test: vectorize implementation
 * `#23991 <https://github.com/scipy/scipy/pull/23991>`__: DOC: ndimage.convolve: clarify ``origin`` parameter
 * `#24066 <https://github.com/scipy/scipy/pull/24066>`__: BLD/DEV: ASAN at your fingertips!
+* `#24101 <https://github.com/scipy/scipy/pull/24101>`__: ENH/DEP: sparse.linalg: scikit-sparse v0.5.0
 * `#24105 <https://github.com/scipy/scipy/pull/24105>`__: ENH: stats.VonMises: von Mises distribution in new infrastructure
 * `#24117 <https://github.com/scipy/scipy/pull/24117>`__: ENH: stats.ContinuousDistribution: distributions defined in terms...
 * `#24158 <https://github.com/scipy/scipy/pull/24158>`__: ENH: linalg: toward zero-size batch support
@@ -1895,8 +1901,12 @@ Pull requests for 2.0.0
 * `#27171 <https://github.com/scipy/scipy/pull/27171>`__: CI: do not run ``pixi-packages`` jobs on merge to main
 * `#27174 <https://github.com/scipy/scipy/pull/27174>`__: BUG: linalg: warn when the Sylvester or Lyapunov equation is...
 * `#27175 <https://github.com/scipy/scipy/pull/27175>`__: DEV/CI: rename SCIPY_ARRAY_API to SCIPY_TESTED_BACKENDS
+* `#27192 <https://github.com/scipy/scipy/pull/27192>`__: MAINT: tidy ``_item_for_scalar_function`` for 2.0
+* `#27193 <https://github.com/scipy/scipy/pull/27193>`__: MAINT: restore ``np`` behaviour for ``_item_for_scalar_function``...
 * `#27197 <https://github.com/scipy/scipy/pull/27197>`__: BUG: linalg.interpolative.interp_decomp: reject invalid rank...
 * `#27198 <https://github.com/scipy/scipy/pull/27198>`__: BUG: io: restore imports of wavefile and arff
 * `#27208 <https://github.com/scipy/scipy/pull/27208>`__: MAINT: version pins/prep for ``2.0.0rc1``
 * `#27210 <https://github.com/scipy/scipy/pull/27210>`__: TST: skip unstable linalg tests on 32-bit platforms
-
+* `#27245 <https://github.com/scipy/scipy/pull/27245>`__: BUG: linalg: fix AttributeError on invalid array_like inputs...
+* `#27251 <https://github.com/scipy/scipy/pull/27251>`__: CI: move typecheck to job with minimal dep groups
+* `#27256 <https://github.com/scipy/scipy/pull/27256>`__: BUG: stats.qmc: prevent round-off loop in ``random-cd`` optimization
