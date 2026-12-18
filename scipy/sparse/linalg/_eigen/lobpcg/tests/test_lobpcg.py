@@ -481,6 +481,21 @@ def test_inplace_warning():
         eigvals, _ = lobpcg(A, X, maxiter=2, verbosityLevel=1)
 
 
+@pytest.mark.parametrize("constrained", [False, True])
+def test_lobpcg_preserves_input(constrained):
+    n = 12
+    base = np.ones((n, 2 if constrained else 1))
+    X = base[:, :1] if constrained else base
+    Y = np.eye(n, 1) if constrained else None
+    original = base.copy()
+
+    lobpcg(np.eye(n), X, Y=Y)
+
+    assert_equal(base, original)
+    if constrained:
+        assert_equal(Y, np.eye(n, 1))
+
+
 def test_maxit():
     """Check lobpcg if maxit=maxiter runs maxiter iterations and
     if maxit=None runs 20 iterations (the default)
