@@ -945,7 +945,7 @@ scikit-sparse = ">=0.5.0"
 
 [feature.system-libs.dependencies]
 # Pinned to match versions in `meson.build`
-libboost-headers = "==1.92.0"
+libboost-headers = "==1.93.0"
 qhull = "==2020.2"
 
 [feature.system-libs.activation.env]
