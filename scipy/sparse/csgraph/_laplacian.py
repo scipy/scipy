@@ -338,11 +338,18 @@ def laplacian(
     if csgraph.ndim != 2 or csgraph.shape[0] != csgraph.shape[1]:
         raise ValueError('csgraph must be a square matrix or array')
 
-    if normed and (
-        np.issubdtype(csgraph.dtype, np.signedinteger)
-        or np.issubdtype(csgraph.dtype, np.uint)
-    ):
+    if normed and np.issubdtype(csgraph.dtype, np.integer):
         csgraph = csgraph.astype(np.float64)
+
+    # Widen integer arithmetic only for a safely representable integer dtype.
+    # In particular, do not cast int64 to float64 before summing: NumPy's
+    # safe casting rule permits this conversion despite loss of precision.
+    if dtype is not None and np.issubdtype(csgraph.dtype, np.integer):
+        requested_dtype = np.dtype(dtype)
+        if (np.issubdtype(requested_dtype, np.integer)
+                and requested_dtype != csgraph.dtype
+                and np.can_cast(csgraph.dtype, requested_dtype, casting="safe")):
+            csgraph = csgraph.astype(requested_dtype)
 
     if form == "array":
         create_lap = (
