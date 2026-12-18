@@ -27,7 +27,7 @@ jobs:
     uses: ./.github/workflows/commit_message.yml
 
   test_meson:
-    name: Conda & umfpack/scikit-sparse, fast, py3.12/npAny, spin
+    name: Conda & umfpack/scikit-sparse, fast, py3.13/npAny, spin
     needs: get_commit_message
     if: >
       needs.get_commit_message.outputs.message == 1
@@ -43,7 +43,7 @@ jobs:
         with:
           pixi-version: v0.87.0
           cache: false
-          environments: py312-system-libs-osx
+          environments: py313-system-libs-osx
 
       - name: Set up ccache
         uses: ./.github/ccache
