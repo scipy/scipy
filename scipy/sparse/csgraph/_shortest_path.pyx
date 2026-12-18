@@ -23,7 +23,9 @@ from scipy.sparse._sputils import (convert_pydata_sparse_to_scipy,
                                    safely_cast_index_arrays)
 
 cimport cython
+from cython cimport floating
 
+from libc.float cimport FLT_MAX
 from libc.math cimport INFINITY
 
 from libcpp.algorithm cimport lower_bound
@@ -487,10 +489,10 @@ cdef void _floyd_warshall(
 def dijkstra(csgraph, directed=True, indices=None,
              return_predecessors=False,
              unweighted=False, limit=np.inf,
-             bint min_only=False):
+             bint min_only=False, *, dtype=None):
     """
     dijkstra(csgraph, directed=True, indices=None, return_predecessors=False,
-             unweighted=False, limit=np.inf, min_only=False)
+             unweighted=False, limit=np.inf, min_only=False, *, dtype=None)
 
     Dijkstra algorithm using priority queue.
 
@@ -532,6 +534,14 @@ def dijkstra(csgraph, directed=True, indices=None,
         of the nodes in indices (which can be substantially faster).
 
         .. versionadded:: 1.3.0
+    dtype : dtype-like, optional
+        Native floating-point type for edge weights and distances. The default
+        is ``np.float64``. Using ``np.float32`` halves the storage required for
+        the distance matrix, but rounding can affect which path is chosen.
+        With ``np.float32``, ``limit`` is compared in single precision and very
+        long paths can overflow to ``inf``.
+
+        .. versionadded:: 2.1.0
 
     Returns
     -------
@@ -609,7 +619,23 @@ def dijkstra(csgraph, directed=True, indices=None,
     """
     #------------------------------
     # validate csgraph and convert to csr
-    csgraph = validate_graph(csgraph, directed, DTYPE, dense_output=False)
+    dtype_error = "dtype must be np.float32 or np.float64"
+    try:
+        dtype = np.dtype(DTYPE if dtype is None else dtype)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(dtype_error) from exc
+    if dtype not in (np.float32, np.float64):
+        raise ValueError(dtype_error)
+
+    # Sparse astype can sum parallel edges. Cast only the weights when
+    # narrowing a float64 graph, and keep native float32 CSR data in place.
+    graph_dtype = DTYPE
+    if dtype == np.float32 and getattr(csgraph, "dtype", None) == np.float32:
+        graph_dtype = np.float32
+    csgraph = validate_graph(csgraph, directed, graph_dtype, dense_output=False)
+    if csgraph.dtype != dtype:
+        csgraph = csr_array((csgraph.data.astype(dtype), csgraph.indices,
+                             csgraph.indptr), shape=csgraph.shape)
 
     if np.any(csgraph.data < 0):
         warnings.warn("Graph has negative weights: dijkstra will give "
@@ -644,10 +670,10 @@ def dijkstra(csgraph, directed=True, indices=None,
     #------------------------------
     # initialize dist_matrix for output
     if min_only:
-        dist_matrix = np.full(N, np.inf, dtype=DTYPE)
+        dist_matrix = np.full(N, np.inf, dtype=dtype)
         dist_matrix[indices] = 0
     else:
-        dist_matrix = np.full((len(indices), N), np.inf, dtype=DTYPE)
+        dist_matrix = np.full((len(indices), N), np.inf, dtype=dtype)
         dist_matrix[np.arange(len(indices)), indices] = 0
 
     #------------------------------
@@ -670,50 +696,16 @@ def dijkstra(csgraph, directed=True, indices=None,
             predecessor_matrix = np.empty((len(indices), 0), dtype=ITYPE)
             source_matrix = np.empty((len(indices), 0), dtype=ITYPE) # unused
 
-    if unweighted:
-        csr_data = np.ones(csgraph.data.shape)
+    if dtype == np.float32:
+        if limitf > FLT_MAX:
+            limitf = INFINITY
+        _dijkstra_dispatch[float](
+            csgraph, directed, indices, unweighted, min_only,
+            dist_matrix, predecessor_matrix, source_matrix, limitf)
     else:
-        csr_data = csgraph.data
-    csr_indices, csr_indptr = safely_cast_index_arrays(csgraph, ITYPE, msg="csgraph")
-
-    if directed:
-        # for null transposed CSR
-        dummy_double_array = np.empty(0, dtype=DTYPE)
-        dummy_int_array = np.empty(0, dtype=ITYPE)
-        if min_only:
-            _dijkstra(indices,
-                      csr_data, csr_indices, csr_indptr,
-                      dummy_double_array, dummy_int_array, dummy_int_array,
-                      dist_matrix, predecessor_matrix, source_matrix,
-                      limitf)
-        else:
-            _dijkstra_multi_separate(
-                      indices,
-                      csr_data, csr_indices, csr_indptr,
-                      dummy_double_array, dummy_int_array, dummy_int_array,
-                      dist_matrix, predecessor_matrix, source_matrix,
-                      limitf)
-
-    else:
-        csrT = csgraph.T.tocsr()
-        csrT_indices, csrT_indptr = safely_cast_index_arrays(csrT, ITYPE, msg="csgraph")
-        if unweighted:
-            csrT_data = csr_data
-        else:
-            csrT_data = csrT.data
-        if min_only:
-            _dijkstra(indices,
-                    csr_data, csr_indices, csr_indptr,
-                    csrT_data, csrT_indices, csrT_indptr,
-                    dist_matrix, predecessor_matrix, source_matrix,
-                    limitf)
-        else:
-            _dijkstra_multi_separate(
-                                 indices,
-                                 csr_data, csr_indices, csr_indptr,
-                                 csrT_data, csrT_indices, csrT_indptr,
-                                 dist_matrix, predecessor_matrix, source_matrix,
-                                 limitf)
+        _dijkstra_dispatch[double](
+            csgraph, directed, indices, unweighted, min_only,
+            dist_matrix, predecessor_matrix, source_matrix, limitf)
 
     if return_predecessors:
         if min_only:
@@ -727,28 +719,56 @@ def dijkstra(csgraph, directed=True, indices=None,
         return dist_matrix.reshape(return_shape)
 
 
+cdef void _dijkstra_dispatch(csgraph, directed, indices, unweighted, bint min_only,
+                             dist_matrix, pred, sources, floating limit) except *:
+    if unweighted:
+        csr_data = np.ones_like(csgraph.data)
+    else:
+        csr_data = csgraph.data
+    csr_indices, csr_indptr = safely_cast_index_arrays(csgraph, ITYPE, msg="csgraph")
+
+    if directed:
+        # Empty arrays stand in for the transpose.
+        csrT_data = np.empty(0, dtype=csr_data.dtype)
+        csrT_indices = csrT_indptr = np.empty(0, dtype=ITYPE)
+    else:
+        csrT = csgraph.T.tocsr()
+        csrT_indices, csrT_indptr = safely_cast_index_arrays(csrT, ITYPE, msg="csgraph")
+        csrT_data = csr_data if unweighted else csrT.data
+
+    if min_only:
+        _dijkstra[floating](indices, csr_data, csr_indices, csr_indptr,
+                            csrT_data, csrT_indices, csrT_indptr,
+                            dist_matrix, pred, sources, limit)
+    else:
+        _dijkstra_multi_separate[floating](
+            indices, csr_data, csr_indices, csr_indptr,
+            csrT_data, csrT_indices, csrT_indptr, dist_matrix, pred, sources, limit)
+
+
 ctypedef unsigned int uint_t
-ctypedef pair[DTYPE_t, uint_t] dist_index_pair_t
-ctypedef priority_queue[dist_index_pair_t] dijkstra_queue_t
+
 
 @cython.boundscheck(False)
-cdef void _dijkstra_scan_heap(dijkstra_queue_t &heap,
-                         dist_index_pair_t v,
-                         const double[:] csr_weights,
-                         const int[:] csr_indices,
-                         const int[:] csr_indptr,
-                         double[:] dist_matrix,
-                         int[:] pred,
-                         int return_pred,
-                         int[:] sources,
-                         int return_source,
-                         DTYPE_t limit) noexcept nogil:
+@cython.wraparound(False)
+cdef void _dijkstra_scan_heap(
+            priority_queue[pair[floating, uint_t]] &heap,
+            pair[floating, uint_t] v,
+            const floating[:] csr_weights,
+            const int[:] csr_indices,
+            const int[:] csr_indptr,
+            floating[:] dist_matrix,
+            int[:] pred,
+            int return_pred,
+            int[:] sources,
+            int return_source,
+            floating limit) noexcept nogil:
     cdef:
         ITYPE_t j
         unsigned int j_current
-        DTYPE_t next_val
+        floating next_val
 
-    # v is a dist_index_pair_t popped from the queue
+    # v is a pair popped from the queue
     # v.first: the distance of the vertex
     # v.second: index of the vertex
     for j in range(csr_indptr[v.second], csr_indptr[v.second + 1]):
@@ -759,7 +779,7 @@ cdef void _dijkstra_scan_heap(dijkstra_queue_t &heap,
                 dist_matrix[j_current] = next_val
                 # The same vertex may be pushed multiple times to the queue, but
                 # anything with suboptimal distance is ignored when popped
-                heap.push(dist_index_pair_t(-next_val, j_current))
+                heap.push(pair[floating, uint_t](-next_val, j_current))
                 if return_pred:
                     pred[j_current] = v.second
                 if return_source:
@@ -767,18 +787,61 @@ cdef void _dijkstra_scan_heap(dijkstra_queue_t &heap,
 
 
 @cython.boundscheck(False)
-cdef int _dijkstra(
-            const int[:] source_indices,
-            const double[:] csr_weights,
+@cython.wraparound(False)
+cdef void _dijkstra_drain_heap(
+            priority_queue[pair[floating, uint_t]] &heap,
+            const floating[:] csr_weights,
             const int[:] csr_indices,
             const int[:] csr_indptr,
-            const double[:] csrT_weights,
+            const floating[:] csrT_weights,
             const int[:] csrT_indices,
             const int[:] csrT_indptr,
-            double[:] dist_matrix,
+            floating[:] dist_matrix,
+            int[:] pred,
+            bint return_pred,
+            int[:] sources,
+            bint return_sources,
+            bint directed,
+            floating limit) noexcept nogil:
+    cdef pair[floating, uint_t] v
+
+    while heap.size():
+        v = heap.top()
+        heap.pop()
+        v.first = -v.first
+        # Do not process v if its distance has been updated
+        # after v was pushed to the queue, in which case
+        # _dijkstra_scan_heap should have already been called with
+        # the vertex v.second
+        # This assures _dijkstra_scan_heap is only called once per vertex
+        # and the total complexity is O(Mlog(M)) per source
+        if dist_matrix[v.second] < v.first:
+            continue
+
+        _dijkstra_scan_heap(heap, v, csr_weights, csr_indices, csr_indptr,
+                            dist_matrix, pred, return_pred,
+                            sources, return_sources, limit)
+        if not directed:
+            _dijkstra_scan_heap(heap, v,
+                                csrT_weights, csrT_indices, csrT_indptr,
+                                dist_matrix, pred, return_pred,
+                                sources, return_sources, limit)
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+cdef int _dijkstra(
+            const int[:] source_indices,
+            const floating[:] csr_weights,
+            const int[:] csr_indices,
+            const int[:] csr_indptr,
+            const floating[:] csrT_weights,
+            const int[:] csrT_indices,
+            const int[:] csrT_indptr,
+            floating[:] dist_matrix,
             int[:] pred,
             int[:] sources,
-            DTYPE_t limit) except -1 nogil:
+            floating limit) except -1 nogil:
     cdef:
         unsigned int Nind = source_indices.shape[0]
         unsigned int N = dist_matrix.shape[0]
@@ -789,8 +852,7 @@ cdef int _dijkstra(
 
         # pairs of {-distance, vertex index} will be pushed
         # to treat it as a min-heap instead of max-heap
-        dijkstra_queue_t heap = dijkstra_queue_t()
-        dist_index_pair_t v
+        priority_queue[pair[floating, uint_t]] heap
 
     if return_pred and pred.shape[0] != N:
         raise RuntimeError(
@@ -804,51 +866,40 @@ cdef int _dijkstra(
     for i in range(Nind):
         j_source = source_indices[i]
         dist_matrix[j_source] = 0
-        heap.push(dist_index_pair_t(-dist_matrix[j_source], j_source))
+        heap.push(pair[floating, uint_t](-dist_matrix[j_source], j_source))
         if return_sources:
             sources[j_source] = j_source
 
-
-    while heap.size():
-        v = heap.top()
-        heap.pop()
-        v.first = -v.first
-        # Do not process v if its distance has been updated
-        # after v was pushed to the queue, in which case
-        # _dijkstra_scan_heap should have already been called with
-        # the vertex v.second
-        # This assures _dijkstra_scan_heap is only called once per vertex
-        # and the total complexity is O(Mlog(M)) per source
-        if dist_matrix[v.second] < v.first :
-            continue
-
-        _dijkstra_scan_heap(heap, v, csr_weights, csr_indices, csr_indptr,
-                            dist_matrix, pred, return_pred,
-                            sources, return_sources, limit)
-        if not directed:
-            _dijkstra_scan_heap(heap, v,
-                                csrT_weights, csrT_indices, csrT_indptr,
-                                dist_matrix, pred, return_pred,
-                                sources, return_sources, limit)
+    _dijkstra_drain_heap(
+        heap, csr_weights, csr_indices, csr_indptr,
+        csrT_weights, csrT_indices, csrT_indptr,
+        dist_matrix, pred, return_pred,
+        sources, return_sources, directed, limit)
     return 0
 
+
 @cython.boundscheck(False)
+@cython.wraparound(False)
 cdef int _dijkstra_multi_separate(
             const int[:] source_indices,
-            const double[:] csr_weights,
+            const floating[:] csr_weights,
             const int[:] csr_indices,
             const int[:] csr_indptr,
-            const double[:] csrT_weights,
+            const floating[:] csrT_weights,
             const int[:] csrT_indices,
             const int[:] csrT_indptr,
-            double[:, :] dist_matrix,
+            floating[:, :] dist_matrix,
             int[:, :] pred,
             int[:, :] sources,
-            DTYPE_t limit) except -1:
+            floating limit) except -1:
     cdef:
         unsigned int Nind = source_indices.shape[0]
-        unsigned int i
-        int source_list[1]
+        unsigned int N = dist_matrix.shape[1]
+        unsigned int i, j_source
+        bint return_pred = (pred.shape[1] > 0)
+        bint return_sources = (sources.shape[1] > 0)
+        bint directed = (csrT_weights.shape[0] == 0)
+        priority_queue[pair[floating, uint_t]] heap
 
     if dist_matrix.shape[0] != Nind:
         raise RuntimeError(
@@ -862,13 +913,28 @@ cdef int _dijkstra_multi_separate(
         raise RuntimeError(
             f"Not enough rows in sources matrix. Got {sources.shape[0]}, expected {Nind}."
         )
+    if Nind > 0:
+        if return_pred and pred.shape[1] != N:
+            raise RuntimeError(
+                f"Invalid predecessors array shape {(pred.shape[1],)}. Expected {(N,)}."
+            )
+        if return_sources and sources.shape[1] != N:
+            raise RuntimeError(
+                f"Invalid sources array shape {(sources.shape[1],)}. Expected {(N,)}."
+            )
 
-    for i in range(Nind):
-        source_list[0] = source_indices[i]
-        _dijkstra(source_list,
-                  csr_weights, csr_indices, csr_indptr,
-                  csrT_weights, csrT_indices, csrT_indptr,
-                  dist_matrix[i], pred[i], sources[i], limit)
+    with nogil:
+        for i in range(Nind):
+            j_source = source_indices[i]
+            dist_matrix[i, j_source] = 0
+            heap.push(pair[floating, uint_t](-dist_matrix[i, j_source], j_source))
+            if return_sources:
+                sources[i, j_source] = j_source
+            _dijkstra_drain_heap(
+                heap, csr_weights, csr_indices, csr_indptr,
+                csrT_weights, csrT_indices, csrT_indptr,
+                dist_matrix[i], pred[i], return_pred,
+                sources[i], return_sources, directed, limit)
 
 
 def bellman_ford(csgraph, directed=True, indices=None,
@@ -1275,7 +1341,7 @@ def johnson(csgraph, directed=True, indices=None,
         # for null transposed CSR
         dummy_double_array = np.empty(0, dtype=DTYPE)
         dummy_int_array = np.empty(0, dtype=ITYPE)
-        _dijkstra_multi_separate(
+        _dijkstra_multi_separate[double](
             indices,
             csr_data, csr_indices, csr_indptr,
             dummy_double_array, dummy_int_array, dummy_int_array,
@@ -1285,7 +1351,7 @@ def johnson(csgraph, directed=True, indices=None,
                                csgraph.shape).T.tocsr()
         _johnson_add_weights(csgraphT.data, csgraphT.indices,
                              csgraphT.indptr, dist_array)
-        _dijkstra_multi_separate(
+        _dijkstra_multi_separate[double](
             indices,
             csr_data,csr_indices, csr_indptr,
             csgraphT.data, csgraphT.indices, csgraphT.indptr,
@@ -1697,7 +1763,7 @@ cdef void _yen(
 
     # ---------------------------------------------------
     # Compute and store the shortest path
-    _dijkstra(
+    _dijkstra[double](
         indice_node_arr,
         original_weights, csr_indices, csr_indptr,
         originalT_weights, csrT_indices, csrT_indptr,
@@ -1822,7 +1888,7 @@ cdef void _yen(
             dist_matrix[source] = 0
             # Search only for paths starting for spur_node
             indice_node_arr[0] = spur_node
-            _dijkstra(
+            _dijkstra[double](
                 indice_node_arr,
                 csr_weights, csr_indices, csr_indptr,
                 csrT_weights, csrT_indices, csrT_indptr,
