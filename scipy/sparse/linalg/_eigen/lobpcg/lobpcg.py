@@ -450,7 +450,6 @@ def lobpcg(
 
     """
     blockVectorX = X
-    bestblockVectorX = blockVectorX
     blockVectorY = Y
     residualTolerance = tol
     if maxiter is None:
@@ -487,6 +486,10 @@ def lobpcg(
             UserWarning, stacklevel=2
         )
         blockVectorX = np.asarray(blockVectorX, dtype=np.float32)
+    else:
+        # The iterations update blockVectorX in place: do not modify X, gh-27264.
+        blockVectorX = blockVectorX.copy()
+    bestblockVectorX = blockVectorX
 
     if retLambdaHistory:
         lambdaHistory = np.zeros((maxiter + 3, sizeX),

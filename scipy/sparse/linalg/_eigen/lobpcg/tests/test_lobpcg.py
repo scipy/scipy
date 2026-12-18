@@ -720,3 +720,19 @@ def test_diagonal_data_types(n, m):
             assert_allclose(eigvals,
                             np.arange(1 + m_excluded, 1 + m_excluded + m),
                             atol=1e-5)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("constraints", [False, True])
+def test_X_not_modified(constraints):
+    """Check that lobpcg does not modify `X`, gh-27264.
+    `X` is a view, so that its parent array is checked too.
+    """
+    rng = np.random.default_rng(0)
+    n, m = 30, 2
+    A = diag(np.arange(1.0, n + 1))
+    Y = rng.standard_normal((n, 1)) if constraints else None
+    parent = rng.standard_normal((n, 2 * m))
+    parent_copy = parent.copy()
+    lobpcg(A, parent[:, :m], Y=Y, largest=False, maxiter=5)
+    assert_equal(parent, parent_copy)
