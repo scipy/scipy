@@ -67,7 +67,7 @@ int _check_dtype_and_flags(PyArrayObject *ap_Am, const char *func, const npy_int
 
     int ndim = PyArray_NDIM(ap_Am);
     if (ndim < exp_ndim) {
-        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: Expected at least a 2D array.", func);
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: Expected at least a %dD array.", func, exp_ndim);
         return 0;
     }
 

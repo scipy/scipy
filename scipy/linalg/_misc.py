@@ -231,6 +231,9 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
     a1, _ = _normalize_lapack_dtype(a1, False)
     a1, _ = _ensure_aligned_and_native(a1, False)
 
+    if a1.ndim < 1:
+        raise ValueError(f"Expected at least a 1D array, got a.ndim = {a1.ndim}")
+
     if axis is None:
         res_shape = () if not keepdims else tuple([1 for _ in range(a1.ndim)])
     else:
@@ -255,7 +258,7 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
 
     # Low level routine expects the data along the trailing (single) axis
     if axis is None:
-        a1 = a1.reshape(-1)
+        a1 = a1.reshape((-1,))
     else:
         axis = axis % a1.ndim
         core_dims = tuple(i for i in range(a1.ndim) if i not in axis)
