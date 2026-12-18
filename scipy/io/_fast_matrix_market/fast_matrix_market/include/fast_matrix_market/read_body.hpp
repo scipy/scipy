@@ -355,7 +355,8 @@ namespace fast_matrix_market {
                     // empty line
                     break;
                 }
-                if (static_cast<int64_t>(col) >= header.ncols) {
+                if (static_cast<int64_t>(col) >= header.ncols ||
+                    static_cast<int64_t>(row) >= header.nrows) {
                     throw invalid_mm("Too many values in array (file too long)");
                 }
 
@@ -473,13 +474,17 @@ namespace fast_matrix_market {
             throw invalid_mm("Array matrices may not be pattern.");
         }
 
+        if (header.format == array && header.symmetry != general && header.nrows != header.ncols) {
+            throw invalid_mm("Symmetric, skew-symmetric, and Hermitian array matrices must be square.");
+        }
+
         line_counts lc;
         bool threads = options.parallel_ok && options.num_threads != 1 && test_flag(HANDLER::flags, kParallelOk);
 
         threads = limit_parallelism_for_value_type<typename HANDLER::value_type>(threads);
 
-        if (header.symmetry != general && header.format == array) {
-            // Parallel array loader does not handle symmetry
+        if (header.format == array && (header.symmetry != general || header.nrows == 0)) {
+            // Parallel array loader does not handle symmetry or zero-row arrays
             threads = false;
         }
 
