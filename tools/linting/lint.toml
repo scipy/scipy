@@ -10,8 +10,8 @@ force-exclude = true
 
 line-length = 88
 
-# Assume Python 3.12
-target-version = "py312"
+# Assume Python 3.13
+target-version = "py313"
 
 [lint]
 # Enable pycodestyle `E` and `W`, Pyflakes `F`, and pyupgrade `UP` codes by default.

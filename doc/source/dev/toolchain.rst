@@ -60,6 +60,7 @@ mid-year release of SciPy.
     ================  =======================================================================
      Date             Pythons supported
     ================  =======================================================================
+     2027              Py3.13+
      2026              Py3.12+
      2025              Py3.11+
      2024              Py3.10+
@@ -490,9 +491,8 @@ A Recent version of:
 =============  ========  =============================================
  Tool          Version    URL
 =============  ========  =============================================
-setuptools     Recent     https://pypi.org/project/setuptools/
-wheel          Recent     https://pythonwheels.com
-multibuild     Recent     https://github.com/matthew-brett/multibuild
+meson-python   Recent     https://pypi.org/project/meson-python/
+cibuildwheel   Recent     https://pypi.org/project/cibuildwheel/
 =============  ========  =============================================
 
 :ref:`making-a-release` and :ref:`distributing-a-release` contain information on

@@ -21,7 +21,7 @@ cxx_compiler = ["clangxx"]
 # the same version of clang
 c_compiler_version = ["22"]
 cxx_compiler_version = ["22"]
-python = ["3.12", "3.13", "3.14", "3.15"]
+python = ["3.13", "3.14", "3.15"]
 
 [workspace.target.win.build-variants]
 c_compiler = ["clang-cl"]
@@ -41,7 +41,7 @@ version = "*"
 compilers = ["c", "cxx"]
 
 [package.host-dependencies]
-python = "*"
+python = ">=3.13"
 pkg-config = "*"
 ninja = "*"
 meson = "!=1.12.0"  # scipy/scipy#25904
@@ -247,9 +247,9 @@ solve-group = "mkl-ilp64"
 features = ["run-deps", "test-deps", "mkl", "mkl-cyilp64", "default-platforms"]
 solve-group = "mkl-ilp64"
 
-[environments.py312-system-libs-osx]
+[environments.py313-system-libs-osx]
 # tasks: build-system-libs, test-system-libs
-features = ["build-deps", "build-deps-compilers", "run-deps", "test-deps", "py312", "scikit-sparse", "system-libs", "osx-platform"]
+features = ["build-deps", "build-deps-compilers", "run-deps", "test-deps", "py313", "scikit-sparse", "system-libs", "osx-platform"]
 
 [environments.scipy-openblas32]
 # tasks: build-scipy-openblas32, test-scipy-openblas32
@@ -265,11 +265,11 @@ features = ["build-deps", "build-clang-23"]
 
 [environments.build-intel]
 # tasks: build-intel
-features = ["build-deps", "pythran-pypi", "intel", "build-intel", "py312"]
+features = ["build-deps", "pythran-pypi", "intel", "build-intel", "py313"]
 
 [environments.test-intel]
 # tasks: test-intel
-features = ["run-deps", "test-deps", "intel", "test-intel", "py312"]
+features = ["run-deps", "test-deps", "intel", "test-intel", "py313"]
 
 [environments.gha-update]
 # tasks: gha-update
@@ -297,7 +297,7 @@ platforms = ["osx-arm64"]
 [dependencies]
 spin = "*"
 # TODO: revert to `python`, pending https://github.com/google/brotli/issues/1241#issuecomment-4359720657
-python-gil = ">=3.12"
+python-gil = ">=3.13"
 
 
 ### Default run dependencies (for environments which run SciPy itself) ###
@@ -949,8 +949,8 @@ libboost-headers = "==1.92.0"
 qhull = "==2020.2"
 
 [feature.system-libs.activation.env]
-BOOST_INCLUDEDIR = "$PIXI_PROJECT_ROOT/.pixi/envs/py312-system-libs-osx/include/boost"
-BOOST_LIBRARYDIR = "$PIXI_PROJECT_ROOT/.pixi/envs/py312-system-libs-osx/lib"
+BOOST_INCLUDEDIR = "$PIXI_PROJECT_ROOT/.pixi/envs/py313-system-libs-osx/include/boost"
+BOOST_LIBRARYDIR = "$PIXI_PROJECT_ROOT/.pixi/envs/py313-system-libs-osx/lib"
 
 [feature.system-libs.tasks.build-system-libs]
 cmd = "spin build --build-dir=build-system-libs --use-system-libraries --setup-args=-Dblas=blas --setup-args=-Dlapack=lapack --setup-args=-Duse-g77-abi=true"
@@ -1053,8 +1053,8 @@ description = "Test SciPy with address sanitizer"
 
 ### Alternative python versions ###
 
-[feature.py312.dependencies]
-python = "3.12.*"
+[feature.py313.dependencies]
+python = "3.13.*"
 
 
 [feature.py-freethreading.dependencies]
