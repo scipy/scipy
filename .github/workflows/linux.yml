@@ -153,7 +153,7 @@ jobs:
           python -m pip install --group test-core
           # Note that this uses build isolation. That's why we don't need build
           # dependencies to be installed in the venv itself.
-          python -m pip install . -vv -Csetup-args=--werror
+          python -m pip install . -v -Csetup-args=--werror
 
       - name: Basic imports and tests
         run: |
