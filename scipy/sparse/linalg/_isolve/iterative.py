@@ -114,8 +114,15 @@ def bicg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=No
     rtilde = r.copy()
 
     for iteration in range(maxiter):
-        if np.linalg.norm(r) < atol:  # Are we done?
-            return x, 0
+        if np.linalg.norm(r) < atol:
+            if iteration == 0:
+                return x, 0
+            # The recursive residual can understate the error; verify it.
+            r = b - matvec(x)
+            if np.linalg.norm(r) < atol:
+                return x, 0
+            rtilde = r.copy()
+            rho_prev = None
 
         z = psolve(r)
         ztilde = rpsolve(rtilde)
@@ -125,7 +132,7 @@ def bicg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=No
         if np.abs(rho_cur) < rhotol:  # Breakdown case
             return x, -10
 
-        if iteration > 0:
+        if rho_prev is not None:
             beta = rho_cur / rho_prev
             p *= beta
             p += z

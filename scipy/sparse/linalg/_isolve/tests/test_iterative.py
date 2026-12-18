@@ -931,3 +931,15 @@ def test_nD(solver, xp):
     b = xp.ones((2, 2))
     with pytest.raises(ValueError, match="expected 2-D"):
         solver(A, b)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+def test_bicg_residual_drift(dtype):
+    # x0 cancels b, but the recursive residual is zero at x = 0.
+    A = np.eye(2, dtype=dtype)
+    b = np.ones(2, dtype=dtype)
+    x0 = np.full_like(b, 2.0**60)
+    x, info = bicg(A, b, x0=x0, maxiter=3)
+
+    assert info == 0
+    assert_allclose(x, b)
