@@ -27,22 +27,16 @@ jobs:
     uses: ./.github/workflows/commit_message.yml
 
   test_meson:
-    name: pyrefly (py3.12) & dev deps (py3.15), fast, spin
+    name: dev deps (py3.15), fast, spin
     needs: get_commit_message
     # If using act to run CI locally the github object does not exist and
     # the usual skipping should not be enforced
     if: >
       needs.get_commit_message.outputs.message == 1
       && (github.repository == 'scipy/scipy' || github.repository == '')
+      && !contains(github.ref, 'maintenance/')
+      && !contains(github.base_ref, 'maintenance/')
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        python-version: ["3.12", "3.15-dev"] # this run will use python dev versions when available
-        maintenance-branch:
-          - ${{ contains(github.ref, 'maintenance/') || contains(github.base_ref, 'maintenance/') }}
-        exclude:
-          - maintenance-branch: true
-            python-version: "3.15-dev"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,7 +47,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.15-dev" # use python dev versions when available
           allow-prereleases: true
 
       - name: Install Ubuntu dependencies
@@ -64,13 +58,7 @@ jobs:
             libopenblas-dev libatlas-base-dev liblapack-dev libgmp-dev
             libmpfr-dev libsuitesparse-dev ccache libmpc-dev
 
-      - name: Install Python packages
-        if: matrix.python-version == '3.12'
-        run: |
-          python -m pip install --group build --group dev-cli --group test-core --group test-hypothesis --group test-mp --group optional-runtime-deps --group scikit-sparse
-
       - name: Install Python packages from repositories
-        if: matrix.python-version == '3.15-dev' # this run will use python dev versions when available
         run: |
           python -m pip install --group build --group dev-cli --group test-core --group test-mp
           python -m pip install git+https://github.com/numpy/numpy.git
@@ -81,7 +69,7 @@ jobs:
         uses: ./.github/ccache
         with:
           workflow_name: ${{ github.workflow }}
-          job_name: ${{ github.job }}-${{ matrix.python-version }}
+          job_name: ${{ github.job }}
 
       - name: Setup build and install scipy
         run: |
@@ -117,12 +105,6 @@ jobs:
       - name: Check build-internal dependencies
         run: ninja -C build -t missingdeps
 
-      - name: Pyrefly
-        if: matrix.python-version == '3.12'
-        run: |
-          python -m pip install --group typecheck
-          pyrefly check --output-format=github
-
       - name: Report CPU details
         run: |
           # Diagnostics for CPU-dependent failures (gh-26286)
@@ -137,7 +119,7 @@ jobs:
 
   #################################################################################
   test_venv_install:
-    name: Install into venv, cluster only, pyAny/npAny, pip+cluster.test()
+    name: Install into venv & typecheck, cluster only, pyAny/npAny
     needs: get_commit_message
     if: >
       needs.get_commit_message.outputs.message == 1
@@ -180,6 +162,12 @@ jobs:
           python -c "import scipy"
           python -c "import scipy.linalg"
           python -c "from scipy import cluster; cluster.test()"
+
+      - name: Pyrefly
+        run: |
+          source ../venvs/scipy-venv/bin/activate
+          python -m pip install --group typecheck
+          pyrefly check --output-format=github
 
       - name: Create venv inside source tree
         # This is a regression test for gh-16312
