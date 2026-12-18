@@ -67,7 +67,7 @@ jobs:
       - name: Install Python packages
         if: matrix.python-version == '3.12'
         run: |
-          python -m pip install --group build --group dev-cli --group test-core --group test-hypothesis --group test-mp --group optional-runtime-deps
+          python -m pip install --group build --group dev-cli --group test-core --group test-hypothesis --group test-mp --group optional-runtime-deps --group scikit-sparse
 
       - name: Install Python packages from repositories
         if: matrix.python-version == '3.15-dev' # this run will use python dev versions when available
@@ -232,11 +232,11 @@ jobs:
         # `--with-scipy-openblas` is a `spin build` flag with no `spin install` equivalent
         uses: ./.github/apt-get
         with:
-          packages: libopenblas-dev pkg-config ccache
+          packages: libopenblas-dev pkg-config ccache libsuitesparse-dev
 
       - name: Install Python packages
         run: |
-          python -m pip install --group build --group dev-cli --group test-core --group test-hypothesis --group optional-runtime-deps
+          python -m pip install --group build --group dev-cli --group test-core --group test-hypothesis --group optional-runtime-deps --group scikit-sparse
 
       - name: Set up ccache
         uses: ./.github/ccache
@@ -319,7 +319,7 @@ jobs:
         with:
           packages: >-
             python3-dbg python3-dev libatlas-base-dev liblapack-dev
-            libgmp-dev libmpfr-dev libmpc-dev
+            libgmp-dev libmpfr-dev libmpc-dev libsuitesparse-dev
 
       - name: Check python3-dbg
         run: |
@@ -336,7 +336,7 @@ jobs:
 
       - name: Testing SciPy
         run: |
-          python3-dbg -m pip install --group test
+          python3-dbg -m pip install --group test --group scikit-sparse
           cd doc # move out of source root directory
           python3-dbg -m pytest --pyargs scipy -n4 --durations=10 -m "not slow"
 
@@ -348,7 +348,7 @@ jobs:
     if: >
       needs.get_commit_message.outputs.message == 1
       && (github.repository == 'scipy/scipy' || github.repository == '')
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -394,7 +394,7 @@ jobs:
 
       - name: Install test dependencies
         run: |
-          pip install --group test
+          pip install --group test --group scikit-sparse
           # Downgrade numpy to oldest supported version
           pip install "numpy==2.0.0"
 
@@ -433,13 +433,13 @@ jobs:
       - name: Install Ubuntu dependencies
         uses: ./.github/apt-get
         with:
-          packages: libgmp-dev libmpfr-dev libmpc-dev ccache lcov
+          packages: libgmp-dev libmpfr-dev libmpc-dev ccache lcov libsuitesparse-dev
 
       - name: Install Python packages
         run: |
           python -m pip install --upgrade pip
           python -m pip install --group build --group dev-cli --group openblas32
-          python -m pip install --pre --upgrade --group coverage
+          python -m pip install --pre --upgrade --group coverage --group scikit-sparse
           python -m pip install --pre --upgrade --timeout=60 -i https://pypi.anaconda.org/scientific-python-nightly-wheels/simple numpy
 
       - name: Set up ccache
