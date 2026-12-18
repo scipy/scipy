@@ -229,103 +229,19 @@ Array API standard support improvements
 - The devices associated with input arrays are now properly propagated throughout
   SciPy.
 - SciPy now has preliminary support for arbitrary precision arrays via ``mparray``.
-- Array API support was added for the following functions in `scipy.spatial.distance`:
-  ``braycurtis``, ``jensenshannon``, ``canberra``, ``chebyshev``, ``num_obs_y``,
-  ``num_obs_dm``, ``jaccard``, ``is_valid_y``, ``is_valid_dm``, ``correlation``,
-  ``sqeuclidean``, ``seuclidean``, ``euclidean``, ``minkowski``, ``cosine``,
-  ``cityblock``, ``hamming``, ``mahalanobis``, ``dice``, ``sokalsneath``,
-  ``rogerstanimoto``, ``yule``, ``squareform``, and ``russellrao``.
-- Array API support has been added for `scipy.spatial.geometric_slerp`,
-  `scipy.spatial.procrustes`, and `scipy.spatial.Rectangle`.
-- Many functions in `scipy.special` now support mixed ``torch.tensor`` and Python
-  scalar inputs. Backend delegation support has been substantially expanded and
-  now covers all public `scipy.special` ufuncs, including: error functions,
-  ellipsoidal harmonics, orthogonal polynomial evaluation, spherical bessel
-  functions, zeta functions, Legendre functions, Bessel functions and their
-  derivatives, integrals of Bessel functions, Airy functions, Elliptic functions,
-  Struve functions, raw statistical functions, and gamma and related functions.
-- Baseline array API support is now available for the `scipy.special` "multiufuncs"
-  (e.g., `scipy.special.legendre_p` and `scipy.special.sph_harm_y`), and array API
-  support was added for `scipy.special.diric` and `scipy.special.assoc_laguerre`.
-- The new `scipy.stats` distribution infrastructure now has support for the CuPy
-  backend.
-- Array API support is now available for `scipy.stats.anderson_ksamp`,
-  `scipy.stats.anderson`, `scipy.stats.median_test`,
-  `scipy.stats.contingency.margins`, `scipy.stats.contingency.expected_freq`,
-  `scipy.stats.qmc.scale`, and (CPU-only) `scipy.stats.Covariance`.
-- Array API support is now available for `scipy.linalg.diagsvd`,
-  `scipy.linalg.khatri_rao`, `scipy.linalg.leslie`, `scipy.linalg.circulant`,
-  `scipy.linalg.fiedler_companion`, `scipy.linalg.companion`,
-  `scipy.linalg.toeplitz`, `scipy.linalg.hankel`, `scipy.linalg.hadamard`,
-  `scipy.linalg.helmert`, `scipy.linalg.hilbert`, `scipy.linalg.dft`, and
-  `scipy.linalg.convolution_matrix`. Because `scipy.linalg.hadamard`,
-  `scipy.linalg.helmert`, `scipy.linalg.hilbert`, and `scipy.linalg.dft` take no
-  array inputs, they have gained new ``xp`` and ``device`` keyword arguments to
+- Roughly 350 public functions and classes gained support for at least one
+  alternative array backend, most notably in `scipy.special` (~170, now covering
+  all public ufuncs), `scipy.linalg` (~90), `scipy.spatial` (~25), `scipy.signal`
+  (~25), `scipy.stats` (~20), and `scipy.interpolate` (~10). Many others gained
+  support for additional backends or devices. Some support is CPU-only, so please
+  consult the :ref:`array-api-coverage` tables, even for functions that were not
+  supported previously.
+- Functions that take no array input, such as `scipy.linalg.hadamard`,
+  `scipy.linalg.dft`, `scipy.signal.unit_impulse`, and
+  `scipy.integrate.lebedev_rule`, gained ``xp`` and ``device`` keyword arguments to
   select the output array namespace and device.
-- Limited (CPU-only) array API support, transiting through core functions performed
-  by NumPy and then returning in the original array namespace, is now available for
-  nearly all of the remaining public functions in `scipy.linalg`, including the
-  linear system solvers (e.g., `scipy.linalg.solve`, `scipy.linalg.lstsq`,
-  `scipy.linalg.solve_banded`, `scipy.linalg.solve_sylvester`), inverses and
-  determinants, the decompositions (e.g., `scipy.linalg.lu`, `scipy.linalg.qr`,
-  `scipy.linalg.svd`, `scipy.linalg.eig`, `scipy.linalg.eigh`,
-  `scipy.linalg.cholesky`, `scipy.linalg.schur`, `scipy.linalg.qz`,
-  `scipy.linalg.ldl`, `scipy.linalg.hessenberg`, `scipy.linalg.eig_banded`,
-  `scipy.linalg.eigh_tridiagonal`), the matrix functions (e.g.,
-  `scipy.linalg.expm`, `scipy.linalg.sqrtm`, `scipy.linalg.logm`,
-  `scipy.linalg.fractional_matrix_power`), `scipy.linalg.norm`, and
-  `scipy.linalg.interpolative`. The same approach is used for
-  `scipy.signal.find_peaks`, `scipy.signal.find_peaks_cwt`,
-  `scipy.signal.peak_widths`, `scipy.signal.peak_prominences`,
-  `scipy.signal.unique_roots`, `scipy.signal.residue`, `scipy.signal.residuez`,
-  `scipy.signal.invres`, `scipy.signal.invresz`, `scipy.signal.sepfir2d`,
-  `scipy.signal.symiirorder1`, `scipy.signal.symiirorder2`, and
-  `scipy.signal.qspline2d`.
-- Array API support is now available for `scipy.signal.sawtooth`,
-  `scipy.signal.chirp`, `scipy.signal.gausspulse`, `scipy.signal.welch`,
-  `scipy.signal.czt_points`, `scipy.signal.CZT`, `scipy.signal.ZoomFFT`,
-  `scipy.signal.czt`, `scipy.signal.zoom_fft`,
-  `scipy.signal.periodogram`, `scipy.signal.lombscargle`,
-  `scipy.signal.argrelextrema`, `scipy.signal.argrelmin`,
-  `scipy.signal.argrelmax`, `scipy.signal.windows.dpss`,
-  `scipy.signal.iirdesign`, `scipy.signal.check_NOLA`, and
-  `scipy.signal.unit_impulse`. Because `scipy.signal.unit_impulse` takes no array
-  input, it has gained new ``xp`` and ``device`` keyword arguments to select the
-  output array namespace and device.
-- `scipy.signal.freqz_sos` now delegates to ``cupyx.scipy.signal.freqz_sos``
-  for CuPy arrays when it is available (CuPy 14+).
-- Array API support is now available for `scipy.special.softplus` and
-  `scipy.special.hyp2f1`.
-- CuPy support was added for ``CubicHermiteSpline``, ``CubicSpline``,
-  ``Akima1DInterpolator``, and ``make_interp_spline``.
-- Array API support was added for ``PchipInterpolator``.
-- JAX support was added for `scipy.integrate.cubature` with infinite limits,
-  `scipy.integrate.trapezoid`, `scipy.integrate.cumulative_simpson`, and
-  ``Akima1DInterpolator``.
-- JAX support has been added for `scipy.optimize.rosen_der`,
-  `scipy.optimize.rosen_hess_prod`, `scipy.signal.lfiltic`,
-  `scipy.signal.resample`, `scipy.signal.chebwin`, `scipy.signal.taylor`,
-  `scipy.signal.sosfilt`, `scipy.signal.sosfiltfilt`, and `scipy.signal.firwin2`.
-- Array API support was added for `scipy.interpolate.interpn`,
-  `scipy.interpolate.NdPPoly`, `scipy.interpolate.pchip_interpolate`,
-  `scipy.interpolate.FloaterHormannInterpolator`, and (CPU-only)
-  `scipy.interpolate.make_lsq_ndbspline`.
-- Array API support was added for the scattered data interpolators
-  `scipy.interpolate.NearestNDInterpolator`,
-  `scipy.interpolate.LinearNDInterpolator`,
-  `scipy.interpolate.CloughTocher2DInterpolator`, and `scipy.interpolate.griddata`
-  (CPU-only, except that CuPy inputs are delegated to ``cupyx.scipy.interpolate``),
-  and for `scipy.interpolate.AAA` (CPU-only, excluding PyTorch, JAX, and Dask).
-- Array API support was added for `scipy.integrate.newton_cotes`,
-  `scipy.integrate.lebedev_rule`, and (CPU-only) `scipy.integrate.quad_vec`.
-  `scipy.integrate.lebedev_rule` has gained new ``xp`` and ``device`` keyword
-  arguments to select the output array namespace and device.
-- PyTorch support was enabled for `scipy.integrate.nsum` and
-  `scipy.optimize.elementwise.bracket_minimum`.
-- Array API support was added for `scipy.optimize.fixed_point` and (excluding
-  JAX and Dask) `scipy.optimize.line_search`.
-- Array API support was added for `scipy.cluster.hierarchy.cut_tree` (excluding
-  JAX and Dask).
+- Many `scipy.special` functions now accept mixed ``torch.tensor`` and Python
+  scalar inputs.
 
 
 *******************
