@@ -254,6 +254,94 @@ class TestQuad:
         assert_quad(quad(myfunc, 0, 5, args=0.4, weight='cauchy', wvar=2.0),
                     tabledValue, error_tolerance=1.9e-8)
 
+    @pytest.mark.parametrize(
+        "a, b, c, expected",
+        [
+            # Exact PV int_a^b 1 / (x - c) dx = log(|b - c| / |c - a|),
+            # computed to 60 digits with mpmath.
+            (0.0, 1.0, 1e-8, 18.420680733952366),
+            (0.0, 1.0, 1e-12, 27.63102111592755),
+            (0.0, 1.0, 1e-14, 32.23619130191663),
+            (0.0, 1.0, 5e-17, 37.534508668464674),
+            (0.0, 1.0, 1e-300, 690.7755278982137),
+            (0.0, 1.0, np.finfo(float).smallest_subnormal, 744.4400719213812),
+            (-1e23, 0.0, -1e-300, -743.7349850370767),
+            (0.0, 3.0, 3.0 - 3e-12, -27.63108024683002),
+            (-1.0, 1.0, -1.0 + 1e-12, 28.324190418452805),
+            (0.0, 1.0, 0.5 + 1e-14, -3.9968028886505635e-14),
+            (0.0, 10.0, 5.0 + 1e-14, -3.907985046680551e-15),
+            (0.0, 1.0, -1e-12, 27.63102111592955),
+            (1.0, 0.0, 1e-12, -27.63102111592755),
+            (1e6, 1e6 + 1.0, 1e6 + 0.5 + 1e-9, -4.190951585769653e-09),
+        ],
+    )
+    def test_cauchypv_weight_pole_near_endpoint(self, a, b, c, expected):
+        # Regression test for gh-27066: avoid catastrophic cancellation in
+        # dqc25c's zeroth Chebyshev moment when the Cauchy pole is near an
+        # endpoint or midpoint.
+        val, err = quad(lambda x: 1.0, a, b, weight='cauchy', wvar=c)
+        xp_assert_close(
+            val, expected, rtol=1e-13, atol=0.0, check_0d=False, check_dtype=False
+        )
+        xp_assert_less(err, 1e-12, check_dtype=False)
+
+    def test_cauchypv_weight_pole_near_endpoint_nonconstant(self):
+        # Verify smooth, oscillatory, and large-interval non-constant integrands
+        # retain accuracy when the pole is near an endpoint or endpoints are
+        # large (gh-27066).
+        c = 1e-12
+        val_x, err_x = quad(lambda x: x, 0.0, 1.0, weight='cauchy', wvar=c)
+        expected_x = 1.0 + c * np.log((1.0 - c) / c)
+        xp_assert_close(
+            val_x, expected_x, rtol=1e-13, atol=0.0, check_0d=False, check_dtype=False
+        )
+        xp_assert_less(err_x, 1e-12, check_dtype=False)
+
+        val_x_tiny, err_x_tiny = quad(
+            lambda x: x, 0.0, 1.0, weight='cauchy', wvar=1e-300
+        )
+        xp_assert_close(
+            val_x_tiny, 1.0, rtol=1e-13, atol=0.0, check_0d=False, check_dtype=False
+        )
+        xp_assert_less(err_x_tiny, 1e-12, check_dtype=False)
+
+        # PV int_0^1 exp(x) / (x - c) dx = exp(c) * (Ei(1 - c) - Ei(-c))
+        # Computed to 60 digits with mpmath for c = 1e-12:
+        expected_exp = 28.948923267410184
+        val_exp, err_exp = quad(np.exp, 0.0, 1.0, weight='cauchy', wvar=c)
+        xp_assert_close(
+            val_exp, expected_exp, rtol=1e-13, atol=0.0,
+            check_0d=False, check_dtype=False
+        )
+        xp_assert_less(err_exp, 1e-12, check_dtype=False)
+
+        # Oscillatory integrand triggering adaptive subdivision (last > 1):
+        # PV int_0^1 cos(50*x) / (x - c) dx, computed to 60 digits with mpmath:
+        expected_cos = 23.13615405919621
+        val_cos, err_cos, info_cos = quad(
+            lambda x: np.cos(50.0 * x), 0.0, 1.0, weight='cauchy', wvar=c,
+            full_output=True
+        )
+        xp_assert_close(
+            val_cos, expected_cos, rtol=1e-13, atol=0.0,
+            check_0d=False, check_dtype=False
+        )
+        xp_assert_less(err_cos, 1.5e-8, check_dtype=False)
+        assert info_cos['last'] > 1
+
+        # Large interval where 2*c overflows float64 in (2*c - b - a)/(b - a):
+        # PV int_{0.5e308}^{1e308} (x/1e308) / (x - 0.9e308) dx
+        # = 0.5 + 0.9 * log(1/4), computed to 60 digits with mpmath:
+        expected_large = -0.747664925007902
+        val_large, err_large = quad(
+            lambda x: x / 1e308, 0.5e308, 1.0e308, weight='cauchy', wvar=0.9e308
+        )
+        xp_assert_close(
+            val_large, expected_large, rtol=1e-13, atol=0.0,
+            check_0d=False, check_dtype=False
+        )
+        xp_assert_less(err_large, 1e-12, check_dtype=False)
+
     def test_b_less_than_a(self):
         def f(x, p, q):
             return p * np.exp(-q*x)
