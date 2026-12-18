@@ -776,3 +776,29 @@ def test_restartControl(m, restartControl, seed):
     eigvals, _ = lobpcg(diag(vals), X, tol=1e-6, maxiter=100, largest=False,
                         restartControl=restartControl)
     assert_allclose(eigvals, vals[:m], rtol=1e-10)
+
+
+@pytest.mark.parametrize("seed", [5, 7, 19, 63, 80, 81])
+def test_ritz_values_past_convergence(seed, monkeypatch):
+    """Check that the Ritz values stay above the smallest eigenvalue when
+    the iterations continue past convergence, gh-27268.
+    """
+    n, m = 60, 3
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    smallest = 2 - 2 * np.cos(np.pi / (n + 1))
+    c = cho_factor(A)
+    module = sys.modules[lobpcg.__module__]
+    eigh_orig = module.eigh
+    ritz = []
+
+    def recording_eigh(a, b=None, **kwargs):
+        w, v = eigh_orig(a, b, **kwargs)
+        ritz.append(w.min())
+        return w, v
+
+    monkeypatch.setattr(module, "eigh", recording_eigh)
+    X = np.random.default_rng(seed).standard_normal((n, m))
+    with pytest.warns(UserWarning, match="Exited"):
+        lobpcg(A, X, M=lambda r: cho_solve(c, r), tol=1e-300, maxiter=120,
+               largest=False)
+    assert min(ritz) > smallest - 1e-8

@@ -20,7 +20,7 @@ References
 import warnings
 import numpy as np
 from scipy.linalg import (inv, eigh, cho_factor, cho_solve,
-                          cholesky, LinAlgError)
+                          cholesky, svdvals, LinAlgError)
 from scipy.sparse.linalg._interface import LinearOperator
 from scipy.sparse import issparse
 
@@ -147,6 +147,26 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
                 UserWarning, stacklevel=3
             )
         return None, None, None
+
+
+def _log_cond(gramB):
+    """Return 1 + log10 of the condition number of `gramB`, at most 1 - log10(eps)."""
+    s = svdvals(gramB, check_finite=False)
+    with np.errstate(divide='ignore'):
+        logcond = np.log10(s[0] / s[-1])
+    return min(logcond, -np.log10(np.finfo(gramB.dtype).eps)) + 1
+
+
+def _is_ill_conditioned(condestG, condestGmean, dtype):
+    """Test if `gramB` is ill-conditioned, as in A. V. Knyazev's lobpcg.m.
+
+    `condestG` is ``_log_cond(gramB)`` and `condestGmean` its mean in the recent
+    iterations. The thresholds 2 and 8 for double precision are scaled to the
+    precision of `dtype`.
+    """
+    condScale = np.log10(np.finfo(dtype).eps) / np.log10(np.finfo(np.float64).eps)
+    return ((condestG / condestGmean > 2 and condestG > 1 + condScale)
+            or condestG > 1 + 7 * condScale)
 
 
 def _get_indx(_lambda, num, largest):
@@ -683,6 +703,9 @@ def lobpcg(
     blockVectorBP = None
 
     smallestResidualNorm = np.abs(np.finfo(blockVectorX.dtype).max)
+    # Logarithmic condition estimates of gramB in the past iterations,
+    # starting from a moderate value, as in lobpcg.m.
+    condestGhistory = [-np.log10(np.finfo(_lambda.dtype).eps) / 2]
 
     iterationNumber = -1
     restart = True
@@ -816,6 +839,10 @@ def lobpcg(
             else:
                 restart = True
 
+        # Mean of the recent condition estimates of gramB, as in lobpcg.m.
+        recent = max(0, iterationNumber - 10 - int(np.log(currentBlockSize) + 0.5))
+        condestGmean = np.mean(condestGhistory[recent:])
+
         ##
         # Perform the Rayleigh Ritz Procedure:
         # Compute symmetric Gram matrices:
@@ -887,6 +914,10 @@ def lobpcg(
             _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel)
 
             try:
+                condestG = _log_cond(gramB)
+                if _is_ill_conditioned(condestG, condestGmean, gramB.dtype):
+                    # Restart, dropping P from the Rayleigh-Ritz procedure, gh-27268.
+                    raise LinAlgError("ill-conditioned Gram matrix")
                 _lambda, eigBlockVector = eigh(gramA,
                                                gramB,
                                                check_finite=False)
@@ -908,6 +939,7 @@ def lobpcg(
             _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel)
 
             try:
+                condestG = _log_cond(gramB)
                 _lambda, eigBlockVector = eigh(gramA,
                                                gramB,
                                                check_finite=False)
@@ -919,10 +951,18 @@ def lobpcg(
                     UserWarning, stacklevel=2
                 )
                 break
+            if verbosityLevel and _is_ill_conditioned(condestG, condestGmean,
+                                                      gramB.dtype):
+                warnings.warn(
+                    f"Gram matrix ill-conditioned at iteration {iterationNumber}: "
+                    f"results unpredictable.",
+                    UserWarning, stacklevel=2
+                )
 
         ii = _get_indx(_lambda, sizeX, largest)
         _lambda = _lambda[ii]
         eigBlockVector = eigBlockVector[:, ii]
+        condestGhistory.append(condestG)
         if retLambdaHistory:
             lambdaHistory[iterationNumber + 1, :] = _lambda
 
