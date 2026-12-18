@@ -39,8 +39,9 @@ Highlights of this release
 - `scipy.optimize` has gained a new global optimizer, `scipy.optimize.biteopt`.
   `scipy.interpolate` has gained `scipy.interpolate.make_lsq_ndbspline` for
   least-squares tensor-product B-spline fits, as well as many spline improvements.
-- New functions include `scipy.stats.circmedian`, `scipy.special.digammainv`,
-  `scipy.special.log_gammainc`, and `scipy.special.poisson_binom_cdf`, and
+- New functions include `scipy.signal.invfreqz`, `scipy.stats.circmedian`,
+  `scipy.special.digammainv`, `scipy.special.log_gammainc`, and
+  `scipy.special.poisson_binom_cdf`, and
   `scipy.stats.make_distribution` now supports custom discrete distributions.
   The new `scipy.stats.VonMises` distribution is available in the new random
   variable infrastructure.
@@ -92,7 +93,7 @@ New features
   allows support for periodic splines via the ``"periodic"`` option. ``make_lsq_spline``
   now also warns for ill conditioned systems.
 - `scipy.interpolate.RBFInterpolator` now supports several Matern kernels as well
-  as user supplied custom kernels.
+  as user supplied custom compiled kernels wrapped in a `scipy.LowLevelCallable`.
 - `scipy.interpolate.AAA` has a new ``return_best`` option. When ``True``, the
   rational approximation with the smallest error found during the iterations is
   returned, rather than the final one; this only differs when ``max_terms`` is
@@ -102,6 +103,13 @@ New features
 - Least-squares spline fits with many data points and coefficients, for example
   with `scipy.interpolate.make_lsq_spline`, are now much faster thanks to an early
   exit in the QR reduction and a vectorized Schoenberg-Whitney check.
+- The construction of `scipy.interpolate.RegularGridInterpolator` and
+  `scipy.interpolate.interpn` with the ``"slinear"``, ``"cubic"``, and ``"quintic"``
+  methods is now much faster and uses much less memory. By default, the spline
+  coefficients are now computed by a separable solver, one axis at a time, instead
+  of by solving a large sparse system with `scipy.sparse.linalg.gcrotmk`; passing
+  ``solver`` explicitly restores the sparse path. `scipy.interpolate.make_lsq_ndbspline`
+  uses the same approach for gridded data.
 
 
 ``scipy.linalg`` improvements
@@ -122,6 +130,8 @@ New features
   which may lead to performance improvements in some scenarios.
 - `scipy.linalg.orth` has gained the ``overwrite_a``, ``check_finite``, and
   ``lapack_driver`` options.
+- Many `scipy.linalg` functions with batch support now accept zero-size batches
+  (e.g., an input of shape ``(0, 3, 3)``) instead of raising a ``ValueError``.
 
 
 ``scipy.optimize`` improvements
@@ -132,12 +142,24 @@ New features
 - `scipy.optimize.elementwise` has gained a new ``preserve_shape`` option.
 
 
+``scipy.signal`` improvements
+=============================
+- The new function `scipy.signal.invfreqz`, the logical inverse of
+  `scipy.signal.freqz`, designs an IIR filter from a desired frequency response
+  sampled uniformly over the upper half of the unit circle.
+- `scipy.signal.oaconvolve` is now substantially faster for 1-D input and for N-D
+  input convolved along a single axis, thanks to a new compiled implementation.
+
+
 ``scipy.sparse`` improvements
 =============================
 - The performance of `scipy.sparse.linalg.LaplacianNd.eigenvectors` has been improved
   by vectorization.
 - Assignment of sparse containers into LIL format sparse arrays and matrices
   has been overhauled and is now substantially faster.
+- `scipy.sparse.linalg.LinearOperator` can now be initialized with only a ``matmat``
+  function (no ``matvec``), and `scipy.sparse.linalg.aslinearoperator` now accepts
+  objects that define only a ``matmat`` method.
 
 
 ``scipy.spatial`` improvements
@@ -229,8 +251,8 @@ Array API standard support improvements
   backend.
 - Array API support is now available for `scipy.stats.anderson_ksamp`,
   `scipy.stats.anderson`, `scipy.stats.median_test`,
-  `scipy.stats.contingency.margins`, `scipy.stats.contingency.expected_freq`, and
-  `scipy.stats.qmc.scale`.
+  `scipy.stats.contingency.margins`, `scipy.stats.contingency.expected_freq`,
+  `scipy.stats.qmc.scale`, and (CPU-only) `scipy.stats.Covariance`.
 - Array API support is now available for `scipy.linalg.diagsvd`,
   `scipy.linalg.khatri_rao`, `scipy.linalg.leslie`, `scipy.linalg.circulant`,
   `scipy.linalg.fiedler_companion`, `scipy.linalg.companion`,
@@ -254,15 +276,22 @@ Array API standard support improvements
   `scipy.linalg.fractional_matrix_power`), `scipy.linalg.norm`, and
   `scipy.linalg.interpolative`. The same approach is used for
   `scipy.signal.find_peaks`, `scipy.signal.find_peaks_cwt`,
-  `scipy.signal.peak_widths`, and `scipy.signal.peak_prominences`.
+  `scipy.signal.peak_widths`, `scipy.signal.peak_prominences`,
+  `scipy.signal.unique_roots`, `scipy.signal.residue`, `scipy.signal.residuez`,
+  `scipy.signal.invres`, `scipy.signal.invresz`, `scipy.signal.sepfir2d`,
+  `scipy.signal.symiirorder1`, `scipy.signal.symiirorder2`, and
+  `scipy.signal.qspline2d`.
 - Array API support is now available for `scipy.signal.sawtooth`,
   `scipy.signal.chirp`, `scipy.signal.gausspulse`, `scipy.signal.welch`,
   `scipy.signal.czt_points`, `scipy.signal.CZT`, `scipy.signal.ZoomFFT`,
   `scipy.signal.czt`, `scipy.signal.zoom_fft`,
   `scipy.signal.periodogram`, `scipy.signal.lombscargle`,
   `scipy.signal.argrelextrema`, `scipy.signal.argrelmin`,
-  `scipy.signal.argrelmax`, `scipy.signal.windows.dpss`, and
-  `scipy.signal.iirdesign`.
+  `scipy.signal.argrelmax`, `scipy.signal.windows.dpss`,
+  `scipy.signal.iirdesign`, `scipy.signal.check_NOLA`, and
+  `scipy.signal.unit_impulse`. Because `scipy.signal.unit_impulse` takes no array
+  input, it has gained new ``xp`` and ``device`` keyword arguments to select the
+  output array namespace and device.
 - `scipy.signal.freqz_sos` now delegates to ``cupyx.scipy.signal.freqz_sos``
   for CuPy arrays when it is available (CuPy 14+).
 - Array API support is now available for `scipy.special.softplus` and
@@ -270,7 +299,7 @@ Array API standard support improvements
 - CuPy support was added for ``CubicHermiteSpline``, ``CubicSpline``,
   ``Akima1DInterpolator``, and ``make_interp_spline``.
 - Array API support was added for ``PchipInterpolator``.
-- JAX support was added for `scipy.integrate.cubature` with infinite limits
+- JAX support was added for `scipy.integrate.cubature` with infinite limits,
   `scipy.integrate.trapezoid`, `scipy.integrate.cumulative_simpson`, and
   ``Akima1DInterpolator``.
 - JAX support has been added for `scipy.optimize.rosen_der`,
@@ -281,6 +310,12 @@ Array API standard support improvements
   `scipy.interpolate.NdPPoly`, `scipy.interpolate.pchip_interpolate`,
   `scipy.interpolate.FloaterHormannInterpolator`, and (CPU-only)
   `scipy.interpolate.make_lsq_ndbspline`.
+- Array API support was added for the scattered data interpolators
+  `scipy.interpolate.NearestNDInterpolator`,
+  `scipy.interpolate.LinearNDInterpolator`,
+  `scipy.interpolate.CloughTocher2DInterpolator`, and `scipy.interpolate.griddata`
+  (CPU-only, except that CuPy inputs are delegated to ``cupyx.scipy.interpolate``),
+  and for `scipy.interpolate.AAA` (CPU-only, excluding PyTorch, JAX, and Dask).
 - Array API support was added for `scipy.integrate.newton_cotes`,
   `scipy.integrate.lebedev_rule`, and (CPU-only) `scipy.integrate.quad_vec`.
   `scipy.integrate.lebedev_rule` has gained new ``xp`` and ``device`` keyword
@@ -301,6 +336,9 @@ Deprecated features
   removed in a future version of SciPy. Please use sparse arrays instead.
 - The usage of ``uarray`` has been deprecated. To leverage another array backend with
   `scipy.fft` please use the Python array API standard moving forward.
+- The ``plan`` argument of the `scipy.fft` functions is deprecated and will be
+  removed along with ``uarray`` support. No new warning is emitted: ``plan`` is
+  only usable with ``uarray`` backends, which already emit deprecation warnings.
 - The usage of `scipy.stats.mstats` has been deprecated and will be removed in
   SciPy 2.4.0. Support for NumPy masked arrays in other `scipy.stats` functions is
   also deprecated and will be removed in SciPy 2.4.0. Viable workarounds include
@@ -320,17 +358,18 @@ Deprecated features
   The corresponding legacy functions in `scipy.special.cython_special`
   are also deprecated.
 - The default ``axis`` of `scipy.spatial.distance.jensenshannon` will change to ``-1``
-  in a future version of SciPy, so that distances will be calculated along the last
-  axis.
-- The ``output_type`` argument of `scipy.spatial.KDTree.sparse_distance_matrix` will
-  switch from ``"dok_matrix"`` to ``"dok_array"`` in a future release of SciPy. The
+  in SciPy 2.2.0, so that distances will be calculated along the last axis. Pass
+  ``axis`` explicitly to silence the warning.
+- The default ``output_type`` of `scipy.spatial.KDTree.sparse_distance_matrix` will
+  switch from ``"dok_matrix"`` to ``"dok_array"`` in SciPy 2.2.0. The
   ``"dok_matrix"`` and ``"coo_matrix"`` selections will continue to work for now,
   but will disappear in a future SciPy release as well. Please use the ``_array``
   variants moving forward.
 - The ``lwork`` argument has been broadly deprecated in `scipy.linalg` and is no
   longer used.
-- `scipy.stats.tiecorrect` has been deprecated. It is a small helper function that
-  is nearly trivial and has very little use in the wild.
+- `scipy.stats.tiecorrect` has been deprecated and will be removed in SciPy 2.2.0.
+  It is a small helper function that is nearly trivial and has very little use in
+  the wild.
 - The `SPEC-7 <https://scientific-python.org/specs/spec-0007/>`_ transition
   begun in SciPy 1.15.0 now emits warnings; the behavior will change in SciPy
   2.4.0. This affects the functions and classes that gained an ``rng`` argument
@@ -365,8 +404,9 @@ Expired Deprecations
   ``legacy`` to ``pr_norm``.
 - The ``midrank`` parameter of `scipy.stats.anderson_ksamp` has been removed. Please
   use the ``variant`` parameter instead.
-- The ``method`` argument of `scipy.stats.anderson` must now specify a method to
-  compute the p-value and ``None`` is no longer accepted nor the default.
+- The ``method`` argument of `scipy.stats.anderson` no longer accepts ``None``.
+  The default is now ``"interpolate"``, which interpolates the p-value from
+  pre-calculated tables.
 - `scipy.interpolate.interp2d` has been removed; it had already been raising an error
   when called for two years.
 - A large number of public modules that were intended to be private, and previously
@@ -420,6 +460,10 @@ Backwards incompatible changes
 - ``LinearOperator.ndim`` is now a read-only property computed from ``shape``.
   `scipy.sparse.linalg.LinearOperator` subclasses that assign ``self.ndim`` will
   now raise an ``AttributeError``.
+- Comparing two sparse arrays or matrices of different shapes with ``==`` or ``!=``
+  now raises a ``ValueError``, consistent with NumPy and the other sparse comparison
+  operators. Previously, a scalar ``False`` was returned; use
+  ``A.shape == B.shape`` to check shapes explicitly.
 - The default optimizer of `scipy.stats.fit` and the
   ``bootstrap`` method of the result of `scipy.stats.sobol_indices` no longer
   use NumPy's global random state (i.e., they are not affected by
@@ -461,6 +505,10 @@ Other changes
   skipped when it is not installed. This removes the Rust toolchain requirement
   for running the test suite on platforms without prebuilt ``hypothesis`` wheels.
 - SciPy is now built and tested for WebAssembly (Pyodide/Emscripten) in CI.
+- Building SciPy no longer requires a Fortran compiler; the last Fortran code and
+  the ``f2py`` dependency have been removed. BLAS and LAPACK are still Fortran
+  libraries, so their Fortran ABI and runtime library still matter.
+- The minimum supported LAPACK version is now 3.9.1 (previously 3.7.1).
 - Builds can now emit a portable ``scipy/__config__.py`` that omits build paths and
   host-specific details, enabling reproducible wheels. This is the default when
   ``SOURCE_DATE_EPOCH`` is set.
@@ -1925,6 +1973,7 @@ Pull requests for 2.0.0
 * `#27164 <https://github.com/scipy/scipy/pull/27164>`__: MAINT: optimize: do not load highspy-extras
 * `#27165 <https://github.com/scipy/scipy/pull/27165>`__: DEP: fft: docs-only deprecation of ``plan``
 * `#27167 <https://github.com/scipy/scipy/pull/27167>`__: BLD: avoid unnecessary HiGHS rebuilds due to ``vcs_tag()`` calls
+* `#27168 <https://github.com/scipy/scipy/pull/27168>`__: DOC: add proper user-facing Array API section
 * `#27169 <https://github.com/scipy/scipy/pull/27169>`__: TST: stats: Covariance.rank is int64 on all platforms
 * `#27170 <https://github.com/scipy/scipy/pull/27170>`__: BUG: Fix issues with pickle serialization/deserialization introduced...
 * `#27171 <https://github.com/scipy/scipy/pull/27171>`__: CI: do not run ``pixi-packages`` jobs on merge to main
@@ -1933,4 +1982,5 @@ Pull requests for 2.0.0
 * `#27197 <https://github.com/scipy/scipy/pull/27197>`__: BUG: linalg.interpolative.interp_decomp: reject invalid rank...
 * `#27198 <https://github.com/scipy/scipy/pull/27198>`__: BUG: io: restore imports of wavefile and arff
 * `#27208 <https://github.com/scipy/scipy/pull/27208>`__: MAINT: version pins/prep for ``2.0.0rc1``
+* `#27210 <https://github.com/scipy/scipy/pull/27210>`__: TST: skip unstable linalg tests on 32-bit platforms
 
