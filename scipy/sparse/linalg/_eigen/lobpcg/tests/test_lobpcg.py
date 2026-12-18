@@ -11,7 +11,7 @@ from numpy.testing import (assert_almost_equal, assert_equal,
                            assert_allclose, assert_array_less)
 
 from scipy import sparse
-from scipy.linalg import (eigh, toeplitz,
+from scipy.linalg import (eigh, null_space, toeplitz,
                           cholesky_banded, cho_solve_banded)
 from scipy.sparse import dia_array, eye_array, csr_array
 from scipy.sparse.linalg import eigsh, LinearOperator
@@ -479,6 +479,34 @@ def test_inplace_warning():
     X = rnd.standard_normal((n, m))
     with pytest.warns(UserWarning, match="Inplace update"):
         eigvals, _ = lobpcg(A, X, maxiter=2, verbosityLevel=1)
+
+
+@pytest.mark.parametrize("generalized", [False, True])
+@pytest.mark.parametrize("preconditioned", [False, True])
+def test_noninvariant_constraints(generalized, preconditioned):
+    # gh-27265: the residual can have a nonzero component along B @ Y
+    # even at an exact solution of the restricted problem.
+    n = 30
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    t = np.linspace(-1, 1, n)
+    Y = np.column_stack((np.ones(n), t))
+    B = np.diag(2 + t) if generalized else None
+    BY = B @ Y if generalized else Y
+    Z = null_space(BY.T)
+    expected = eigh(Z.T @ A @ Z, Z.T @ B @ Z if generalized else None,
+                    eigvals_only=True)[:2]
+
+    def precondition(r):
+        assert_allclose(Y.T @ r, 0, atol=1e-12)
+        return np.linalg.solve(A, r)
+
+    X = np.random.default_rng(0).standard_normal((n, 2))
+    w, v, history = lobpcg(A, X, B=B, Y=Y, M=precondition if preconditioned else None,
+                           largest=False, tol=1e-8, maxiter=150,
+                           retResidualNormsHistory=True)
+    assert_allclose(w, expected, atol=1e-12, rtol=0)
+    assert_allclose(BY.T @ v, 0, atol=1e-12)
+    assert np.max(history[-1]) < 1e-8
 
 
 def test_maxit():

@@ -206,7 +206,9 @@ def lobpcg(
         of the column-space of `Y`. `Y` must be full rank if present.
     tol : scalar, optional
         The default is ``tol=n*sqrt(eps)``.
-        Solver tolerance for the stopping criterion.
+        Solver tolerance for the stopping criterion. With constraints, the
+        residual norms are computed after applying the adjoint of the
+        constraint projector.
     maxiter : int, default: 20
         Maximum number of iterations.
     largest : bool, default: True
@@ -673,6 +675,14 @@ def lobpcg(
     activeMask = np.ones((sizeX,), dtype=bool)
 
     ##
+    def residual_and_norms(AX, BXlambda):
+        R = AX - BXlambda
+        if blockVectorY is not None:
+            # The residual is a dual vector. Apply the adjoint projector
+            # I - BY (Y^H BY)^(-1) Y^H before measuring or preconditioning it.
+            _applyConstraints(R, gramYBY, blockVectorY, blockVectorBY)
+        return R, np.sqrt(np.abs(np.sum(R.conj() * R, axis=0)))
+
     # Main iteration loop.
 
     blockVectorP = None  # set during iteration
@@ -693,10 +703,7 @@ def lobpcg(
         else:
             aux = blockVectorX * _lambda[np.newaxis, :]
 
-        blockVectorR = blockVectorAX - aux
-
-        aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
-        residualNorms = np.sqrt(np.abs(aux))
+        blockVectorR, residualNorms = residual_and_norms(blockVectorAX, aux)
         if retResidualNormsHistory:
             residualNormsHistory[iterationNumber, :] = residualNorms
         residualNorm = np.sum(np.abs(residualNorms)) / sizeX
@@ -977,10 +984,7 @@ def lobpcg(
     else:
         aux = blockVectorX * _lambda[np.newaxis, :]
 
-    blockVectorR = blockVectorAX - aux
-
-    aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
-    residualNorms = np.sqrt(np.abs(aux))
+    blockVectorR, residualNorms = residual_and_norms(blockVectorAX, aux)
     # Use old lambda in case of early loop exit.
     if retLambdaHistory:
         lambdaHistory[iterationNumber + 1, :] = _lambda
@@ -1060,10 +1064,7 @@ def lobpcg(
     else:
         aux = blockVectorX * _lambda[np.newaxis, :]
 
-    blockVectorR = blockVectorAX - aux
-
-    aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
-    residualNorms = np.sqrt(np.abs(aux))
+    blockVectorR, residualNorms = residual_and_norms(blockVectorAX, aux)
 
     if retLambdaHistory:
         lambdaHistory[bestIterationNumber + 1, :] = _lambda
