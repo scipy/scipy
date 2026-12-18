@@ -321,6 +321,28 @@ class RectBivariateSplineVsRegridPython(Benchmark):
         )
 
 
+class MakeLSQSpline(Benchmark):
+    """
+    Benchmark least-squares spline fits with many data points and knots.
+    """
+    param_names = ['n_samples', 'n_knots']
+    params = [
+        [10_000, 100_000],
+        [100, 1000],
+    ]
+
+    def setup(self, n_samples, n_knots):
+        rng = np.random.default_rng(1234)
+        k = 3
+        self.x = np.sort(rng.uniform(0, 1, size=n_samples))
+        self.x[0], self.x[-1] = 0.0, 1.0
+        self.y = np.sin(2 * np.pi * self.x) + 0.1 * rng.standard_normal(n_samples)
+        self.t = np.r_[[0.0] * k, np.linspace(0, 1, n_knots), [1.0] * k]
+
+    def time_make_lsq_spline(self, n_samples, n_knots):
+        interpolate.make_lsq_spline(self.x, self.y, self.t, k=3)
+
+
 class MakeLSQNdBSplineGrid(Benchmark):
     """
     Benchmark least-squares fits of tensor-product splines to gridded data.
