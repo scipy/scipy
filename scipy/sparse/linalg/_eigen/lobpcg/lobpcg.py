@@ -686,10 +686,11 @@ def lobpcg(
 
     iterationNumber = -1
     restart = True
-    forcedRestart = False
     explicitGramFlag = False
     while iterationNumber < maxiter:
         iterationNumber += 1
+        # A residual-jump restart drops P for this iteration only, gh-27266.
+        forcedRestart = False
 
         if B is not None:
             aux = blockVectorBX * _lambda[np.newaxis, :]

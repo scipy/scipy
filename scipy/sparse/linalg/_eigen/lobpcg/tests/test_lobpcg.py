@@ -763,3 +763,16 @@ def test_constraints_not_invariant(generalized):
     assert_allclose(angles, 0, atol=1e-6)
     assert_allclose(eigvals, exact, rtol=1e-10)
     assert_allclose(Y.T @ BB @ V, 0, atol=1e-12)
+
+
+@pytest.mark.parametrize("m, restartControl, seed", [(1, 2, 7), (2, 1, 3), (2, 0, 3)])
+def test_restartControl(m, restartControl, seed):
+    """Check that a residual-jump restart does not drop P for the rest of
+    the run, so that lobpcg still converges, gh-27266.
+    """
+    n = 50
+    vals = np.arange(1.0, n + 1)
+    X = np.random.default_rng(seed).standard_normal((n, m))
+    eigvals, _ = lobpcg(diag(vals), X, tol=1e-6, maxiter=100, largest=False,
+                        restartControl=restartControl)
+    assert_allclose(eigvals, vals[:m], rtol=1e-10)
