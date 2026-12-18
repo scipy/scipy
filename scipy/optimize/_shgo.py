@@ -561,7 +561,8 @@ class SHGO:
             # for slsqp/cobyla/cobyqa/trust-constr.
             self.constraints = standardize_constraints(
                 constraints,
-                np.empty(self.dim, float),
+                # Conversion can evaluate nonlinear constraints at this point.
+                0.5 * abound[:, 0] + 0.5 * abound[:, 1],
                 'old'
             )
             for cons in self.constraints:
