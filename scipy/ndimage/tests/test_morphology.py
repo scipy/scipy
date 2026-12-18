@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import warnings
 import numpy as np
 from scipy._lib._array_api import (
@@ -3192,3 +3194,56 @@ def test_binary_erosion_filter_larger_than_array():
     res = ndimage.binary_erosion(a, s, origin=(0, 1), border_value=1, iterations=2)
     expected = np.array([[0, 0], [1, 0]], bool)
     np.testing.assert_array_equal(res, expected)
+
+
+# Regression tests for scipy/scipy#27252.
+# Each crashing call runs in a subprocess so a segmentation fault on unfixed
+# code is reported as a test failure instead of killing the pytest process.
+def _run_in_subprocess(func):
+    code = f"""
+import numpy as np
+from scipy import ndimage as ndi
+a = np.ones((4, 4))
+fp = np.zeros((3, 3), dtype=bool)
+try:
+    ndi.{func}(a, footprint=fp, structure=np.zeros((3, 3)))
+except ValueError as e:
+    print("ValueError:", e)
+else:
+    print("no error")
+"""
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+@pytest.mark.parametrize(
+    "func",
+    [
+        "grey_dilation",
+        "grey_erosion",
+        "grey_opening",
+        "grey_closing",
+        "white_tophat",
+        "black_tophat",
+        "morphological_gradient",
+        "morphological_laplace",
+    ],
+)
+def test_all_zero_footprint_with_structure_raises(func):
+    proc = _run_in_subprocess(func)
+    assert proc.returncode == 0, (
+        f"{func} exited with {proc.returncode} (negative means killed by a signal): "
+        f"{proc.stderr[-300:]}"
+    )
+    assert "ValueError: All-zero footprint is not supported." in proc.stdout
+
+
+def test_grey_filter_nonzero_footprint_with_structure_still_works():
+    a = np.arange(16, dtype=float).reshape(4, 4)
+    fp = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], dtype=bool)
+    out = ndimage.grey_dilation(a, footprint=fp, structure=np.zeros((3, 3)))
+    np.testing.assert_array_equal(out, ndimage.grey_dilation(a, footprint=fp))
