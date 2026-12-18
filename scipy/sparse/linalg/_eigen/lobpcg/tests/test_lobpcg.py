@@ -11,8 +11,8 @@ from numpy.testing import (assert_almost_equal, assert_equal,
                            assert_allclose, assert_array_less)
 
 from scipy import sparse
-from scipy.linalg import (eigh, toeplitz,
-                          cholesky_banded, cho_solve_banded)
+from scipy.linalg import (eigh, toeplitz, cho_factor, cho_solve, null_space,
+                          subspace_angles, cholesky_banded, cho_solve_banded)
 from scipy.sparse import dia_array, eye_array, csr_array
 from scipy.sparse.linalg import eigsh, LinearOperator
 from scipy.sparse.linalg._eigen.lobpcg import lobpcg
@@ -736,3 +736,30 @@ def test_X_not_modified(constraints):
     parent_copy = parent.copy()
     lobpcg(A, parent[:, :m], Y=Y, largest=False, maxiter=5)
     assert_equal(parent, parent_copy)
+
+
+@pytest.mark.parametrize("generalized", [False, True])
+def test_constraints_not_invariant(generalized):
+    """Check convergence with constraints `Y` whose span is not invariant,
+    with the exact preconditioner of the unconstrained problem, gh-27265.
+    """
+    n, m = 60, 3
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    B = None
+    if generalized:
+        B = (4 * np.eye(n) + np.eye(n, k=1) + np.eye(n, k=-1)) / 6
+    BB = np.eye(n) if B is None else B
+    t = np.linspace(-1, 1, n)
+    Y = np.column_stack([np.ones(n), t, np.sin(2 * t)])
+    N = null_space((BB @ Y).T)
+    w, W = eigh(N.T @ A @ N, N.T @ BB @ N)
+    exact, exact_vectors = w[:m], N @ W[:, :m]
+    c = cho_factor(A)
+    X = np.random.default_rng(0).standard_normal((n, m))
+    eigvals, V = lobpcg(A, X, B=B, M=lambda r: cho_solve(c, r), Y=Y,
+                        tol=1e-8, maxiter=50, largest=False)
+    angles = [subspace_angles(V[:, [j]], exact_vectors[:, [j]])[0]
+              for j in range(m)]
+    assert_allclose(angles, 0, atol=1e-6)
+    assert_allclose(eigvals, exact, rtol=1e-10)
+    assert_allclose(Y.T @ BB @ V, 0, atol=1e-12)

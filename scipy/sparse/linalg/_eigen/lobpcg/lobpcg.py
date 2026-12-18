@@ -697,6 +697,10 @@ def lobpcg(
             aux = blockVectorX * _lambda[np.newaxis, :]
 
         blockVectorR = blockVectorAX - aux
+        if blockVectorY is not None:
+            # Project the residuals onto the complement of span(B Y),
+            # by _applyConstraints with the roles of Y and B Y swapped, gh-27265.
+            _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY)
 
         aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
         residualNorms = np.sqrt(np.abs(aux))
@@ -981,6 +985,8 @@ def lobpcg(
         aux = blockVectorX * _lambda[np.newaxis, :]
 
     blockVectorR = blockVectorAX - aux
+    if blockVectorY is not None:
+        _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY)
 
     aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
     residualNorms = np.sqrt(np.abs(aux))
@@ -1064,6 +1070,8 @@ def lobpcg(
         aux = blockVectorX * _lambda[np.newaxis, :]
 
     blockVectorR = blockVectorAX - aux
+    if blockVectorY is not None:
+        _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY)
 
     aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
     residualNorms = np.sqrt(np.abs(aux))
