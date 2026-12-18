@@ -491,9 +491,8 @@ A Recent version of:
 =============  ========  =============================================
  Tool          Version    URL
 =============  ========  =============================================
-setuptools     Recent     https://pypi.org/project/setuptools/
-wheel          Recent     https://pythonwheels.com
-multibuild     Recent     https://github.com/matthew-brett/multibuild
+meson-python   Recent     https://pypi.org/project/meson-python/
+cibuildwheel   Recent     https://pypi.org/project/cibuildwheel/
 =============  ========  =============================================
 
 :ref:`making-a-release` and :ref:`distributing-a-release` contain information on
