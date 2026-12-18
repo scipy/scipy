@@ -23,7 +23,7 @@ from libc.math cimport isinf, INFINITY
 
 cimport cython
 import os
-import threading
+from concurrent.futures import ThreadPoolExecutor
 import operator
 
 np.import_array()
@@ -1693,20 +1693,13 @@ cdef class cKDTree:
         self._post_init()
 
 cdef _run_threads(_thread_func, np.intp_t n, np.intp_t n_jobs):
-    n_jobs = min(n, n_jobs)
-    if n_jobs > 1:
-        ranges = [(j * n // n_jobs, (j + 1) * n // n_jobs)
-                        for j in range(n_jobs)]
-
-        threads = [threading.Thread(target=_thread_func,
-                   args=(start, end))
-                   for start, end in ranges]
-        for t in threads:
-            t.daemon = True
-            t.start()
-        for t in threads:
-            t.join()
-
+    cdef np.intp_t n_tasks = max(int(round(n / 1000)), 1)
+    if n_tasks > 1:
+        start_ranges = [j * n // n_tasks for j in range(n_tasks)]
+        end_ranges = [(j + 1) * n // n_tasks for j in range(n_tasks)]
+        with ThreadPoolExecutor(n_jobs) as pool:
+            for _ in pool.map(_thread_func, start_ranges, end_ranges):
+                pass
     else:
         _thread_func(0, n)
 
