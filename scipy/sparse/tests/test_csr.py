@@ -260,3 +260,81 @@ def test_set_arrayXarray_memory_scalar():
         warnings.filterwarnings("ignore", warn_msg, sparse.SparseEfficiencyWarning)
         with assert_mem_gain_limit(scale * exp_net_mem_chg):
             A[index_N[:, None], index_N] = 1
+
+
+@pytest.mark.parametrize("cls", [csr_array, csc_array])
+def test_major_slice_preserves_int64_indptr(cls):
+    # Ensure _major_slice does not truncate int64 indptr to int32 when indices are int32
+    base = cls(np.arange(12).reshape(3, 4))
+    base.indptr = base.indptr.astype(np.int64)
+    base.indices = base.indices.astype(np.int32)
+    for sl in [slice(0, 2, 1), slice(None, None, -1), slice(0, 3, 2)]:
+        res = base[sl, :] if cls is csr_array else base[:, sl]
+        assert res.indptr.dtype == np.int64
+        expected = base.toarray()[sl, :] if cls is csr_array else base.toarray()[:, sl]
+        assert_array_equal(res.toarray(), expected)
+
+
+@pytest.mark.xfail_on_32bit("int64 indexing overflow test requires 64-bit platform")
+def test_fancy_indexing_int32_overflow_promotes_to_int64(monkeypatch):
+    # Regression test for gh-19205: fancy indexing whose output nnz exceeds
+    # int32 max must promote index arrays to int64 instead of overflowing cumsum.
+    from scipy.sparse import _compressed
+
+    ncols = 10_000
+    a = csr_array(np.ones((2, ncols), dtype=np.int8))
+    assert a.indptr.dtype == np.int32
+    assert a.indices.dtype == np.int32
+
+    # 300_000 * 10_000 = 3_000_000_000 > int32 max (2_147_483_647)
+    n_repeats = 300_000
+    row_idx = np.zeros(n_repeats, dtype=np.int32)
+    captured = {}
+
+    class _StopAllocation(Exception):
+        pass
+
+    orig_empty = np.empty
+
+    def spy_empty(shape, dtype=float, *args, **kwargs):
+        if shape == n_repeats * ncols:
+            captured["shape"] = shape
+            captured["dtype"] = np.dtype(dtype)
+            raise _StopAllocation()
+        return orig_empty(shape, dtype=dtype, *args, **kwargs)
+
+    monkeypatch.setattr(_compressed.np, "empty", spy_empty)
+    with pytest.raises(_StopAllocation):
+        a[row_idx, :]
+    assert captured["shape"] == n_repeats * ncols
+    assert captured["dtype"] == np.int64
+
+    # Test _minor_index_fancy promotion via both CSR column and CSC row indexing
+    b_csr = csr_array(np.ones((ncols, 2), dtype=np.int8))
+    b_csc = csc_array(np.ones((2, ncols), dtype=np.int8))
+    assert b_csr.indptr.dtype == np.int32 and b_csr.indices.dtype == np.int32
+    assert b_csc.indptr.dtype == np.int32 and b_csc.indices.dtype == np.int32
+    col_idx = np.zeros(n_repeats, dtype=np.int32)
+
+    for op in (lambda: b_csr[:, col_idx], lambda: b_csc[col_idx, :]):
+        captured_minor = {}
+
+        def spy_col_index1(k, idx, M, N, indptr, indices, col_offsets, res_indptr):
+            captured_minor["indptr_dtype"] = res_indptr.dtype
+            captured_minor["idx_dtype"] = idx.dtype
+            captured_minor["col_offsets_dtype"] = col_offsets.dtype
+            raise _StopAllocation()
+
+        monkeypatch.setattr(_compressed, "csr_column_index1", spy_col_index1)
+        with pytest.raises(_StopAllocation):
+            op()
+        assert captured_minor["indptr_dtype"] == np.int64
+        assert captured_minor["idx_dtype"] == np.int64
+        assert captured_minor["col_offsets_dtype"] == np.int64
+
+    # Normal repeated fancy indexing within int32 range stays int32
+    small = a[np.zeros(5, dtype=np.int32), :]
+    assert small.indptr.dtype == np.int32
+    assert small.indices.dtype == np.int32
+    assert small.shape == (5, ncols)
+    assert small.nnz == 5 * ncols
