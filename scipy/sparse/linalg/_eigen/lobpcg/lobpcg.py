@@ -227,6 +227,7 @@ def lobpcg(
     tol : scalar, optional
         The default is ``tol=n*sqrt(eps)``.
         Solver tolerance for the stopping criterion.
+        A ``tol <= 0`` is replaced by the default.
     maxiter : int, default: 20
         Maximum number of iterations, followed by a final iteration;
         see Notes.
