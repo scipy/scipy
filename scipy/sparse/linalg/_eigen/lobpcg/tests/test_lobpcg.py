@@ -481,6 +481,26 @@ def test_inplace_warning():
         eigvals, _ = lobpcg(A, X, maxiter=2, verbosityLevel=1)
 
 
+def test_user_callback_exception_propagates():
+    """Check that exceptions raised by the user-supplied B are propagated.
+    """
+    rnd = np.random.RandomState(0)
+    n = 40
+    M = rnd.standard_normal((n, n))
+    A = (M + M.T) / 2.0
+    X = rnd.standard_normal((n, 3))
+
+    def raise_in_matvec(x):
+        raise RuntimeError("B failed in matvec")
+
+    B = LinearOperator((n, n), matvec=raise_in_matvec)
+
+    with pytest.raises(RuntimeError, match="B failed in matvec"):
+        lobpcg(A, X, B=B, maxiter=5, verbosityLevel=0)
+    with pytest.warns(UserWarning, match="Secondary MatMul call failed"),          pytest.raises(RuntimeError, match="B failed in matvec"):
+        lobpcg(A, X, B=B, maxiter=5, verbosityLevel=1)
+
+
 def test_maxit():
     """Check lobpcg if maxit=maxiter runs maxiter iterations and
     if maxit=None runs 20 iterations (the default)
