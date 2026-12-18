@@ -34,9 +34,11 @@ def _report_nonhermitian(M, name):
     from scipy.linalg import norm
 
     md = M - M.T.conj()
-    nmd = norm(md, 1)
+    # Skip the finiteness check: this diagnostic must not raise on non-finite
+    # values, which lobpcg itself reports, gh-27272.
+    nmd = norm(md, 1, check_finite=False)
     tol = 10 * np.finfo(M.dtype).eps
-    tol = max(tol, tol * norm(M, 1))
+    tol = max(tol, tol * norm(M, 1, check_finite=False))
     if nmd > tol:
         warnings.warn(
               f"Matrix {name} of the type {M.dtype} is not Hermitian: "
@@ -664,6 +666,12 @@ def lobpcg(
         )
 
     gramXAX = blockVectorX.T.conj() @ blockVectorAX
+    # Report non-finite values, gh-27272.
+    if not np.isfinite(gramXAX).all():
+        raise ValueError(
+            "Non-finite values after multiplying the initial approximations "
+            "by the primary matrix."
+        )
 
     _lambda, eigBlockVector = eigh(gramXAX, check_finite=False)
     ii = _get_indx(_lambda, sizeX, largest)
@@ -751,7 +759,8 @@ def lobpcg(
                         f"after multiplying by the secondary matrix.\n"
                     )
 
-        ii = np.where(residualNorms > residualTolerance, True, False)
+        # NaN residual norms do not count as converged, gh-27272.
+        ii = ~(residualNorms <= residualTolerance)
         activeMask = activeMask & ii
         currentBlockSize = activeMask.sum()
 
@@ -909,6 +918,8 @@ def lobpcg(
             _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel)
 
             try:
+                if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
+                    raise LinAlgError("non-finite Gram matrices")
                 condestG = _log_cond(gramB)
                 if _is_ill_conditioned(condestG, condestGmean, gramB.dtype):
                     # Restart, dropping P from the Rayleigh-Ritz procedure, gh-27268.
@@ -934,6 +945,8 @@ def lobpcg(
             _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel)
 
             try:
+                if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
+                    raise LinAlgError("non-finite Gram matrices")
                 condestG = _log_cond(gramB)
                 _lambda, eigBlockVector = eigh(gramA,
                                                gramB,
@@ -1085,6 +1098,11 @@ def lobpcg(
     _handle_gramA_gramB_verbosity(gramXAX, gramXBX, verbosityLevel)
     gramXAX = (gramXAX + gramXAX.T.conj()) / 2
     gramXBX = (gramXBX + gramXBX.T.conj()) / 2
+    if not (np.isfinite(gramXAX).all() and np.isfinite(gramXBX).all()):
+        raise ValueError(
+            "Non-finite values after multiplying the postprocessing iterate "
+            "by the primary or secondary matrix."
+        )
     try:
         _lambda, eigBlockVector = eigh(gramXAX,
                                        gramXBX,

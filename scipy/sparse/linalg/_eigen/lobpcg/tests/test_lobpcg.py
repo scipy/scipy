@@ -816,3 +816,36 @@ def test_B_raises(verbosityLevel):
 
     with pytest.raises(RuntimeError, match="B failed"):
         lobpcg(A, X, B=B, largest=False, verbosityLevel=verbosityLevel)
+
+
+@pytest.mark.parametrize("verbosityLevel", [0, 1])
+def test_nonfinite_A(verbosityLevel):
+    """Check that non-finite values of `A X` are reported, gh-27272."""
+    n, m = 30, 2
+    vals = np.arange(1.0, n + 1)
+    vals[0] = np.nan
+    X = np.random.default_rng(0).standard_normal((n, m))
+    with pytest.raises(ValueError, match="Non-finite"):
+        lobpcg(diag(vals), X, largest=False, verbosityLevel=verbosityLevel)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+def test_nonfinite_A_once():
+    """Check that lobpcg stops with a warning, keeping its finite iterate,
+    if `A` returns non-finite values in an iteration, gh-27272.
+    """
+    n, m = 30, 2
+    vals = np.arange(1.0, n + 1)
+    calls = []
+
+    def A(x):
+        calls.append(None)
+        y = vals[:, np.newaxis] * x
+        if len(calls) == 6:
+            y[0] = np.nan
+        return y
+
+    X = np.random.default_rng(0).standard_normal((n, m))
+    with pytest.warns(UserWarning, match="non-finite"):
+        eigvals, _ = lobpcg(A, X, largest=False, maxiter=100)
+    assert np.isfinite(eigvals).all()
