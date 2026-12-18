@@ -2688,7 +2688,7 @@ def _random_cd(
         disc = _perturb_discrepancy(best_sample,
                                     row_1, row_2, col,
                                     best_disc)
-        if disc < best_disc - tol * abs(best_disc):
+        if disc < best_disc * (1 - tol):
             best_sample[row_1, col], best_sample[row_2, col] = (
                 best_sample[row_2, col], best_sample[row_1, col])
 
