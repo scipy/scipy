@@ -1131,6 +1131,27 @@ class TestMonteCarloHypothesisTest:
         assert c0 != c1
         assert res.pvalue == (c1 + 1)/(n_resamples + 1)
 
+    def test_infinite_observed_statistic(self):
+        # gh-27200: when the observed statistic is infinite, the relative
+        # tolerance must not become infinite; otherwise null statistics
+        # equal to the observed statistic are not counted
+        def statistic(x, axis):
+            separated = np.min(x, axis=axis) > 0
+            return np.where(separated, np.inf, np.mean(x, axis=axis))
+
+        rng = np.random.default_rng(0)
+        def rvs(size):
+            return rng.normal(size=size)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            res = monte_carlo_test([0.5, 1.0, 2.0], rvs, statistic,
+                                   vectorized=True, alternative="greater")
+
+        assert res.statistic == np.inf
+        n_inf = np.sum(res.null_distribution == np.inf)
+        assert n_inf > 0
+        assert_allclose(res.pvalue, (n_inf + 1)/10000)
+
 
 @make_xp_test_case(power)
 class TestPower:
@@ -2030,6 +2051,30 @@ class TestPermutationTest:
         xp_assert_equal(res.statistic[1], NaN)
         xp_assert_equal(res.pvalue[1], NaN)
 
+    @pytest.mark.parametrize("sign, alternative, expected", [
+        (1, "greater", 1/252),
+        (1, "two-sided", 2/252),
+        (-1, "less", 1/252),
+    ])
+    def test_infinite_observed_statistic(self, sign, alternative, expected):
+        # gh-27200: when the observed statistic is infinite, the relative
+        # tolerance must not become infinite; otherwise null statistics
+        # equal to the observed statistic are not counted, and the exact
+        # p-value can be zero
+        def statistic(x, y, axis):
+            separated = np.min(x, axis=axis) > np.max(y, axis=axis)
+            diff = np.mean(x, axis=axis) - np.mean(y, axis=axis)
+            return np.where(separated, sign*np.inf, diff)
+
+        x = [6, 7, 8, 9, 10]
+        y = [1, 2, 3, 4, 5]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            res = permutation_test((x, y), statistic, vectorized=True,
+                                   alternative=alternative)
+
+        assert res.statistic == sign*np.inf
+        assert_allclose(res.pvalue, expected)
 
 def test_all_partitions_concatenated():
     # make sure that _all_partitions_concatenated produces the correct number
