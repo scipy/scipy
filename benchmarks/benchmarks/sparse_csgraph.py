@@ -5,7 +5,8 @@ import scipy.sparse
 from .common import Benchmark, require_memory, safe_import
 
 with safe_import():
-    from scipy.sparse.csgraph import laplacian, connected_components
+    from scipy.sparse.csgraph import (laplacian, connected_components,
+                                       reverse_cuthill_mckee)
 
 
 class Laplacian(Benchmark):
@@ -63,3 +64,54 @@ class StronglyConnectedComponents(Benchmark):
 
     def time_strongly_connected_components(self, kind):
         connected_components(self.G, directed=True, connection="strong")
+
+
+class ReverseCuthillMcKee(Benchmark):
+    params = [['hub', 'grid'], [32, 128]]
+    param_names = ['kind', 'size']
+
+    def setup(self, kind, size):
+        if kind == 'hub':
+            k = size**2
+            rows = np.repeat([0, 1], [2*k, k])
+            cols = np.concatenate([np.arange(2, 2*k + 2),
+                                   np.arange(2, k + 2)])
+            g = scipy.sparse.csr_array(
+                (np.ones(rows.size), (rows, cols)), shape=(2*k + 2, 2*k + 2)
+            )
+            self.graph = g + g.T
+        else:
+            line = scipy.sparse.diags_array(
+                [np.ones(size - 1)] * 2, offsets=[-1, 1]
+            )
+            identity = scipy.sparse.eye_array(size)
+            self.graph = (scipy.sparse.kron(identity, line)
+                          + scipy.sparse.kron(line, identity)).tocsr()
+
+    def time_reverse_cuthill_mckee(self, kind, size):
+        reverse_cuthill_mckee(self.graph, symmetric_mode=True)
+
+
+class ReverseCuthillMcKeeDense(Benchmark):
+    params = [512, 2048]
+    param_names = ['n']
+
+    def setup(self, n):
+        # Construct sorted CSR directly, including the diagonal.
+        indices = np.tile(np.arange(n, dtype=np.int32), n)
+        indptr = np.arange(n + 1, dtype=np.int32) * n
+        self.graph = scipy.sparse.csr_array(
+            (np.ones(n*n, dtype=np.int8), indices, indptr), shape=(n, n)
+        )
+        # Establish sortedness before timing.
+        assert self.graph.has_sorted_indices
+
+    def time_reverse_cuthill_mckee(self, n):
+        reverse_cuthill_mckee(self.graph, symmetric_mode=True)
+
+
+    def time_reverse_cuthill_mckee_cold(self, n):
+        # Do not carry a cached sortedness result across timed calls.
+        if hasattr(self.graph, '_has_sorted_indices'):
+            del self.graph._has_sorted_indices
+        reverse_cuthill_mckee(self.graph, symmetric_mode=True)
