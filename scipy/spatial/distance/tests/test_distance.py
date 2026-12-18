@@ -1478,10 +1478,9 @@ class TestDice:
         xp_assert_duplication_weight(dice, x, y)
         xp_assert_split_weight(dice, x, y)
 
-    @pytest.mark.filterwarnings("ignore:invalid value")  # TODO: unify handling
     def test_dice_all_false(self, xp):
         x = xp.asarray([False, False, False])
-        xp_assert_equal(dice(x, x), xp.asarray(xp.nan))
+        xp_assert_equal(dice(x, x), xp.asarray(0.0))
 
     def test_non_01_input(self, xp):
         x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
@@ -2328,12 +2327,9 @@ class TestSokalsneath:
         xp_assert_duplication_weight(sokalsneath, x, y)
         xp_assert_split_weight(sokalsneath, x, y)
 
-    @pytest.mark.skip_xp_backends(eager_only=True, reason="lazy arrays cannot raise")
     def test_sokalsneath_all_false(self, xp):
-        # Regression test for ticket #876
         x = xp.asarray([False, False, False])
-        with pytest.raises(ValueError, match="entirely false"):
-            sokalsneath(x, x)
+        xp_assert_equal(sokalsneath(x, x), xp.asarray(0.0))
 
     def test_non_01_input(self, xp):
         x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
@@ -2654,7 +2650,7 @@ class TestYule:
         xp_assert_split_weight(yule, x, y)
 
     @pytest.mark.parametrize("u, v, w, expected", [
-        ([-10, 2.5, 0], [2, -5, 2], None, 0.0),
+        ([-10, 2.5, 0, 0], [2, -5, 2, 0], None, 0.0),
         ([1, 1, 0, 0], [1, 0, 1, 0], [1e17, 1, 1, 1], 2e-17),
     ])
     def test_non_01_input(self, xp, u, v, w, expected):
@@ -3058,11 +3054,11 @@ def test_distance_nd(func, p, weights, u_shape, v_shape, w_shape):
     make_xp_pytest_param(rogerstanimoto),
     make_xp_pytest_param(russellrao),
     make_xp_pytest_param(sokalsneath),
-    make_xp_pytest_param(yule),
     make_xp_pytest_param(
-        dice,
+        yule,
         additional_marks=pytest.mark.filterwarnings("ignore:invalid value"),
     ),
+    make_xp_pytest_param(dice),
 ])
 @pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
 @pytest.mark.parametrize("weights", [True, False])

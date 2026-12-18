@@ -717,7 +717,7 @@ def hamming(u, v, w=None):
     if not broadcastable(u_ne_v.shape, w.shape):
         raise ValueError("Array shapes are incompatible for broadcasting.")
     u_ne_v, w = xp.broadcast_arrays(xp.astype(u_ne_v, w.dtype), w)
-    return xp.vecdot(u_ne_v, w / xp.sum(w, axis=-1, keepdims=True))
+    return xp.vecdot(u_ne_v, w) / xp.sum(w, axis=-1)
 
 
 @xp_capabilities()
@@ -830,12 +830,13 @@ def jaccard(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
     n_unequal = _bool_count(u ^ v, w, dtype, xp)
     n_nonzero = _bool_count(u | v, w, dtype, xp)
-    # We must avoid division by zero. Because the nominator must be 0 if the
-    # denominator is 0, we can safely add 1 to the denominator in that case.
-    res = n_unequal / (n_nonzero + xp.astype(n_nonzero == 0, dtype))
+    # Equal input vectors lead to 0/0, but have a defined dissimilarity of 0. To avoid
+    # division by zero, we add one to the denominator. Zero-sized or zero-weighted
+    # vectors yield NaN.
+    res = n_unequal / (n_nonzero + xp.astype((n_nonzero == 0) & (n != 0), dtype))
     return _bool_result(res, nan, xp)
 
 
@@ -1296,9 +1297,12 @@ def yule(u, v, w=None):
     nft = _bool_count(~u & v, w, dtype, xp)
     nff = _bool_count(~u & ~v, w, dtype, xp)
     half_R = ntf * nft
-    # Inputs with half_R = 0 have a dissimilarity of 0. Adding 1 to their denominator
-    # keeps the result at 0 and avoids dividing by zero.
-    res = 2 * half_R / (ntt * nff + half_R + xp.astype(half_R == 0, dtype))
+    denom = ntt * nff + half_R
+    # Equal input vectors lead to 0/0, but have a defined dissimilarity of 0. To avoid
+    # division by zero, we add one to the denominator. Zero-sized or zero-weighted
+    # vectors yield NaN.
+    equal = (denom == 0) & (ntf + nft == 0) & (n != 0)  # Only equal vectors are defined as 0
+    res = 2 * half_R / (denom + xp.astype(equal, dtype))
     return _bool_result(res, nan, xp)
 
 
@@ -1351,10 +1355,15 @@ def dice(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
     ntt = _bool_count(u & v, w, dtype, xp)
     n_unequal = _bool_count(u ^ v, w, dtype, xp)
-    return _bool_result(n_unequal / (2 * ntt + n_unequal), nan, xp)
+    denom = 2 * ntt + n_unequal
+    # Equal input vectors lead to 0/0, but have a defined dissimilarity of 0. To avoid
+    # division by zero, we add one to the denominator. Zero-sized or zero-weighted
+    # vectors yield NaN.
+    res = n_unequal / (denom + xp.astype((denom == 0) & (n != 0), dtype))
+    return _bool_result(res, nan, xp)
 
 
 @xp_capabilities()
@@ -1500,14 +1509,15 @@ def sokalsneath(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    u, v, w, n, dtype, nan = _bool_inputs(u, v, w, xp)
     ntt = _bool_count(u & v, w, dtype, xp)
     r = 2 * _bool_count(u ^ v, w, dtype, xp)
     denom = ntt + r
-    if not is_lazy_array(denom) and not xp.any(denom != 0):
-        raise ValueError('Sokal-Sneath dissimilarity is not defined for '
-                         'vectors that are entirely false.')
-    return _bool_result(r / denom, nan, xp)
+    # Equal input vectors lead to 0/0, but have a defined dissimilarity of 0. To avoid
+    # division by zero, we add one to the denominator. Zero-sized or zero-weighted
+    # vectors yield NaN.
+    res = r / (denom + xp.astype((denom == 0) & (n != 0), dtype))
+    return _bool_result(res, nan, xp)
 
 
 _convert_to_double = partial(_convert_to_type, out_type=np.float64)
