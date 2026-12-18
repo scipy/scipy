@@ -1935,6 +1935,28 @@ class _nchypergeom_gen(rv_discrete):
 
         return _pmf1(x, M, n, N, odds)
 
+    def _sf(self, x, M, n, N, odds):
+
+        x, M, n, N, odds = np.broadcast_arrays(x, M, n, N, odds)
+        if x.size == 0:  # np.vectorize doesn't work with zero size input
+            return np.empty(x.shape, dtype=np.float64)
+
+        @np.vectorize
+        def _sf1(x, M, n, N, odds):
+            if np.isnan(x) | np.isnan(M) | np.isnan(n) | np.isnan(N):
+                return np.nan
+            # The generic `1 - cdf` cannot represent an upper tail smaller than
+            # the spacing of the floats next to one, so it collapses to zero
+            # while the tail itself is still far above the smallest subnormal.
+            # Summing the terms of the tail keeps it, at a cost bounded by
+            # the size of the support, as the sum behind `cdf` already is.
+            # `hypergeom._logsf` treats the central case this way.
+            _, x_max = self._get_support(M, n, N, odds)
+            k = np.arange(x + 1, x_max + 1)
+            return np.sum(self._pmf(k, M, n, N, odds))
+
+        return _sf1(x, M, n, N, odds)
+
     def _stats(self, M, n, N, odds, moments='mv'):
 
         @np.vectorize
