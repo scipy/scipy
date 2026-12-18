@@ -480,8 +480,6 @@ Authors
 * Jash Ambaliya (3) +
 * Amir (2) +
 * William Andrea (1) +
-* aryangorde6 (1) +
-* atanunath66-stack (1) +
 * Florian Aymanns (2) +
 * Azhar (1) +
 * Kadir Barut (3) +
@@ -503,6 +501,7 @@ Authors
 * Stanley C (1) +
 * CJ Carey (2)
 * Christine P. Chai (1)
+* Jack Chen (4) +
 * Yi-Han Chen (1) +
 * Aadya Chinubhai (54)
 * Lucas Colley (273)
@@ -512,10 +511,8 @@ Authors
 * Daniel Sánchez Pagán (1) +
 * William Davies (1) +
 * Monika Dvorackova (1) +
-* eeshsaxena (1) +
 * Sylvanus Chinedu Egbosiuba (1) +
 * Tekin Ertekin (4) +
-* Fabnil (1) +
 * Scott Ferguson (1) +
 * Moritz Feuerle (3) +
 * William Flores (5) +
@@ -529,6 +526,7 @@ Authors
 * Giulio D'Erme (2) +
 * Ralf Gommers (171)
 * Max Gorbuk (1) +
+* Aryan Gorde (1) +
 * Rohit Goswami (2)
 * Mohith GR (3) +
 * Ilia Gradina (1) +
@@ -563,7 +561,7 @@ Authors
 * Atishay Kasliwal (2) +
 * Jeffrey Kent (1) +
 * Mohd Maaz Khan (3) +
-* Aashish kharel (1) +
+* Aashish Kharel (1) +
 * Agriya Khetarpal (14)
 * Ijtihed Kilani (3) +
 * Yeonho Kim (7) +
@@ -595,18 +593,20 @@ Authors
 * Pratik Mukherjee (3) +
 * Elle Musoke (3)
 * Samarth D N (1) +
+* Soumya Narang (1) +
+* Atanu Nath (1) +
 * Andrew Nelson (60)
 * Michael Newman (3) +
 * Thanh Nguyen (1) +
-* nightcityblade (4) +
+* Taylor Nie (1)
 * Michael Niklas (6) +
 * Chris Ninham (2) +
 * Nick ODell (7)
 * Dimitri Papadopoulos Orfanos (2)
 * Gokul P (1) +
-* MUHAMMED IRFAN P (1) +
+* Muhammed Irfan P (1) +
 * Jaesung Park (1) +
-* RYAN AKMAL PASYA (1) +
+* Ryan Akmal Pasya (1) +
 * Pratham Patidar (1) +
 * Nilesh Patil (3) +
 * Matti Picus (6)
@@ -629,6 +629,7 @@ Authors
 * sanjyay (1) +
 * Nikolas Sapalidis (1) +
 * Vladimir Saraikin (22) +
+* Eesh Saxena (1) +
 * Thomas Schmelzer (3)
 * Daniel Schmitz (19)
 * Martin Schuck (101)
@@ -640,19 +641,18 @@ Authors
 * Kirill Shevtsov (1) +
 * Shivam Shrivastava (4) +
 * Michael Simacek (1) +
-* Sunny singh (1) +
+* Sunny Singh (1) +
 * Julius Smith (2) +
-* soumya-narang (1) +
+* Aleksei Smolentsev (1) +
 * Gard Spreemann (1) +
 * Sangeetha Grama Srinivasan (1) +
 * Sven Stegemann (1) +
 * Albert Steppi (49)
 * Harmen Stoppels (4) +
-* subotac (1) +
+* Ivan Subota (1) +
 * Veerendra Kumar Sunkavalli (12) +
 * Tatvagna Tandel (1) +
 * Julia Tatz (1)
-* Taylor (1)
 * Theodore (1) +
 * Faris Basha TM (1) +
 * Sam Tonetto (1) +
