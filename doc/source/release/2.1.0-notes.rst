@@ -60,6 +60,8 @@ New features
 
 ``scipy.spatial`` improvements
 ==============================
+- `scipy.spatial.distance.calibrate_cosine` estimates a cosine similarity
+  matrix from observed similarities and a feature observation mask.
 
 
 ``scipy.special`` improvements

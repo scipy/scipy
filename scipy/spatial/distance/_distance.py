@@ -2,6 +2,7 @@
 
 __all__ = [
     'braycurtis',
+    'calibrate_cosine',
     'canberra',
     'cdist',
     'chebyshev',
@@ -42,11 +43,13 @@ import numpy as np
 from scipy._lib._array_api import (_asarray, array_namespace, is_array_api_obj,
                                    is_lazy_array, is_numpy, is_numpy_array, np_compat,
                                    xp_promote, xp_capabilities, xp_device,
-                                   xp_result_type)
+                                   xp_result_type, enter_numpy_sandwich,
+                                   exit_numpy_sandwich)
 from scipy._lib._array_api_override import _validate_array_cls
 from scipy._lib._util import _asarray_validated, _transition_to_rng, broadcastable
 from scipy._lib.deprecation import _NoValue
 from scipy._external import array_api_extra as xpx
+from scipy.linalg import eigh
 from scipy.special import rel_entr
 from . import _hausdorff, _distance_pybind, _distance_wrap
 
@@ -651,6 +654,137 @@ def cosine(u, v, w=None):
     # cosine distance is also referred to as 'uncentered correlation',
     # or 'reflective correlation'
     return correlation(u, v, w=w, centered=False)
+
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+def calibrate_cosine(S, mask):
+    """
+    Estimate complete-data cosine similarities from partially observed features.
+
+    Parameters
+    ----------
+    S : (n, n) array_like
+        Real, symmetric cosine similarity matrix with unit diagonal. Replace
+        missing features by zero and normalize each sample by its observed
+        Euclidean norm before computing the similarities. Each observed norm
+        must be positive.
+    mask : (n, d) array_like
+        Observation mask with one row per sample and one column per feature.
+        True or 1 means observed, False or 0 means missing. Each sample must
+        have at least one observed feature.
+
+    Returns
+    -------
+    calibrated : (n, n) ndarray
+        Estimated similarity matrix, positive semidefinite with unit diagonal
+        up to roundoff.
+
+    Raises
+    ------
+    ValueError
+        If the shapes, similarities or mask entries are invalid.
+    LinAlgError
+        If the projection fails to converge.
+
+    See Also
+    --------
+    cosine : Compute the cosine distance between two vectors.
+
+    Notes
+    -----
+    Under independent masking with a common retention probability, missing
+    features can attenuate cosine similarities. Algorithm 1 of [1]_ divides
+    the off-diagonal entries by the fraction of observed features across all
+    samples and projects the result onto the correlation matrices in the
+    Frobenius norm. The dense projection uses one eigendecomposition per
+    iteration and requires quadratic storage in the number of samples.
+
+    .. versionadded:: 2.1.0
+
+    References
+    ----------
+    .. [1] R. Yu and C. Ma, "Order-Optimal Cosine Similarity Matrix
+           Calibration", 2026. :doi:`10.48550/arXiv.2612.09837`
+
+    Examples
+    --------
+    The following samples share one of their two observed features.
+    Half of all feature entries are observed.
+
+    >>> import numpy as np
+    >>> from scipy.spatial.distance import calibrate_cosine
+    >>> mask = np.array([[1, 1, 0, 0], [0, 1, 1, 0]], dtype=bool)
+    >>> x = mask.astype(float)
+    >>> x /= np.linalg.norm(x, axis=1, keepdims=True)
+    >>> S = x @ x.T
+    >>> S
+    array([[1. , 0.5],
+           [0.5, 1. ]])
+    >>> calibrate_cosine(S, mask)
+    array([[1., 1.],
+           [1., 1.]])
+    """
+    (S, mask), xp, device = enter_numpy_sandwich(S, mask)
+    S = _asarray_validated(S)
+    mask = _asarray_validated(mask)
+    if S.ndim != 2 or not S.size or S.shape[0] != S.shape[1]:
+        raise ValueError("S must be a nonempty square matrix.")
+    if mask.ndim != 2 or mask.shape[0] != S.shape[0] or not mask.shape[1]:
+        raise ValueError("mask must have shape (n, d) with d > 0.")
+    if np.iscomplexobj(S) or np.iscomplexobj(mask):
+        raise TypeError("S and mask must be real.")
+    if mask.dtype != bool and not np.all((mask == 0) | (mask == 1)):
+        raise ValueError("mask must contain only zeros and ones.")
+    if not mask.any(axis=1).all():
+        raise ValueError("Each sample must have at least one observed feature.")
+
+    S = S.astype(np.float64, copy=False)
+    if not np.allclose(S, S.T) or not np.allclose(S.diagonal(), 1):
+        raise ValueError("S must be symmetric with unit diagonal.")
+    if np.max(np.abs(S)) > 1 + 1e-5:
+        raise ValueError("Cosine similarities must lie in [-1, 1].")
+
+    q = mask.mean(dtype=np.float64)
+    a = (S + S.T) / (2 * q)
+    np.fill_diagonal(a, 1)
+    return exit_numpy_sandwich(_nearest_correlation(a), xp, device)
+
+
+def _nearest_correlation(a, *, tol=1e-8, maxiter=1000):
+    """Project a real symmetric matrix with unit diagonal, updating a in place."""
+    # Accelerate Higham's diagonal updates (doi:10.1093/imanum/22.3.329)
+    # with adaptive restart (doi:10.1007/s10208-013-9150-3).
+    n = len(a)
+    previous = np.ones(n)
+    t = 1.
+    for it in range(maxiter):
+        w, v = eigh(a, driver='evd', check_finite=False)
+        if it == 0 and w[0] < 0:
+            # Initialize with a common shift so the positive part has trace n.
+            shift = np.max((np.cumsum(w[::-1]) - n) / np.arange(1, n + 1))
+            w -= shift
+            previous -= shift
+            np.fill_diagonal(a, previous)
+
+        pos = w > 0
+        z = v[:, pos] * np.sqrt(w[pos])
+        diag = np.sum(z**2, axis=1)
+        grad = diag - 1
+        if np.max(np.abs(grad)) <= tol:
+            z /= np.sqrt(diag[:, None])
+            return z @ z.T
+
+        current = a.diagonal() - grad
+        if grad @ (current - previous) > 0:
+            t = 1.
+        t_next = (1 + np.sqrt(1 + 4*t*t)) / 2
+        extrapolated = current + ((t - 1) / t_next)*(current - previous)
+        if not np.isfinite(extrapolated).all():
+            raise np.linalg.LinAlgError("Nonfinite diagonal correction.")
+        np.fill_diagonal(a, extrapolated)
+        t, previous = t_next, current
+
+    raise np.linalg.LinAlgError("Correlation matrix projection did not converge.")
 
 
 @xp_capabilities()
