@@ -238,8 +238,8 @@ def lobpcg(
 
     Notes
     -----
-    The iterative loop runs ``maxit=maxiter`` (20 if ``maxit=None``)
-    iterations at most and finishes earlier if the tolerance is met.
+    The loop runs at most `maxiter` iterations (20 by default) and stops
+    earlier if the tolerance is met.
     Breaking backward compatibility with the previous version, LOBPCG
     now returns the block of iterative vectors with the best accuracy rather
     than the last one iterated, as a cure for possible divergence.
@@ -248,8 +248,9 @@ def lobpcg(
     by `A`, `B`, and `M` all preserve the ``np.float32`` data type,
     all the calculations and the output are in ``np.float32``.
 
-    The size of the iteration history output equals to the number of the best
-    (limited by `maxit`) iterations plus 3: initial, final, and postprocessing.
+    Each history contains the initial values, one entry per iteration through
+    the best iteration, and the postprocessed values (at most ``maxiter + 2``
+    entries in total).
 
     If both `retLambdaHistory` and `retResidualNormsHistory` are ``True``,
     the return tuple has the following format
@@ -489,10 +490,10 @@ def lobpcg(
         blockVectorX = np.asarray(blockVectorX, dtype=np.float32)
 
     if retLambdaHistory:
-        lambdaHistory = np.zeros((maxiter + 3, sizeX),
+        lambdaHistory = np.zeros((maxiter + 2, sizeX),
                                  dtype=blockVectorX.dtype)
     if retResidualNormsHistory:
-        residualNormsHistory = np.zeros((maxiter + 3, sizeX),
+        residualNormsHistory = np.zeros((maxiter + 2, sizeX),
                                         dtype=blockVectorX.dtype)
 
     if verbosityLevel:
@@ -681,13 +682,11 @@ def lobpcg(
 
     smallestResidualNorm = np.abs(np.finfo(blockVectorX.dtype).max)
 
-    iterationNumber = -1
+    iterationNumber = 0
     restart = True
     forcedRestart = False
     explicitGramFlag = False
     while iterationNumber < maxiter:
-        iterationNumber += 1
-
         if B is not None:
             aux = blockVectorBX * _lambda[np.newaxis, :]
         else:
@@ -972,6 +971,8 @@ def lobpcg(
 
             blockVectorP, blockVectorAP = pp, app
 
+        iterationNumber += 1
+
     if B is not None:
         aux = blockVectorBX * _lambda[np.newaxis, :]
     else:
@@ -983,13 +984,13 @@ def lobpcg(
     residualNorms = np.sqrt(np.abs(aux))
     # Use old lambda in case of early loop exit.
     if retLambdaHistory:
-        lambdaHistory[iterationNumber + 1, :] = _lambda
+        lambdaHistory[iterationNumber, :] = _lambda
     if retResidualNormsHistory:
-        residualNormsHistory[iterationNumber + 1, :] = residualNorms
+        residualNormsHistory[iterationNumber, :] = residualNorms
     residualNorm = np.sum(np.abs(residualNorms)) / sizeX
     if residualNorm < smallestResidualNorm:
         smallestResidualNorm = residualNorm
-        bestIterationNumber = iterationNumber + 1
+        bestIterationNumber = iterationNumber
         bestblockVectorX = blockVectorX
 
     if np.max(np.abs(residualNorms)) > residualTolerance:

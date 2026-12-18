@@ -482,34 +482,28 @@ def test_inplace_warning():
 
 
 def test_maxit():
-    """Check lobpcg if maxit=maxiter runs maxiter iterations and
-    if maxit=None runs 20 iterations (the default)
-    by checking the size of the iteration history output, which should
-    be the number of iterations plus 3 (initial, final, and postprocessing)
-    typically when maxiter is small and the choice of the best is passive.
-    """
-    rnd = np.random.RandomState(0)
+    """Count operator applications independently of the returned histories."""
+    rng = np.random.default_rng(0)
     n = 50
-    m = 4
     vals = -np.arange(1, n + 1)
-    A = dia_array(([vals], [0]), shape=(n, n))
-    A = A.astype(np.float32)
-    X = rnd.standard_normal((n, m))
-    X = X.astype(np.float64)
+    X = rng.standard_normal((n, 4))
+
+    def A(x):
+        nonlocal calls
+        calls += 1
+        return vals[:, None] * x
+
     msg = "Exited at iteration.*|Exited postprocessing with accuracies.*"
-    for maxiter in range(1, 4):
+    for maxiter in (0, 1, 2, 3, None):
+        calls = 0
         with pytest.warns(UserWarning, match=msg):
-            _, _, l_h, r_h = lobpcg(A, X, tol=1e-8, maxiter=maxiter,
+            l, _, l_h, r_h = lobpcg(A, X.copy(), tol=1e-8, maxiter=maxiter,
                                     retLambdaHistory=True,
                                     retResidualNormsHistory=True)
-        assert_allclose(np.shape(l_h)[0], maxiter+3)
-        assert_allclose(np.shape(r_h)[0], maxiter+3)
-    with pytest.warns(UserWarning, match=msg):
-        l, _, l_h, r_h = lobpcg(A, X, tol=1e-8,
-                                retLambdaHistory=True,
-                                retResidualNormsHistory=True)
-    assert_allclose(np.shape(l_h)[0], 20+3)
-    assert_allclose(np.shape(r_h)[0], 20+3)
+        iterations = 20 if maxiter is None else maxiter
+        # One extra application each for initialization and postprocessing.
+        assert calls == iterations + 2
+        assert len(l_h) == len(r_h) == iterations + 2
     # Check that eigenvalue output is the last one in history
     assert_allclose(l, l_h[-1])
     # Make sure that both history outputs are lists
