@@ -282,6 +282,8 @@ cdef class _Qhull:
             raise ValueError("No points given")
         if self.ndim < 2:
             raise ValueError("Need at least 2-D data")
+        if self.ndim > NPY_MAXDIMS:
+            raise ValueError(f"Need at most {NPY_MAXDIMS}-D data")
         if np.isnan(points).any():
             raise ValueError("Points cannot contain NaN")
 
@@ -1149,6 +1151,8 @@ def _get_barycentric_transforms(np.ndarray[np.double_t, ndim=2] points,
 
     ndim = points.shape[1]
     nsimplex = simplices.shape[0]
+    if ndim > NPY_MAXDIMS:
+        raise ValueError(f"Need at most {NPY_MAXDIMS}-D data")
 
     T = np.empty((ndim, ndim), dtype=np.double)
     Tinvs = np.zeros((nsimplex, ndim+1, ndim), dtype=np.double)
@@ -2121,7 +2125,7 @@ class Delaunay(_QhullUser):
         """
         cdef DelaunayInfo info
         cdef int isimplex
-        cdef double c[NPY_MAXDIMS]
+        cdef double c[NPY_MAXDIMS+1]
         cdef double eps, eps_broad
         cdef int start
         cdef int k
