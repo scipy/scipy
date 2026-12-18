@@ -4840,6 +4840,23 @@ class TestExponNorm:
         assert_allclose(dist.cdf(x), dist_norm.cdf(x))
         assert_allclose(dist.sf(x), dist_norm.sf(x))
 
+    # Expected values computed with mpmath (mp.dps = 100) using mp_exponnorm_cdf above.
+    @pytest.mark.parametrize('x, K, expected',
+                             [(-10.0, 1e20, 7.474560254589329e-45),
+                              (1.0, 1e20, 1.0833154705876863e-20),
+                              (-10.0, 1e10, 7.474560254516681e-35),
+                              (0.0, 1e10, 3.9894228037643266e-11),
+                              (1.0, 1e10, 1.0833154704914533e-10),
+                              (10.0, 1e10, 9.99999999495e-10),
+                              (1e5, 1e10, 9.999950000166661e-06),
+                              (-20.0, 100.0, 1.3693328747586974e-92),
+                              (0.0, 100.0, 0.003964555162423697),
+                              (5.0, 100.0, 0.04872301337458978)])
+    def test_cdf_large_K(self, x, K, expected):
+        # Regression test for gh-26737: cancellation in exponnorm.cdf for large K.
+        p = stats.exponnorm.cdf(x, K)
+        assert_allclose(p, expected, rtol=1e-12)
+
 class TestGenExpon:
     def test_pdf_unity_area(self):
         from scipy.integrate import simpson
