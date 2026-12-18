@@ -802,3 +802,17 @@ def test_ritz_values_past_convergence(seed, monkeypatch):
         lobpcg(A, X, M=lambda r: cho_solve(c, r), tol=1e-300, maxiter=120,
                largest=False)
     assert min(ritz) > smallest - 1e-8
+
+
+@pytest.mark.parametrize("verbosityLevel", [0, 1])
+def test_B_raises(verbosityLevel):
+    """Check that an exception raised by `B` propagates, gh-27271."""
+    n, m = 30, 2
+    A = diag(np.arange(1.0, n + 1))
+    X = np.random.default_rng(0).standard_normal((n, m))
+
+    def B(x):
+        raise RuntimeError("B failed")
+
+    with pytest.raises(RuntimeError, match="B failed"):
+        lobpcg(A, X, B=B, largest=False, verbosityLevel=verbosityLevel)

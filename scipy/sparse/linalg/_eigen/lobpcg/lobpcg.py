@@ -107,16 +107,8 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
         if B is None:
             blockVectorBV = blockVectorV
         else:
-            try:
-                blockVectorBV = B(blockVectorV)
-            except Exception as e:
-                if verbosityLevel:
-                    warnings.warn(
-                        f"Secondary MatMul call failed with error\n"
-                        f"{e}\n",
-                        UserWarning, stacklevel=3
-                    )
-                    return None, None, None
+            # Let an exception raised by B propagate, gh-27271.
+            blockVectorBV = B(blockVectorV)
             if blockVectorBV.shape != blockVectorV.shape:
                 raise ValueError(
                     f"The shape {blockVectorV.shape} "
