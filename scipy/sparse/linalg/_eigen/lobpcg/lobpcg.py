@@ -450,7 +450,6 @@ def lobpcg(
 
     """
     blockVectorX = X
-    bestblockVectorX = blockVectorX
     blockVectorY = Y
     residualTolerance = tol
     if maxiter is None:
@@ -601,6 +600,11 @@ def lobpcg(
     A = _makeMatMat(A)
     B = _makeMatMat(B)
     M = _makeMatMat(M)
+
+    # Constraints and orthonormalization modify X in place.
+    if blockVectorX is X:
+        blockVectorX = X.copy()
+    bestblockVectorX = blockVectorX
 
     # Apply constraints to X.
     if blockVectorY is not None:
