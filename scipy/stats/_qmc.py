@@ -563,6 +563,9 @@ def _perturb_discrepancy(sample: np.ndarray, i1: int, i2: int, k: int,
        Inference, 2005.
 
     """
+    if i1 == i2:
+        return disc
+
     n = sample.shape[0]
 
     z_ij = sample - 0.5
@@ -2668,6 +2671,7 @@ def _random_cd(
         return best_sample
 
     best_disc = discrepancy(best_sample)
+    tol = 100 * np.finfo(np.float64).eps
 
     bounds = ([0, d - 1],
               [0, n - 1],
@@ -2684,7 +2688,7 @@ def _random_cd(
         disc = _perturb_discrepancy(best_sample,
                                     row_1, row_2, col,
                                     best_disc)
-        if disc < best_disc:
+        if disc < best_disc * (1 - tol):
             best_sample[row_1, col], best_sample[row_2, col] = (
                 best_sample[row_2, col], best_sample[row_1, col])
 
