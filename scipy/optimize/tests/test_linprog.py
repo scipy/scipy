@@ -1820,6 +1820,27 @@ class LinprogHiGHSTests(LinprogCommonTests):
         with pytest.warns(OptimizeWarning):
             f(options=options)
 
+    @pytest.mark.parametrize("v", [2e-4, 5e-4, 1e-3])
+    def test_primal_feasibility_tolerance_gh26276(self, v):
+        # gh-26276: _check_result should respect primal_feasibility_tolerance
+        # so solutions accepted by HiGHS are not rejected with status=4.
+        options = {
+            **self.options,
+            "presolve": False,
+            "primal_feasibility_tolerance": 1e-3,
+        }
+        res = linprog([1.0], A_ub=[[-1.0]], b_ub=[-v], bounds=[(0, None)],
+                      method=self.method, options=options)
+        assert res.success
+        assert_equal(res.status, 0)
+
+        # Also check equality constraints and floating-point boundary
+        res_eq = linprog([1.0], A_eq=[[1.0]], b_eq=[0.3],
+                         bounds=[(0.3 - v / 2, None)],
+                         method=self.method, options=options)
+        assert res_eq.success
+        assert_equal(res_eq.status, 0)
+
     def test_crossover(self):
         A_eq, b_eq, c, _, _ = magic_square(4, rng=np.random.default_rng(2212392))
         bounds = (0, 1)
