@@ -192,8 +192,18 @@ class TestFactorized:
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_bug_8278(self):
         A, b = setup_bug_8278()
+        A = A.tocsc()
+        assert A.indices.dtype == np.int32
         with pytest.raises(UMFPACKOutOfMemoryError):
-            factorized(A.tocsc(), use_umfpack=True)
+            factorized(A, use_umfpack=True)
+
+        # The documented workaround: int64 indices make UMFPACK succeed.
+        check_free_memory(8000)
+        A.indptr = A.indptr.astype(np.int64)
+        A.indices = A.indices.astype(np.int64)
+        x = factorized(A, use_umfpack=True)(b)
+        assert_array_almost_equal(A @ x, b)
+
 
 def test_public_names():
     # deprecated, but still public until they are removed
@@ -508,8 +518,17 @@ class TestLinsolve:
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_bug_8278(self):
         A, b = setup_bug_8278()
+        A = A.tocsc()
+        assert A.indices.dtype == np.int32
         with pytest.raises(UMFPACKOutOfMemoryError):
-            self.spsolve(A.tocsc(), b, use_umfpack=True)
+            self.spsolve(A, b, use_umfpack=True)
+
+        # The documented workaround: int64 indices make UMFPACK succeed.
+        check_free_memory(8000)
+        A.indptr = A.indptr.astype(np.int64)
+        A.indices = A.indices.astype(np.int64)
+        x = self.spsolve(A, b, use_umfpack=True)
+        assert_array_almost_equal(A @ x, b)
 
     @pytest.mark.parametrize("trans", ["N", "T", "H"])
     @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
