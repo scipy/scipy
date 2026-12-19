@@ -19,7 +19,7 @@ swapped_code = sys_is_le and '>' or '<'
 aliases = {'little': ('little', '<', 'l', 'le'),
            'big': ('big', '>', 'b', 'be'),
            'native': ('native', '='),
-           'swapped': ('swapped', 'S')}
+           'swapped': ('swapped', 's')}
 
 
 def to_numpy_code(code):

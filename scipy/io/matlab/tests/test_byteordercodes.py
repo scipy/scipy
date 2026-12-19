@@ -26,4 +26,6 @@ def test_to_numpy():
         assert_(sibc.to_numpy_code(code) == '<')
     for code in ('big', '>', 'b', 'B', 'be'):
         assert_(sibc.to_numpy_code(code) == '>')
+    for code in ('s', 'S'):
+        assert_(sibc.to_numpy_code(code) == sibc.to_numpy_code('swapped'))
     assert_raises(ValueError, sibc.to_numpy_code, 'silly string')

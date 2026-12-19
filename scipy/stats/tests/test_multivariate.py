@@ -1006,6 +1006,12 @@ class TestMultivariateNormal:
         sample = u.rvs(N)
         assert_equal(sample.shape, (N, ))
 
+        # gh-27282: size=0 with a Covariance object returned one sample
+        for cov in (np.eye(3), Covariance.from_diagonal([1, 1, 1])):
+            sample = multivariate_normal.rvs(mean=np.zeros(3), cov=cov,
+                                             size=0, random_state=1234)
+            assert_equal(sample.shape, (0, 3))
+
     def test_large_sample(self):
         # Generate large sample and compare sample mean and sample covariance
         # with mean and covariance matrix.
