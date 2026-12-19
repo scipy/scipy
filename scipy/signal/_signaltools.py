@@ -5124,8 +5124,6 @@ def filtfilt(b, a, x, axis=-1, padtype='odd', padlen=None, method='pad',
         return xp.asarray(y, device=device)
 
     # method == "pad"
-    if x.dtype.kind in "iu" and x.dtype.itemsize < 8:
-        x = x.astype(np.result_type(x, b, a, 1.0))
     edge, ext = _validate_pad(padtype, padlen, x, axis,
                               ntaps=max(len(a), len(b)))
 
@@ -5428,8 +5426,6 @@ def sosfiltfilt(sos, x, axis=-1, padtype='odd', padlen=None):
 
     sos, n_sections = _validate_sos(sos)
     x = _validate_x(x)
-    if x.dtype.kind in "iu" and x.dtype.itemsize < 8:
-        x = x.astype(np.result_type(x, sos, 1.0))
 
     # `method` is "pad"...
     ntaps = 2 * n_sections + 1
