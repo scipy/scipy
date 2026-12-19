@@ -917,6 +917,15 @@ class TestFindPeaks:
                                   distance=10)[0]  # use distance > x size
         xp_assert_equal(peaks_subset, xp.asarray([1]), check_dtype=False)
 
+    @pytest.mark.parametrize("x, expected", [
+        ([0, 1] * 6 + [0], [1, 5, 9]),
+        ([0, 1, 0, 2, 0, 2, 0, 1, 0], [3, 7]),
+    ])
+    def test_distance_equal_height(self, xp, x, expected):
+        # gh-22906: prefer the earlier peak when heights are equal.
+        peaks, _ = find_peaks(xp.asarray(x), distance=3)
+        xp_assert_equal(peaks, xp.asarray(expected), check_dtype=False)
+
     def test_prominence_condition(self, xp):
         """
         Test prominence condition for peaks.
