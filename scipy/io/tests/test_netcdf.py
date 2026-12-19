@@ -624,3 +624,31 @@ def test_failed_open_does_not_close_file_object(tmp_path):
         del excinfo
         gc.collect()
         assert not f.closed
+
+
+def test_close_does_not_close_file_object():
+    stream = BytesIO()
+    with make_simple(stream, 'w') as f:
+        pass
+    assert not stream.closed
+    # closing again does nothing
+    f.close()
+    with netcdf_file(BytesIO(stream.getvalue())) as f2:
+        check_simple(f2)
+
+
+def test_close_while_buffer_is_freed():
+    # Without the GIL, the thread that dropped the last reference to the buffer
+    # of the mmap may still be freeing it when the file is closed, so closing
+    # the mmap raises a BufferError. The file must be closed anyway.
+    class BusyMmap:
+        def close(self):
+            raise BufferError("cannot close exported pointers exist")
+
+    with in_tempdir():
+        with make_simple('simple.nc', 'w'):
+            pass
+        f = netcdf_file('simple.nc', mmap=True)
+        f._mm = BusyMmap()
+        f.close()
+        assert f.fp.closed

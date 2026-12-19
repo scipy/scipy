@@ -112,7 +112,8 @@ class netcdf_file:
     Parameters
     ----------
     filename : str or file-like
-        string -> filename
+        string -> filename. A file-like object is not closed when the
+        `netcdf_file` is closed.
     mode : {'r', 'w', 'a'}, optional
         read-write-append mode, default is 'r'
     mmap : None or bool, optional
@@ -238,6 +239,8 @@ class netcdf_file:
         if mode not in 'rwa':
             raise ValueError("Mode must be either 'r', 'w' or 'a'.")
 
+        # close() only closes the file if it is opened here
+        self._close_fp = not hasattr(filename, 'seek')
         if hasattr(filename, 'seek'):  # file-like
             self.fp = filename
             self.filename = 'None'
@@ -313,7 +316,13 @@ class netcdf_file:
                     self._mm_buf = None
                     if ref() is None:
                         # self._mm_buf is gc'd, and we can close the mmap
-                        self._mm.close()
+                        try:
+                            self._mm.close()
+                        except BufferError:
+                            # Without the GIL, the thread that dropped the last
+                            # reference may still be freeing self._mm_buf. The
+                            # mmap is closed once it is freed.
+                            pass
                     else:
                         # we cannot close self._mm, since self._mm_buf is
                         # alive and there may still be arrays referring to it
@@ -327,7 +336,11 @@ class netcdf_file:
                             category=RuntimeWarning, stacklevel=2,
                         )
                 self._mm = None
-                self.fp.close()
+                if self._close_fp:
+                    self.fp.close()
+                else:
+                    # leave a file object of the caller open
+                    del self.fp
     __del__ = close
 
     def __enter__(self):
