@@ -616,14 +616,10 @@ class VarWriter5:
         if shape is not None:
             parts.append(_element_bytes(np.array(shape, dtype='i4').tobytes(),
                                         miINT32))
-        # write name
-        if not isinstance(name, bytes):
-            name = np.asarray(name).tobytes()
-        # like NumPy string comparison, ignore trailing NULs
-        if name.rstrip(b'\x00'):
-            parts.append(_element_bytes(name, miINT8))
-        else:  # empty string zero-terminated
-            parts.append(TAG_SMALL.pack(miINT8, b''))
+        # write name, a name of only NULs as empty like NumPy string comparison
+        if not name.rstrip(b'\x00'):
+            name = b''
+        parts.append(_element_bytes(name, miINT8))
         self.file_stream.write(b''.join(parts))
         # reset the one-shot store to defaults
         self._var_name = b''
@@ -646,9 +642,8 @@ class VarWriter5:
         ----------
         arr : array_like
             array-like object to create writer for
-        name : str, optional
+        name : bytes
             name as it will appear in matlab workspace
-            default is empty string
         is_global : {False, True}, optional
             whether variable will be global on load into matlab
         """
