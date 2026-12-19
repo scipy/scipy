@@ -44,7 +44,7 @@ r_nominal = re.compile(r'{(.+)}')
 r_date = re.compile(r"[Dd][Aa][Tt][Ee]\s+[\"']?(.+?)[\"']?$")
 
 # To get attributes name enclosed with ''
-r_comattrval = re.compile(r"'(..+)'\s+(..+$)")
+r_comattrval = re.compile(r"'(.+)'\s+(..+$)")
 # To get normal attributes
 r_wcomattrval = re.compile(r"(\S+)\s+(..+$)")
 
