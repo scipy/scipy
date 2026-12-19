@@ -250,7 +250,7 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
     -inf   min(abs(a))
     0      sum(a != 0)
     other  sum(abs(a)**ord)**(1./ord)
-    =====  ============================
+    =====  ==========================
     """
     (a,), xp, device = enter_numpy_sandwich(a)
 
