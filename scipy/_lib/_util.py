@@ -1096,7 +1096,13 @@ def _float_formatter_10(x):
         return "      -inf"
     elif np.isnan(x):
         return "       nan"
-    return np.format_float_scientific(x, precision=3, pad_left=2, unique=False)
+    s = np.format_float_scientific(x, precision=3, pad_left=2, unique=False)
+    if len(s) > 10:
+        # A three digit exponent needs one less digit of precision
+        # for the result to stay ten characters long.
+        s = np.format_float_scientific(x, precision=2, pad_left=2,
+                                       unique=False)
+    return s
 
 
 def _dict_formatter(d, n=0, mplus=1, sorter=None):
