@@ -21,7 +21,6 @@ class TestBasic:
     """Accuracy and stopping tests."""
 
     def setup_method(self):
-        self.fun_calls = 0
         self.bounds_sphere = 4*[(-2, 3)]
         self.optimum_sphere_pos = np.zeros((4, ))
         self.optimum_sphere = 0.0
@@ -30,7 +29,6 @@ class TestBasic:
 
     # test functions
     def sphere(self, x):
-        self.fun_calls += 1
         return np.square(x).sum()
 
     def inv(self, x):
@@ -45,10 +43,16 @@ class TestBasic:
         return np.inf
 
     def test_direct(self, locally_biased, dtype):
-        def fun(x):
-            assert x.dtype == dtype
-            return self.sphere(x)
+        class CountingObjective:
+            def __init__(self):
+                self.nfev = 0
 
+            def __call__(self, x):
+                assert x.dtype == dtype
+                self.nfev += 1
+                return np.square(x).sum()
+
+        fun = CountingObjective()
         res = direct(
             fun, self.bounds_sphere,
             locally_biased=locally_biased, dtype=dtype,
@@ -69,7 +73,7 @@ class TestBasic:
 
         assert res.nfev <= 1000 * len(self.bounds_sphere)
         # test that number of function evaluations is correct
-        assert res.nfev == self.fun_calls > 0
+        assert res.nfev == fun.nfev > 0
 
         # test that number of iterations is below supplied maximum
         assert res.nit <= self.maxiter
