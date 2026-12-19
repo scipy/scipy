@@ -148,6 +148,23 @@ class TestLocalMaxima1d:
 
 class TestRidgeLines:
 
+    def test_unsorted_tie(self):
+        # The older ridge is to the right of the newer one.
+        matrix = np.zeros((3, 9))
+        matrix[2, 6] = matrix[1, 2] = matrix[0, 4] = 1
+        lines = _identify_ridge_lines(matrix, np.full(3, 2), 1)
+        assert len(lines) == 2
+        xp_assert_equal(lines[0][1], np.array([4, 6]))
+        xp_assert_equal(lines[1][1], np.array([2]))
+
+    def test_restart_after_gap(self):
+        matrix = np.zeros((3, 9))
+        matrix[2, 6] = matrix[0, 2] = 1
+        lines = _identify_ridge_lines(matrix, np.full(3, 5), 0)
+        assert len(lines) == 2
+        xp_assert_equal(lines[0][1], np.array([6]))
+        xp_assert_equal(lines[1][1], np.array([2]))
+
     def test_empty(self):
         test_matr = np.zeros([20, 100])
         lines = _identify_ridge_lines(test_matr, np.full(20, 2), 1)
