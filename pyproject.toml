@@ -294,7 +294,8 @@ dependency-versions = "pinned"
 build-frontend = { name = "build", args = ["--no-isolation"] }
 before-build = "bash {project}/tools/wheels/cibw_before_build.sh {project}"
 before-test = "bash {project}/tools/wheels/cibw_before_test.sh {project}"
-test-command = "bash {project}/tools/wheels/cibw_test_command.sh {project}"
+# scipy-release provides its own test-command without --warnings-as-errors
+test-command = "bash {project}/tools/wheels/cibw_test_command.sh {project} --warnings-as-errors"
 
 [tool.cibuildwheel.config-settings]
 setup-args = ["-Dconfig-output=portable"]
