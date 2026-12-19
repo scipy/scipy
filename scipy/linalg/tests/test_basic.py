@@ -2991,6 +2991,21 @@ class TestVectorNorms:
 
         xp_assert_close(res, ref, atol=10 * np.finfo(ref.dtype).eps)
 
+    def test_invalid_input(self):
+        a = np.zeros(())
+        with pytest.raises(ValueError, match="Expected at least a 1D array"):
+            vector_norm(a)
+
+        a = np.zeros((2, 3, 4, 5))
+        with pytest.raises(ValueError, match="Axis argument should contain valid"):
+            vector_norm(a, axis=(-5,))
+
+        with pytest.raises(ValueError, match="Axis argument should contain valid"):
+            vector_norm(a, axis=(4,))
+
+        with pytest.raises(ValueError, match="Axis argument should contain valid"):
+            vector_norm(a, axis=(0, 1, -5))
+
     @make_xp_test_case(vector_norm)
     @pytest.mark.parametrize("axis", [0, None])
     @pytest.mark.parametrize("n", [0, 5])
@@ -3110,6 +3125,15 @@ class TestMatrixNorms:
             ref = ref.astype(np.float64)
 
         xp_assert_close(res, ref, atol=10 * np.finfo(res_dtype).eps)
+
+    def test_invalid_input(self):
+        a = np.empty((5,))
+        with pytest.raises(ValueError, match="Expected at least a 2D array"):
+            matrix_norm(a)
+
+        a = np.empty((2, 3, 4))
+        with pytest.raises(ValueError, match="Unknown matrix norm"):
+            matrix_norm(a, ord="abc")
 
     @make_xp_test_case(matrix_norm)
     @pytest.mark.parametrize("n", [0, 5])

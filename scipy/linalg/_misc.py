@@ -232,12 +232,17 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
     a1, _ = _ensure_aligned_and_native(a1, False)
 
     if a1.ndim < 1:
-        raise ValueError(f"Expected at least a 1D array, got a.ndim = {a1.ndim}")
+        raise ValueError(f"Expected at least a 1D array, got a.ndim={a1.ndim}")
 
     if axis is None:
         res_shape = () if not keepdims else tuple([1 for _ in range(a1.ndim)])
     else:
         axis = np.array(axis).reshape((-1,))
+        if np.any((axis >= a1.ndim) | (axis < -a1.ndim)):
+            raise ValueError(
+                "Axis argument should contain valid indices into the shape, got a.shape"
+                f"={a1.shape} and axis={axis.tolist()}"
+            )
 
         res_shape = np.array(a1.shape)
         if keepdims:
