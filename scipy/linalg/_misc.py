@@ -199,19 +199,20 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
     Parameters
     ----------
     a : array_like
-        The input array.
+        The input array, should be at least 1D. The axes over which the norm
+        is computed is determined by the `axis` argument.
 
     axis : {int, tuple of ints, None}, optional
-        The axes to treat as one single vector. None implies the entire array is
-        treated as a single vector.
+        The axes of the input array to treat as one single vector. `None`
+        implies the entire array is treated as a single vector.
 
     keepdims : bool, optional
-        If this is set to True, the axes which are normed over are left in the
-        result as dimensions with size one. With this option the result will
-        broadcast correctly against the original `a`.
+        If this is set to True, the axes over which the norms are computed over
+        are left in the result as dimensions with size one. With this option
+        the result will broadcast correctly against the original `a`.
 
     ord : {inf, -inf, int, float}, optional
-        Which order of the norm to compute.
+        Which order of the norm to compute, see also the table under ``Notes``.
 
     check_finite : bool, optional
         Whether to check that the input matrix contains only finite numbers.
@@ -221,8 +222,35 @@ def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
     Returns
     -------
     n : float or ndarray
-        Vector norm of the input array, dimensions of the output are determined by
-        the option keepdims.
+        Vector norm of the input array, dimensions of the output are determined
+        by the option keepdims.
+
+    Raises
+    ------
+    ValueError
+        When the input array is less than 1D, or when the axis argument is
+        invalid.
+
+    See also
+    --------
+    norm : general norm computation
+    matrix_norm : specialized matrix norm computation
+
+    Notes
+    -----
+    For values of ``ord <= 0``, the result is, strictly speaking, not a
+    mathematical 'norm', but it may still be useful for various numerical
+    purposes.
+
+    =====  ==========================
+    ord    norm for vectors
+    =====  ==========================
+    None   2-norm
+    inf    max(abs(a))
+    -inf   min(abs(a))
+    0      sum(a != 0)
+    other  sum(abs(a)**ord)**(1./ord)
+    =====  ============================
     """
     (a,), xp, device = enter_numpy_sandwich(a)
 
@@ -285,7 +313,8 @@ def matrix_norm(a, keepdims=False, ord="fro", check_finite=True):
     Parameters
     ----------
     a : array_like
-        The input array.
+        The input array, should be at least 2D. The two last dimensions are
+        assumed to be the matrix dimensions.
 
     keepdims : bool, optional
         If this is set to True, the axes which are normed over are left in the
@@ -293,7 +322,7 @@ def matrix_norm(a, keepdims=False, ord="fro", check_finite=True):
         broadcast correctly against the original `a`.
 
     ord : {inf, -inf, int, float, "fro", "nuc"}, optional
-        Which order of the norm to compute.
+        Which order of the norm to compute, see also the table under ``Notes``.
 
     check_finite : bool, optional
         Whether to check that the input matrix contains only finite numbers.
@@ -305,6 +334,47 @@ def matrix_norm(a, keepdims=False, ord="fro", check_finite=True):
     n : float or ndarray
         Vector norm of the input array, dimensions of the output are determined by
         the option keepdims.
+
+    Raises
+    ------
+    ValueError
+        When the input is not 2D, an unsupported order is passed in, or when an
+        internal LAPACK error occurred.
+
+    See also
+    --------
+    norm : general norm computation
+    vector_norm : specialized vector norm computation
+
+    Notes
+    -----
+    The following norms are supported
+
+
+    =====  ===============================
+    ord    norm for matrices
+    =====  ===============================
+    None   Frobenius norm
+    'fro'  Frobenius norm
+    'nuc'  nuclear norm
+    inf    max(sum(abs(a), axis=-1))
+    -inf   min(sum(abs(a), axis=-1))
+    1      max(sum(abs(a), axis=-2))
+    -1     min(sum(abs(a), axis=-2))
+    2      2-norm (largest singular value)
+    -2     smallest singular value
+    =====  ===============================
+
+    The Frobenius norm is given by [1]_:
+
+        :math:`||A||_F = [\\sum_{i,j} abs(a_{i,j})^2]^{1/2}`
+
+    The nuclear norm is the sum of the singular values.
+
+    References
+    ----------
+    .. [1] G. H. Golub and C. F. Van Loan, *Matrix Computations*,
+           Baltimore, MD, Johns Hopkins University Press, 1985, pg. 15
     """
     # keep in sync with the C++ side
     ord_mapping = {
