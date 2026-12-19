@@ -1553,6 +1553,57 @@ py_coloc_nd(PyObject *self, PyObject *args)
 }
 
 
+
+/*
+ * def _compute_b_inv(const double[:, ::1] U, const double[::1] D):
+ */
+static PyObject*
+py_compute_b_inv(PyObject *self, PyObject *args)
+{
+    PyObject *py_u = NULL, *py_d = NULL;
+
+    if(!PyArg_ParseTuple(args, "OO", &py_u, &py_d)) {
+        return NULL;
+    }
+
+    if (!(check_array(py_u, 2, NPY_DOUBLE) &&
+          check_array(py_d, 1, NPY_DOUBLE))) {
+        return NULL;
+    }
+
+    PyArrayObject *a_u = (PyArrayObject *)py_u;
+    PyArrayObject *a_d = (PyArrayObject *)py_d;
+
+    npy_intp n = PyArray_DIM(a_u, 1);
+    if (PyArray_DIM(a_u, 0) != 4) {
+        PyErr_SetString(PyExc_ValueError, "U must have 4 rows");
+        return NULL;
+    }
+    if (PyArray_DIM(a_d, 0) != n) {
+        std::string msg = ("len(D) = " + std::to_string(PyArray_DIM(a_d, 0)) + " != " +
+                           "U.shape[1] = " + std::to_string(n));
+        PyErr_SetString(PyExc_ValueError, msg.c_str());
+        return NULL;
+    }
+
+    npy_intp dims[2] = {4, n};
+    PyArrayObject *a_b = (PyArrayObject*)PyArray_ZEROS(2, dims, NPY_DOUBLE, 0);
+    if (a_b == NULL) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    fitpack::compute_b_inv(
+        static_cast<const double *>(PyArray_DATA(a_u)),
+        static_cast<const double *>(PyArray_DATA(a_d)),
+        static_cast<double *>(PyArray_DATA(a_b)),
+        n
+    );
+
+    return PyArray_Return(a_b);
+}
+
+
 /////////////////////////////////////
 
 static PyMethodDef DierckxMethods[] = {
@@ -1575,6 +1626,8 @@ static PyMethodDef DierckxMethods[] = {
     "Initialise augmented matrices for periodic splines"},
     {"data_matrix", py_data_matrix, METH_VARARGS,
      "(m, k+1) array of non-zero b-splines"},
+    {"compute_b_inv", py_compute_b_inv, METH_VARARGS,
+     "4 central bands of the inverse of a banded matrix"},
     {"data_matrix_periodic", py_data_matrix_periodic, METH_VARARGS,
      "(m, k+1) array of non-zero for periodic splines"},
     {"_coloc", py_coloc, METH_VARARGS,

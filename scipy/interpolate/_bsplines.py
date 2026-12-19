@@ -2835,23 +2835,6 @@ def _compute_b_inv(A, factor=None):
 
     """
 
-    def find_b_inv_elem(i, j, U, D, B):
-        rng = min(3, n - i - 1)
-        rng_sum = 0.
-        if j == 0:
-            # use 2-nd formula from [1]
-            for k in range(1, rng + 1):
-                rng_sum -= U[-k - 1, i + k] * B[-k - 1, i + k]
-            rng_sum += D[i]
-            B[-1, i] = rng_sum
-        else:
-            # use 1-st formula from [1]
-            for k in range(1, rng + 1):
-                diag = abs(k - j)
-                ind = i + min(k, j)
-                rng_sum -= U[-k - 1, i + k] * B[-diag - 1, ind + diag]
-            B[-j - 1, i + j] = rng_sum
-
     # a passed-in factor is scaled in place and must not be reused after
     U = cholesky_banded(A) if factor is None else factor
     for i in range(2, 5):
@@ -2859,13 +2842,7 @@ def _compute_b_inv(A, factor=None):
     D = 1. / (U[-1])**2
     U[-1] /= U[-1]
 
-    n = U.shape[1]
-
-    B = np.zeros(shape=(4, n))
-    for i in range(n - 1, -1, -1):
-        for j in range(min(3, n - i - 1), -1, -1):
-            find_b_inv_elem(i, j, U, D, B)
-    return B
+    return _dierckx.compute_b_inv(np.ascontiguousarray(U), np.ascontiguousarray(D))
 
 
 def _deboor_derivative_matrix(t, order):
