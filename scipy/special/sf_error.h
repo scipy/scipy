@@ -20,6 +20,17 @@ sf_action_t sf_error_get_action(sf_error_t code);
 
 void sf_error(const char *func_name, sf_error_t code, const char *fmt, ...);
 
+/**
+ * @brief Redirect this thread's sf_error calls into a bit set.
+ *
+ * While a sink is set, sf_error does not report: it sets bit (1u << code)
+ * in *sink and returns.
+ *
+ * @param sink Bit set to receive the codes, or NULL to report normally.
+ * @return The previous sink, to be restored by the caller.
+ */
+unsigned int *sf_error_set_sink(unsigned int *sink);
+
 void sf_error_check_fpe(const char *func_name);
 
 #ifdef __cplusplus

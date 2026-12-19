@@ -1,6 +1,7 @@
 #include <Python.h>
 #include <numpy/npy_math.h>
 
+#include <limits.h>
 #include <stdarg.h>
 #include <stdlib.h>
 
@@ -38,7 +39,16 @@ const char *sf_error_messages[] = {
     NULL
 };
 
+static SCIPY_TLS unsigned int *sf_error_sink = NULL;
+static_assert(SF_ERROR__LAST <= sizeof(unsigned int) * CHAR_BIT, "every sf_error_t must fit the sink bit set");
+
 extern "C" int wrap_PyUFunc_getfperr(void);
+
+unsigned int *sf_error_set_sink(unsigned int *sink) {
+    unsigned int *previous = sf_error_sink;
+    sf_error_sink = sink;
+    return previous;
+}
 
 void sf_error_set_action(sf_error_t code, sf_action_t action) {
     sf_error_actions[(int)code] = action;
@@ -60,6 +70,10 @@ void sf_error_v(const char *func_name, sf_error_t code, const char *fmt, va_list
 
     if ((int) code < 0 || (int) code >= SF_ERROR__LAST) {
         code = SF_ERROR_OTHER;
+    }
+    if (sf_error_sink != NULL) {
+        *sf_error_sink |= 1u << (int) code;
+        return;
     }
     action = sf_error_get_action(code);
     if (action == SF_ERROR_IGNORE) {

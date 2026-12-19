@@ -67,6 +67,7 @@
 #include <xsf/zeta.h>
 
 #include "boost_special_functions.h"
+#include "sf_result_ufunc.h"
 #include "mathieu.h"
 #include "sf_error.h"
 
@@ -411,39 +412,39 @@ _special_ufuncs_module_exec(PyObject *module)
     if (_import_umath() < 0) { return -1; }
 
     PyObject *_beta_pdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(beta_pdf_float),
-                           static_cast<xsf::numpy::ddd_d>(beta_pdf_double)},
-                          "_beta_pdf", _beta_pdf_doc);
+        sf_ufunc({boost_call<beta_pdf_float>,
+                  boost_call<beta_pdf_double>},
+                 "_beta_pdf", _beta_pdf_doc);
     PyModule_AddObjectRef(module, "_beta_pdf", _beta_pdf);
 
     PyObject *_binom_cdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(binom_cdf_float),
-                           static_cast<xsf::numpy::ddd_d>(binom_cdf_double)},
-                          "_binom_cdf", _binom_cdf_doc);
+        sf_ufunc({boost_call<binom_cdf_float>,
+                  boost_call<binom_cdf_double>},
+                 "_binom_cdf", _binom_cdf_doc);
     PyModule_AddObjectRef(module, "_binom_cdf", _binom_cdf);
 
     PyObject *_binom_isf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(binom_isf_float),
-                           static_cast<xsf::numpy::ddd_d>(binom_isf_double)},
-                          "_binom_isf", _binom_isf_doc);
+        sf_ufunc({boost_call<binom_isf_float>,
+                  boost_call<binom_isf_double>},
+                 "_binom_isf", _binom_isf_doc);
     PyModule_AddObjectRef(module, "_binom_isf", _binom_isf);
 
     PyObject *_binom_pmf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(binom_pmf_float),
-                           static_cast<xsf::numpy::ddd_d>(binom_pmf_double)},
-                          "_binom_pmf", _binom_pmf_doc);
+        sf_ufunc({boost_call<binom_pmf_float>,
+                  boost_call<binom_pmf_double>},
+                 "_binom_pmf", _binom_pmf_doc);
     PyModule_AddObjectRef(module, "_binom_pmf", _binom_pmf);
 
-    PyObject *_binom_ppf = xsf::numpy::ufunc(
-        {static_cast<xsf::numpy::fff_f>(binom_ppf_float),
-         static_cast<xsf::numpy::ddd_d>(binom_ppf_double)},
+    PyObject *_binom_ppf = sf_ufunc(
+        {boost_call<binom_ppf_float>,
+         boost_call<binom_ppf_double>},
         "_binom_ppf", _binom_ppf_doc);
     PyModule_AddObjectRef(module, "_binom_ppf", _binom_ppf);
 
     PyObject *_binom_sf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(binom_sf_float),
-                           static_cast<xsf::numpy::ddd_d>(binom_sf_double)},
-                          "_binom_sf", _binom_sf_doc);
+        sf_ufunc({boost_call<binom_sf_float>,
+                  boost_call<binom_sf_double>},
+                 "_binom_sf", _binom_sf_doc);
     PyModule_AddObjectRef(module, "_binom_sf", _binom_sf);
 
     PyObject *_bivariate_normal_cdf = xsf::numpy::ufunc(
@@ -459,15 +460,15 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "_trivariate_normal_cdf", _trivariate_normal_cdf);
 
     PyObject *_cauchy_isf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(cauchy_isf_float),
-                           static_cast<xsf::numpy::ddd_d>(cauchy_isf_double)},
-                          "_cauchy_isf", _cauchy_isf_doc);
+        sf_ufunc({boost_call<cauchy_isf_float>,
+                  boost_call<cauchy_isf_double>},
+                 "_cauchy_isf", _cauchy_isf_doc);
     PyModule_AddObjectRef(module, "_cauchy_isf", _cauchy_isf);
 
     PyObject *_cauchy_ppf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(cauchy_ppf_float),
-                           static_cast<xsf::numpy::ddd_d>(cauchy_ppf_double)},
-                          "_cauchy_ppf", _cauchy_ppf_doc);
+        sf_ufunc({boost_call<cauchy_ppf_float>,
+                  boost_call<cauchy_ppf_double>},
+                 "_cauchy_ppf", _cauchy_ppf_doc);
     PyModule_AddObjectRef(module, "_cauchy_ppf", _cauchy_ppf);
 
     PyObject *_cosine_cdf = xsf::numpy::ufunc(
@@ -494,51 +495,51 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "_gen_harmonic", _gen_harmonic);
 
     PyObject *_hypergeom_pmf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(hypergeom_pmf_float),
-                           static_cast<xsf::numpy::dddd_d>(hypergeom_pmf_double)},
-                          "_hypergeom_pmf", _hypergeom_pmf_doc);
+        sf_ufunc({boost_call<hypergeom_pmf_float>,
+                  boost_call<hypergeom_pmf_double>},
+                 "_hypergeom_pmf", _hypergeom_pmf_doc);
     PyModule_AddObjectRef(module, "_hypergeom_pmf", _hypergeom_pmf);
 
     PyObject *_hypergeom_cdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(hypergeom_cdf_float),
-                           static_cast<xsf::numpy::dddd_d>(hypergeom_cdf_double)},
-                          "_hypergeom_cdf", _hypergeom_cdf_doc);
+        sf_ufunc({boost_call<hypergeom_cdf_float>,
+                  boost_call<hypergeom_cdf_double>},
+                 "_hypergeom_cdf", _hypergeom_cdf_doc);
     PyModule_AddObjectRef(module, "_hypergeom_cdf", _hypergeom_cdf);
 
     PyObject *_hypergeom_sf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(hypergeom_sf_float),
-                           static_cast<xsf::numpy::dddd_d>(hypergeom_sf_double)},
-                          "_hypergeom_sf", _hypergeom_sf_doc);
+        sf_ufunc({boost_call<hypergeom_sf_float>,
+                  boost_call<hypergeom_sf_double>},
+                 "_hypergeom_sf", _hypergeom_sf_doc);
     PyModule_AddObjectRef(module, "_hypergeom_sf", _hypergeom_sf);
 
     PyObject *_hypergeom_mean =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(hypergeom_mean_float),
-                           static_cast<xsf::numpy::ddd_d>(hypergeom_mean_double)},
-                          "_hypergeom_mean", _hypergeom_mean_doc);
+        sf_ufunc({boost_call<hypergeom_mean_float>,
+                  boost_call<hypergeom_mean_double>},
+                 "_hypergeom_mean", _hypergeom_mean_doc);
     PyModule_AddObjectRef(module, "_hypergeom_mean", _hypergeom_mean);
 
     PyObject *_hypergeom_variance =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(hypergeom_variance_float),
-                           static_cast<xsf::numpy::ddd_d>(hypergeom_variance_double)},
-                          "_hypergeom_variance", _hypergeom_variance_doc);
+        sf_ufunc({boost_call<hypergeom_variance_float>,
+                  boost_call<hypergeom_variance_double>},
+                 "_hypergeom_variance", _hypergeom_variance_doc);
     PyModule_AddObjectRef(module, "_hypergeom_variance", _hypergeom_variance);
 
     PyObject *_hypergeom_skewness =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(hypergeom_skewness_float),
-                           static_cast<xsf::numpy::ddd_d>(hypergeom_skewness_double)},
-                          "_hypergeom_skewness", _hypergeom_skewness_doc);
+        sf_ufunc({boost_call<hypergeom_skewness_float>,
+                  boost_call<hypergeom_skewness_double>},
+                 "_hypergeom_skewness", _hypergeom_skewness_doc);
     PyModule_AddObjectRef(module, "_hypergeom_skewness", _hypergeom_skewness);
 
     PyObject *_invgauss_isf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(invgauss_isf_float),
-                           static_cast<xsf::numpy::ddd_d>(invgauss_isf_double)},
-                          "_invgauss_isf", _invgauss_isf_doc);
+        sf_ufunc({boost_call<invgauss_isf_float>,
+                  boost_call<invgauss_isf_double>},
+                 "_invgauss_isf", _invgauss_isf_doc);
     PyModule_AddObjectRef(module, "_invgauss_isf", _invgauss_isf);
 
     PyObject *_invgauss_ppf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(invgauss_ppf_float),
-                           static_cast<xsf::numpy::ddd_d>(invgauss_ppf_double)},
-                          "_invgauss_ppf", _invgauss_ppf_doc);
+        sf_ufunc({boost_call<invgauss_ppf_float>,
+                  boost_call<invgauss_ppf_double>},
+                 "_invgauss_ppf", _invgauss_ppf_doc);
     PyModule_AddObjectRef(module, "_invgauss_ppf", _invgauss_ppf);
 
     PyObject *_kolmogc = xsf::numpy::ufunc(
@@ -557,189 +558,189 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "_kolmogp", _kolmogp);
 
     PyObject *_landau_cdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(landau_cdf_float),
-                           static_cast<xsf::numpy::ddd_d>(landau_cdf_double)},
-                          "_landau_cdf", _landau_cdf_doc);
+        sf_ufunc({boost_call<landau_cdf_float>,
+                  boost_call<landau_cdf_double>},
+                 "_landau_cdf", _landau_cdf_doc);
     PyModule_AddObjectRef(module, "_landau_cdf", _landau_cdf);
 
     PyObject *_landau_isf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(landau_isf_float),
-                           static_cast<xsf::numpy::ddd_d>(landau_isf_double)},
-                          "_landau_isf", _landau_isf_doc);
+        sf_ufunc({boost_call<landau_isf_float>,
+                  boost_call<landau_isf_double>},
+                 "_landau_isf", _landau_isf_doc);
     PyModule_AddObjectRef(module, "_landau_isf", _landau_isf);
 
     PyObject *_landau_pdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(landau_pdf_float),
-                           static_cast<xsf::numpy::ddd_d>(landau_pdf_double)},
-                          "_landau_pdf", _landau_pdf_doc);
+        sf_ufunc({boost_call<landau_pdf_float>,
+                  boost_call<landau_pdf_double>},
+                 "_landau_pdf", _landau_pdf_doc);
     PyModule_AddObjectRef(module, "_landau_pdf", _landau_pdf);
 
     PyObject *_landau_ppf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(landau_ppf_float),
-                           static_cast<xsf::numpy::ddd_d>(landau_ppf_double)},
-                          "_landau_ppf", _landau_ppf_doc);
+        sf_ufunc({boost_call<landau_ppf_float>,
+                  boost_call<landau_ppf_double>},
+                 "_landau_ppf", _landau_ppf_doc);
     PyModule_AddObjectRef(module, "_landau_ppf", _landau_ppf);
 
     PyObject *_landau_sf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(landau_sf_float),
-                           static_cast<xsf::numpy::ddd_d>(landau_sf_double)},
-                          "_landau_sf", _landau_sf_doc);
+        sf_ufunc({boost_call<landau_sf_float>,
+                  boost_call<landau_sf_double>},
+                 "_landau_sf", _landau_sf_doc);
     PyModule_AddObjectRef(module, "_landau_sf", _landau_sf);
 
     PyObject *_nbinom_cdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nbinom_cdf_float),
-                           static_cast<xsf::numpy::ddd_d>(nbinom_cdf_double)},
-                          "_nbinom_cdf", _nbinom_cdf_doc);
+        sf_ufunc({boost_call<nbinom_cdf_float>,
+                  boost_call<nbinom_cdf_double>},
+                 "_nbinom_cdf", _nbinom_cdf_doc);
     PyModule_AddObjectRef(module, "_nbinom_cdf", _nbinom_cdf);
 
     PyObject *_nbinom_isf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nbinom_isf_float),
-                           static_cast<xsf::numpy::ddd_d>(nbinom_isf_double)},
-                          "_nbinom_isf", _nbinom_isf_doc);
+        sf_ufunc({boost_call<nbinom_isf_float>,
+                  boost_call<nbinom_isf_double>},
+                 "_nbinom_isf", _nbinom_isf_doc);
     PyModule_AddObjectRef(module, "_nbinom_isf", _nbinom_isf);
 
     PyObject *_nbinom_kurtosis_excess =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(nbinom_kurtosis_excess_float),
-                           static_cast<xsf::numpy::dd_d>(nbinom_kurtosis_excess_double)},
-                          "_nbinom_kurtosis_excess", _nbinom_kurtosis_excess_doc);
+        sf_ufunc({boost_call<nbinom_kurtosis_excess_float>,
+                  boost_call<nbinom_kurtosis_excess_double>},
+                 "_nbinom_kurtosis_excess", _nbinom_kurtosis_excess_doc);
     PyModule_AddObjectRef(module, "_nbinom_kurtosis_excess", _nbinom_kurtosis_excess);
 
     PyObject *_nbinom_mean =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(nbinom_mean_float),
-                           static_cast<xsf::numpy::dd_d>(nbinom_mean_double)},
-                          "_nbinom_mean", _nbinom_mean_doc);
+        sf_ufunc({boost_call<nbinom_mean_float>,
+                  boost_call<nbinom_mean_double>},
+                 "_nbinom_mean", _nbinom_mean_doc);
     PyModule_AddObjectRef(module, "_nbinom_mean", _nbinom_mean);
 
     PyObject *_nbinom_pmf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nbinom_pmf_float),
-                           static_cast<xsf::numpy::ddd_d>(nbinom_pmf_double)},
-                          "_nbinom_pmf", _nbinom_pmf_doc);
+        sf_ufunc({boost_call<nbinom_pmf_float>,
+                  boost_call<nbinom_pmf_double>},
+                 "_nbinom_pmf", _nbinom_pmf_doc);
     PyModule_AddObjectRef(module, "_nbinom_pmf", _nbinom_pmf);
 
     PyObject *_nbinom_ppf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nbinom_ppf_float),
-                           static_cast<xsf::numpy::ddd_d>(nbinom_ppf_double)},
-                          "_nbinom_ppf", _nbinom_ppf_doc);
+        sf_ufunc({boost_call<nbinom_ppf_float>,
+                  boost_call<nbinom_ppf_double>},
+                 "_nbinom_ppf", _nbinom_ppf_doc);
     PyModule_AddObjectRef(module, "_nbinom_ppf", _nbinom_ppf);
 
     PyObject *_nbinom_sf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nbinom_sf_float),
-                           static_cast<xsf::numpy::ddd_d>(nbinom_sf_double)},
-                          "_nbinom_sf", _nbinom_sf_doc);
+        sf_ufunc({boost_call<nbinom_sf_float>,
+                  boost_call<nbinom_sf_double>},
+                 "_nbinom_sf", _nbinom_sf_doc);
     PyModule_AddObjectRef(module, "_nbinom_sf", _nbinom_sf);
 
     PyObject *_nbinom_skewness =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(nbinom_skewness_float),
-                           static_cast<xsf::numpy::dd_d>(nbinom_skewness_double)},
-                          "_nbinom_skewness", _nbinom_skewness_doc);
+        sf_ufunc({boost_call<nbinom_skewness_float>,
+                  boost_call<nbinom_skewness_double>},
+                 "_nbinom_skewness", _nbinom_skewness_doc);
     PyModule_AddObjectRef(module, "_nbinom_skewness", _nbinom_skewness);
 
     PyObject *_nbinom_variance =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(nbinom_variance_float),
-                           static_cast<xsf::numpy::dd_d>(nbinom_variance_double)},
-                          "_nbinom_variance", _nbinom_variance_doc);
+        sf_ufunc({boost_call<nbinom_variance_float>,
+                  boost_call<nbinom_variance_double>},
+                 "_nbinom_variance", _nbinom_variance_doc);
     PyModule_AddObjectRef(module, "_nbinom_variance", _nbinom_variance);
 
     PyObject *_ncf_isf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(ncf_isf_float),
-                           static_cast<xsf::numpy::dddd_d>(ncf_isf_double)},
-                          "_ncf_isf", _ncf_isf_doc);
+        sf_ufunc({boost_call<ncf_isf_float>,
+                  boost_call<ncf_isf_double>},
+                 "_ncf_isf", _ncf_isf_doc);
     PyModule_AddObjectRef(module, "_ncf_isf", _ncf_isf);
 
     PyObject *_ncf_kurtosis_excess =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncf_kurtosis_excess_float),
-                           static_cast<xsf::numpy::ddd_d>(ncf_kurtosis_excess_double)},
-                          "_ncf_kurtosis_excess", _ncf_kurtosis_excess_doc);
+        sf_ufunc({boost_call<ncf_kurtosis_excess_float>,
+                  boost_call<ncf_kurtosis_excess_double>},
+                 "_ncf_kurtosis_excess", _ncf_kurtosis_excess_doc);
     PyModule_AddObjectRef(module, "_ncf_kurtosis_excess", _ncf_kurtosis_excess);
 
     PyObject *_ncf_mean =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncf_mean_float),
-                           static_cast<xsf::numpy::ddd_d>(ncf_mean_double)},
-                          "_ncf_mean", _ncf_mean_doc);
+        sf_ufunc({boost_call<ncf_mean_float>,
+                  boost_call<ncf_mean_double>},
+                 "_ncf_mean", _ncf_mean_doc);
     PyModule_AddObjectRef(module, "_ncf_mean", _ncf_mean);
 
     PyObject *_ncf_pdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(ncf_pdf_float),
-                           static_cast<xsf::numpy::dddd_d>(ncf_pdf_double)},
-                          "_ncf_pdf", _ncf_pdf_doc);
+        sf_ufunc({boost_call<ncf_pdf_float>,
+                  boost_call<ncf_pdf_double>},
+                 "_ncf_pdf", _ncf_pdf_doc);
     PyModule_AddObjectRef(module, "_ncf_pdf", _ncf_pdf);
 
     PyObject *_ncf_sf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(ncf_sf_float),
-                           static_cast<xsf::numpy::dddd_d>(ncf_sf_double)},
-                          "_ncf_sf", _ncf_sf_doc);
+        sf_ufunc({boost_call<ncf_sf_float>,
+                  boost_call<ncf_sf_double>},
+                 "_ncf_sf", _ncf_sf_doc);
     PyModule_AddObjectRef(module, "_ncf_sf", _ncf_sf);
 
     PyObject *_ncf_skewness =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncf_skewness_float),
-                           static_cast<xsf::numpy::ddd_d>(ncf_skewness_double)},
-                          "_ncf_skewness", _ncf_skewness_doc);
+        sf_ufunc({boost_call<ncf_skewness_float>,
+                  boost_call<ncf_skewness_double>},
+                 "_ncf_skewness", _ncf_skewness_doc);
     PyModule_AddObjectRef(module, "_ncf_skewness", _ncf_skewness);
 
     PyObject *_ncf_variance =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncf_variance_float),
-                           static_cast<xsf::numpy::ddd_d>(ncf_variance_double)},
-                          "_ncf_variance", _ncf_variance_doc);
+        sf_ufunc({boost_call<ncf_variance_float>,
+                  boost_call<ncf_variance_double>},
+                 "_ncf_variance", _ncf_variance_doc);
     PyModule_AddObjectRef(module, "_ncf_variance", _ncf_variance);
 
     PyObject *_nct_isf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nct_isf_float),
-                           static_cast<xsf::numpy::ddd_d>(nct_isf_double)},
-                          "_nct_isf", _nct_isf_doc);
+        sf_ufunc({boost_call<nct_isf_float>,
+                  boost_call<nct_isf_double>},
+                 "_nct_isf", _nct_isf_doc);
     PyModule_AddObjectRef(module, "_nct_isf", _nct_isf);
 
     PyObject *_nct_kurtosis_excess =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(nct_kurtosis_excess_float),
-                           static_cast<xsf::numpy::dd_d>(nct_kurtosis_excess_double)},
-                          "_nct_kurtosis_excess", _nct_kurtosis_excess_doc);
+        sf_ufunc({boost_call<nct_kurtosis_excess_float>,
+                  boost_call<nct_kurtosis_excess_double>},
+                 "_nct_kurtosis_excess", _nct_kurtosis_excess_doc);
     PyModule_AddObjectRef(module, "_nct_kurtosis_excess", _nct_kurtosis_excess);
 
     PyObject *_nct_mean =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(nct_mean_float),
-                           static_cast<xsf::numpy::dd_d>(nct_mean_double)},
-                          "_nct_mean", _nct_mean_doc);
+        sf_ufunc({boost_call<nct_mean_float>,
+                  boost_call<nct_mean_double>},
+                 "_nct_mean", _nct_mean_doc);
     PyModule_AddObjectRef(module, "_nct_mean", _nct_mean);
 
     PyObject *_nct_pdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nct_pdf_float),
-                           static_cast<xsf::numpy::ddd_d>(nct_pdf_double)},
-                          "_nct_pdf", _nct_pdf_doc);
+        sf_ufunc({boost_call<nct_pdf_float>,
+                  boost_call<nct_pdf_double>},
+                 "_nct_pdf", _nct_pdf_doc);
     PyModule_AddObjectRef(module, "_nct_pdf", _nct_pdf);
 
     PyObject *_nct_sf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nct_sf_float),
-                           static_cast<xsf::numpy::ddd_d>(nct_sf_double)},
-                          "_nct_sf", _nct_sf_doc);
+        sf_ufunc({boost_call<nct_sf_float>,
+                  boost_call<nct_sf_double>},
+                 "_nct_sf", _nct_sf_doc);
     PyModule_AddObjectRef(module, "_nct_sf", _nct_sf);
 
     PyObject *_nct_skewness =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(nct_skewness_float),
-                           static_cast<xsf::numpy::dd_d>(nct_skewness_double)},
-                          "_nct_skewness", _nct_skewness_doc);
+        sf_ufunc({boost_call<nct_skewness_float>,
+                  boost_call<nct_skewness_double>},
+                 "_nct_skewness", _nct_skewness_doc);
     PyModule_AddObjectRef(module, "_nct_skewness", _nct_skewness);
 
     PyObject *_nct_variance =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(nct_variance_float),
-                           static_cast<xsf::numpy::dd_d>(nct_variance_double)},
-                          "_nct_variance", _nct_variance_doc);
+        sf_ufunc({boost_call<nct_variance_float>,
+                  boost_call<nct_variance_double>},
+                 "_nct_variance", _nct_variance_doc);
     PyModule_AddObjectRef(module, "_nct_variance", _nct_variance);
 
     PyObject *_ncx2_isf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncx2_isf_float),
-                           static_cast<xsf::numpy::ddd_d>(ncx2_isf_double)},
-                          "_ncx2_isf", _ncx2_isf_doc);
+        sf_ufunc({boost_call<ncx2_isf_float>,
+                  boost_call<ncx2_isf_double>},
+                 "_ncx2_isf", _ncx2_isf_doc);
     PyModule_AddObjectRef(module, "_ncx2_isf", _ncx2_isf);
 
     PyObject *_ncx2_pdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncx2_pdf_float),
-                           static_cast<xsf::numpy::ddd_d>(ncx2_pdf_double)},
-                          "_ncx2_pdf", _ncx2_pdf_doc);
+        sf_ufunc({boost_call<ncx2_pdf_float>,
+                  boost_call<ncx2_pdf_double>},
+                 "_ncx2_pdf", _ncx2_pdf_doc);
     PyModule_AddObjectRef(module, "_ncx2_pdf", _ncx2_pdf);
 
     PyObject *_ncx2_sf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncx2_sf_float),
-                           static_cast<xsf::numpy::ddd_d>(ncx2_sf_double)},
-                          "_ncx2_sf", _ncx2_sf_doc);
+        sf_ufunc({boost_call<ncx2_sf_float>,
+                  boost_call<ncx2_sf_double>},
+                 "_ncx2_sf", _ncx2_sf_doc);
     PyModule_AddObjectRef(module, "_ncx2_sf", _ncx2_sf);
 
     PyObject *_normalized_gen_harmonic =
@@ -750,9 +751,9 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "_normalized_gen_harmonic", _normalized_gen_harmonic);
 
     PyObject *bdtrik =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(bdtrik_float),
-                           static_cast<xsf::numpy::ddd_d>(bdtrik_double)},
-                          "bdtrik", bdtrik_doc);
+        sf_ufunc({boost_call<bdtrik_float>,
+                  boost_call<bdtrik_double>},
+                 "bdtrik", bdtrik_doc);
     PyModule_AddObjectRef(module, "bdtrik", bdtrik);
 
     PyObject *bdtrin =
@@ -975,21 +976,21 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "_sinpi", _sinpi);
 
     PyObject *_skewnorm_cdf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(skewnorm_cdf_float),
-                           static_cast<xsf::numpy::dddd_d>(skewnorm_cdf_double)},
-                          "_skewnorm_cdf", _skewnorm_cdf_doc);
+        sf_ufunc({boost_call<skewnorm_cdf_float>,
+                  boost_call<skewnorm_cdf_double>},
+                 "_skewnorm_cdf", _skewnorm_cdf_doc);
     PyModule_AddObjectRef(module, "_skewnorm_cdf", _skewnorm_cdf);
 
     PyObject *_skewnorm_isf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(skewnorm_isf_float),
-                           static_cast<xsf::numpy::dddd_d>(skewnorm_isf_double)},
-                          "_skewnorm_isf", _skewnorm_isf_doc);
+        sf_ufunc({boost_call<skewnorm_isf_float>,
+                  boost_call<skewnorm_isf_double>},
+                 "_skewnorm_isf", _skewnorm_isf_doc);
     PyModule_AddObjectRef(module, "_skewnorm_isf", _skewnorm_isf);
 
     PyObject *_skewnorm_ppf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(skewnorm_ppf_float),
-                           static_cast<xsf::numpy::dddd_d>(skewnorm_ppf_double)},
-                          "_skewnorm_ppf", _skewnorm_ppf_doc);
+        sf_ufunc({boost_call<skewnorm_ppf_float>,
+                  boost_call<skewnorm_ppf_double>},
+                 "_skewnorm_ppf", _skewnorm_ppf_doc);
     PyModule_AddObjectRef(module, "_skewnorm_ppf", _skewnorm_ppf);
 
     PyObject *_zeta =
@@ -1049,15 +1050,15 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "boxcox1p", boxcox1p);
 
     PyObject *btdtria =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ibeta_inva_float),
-                           static_cast<xsf::numpy::ddd_d>(ibeta_inva_double)},
-                          "btdtria", btdtria_doc);
+        sf_ufunc({boost_call<ibeta_inva_float>,
+                  boost_call<ibeta_inva_double>},
+                 "btdtria", btdtria_doc);
     PyModule_AddObjectRef(module, "btdtria", btdtria);
 
     PyObject *btdtrib =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ibeta_invb_float),
-                           static_cast<xsf::numpy::ddd_d>(ibeta_invb_double)},
-                          "btdtrib", btdtrib_doc);
+        sf_ufunc({boost_call<ibeta_invb_float>,
+                  boost_call<ibeta_invb_double>},
+                 "btdtrib", btdtrib_doc);
     PyModule_AddObjectRef(module, "btdtrib", btdtrib);
 
     PyObject *airy =
@@ -1098,27 +1099,27 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "beta", beta);
 
     PyObject *betainc =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ibeta_float),
-                           static_cast<xsf::numpy::ddd_d>(ibeta_double)},
-                          "betainc", betainc_doc);
+        sf_ufunc({boost_call<ibeta_float>,
+                  boost_call<ibeta_double>},
+                 "betainc", betainc_doc);
     PyModule_AddObjectRef(module, "betainc", betainc);
 
     PyObject *betaincc =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ibetac_float),
-                           static_cast<xsf::numpy::ddd_d>(ibetac_double)},
-                          "betaincc", betaincc_doc);
+        sf_ufunc({boost_call<ibetac_float>,
+                  boost_call<ibetac_double>},
+                 "betaincc", betaincc_doc);
     PyModule_AddObjectRef(module, "betaincc", betaincc);
 
     PyObject *betainccinv =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ibetac_inv_float),
-                           static_cast<xsf::numpy::ddd_d>(ibetac_inv_double)},
-                          "betainccinv", betainccinv_doc);
+        sf_ufunc({boost_call<ibetac_inv_float>,
+                  boost_call<ibetac_inv_double>},
+                 "betainccinv", betainccinv_doc);
     PyModule_AddObjectRef(module, "betainccinv", betainccinv);
 
     PyObject *betaincinv =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ibeta_inv_float),
-                           static_cast<xsf::numpy::ddd_d>(ibeta_inv_double)},
-                          "betaincinv", betaincinv_doc);
+        sf_ufunc({boost_call<ibeta_inv_float>,
+                  boost_call<ibeta_inv_double>},
+                 "betaincinv", betaincinv_doc);
     PyModule_AddObjectRef(module, "betaincinv", betaincinv);
 
     PyObject *betaln = xsf::numpy::ufunc(
@@ -1154,33 +1155,33 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "chdtri", chdtri);
 
     PyObject *chdtriv =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(chdtriv_float),
-                           static_cast<xsf::numpy::dd_d>(chdtriv_double)},
-                          "chdtriv", chdtriv_doc);
+        sf_ufunc({boost_call<chdtriv_float>,
+                  boost_call<chdtriv_double>},
+                 "chdtriv", chdtriv_doc);
     PyModule_AddObjectRef(module, "chdtriv", chdtriv);
 
     PyObject *chndtr =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncx2_cdf_float),
-                           static_cast<xsf::numpy::ddd_d>(ncx2_cdf_double)},
-                          "chndtr", chndtr_doc);
+        sf_ufunc({boost_call<ncx2_cdf_float>,
+                  boost_call<ncx2_cdf_double>},
+                 "chndtr", chndtr_doc);
     PyModule_AddObjectRef(module, "chndtr", chndtr);
 
     PyObject *chndtridf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncx2_find_degrees_of_freedom_float),
-                           static_cast<xsf::numpy::ddd_d>(ncx2_find_degrees_of_freedom_double)},
-                          "chndtridf", chndtridf_doc);
+        sf_ufunc({boost_call<ncx2_find_degrees_of_freedom_float>,
+                  boost_call<ncx2_find_degrees_of_freedom_double>},
+                 "chndtridf", chndtridf_doc);
     PyModule_AddObjectRef(module, "chndtridf", chndtridf);
 
     PyObject *chndtrinc =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncx2_find_noncentrality_float),
-                           static_cast<xsf::numpy::ddd_d>(ncx2_find_noncentrality_double)},
-                          "chndtrinc", chndtrinc_doc);
+        sf_ufunc({boost_call<ncx2_find_noncentrality_float>,
+                  boost_call<ncx2_find_noncentrality_double>},
+                 "chndtrinc", chndtrinc_doc);
     PyModule_AddObjectRef(module, "chndtrinc", chndtrinc);
 
     PyObject *chndtrix =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(ncx2_ppf_float),
-                           static_cast<xsf::numpy::ddd_d>(ncx2_ppf_double)},
-                          "chndtrix", chndtrix_doc);
+        sf_ufunc({boost_call<ncx2_ppf_float>,
+                  boost_call<ncx2_ppf_double>},
+                 "chndtrix", chndtrix_doc);
     PyModule_AddObjectRef(module, "chndtrix", chndtrix);
 
     PyObject *cosdg = xsf::numpy::ufunc(
@@ -1276,9 +1277,9 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "erfcinv", erfcinv);
 
     PyObject *erfinv =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::f_f>(erfinv_float),
-                           static_cast<xsf::numpy::d_d>(erfinv_double)},
-                          "erfinv", erfinv_doc);
+        sf_ufunc({boost_call<erfinv_float>,
+                  boost_call<erfinv_double>},
+                 "erfinv", erfinv_doc);
     PyModule_AddObjectRef(module, "erfinv", erfinv);
 
     PyObject *exp1 =
@@ -1304,21 +1305,21 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "exprel", exprel);
 
     PyObject *fdtr =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(f_cdf_float),
-                           static_cast<xsf::numpy::ddd_d>(f_cdf_double)},
-                          "fdtr", fdtr_doc);
+        sf_ufunc({boost_call<f_cdf_float>,
+                  boost_call<f_cdf_double>},
+                 "fdtr", fdtr_doc);
     PyModule_AddObjectRef(module, "fdtr", fdtr);
 
     PyObject *fdtrc =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(f_sf_float),
-                           static_cast<xsf::numpy::ddd_d>(f_sf_double)},
-                          "fdtrc", fdtrc_doc);
+        sf_ufunc({boost_call<f_sf_float>,
+                  boost_call<f_sf_double>},
+                 "fdtrc", fdtrc_doc);
     PyModule_AddObjectRef(module, "fdtrc", fdtrc);
 
     PyObject *fdtri =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(f_ppf_float),
-                           static_cast<xsf::numpy::ddd_d>(f_ppf_double)},
-                          "fdtri", fdtri_doc);
+        sf_ufunc({boost_call<f_ppf_float>,
+                  boost_call<f_ppf_double>},
+                 "fdtri", fdtri_doc);
     PyModule_AddObjectRef(module, "fdtri", fdtri);
 
     PyObject *expm1 =
@@ -1374,45 +1375,45 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "dawsn", dawsn);
 
     PyObject *nbdtrik =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nbdtrik_float),
-                           static_cast<xsf::numpy::ddd_d>(nbdtrik_double)},
-                          "nbdtrik", nbdtrik_doc);
+        sf_ufunc({boost_call<nbdtrik_float>,
+                  boost_call<nbdtrik_double>},
+                 "nbdtrik", nbdtrik_doc);
     PyModule_AddObjectRef(module, "nbdtrik", nbdtrik);
 
     PyObject *nbdtrin =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nbinom_invn_float),
-                           static_cast<xsf::numpy::ddd_d>(nbinom_invn_double)},
-                          "nbdtrin", nbdtrin_doc);
+        sf_ufunc({boost_call<nbinom_invn_float>,
+                  boost_call<nbinom_invn_double>},
+                 "nbdtrin", nbdtrin_doc);
     PyModule_AddObjectRef(module, "nbdtrin", nbdtrin);
 
     PyObject *ncfdtr =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(ncf_cdf_float),
-                           static_cast<xsf::numpy::dddd_d>(ncf_cdf_double)},
-                          "ncfdtr", ncfdtr_doc);
+        sf_ufunc({boost_call<ncf_cdf_float>,
+                  boost_call<ncf_cdf_double>},
+                 "ncfdtr", ncfdtr_doc);
     PyModule_AddObjectRef(module, "ncfdtr", ncfdtr);
 
     PyObject *ncfdtri =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(ncf_ppf_float),
-                           static_cast<xsf::numpy::dddd_d>(ncf_ppf_double)},
-                          "ncfdtri", ncfdtri_doc);
+        sf_ufunc({boost_call<ncf_ppf_float>,
+                  boost_call<ncf_ppf_double>},
+                 "ncfdtri", ncfdtri_doc);
     PyModule_AddObjectRef(module, "ncfdtri", ncfdtri);
 
     PyObject *ncfdtrinc =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ffff_f>(ncf_find_non_centrality_float),
-                           static_cast<xsf::numpy::dddd_d>(ncf_find_non_centrality_double)},
-                          "ncfdtrinc", ncfdtrinc_doc);
+        sf_ufunc({boost_call<ncf_find_non_centrality_float>,
+                  boost_call<ncf_find_non_centrality_double>},
+                 "ncfdtrinc", ncfdtrinc_doc);
     PyModule_AddObjectRef(module, "ncfdtrinc", ncfdtrinc);
 
     PyObject *nctdtr =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nct_cdf_float),
-                           static_cast<xsf::numpy::ddd_d>(nct_cdf_double)},
-                          "nctdtr", nctdtr_doc);
+        sf_ufunc({boost_call<nct_cdf_float>,
+                  boost_call<nct_cdf_double>},
+                 "nctdtr", nctdtr_doc);
     PyModule_AddObjectRef(module, "nctdtr", nctdtr);
 
     PyObject *nctdtridf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nct_find_degrees_of_freedom_float),
-                           static_cast<xsf::numpy::ddd_d>(nct_find_degrees_of_freedom_double)},
-                          "nctdtridf", nctdtridf_doc);
+        sf_ufunc({boost_call<nct_find_degrees_of_freedom_float>,
+                  boost_call<nct_find_degrees_of_freedom_double>},
+                 "nctdtridf", nctdtridf_doc);
     PyModule_AddObjectRef(module, "nctdtridf", nctdtridf);
 
     PyObject *nctdtrinc =
@@ -1422,9 +1423,9 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "nctdtrinc", nctdtrinc);
 
     PyObject *nctdtrit =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(nct_ppf_float),
-                           static_cast<xsf::numpy::ddd_d>(nct_ppf_double)},
-                          "nctdtrit", nctdtrit_doc);
+        sf_ufunc({boost_call<nct_ppf_float>,
+                  boost_call<nct_ppf_double>},
+                 "nctdtrit", nctdtrit_doc);
     PyModule_AddObjectRef(module, "nctdtrit", nctdtrit);
 
     PyObject *ndtr =
@@ -1465,9 +1466,9 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "pdtrc", pdtrc);
 
     PyObject *pdtrik =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(pdtrik_float),
-                           static_cast<xsf::numpy::dd_d>(pdtrik_double)},
-                          "pdtrik", pdtrik_doc);
+        sf_ufunc({boost_call<pdtrik_float>,
+                  boost_call<pdtrik_double>},
+                 "pdtrik", pdtrik_doc);
     PyModule_AddObjectRef(module, "pdtrik", pdtrik);
 
     PyObject *poch = xsf::numpy::ufunc(
@@ -1476,9 +1477,9 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "poch", poch);
 
     PyObject *powm1 =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(powm1_float),
-                           static_cast<xsf::numpy::dd_d>(powm1_double)},
-                          "powm1", powm1_doc);
+        sf_ufunc({boost_call<powm1_float>,
+                  boost_call<powm1_double>},
+                 "powm1", powm1_doc);
     PyModule_AddObjectRef(module, "powm1", powm1);
 
     PyObject *round = xsf::numpy::ufunc(
@@ -1546,8 +1547,8 @@ _special_ufuncs_module_exec(PyObject *module)
                           "hyp0f1", hyp0f1_doc);
     PyModule_AddObjectRef(module, "hyp0f1", hyp0f1);
 
-    PyObject *hyp1f1 = xsf::numpy::ufunc(
-        {static_cast<xsf::numpy::fff_f>(hyp1f1_float), static_cast<xsf::numpy::ddd_d>(hyp1f1_double),
+    PyObject *hyp1f1 = sf_ufunc(
+        {boost_call<hyp1f1_float>, boost_call<hyp1f1_double>,
          static_cast<xsf::numpy::ffF_F>(xsf::hyp1f1), static_cast<xsf::numpy::ddD_D>(xsf::hyp1f1)},
         "hyp1f1", hyp1f1_doc);
     PyModule_AddObjectRef(module, "hyp1f1", hyp1f1);
@@ -1790,15 +1791,15 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "log_expit", log_expit);
 
     PyObject *log_gammainc =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(lgamma_p_float),
-                           static_cast<xsf::numpy::dd_d>(lgamma_p_double)},
-                          "log_gammainc", log_gammainc_doc);
+        sf_ufunc({boost_call<lgamma_p_float>,
+                  boost_call<lgamma_p_double>},
+                 "log_gammainc", log_gammainc_doc);
     PyModule_AddObjectRef(module, "log_gammainc", log_gammainc);
 
     PyObject *log_gammaincc =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(lgamma_q_float),
-                           static_cast<xsf::numpy::dd_d>(lgamma_q_double)},
-                          "log_gammaincc", log_gammaincc_doc);
+        sf_ufunc({boost_call<lgamma_q_float>,
+                  boost_call<lgamma_q_double>},
+                 "log_gammaincc", log_gammaincc_doc);
     PyModule_AddObjectRef(module, "log_gammaincc", log_gammaincc);
 
     PyObject *log_wright_bessel = xsf::numpy::ufunc({static_cast<xsf::numpy::fff_f>(xsf::log_wright_bessel),
@@ -2226,21 +2227,21 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "sph_harm_y", sph_harm_y);
 
     PyObject *stdtr =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(t_cdf_float),
-                           static_cast<xsf::numpy::dd_d>(t_cdf_double)},
-                          "stdtr", stdtr_doc);
+        sf_ufunc({boost_call<t_cdf_float>,
+                  boost_call<t_cdf_double>},
+                 "stdtr", stdtr_doc);
     PyModule_AddObjectRef(module, "stdtr", stdtr);
 
     PyObject *stdtridf =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(stdtridf_float),
-                           static_cast<xsf::numpy::dd_d>(stdtridf_double)},
-                          "stdtridf", stdtridf_doc);
+        sf_ufunc({boost_call<stdtridf_float>,
+                  boost_call<stdtridf_double>},
+                 "stdtridf", stdtridf_doc);
     PyModule_AddObjectRef(module, "stdtridf", stdtridf);
 
     PyObject *stdtrit =
-        xsf::numpy::ufunc({static_cast<xsf::numpy::ff_f>(t_ppf_float),
-                           static_cast<xsf::numpy::dd_d>(t_ppf_double)},
-                          "stdtrit", stdtrit_doc);
+        sf_ufunc({boost_call<t_ppf_float>,
+                  boost_call<t_ppf_double>},
+                 "stdtrit", stdtrit_doc);
     PyModule_AddObjectRef(module, "stdtrit", stdtrit);
 
     PyObject *struve =
