@@ -3,10 +3,30 @@
 from abc import ABC, abstractmethod
 from types import GenericAlias
 
+from scipy._lib._array_api import array_namespace, xp_device
+from scipy._lib._util import get_pickle_state, set_pickle_state
+
+
 class _ProbabilityDistribution(ABC):
 
     # generic type compatibility with scipy-stubs
     __class_getitem__: classmethod = classmethod(GenericAlias)
+
+    def __getstate__(self):
+        state = get_pickle_state(self, exclude=("_xp", "_device"))
+        attrs = state[0] if isinstance(state, tuple) else state
+        xp = self._xp
+        attrs["_xp"] = xp.empty(0, dtype=xp.bool, device=self._device)
+        if self._device is None:
+            # Some distributions defer device selection to evaluation time.
+            attrs["_device"] = None
+        return state
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        marker = self.__dict__.pop("_xp")
+        self._xp = array_namespace(marker)
+        self._device = self.__dict__.pop("_device", xp_device(marker))
 
     @abstractmethod
     def support(self):
@@ -433,7 +453,7 @@ class _ProbabilityDistribution(ABC):
         See Also
         --------
         moment
-        order_statistic
+        scipy.stats.order_statistic
 
         Notes
         -----
@@ -2175,7 +2195,7 @@ class _ProbabilityDistribution(ABC):
         True
 
         For a random variable with negative entropy, the log-entropy has an
-        imaginary part equal to `np.pi`.
+        imaginary part equal to ``np.pi``.
 
         >>> X = stats.Uniform(a=-.1, b=.1)
         >>> X.entropy(), X.logentropy()

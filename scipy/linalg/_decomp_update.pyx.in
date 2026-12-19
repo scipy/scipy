@@ -53,6 +53,7 @@ from libc.string cimport memset
 cimport numpy as cnp
 
 from numpy.linalg import LinAlgError
+from scipy._lib._array_api import xp_capabilities
 
 # This is used in place of, e.g., cnp.NPY_ARRAY_C_CONTIGUOUS, to indicate that
 # a C F or non contiguous array is acceptable.
@@ -1397,7 +1398,9 @@ cdef void* extract(cnp.ndarray arr, int* arrs) noexcept:
             arrs[1] = 0
     return cnp.PyArray_DATA(arr)
 
-@_apply_over_batch(('Q', 2), ('R', 2), ('k', 0))
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('Q', 2), ('R', 2), ('k', 0), as_numpy=True)
 @cython.embedsignature(True)
 def qr_delete(Q, R, k, int p=1, which='row', overwrite_qr=False,
               check_finite=True):
@@ -1615,7 +1618,9 @@ def qr_delete(Q, R, k, int p=1, which='row', overwrite_qr=False,
     else:
         raise ValueError("'which' must be either 'row' or 'col'")
 
-@_apply_over_batch(('Q', 2), ('R', 2), ('u', '1|2'), ('k', 0))
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('Q', 2), ('R', 2), ('u', '1|2'), ('k', 0), as_numpy=True)
 @cython.embedsignature(True)
 def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False, check_finite=True):
     """
@@ -2030,7 +2035,9 @@ RCONDS = ['&frc', '&drc', '&cfrc', '&cdrc']
                     raise MemoryError("Unable to allocate memory for array")
         return q1, rnew
 
-@_apply_over_batch(('Q', 2), ('R', 2), ('u', '1|2'), ('v', '1|2'))
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('Q', 2), ('R', 2), ('u', '1|2'), ('v', '1|2'), as_numpy=True)
 @cython.embedsignature(True)
 def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
     """

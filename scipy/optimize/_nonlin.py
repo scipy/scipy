@@ -13,6 +13,7 @@ from scipy.linalg import norm, solve, inv, qr, svd, LinAlgError
 import scipy.sparse.linalg
 import scipy.sparse
 from scipy.linalg import get_blas_funcs
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _dedent_for_py313
 from scipy._lib._util import getfullargspec_no_self as _getfullargspec
 from ._linesearch import scalar_search_wolfe1, scalar_search_armijo
@@ -534,7 +535,7 @@ def asjacobian(J):
         return Jacobian(matvec=lambda v: J @ v,
                         rmatvec=lambda v: J.conj().T @ v,
                         solve=lambda v, tol=0: spsolve(J, v),
-                        rsolve=lambda v, tol=0: spsolve(J.conj().T, v),
+                        rsolve=lambda v, tol=0: spsolve(J, v, trans='H'),
                         dtype=J.dtype, shape=J.shape)
     elif hasattr(J, 'shape') and hasattr(J, 'dtype') and hasattr(J, 'solve'):
         return Jacobian(matvec=getattr(J, 'matvec'),
@@ -574,7 +575,7 @@ def asjacobian(J):
                 if isinstance(m, np.ndarray):
                     return solve(m.conj().T, v)
                 elif scipy.sparse.issparse(m):
-                    return spsolve(m.conj().T, v)
+                    return spsolve(m, v, trans='H')
                 else:
                     raise ValueError("Unknown matrix type")
 
@@ -1643,7 +1644,7 @@ def %(name)s(F, xin, iter=None %(kw)s, verbose=False, maxiter=None,
     func = ns[name]
     func.__doc__ = jac.__doc__
     _set_doc(func)
-    return func
+    return xp_capabilities(out_of_scope=True)(func)
 
 
 broyden1 = _nonlin_wrapper('broyden1', BroydenFirst)

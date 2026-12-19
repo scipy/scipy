@@ -1,3 +1,4 @@
+from scipy._lib._util import get_pickle_state
 from scipy._lib._array_api import array_namespace, xp_size, xp_device
 
 from functools import cached_property
@@ -197,6 +198,12 @@ class FixedRule(Rule):
     def nodes_and_weights(self):
         raise NotImplementedError
 
+    def __getstate__(self):
+        # The cache key in _nw_cache contains an array namespace that cannot
+        # be pickled. There is little to no practical benefit to preserving the
+        # cache when serializing.
+        return get_pickle_state(self, exclude=("_nw_cache",))
+
     def estimate(self, f, a, b, args=()):
         r"""
         Calculate estimate of integral of `f` in rectangular region described by
@@ -299,6 +306,11 @@ class NestedFixedRule(FixedRule):
             return self.lower.nodes_and_weights
         else:
             raise NotImplementedError
+
+    def __getstate__(self):
+        # The cache key in _nw_cache and _error_nw_cache contains an array
+        # namespace that cannot be pickled.
+        return get_pickle_state(self, exclude=("_nw_cache", "_error_nw_cache"))
 
     def estimate_error(self, f, a, b, args=()):
         r"""

@@ -8,6 +8,8 @@ Functions
 """
 import numpy as np
 
+from scipy._lib._array_api import xp_capabilities
+
 from . import _zeros_py as optzeros
 from ._numdiff import approx_derivative
 
@@ -59,6 +61,7 @@ class MemoizeDer:
         return self.n_calls
 
 
+@xp_capabilities(out_of_scope=True)
 def root_scalar(f, args=(), method=None, bracket=None,
                 fprime=None, fprime2=None,
                 x0=None, x1=None,

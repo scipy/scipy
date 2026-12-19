@@ -1,4 +1,8 @@
 import numpy as np
+from scipy._lib._array_api import (
+    make_xp_pytest_param, tuple_aware_to_xp,
+    tuple_aware_xp_assert_close, is_numpy
+)
 from scipy.linalg import bandwidth, issymmetric, ishermitian
 import pytest
 from pytest import raises
@@ -186,3 +190,28 @@ def test_ishermitian_approximate_results():
     assert ishermitian(z, atol=1e-10, rtol=0.)
     assert ishermitian(z, atol=0., rtol=1e-12)
     assert ishermitian(z, atol=1e-13, rtol=1e-12)
+
+
+@pytest.mark.parametrize("func, a", [
+    make_xp_pytest_param(issymmetric, [[1., 2.], [2., 3.]]),
+    make_xp_pytest_param(issymmetric, [[1., 2.], [4., 3.]]),
+    make_xp_pytest_param(issymmetric, [[1., 2.j], [-2.j, 3.]]),
+    make_xp_pytest_param(ishermitian, [[1., 2.], [2., 3.]]),
+    make_xp_pytest_param(ishermitian, [[1., 2.], [4., 3.]]),
+    make_xp_pytest_param(ishermitian, [[1., 2.j], [-2.j, 3.]]),
+    make_xp_pytest_param(bandwidth, np.arange(12).reshape(3, 4)),
+    make_xp_pytest_param(bandwidth, np.empty((3, 0), dtype=np.int64)),
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, a, batch_shape, xp):
+    a = np.asarray(a)
+    a = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+    ref = func(a)
+    a = xp.asarray(a)
+    res = func(a)
+
+    ref = tuple_aware_to_xp(ref, xp)
+    tuple_aware_xp_assert_close(
+        res, ref, rtol=1e-15, check_0d=not is_numpy(xp)
+    )

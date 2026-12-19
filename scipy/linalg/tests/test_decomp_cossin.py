@@ -7,6 +7,7 @@ from scipy import linalg
 from scipy.__config__ import CONFIG
 from scipy.linalg.lapack import _compute_lwork
 from scipy.stats import ortho_group, unitary_group
+from scipy._lib._array_api import make_xp_test_case, xp_assert_close
 from scipy.linalg import cossin, get_lapack_funcs
 
 REAL_DTYPES = (np.float32, np.float64)
@@ -338,3 +339,33 @@ def test_indexing_bug_gh19365():
     X = unitary_group.rvs(m, random_state=rng)  # random unitary matrix
     U, D, Vt = linalg.cossin(X, p=p, q=q, separate=False)
     assert np.allclose(U @ D @ Vt, X)
+
+
+@make_xp_test_case(cossin)
+@pytest.mark.parametrize("batch_shape", [(), (2,)])
+@pytest.mark.parametrize("subblocks", [False, True])
+@pytest.mark.parametrize("separate", [False, True])
+def test_cossin_alternative_backends(xp, batch_shape, subblocks, separate):
+    rng = np.random.default_rng(12345)
+    X, _ = np.linalg.qr(rng.standard_normal(batch_shape + (5, 5)))
+    p, q = 2, 3
+
+    if subblocks:
+        args = ([X[..., :p, :q], X[..., :p, q:],
+                 X[..., p:, :q], X[..., p:, q:]],)
+        xp_args = ([xp.asarray(block) for block in args[0]],)
+    else:
+        args = (X, p, q)
+        xp_args = (xp.asarray(X), p, q)
+
+    expected = cossin(*args, separate=separate)
+    actual = cossin(*xp_args, separate=separate)
+
+    if separate:
+        u, theta, vh = actual
+        u_ref, theta_ref, vh_ref = expected
+        actual = (*u, theta, *vh)
+        expected = (*u_ref, theta_ref, *vh_ref)
+
+    for res, ref in zip(actual, expected, strict=True):
+        xp_assert_close(res, xp.asarray(ref))

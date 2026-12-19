@@ -507,6 +507,19 @@ def strict_bounds(lb, ub, keep_feasible, n_vars):
     return strict_lb, strict_ub
 
 
+def standardize_bounds(bounds, x0, meth):
+    """Converts bounds to the form required by the solver."""
+    if meth in {'trust-constr', 'powell', 'nelder-mead', 'cobyla', 'cobyqa',
+                'new', 'l-bfgs-b'}:
+        if not isinstance(bounds, Bounds):
+            lb, ub = old_bound_to_new(bounds)
+            bounds = Bounds(lb, ub)
+    elif meth in ('tnc', 'slsqp', 'old'):
+        if isinstance(bounds, Bounds):
+            bounds = new_bounds_to_old(bounds.lb, bounds.ub, x0.shape[0])
+    return bounds
+
+
 def new_constraint_to_old(con, x0):
     """
     Converts new-style constraint objects to old-style constraint dictionaries.

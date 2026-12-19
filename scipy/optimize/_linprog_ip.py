@@ -25,24 +25,24 @@ from warnings import warn
 from scipy.linalg import LinAlgError
 from ._optimize import OptimizeWarning, OptimizeResult, _check_unknown_options
 from ._linprog_util import _postsolve
-has_umfpack = True
-has_cholmod = True
 try:
-    import sksparse  # noqa: F401
-    from sksparse.cholmod import cholesky as cholmod  # noqa: F401
-    from sksparse.cholmod import analyze as cholmod_analyze
-    from sksparse.cholmod import CholmodTypeConversionWarning
-    from warnings import catch_warnings
+    from sksparse.cholmod import cho_factor
+    has_cholmod = True
 except ImportError:
     has_cholmod = False
 try:
-    import scikits.umfpack  # test whether to use factorized  # noqa: F401
+    from sksparse.umfpack import UMFPACKSingularMatrixError
+    has_umfpack = True
+    # UMFPACK only warns when factorizing a singular matrix; the error is
+    # raised when the factor is used to solve.
+    _solver_errors = (UMFPACKSingularMatrixError,)
 except ImportError:
     has_umfpack = False
+    _solver_errors = ()
 
 
 def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
-                cholesky=True, permc_spec='MMD_AT_PLUS_A'):
+                cholesky=True, permc_spec='MMD_AT_PLUS_A', factor_cache=None):
     """
     Given solver options, return a handle to the appropriate linear system
     solver.
@@ -76,6 +76,12 @@ def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
         - ``COLAMD``: approximate minimum degree column ordering.
 
         See SuperLU documentation.
+    factor_cache : dict, optional
+        Storage for factorizations that can be reused between calls, e.g.
+        the symbolic analysis of a sparse Cholesky factorization. It should
+        be private to a single solve so that concurrent solves (e.g. in
+        different threads) do not share factorization state. If None, no
+        factorization is reused.
 
     Returns
     -------
@@ -89,32 +95,23 @@ def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
                 def solve(r, sym_pos=False):
                     return sps.linalg.lsqr(M, r)[0]
             elif cholesky:
-                # TODO: revert this suppress_warning once the warning bug fix in
-                # sksparse is merged/released
-                # Suppress spurious warning bug from sksparse with csc_array gh-22089
-                # try:
-                #     # Will raise an exception in the first call,
-                #     # or when the matrix changes due to a new problem
-                #     _get_solver.cholmod_factor.cholesky_inplace(M)
-                # except Exception:
-                #     _get_solver.cholmod_factor = cholmod_analyze(M)
-                #     _get_solver.cholmod_factor.cholesky_inplace(M)
-                with catch_warnings(
-                    action='ignore', category=CholmodTypeConversionWarning
-                ):
-                    try:
-                        # Will raise an exception in the first call,
-                        # or when the matrix changes due to a new problem
-                        _get_solver.cholmod_factor.cholesky_inplace(M)
-                    except Exception:
-                        _get_solver.cholmod_factor = cholmod_analyze(M)
-                        _get_solver.cholmod_factor.cholesky_inplace(M)
-                solve = _get_solver.cholmod_factor
-            else:
-                if has_umfpack and sym_pos:
-                    solve = sps.linalg.factorized(M)
-                else:  # factorized doesn't pass permc_spec
-                    solve = sps.linalg.splu(M, permc_spec=permc_spec).solve
+                if factor_cache is None:
+                    factor_cache = {}
+                factor = factor_cache.get("cholmod")
+                try:
+                    # Reuse the symbolic analysis from a previous iteration.
+                    # Raises if there is no cached factor or `M` is
+                    # incompatible with it.
+                    factor.factorize(M)
+                except Exception:
+                    factor = cho_factor(M, order="default")
+                    factor_cache["cholmod"] = factor
+                solve = factor.solve
+            elif has_umfpack and sym_pos:
+                solve = sps.linalg.factorized(M, use_umfpack=True)
+            else:  # factorized doesn't pass permc_spec
+                solve = sps.linalg.splu(M, permc_spec=permc_spec).solve
+
             return solve
 
         else:
@@ -149,7 +146,7 @@ def _get_solver(M, sparse=False, lstsq=False, sym_pos=True,
 
 def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
                lstsq=False, sym_pos=True, cholesky=True, pc=True, ip=False,
-               permc_spec='MMD_AT_PLUS_A'):
+               permc_spec='MMD_AT_PLUS_A', factor_cache=None):
     """
     Given standard form problem defined by ``A``, ``b``, and ``c``;
     current variable estimates ``x``, ``y``, ``z``, ``tau``, and ``kappa``;
@@ -201,6 +198,9 @@ def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
         interior point algorithm; test different values to determine which
         performs best for your problem. For more information, refer to
         ``scipy.sparse.linalg.splu``.
+    factor_cache : dict, optional
+        Storage for factorizations reused between iterations of a single
+        solve. See ``_get_solver``.
 
     Returns
     -------
@@ -233,7 +233,8 @@ def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
         M = A.dot(sps.diags_array(Dinv, format="csc").dot(A.T))
     else:
         M = A.dot(Dinv.reshape(-1, 1) * A.T)
-    solve = _get_solver(M, sparse, lstsq, sym_pos, cholesky, permc_spec)
+    solve = _get_solver(M, sparse, lstsq, sym_pos, cholesky, permc_spec,
+                        factor_cache)
 
     # pc: "predictor-corrector" [4] Section 4.1
     # In development this option could be turned off
@@ -273,8 +274,8 @@ def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
         # 3. scipy.linalg.solve w/ sym_pos = False, and if all else fails
         # 4. scipy.linalg.lstsq
         # For sparse systems, the order is:
-        # 1. sksparse.cholmod.cholesky (if available)
-        # 2. scipy.sparse.linalg.factorized (if umfpack available)
+        # 1. sksparse.cholmod.CholeskyFactor.solve (if available)
+        # 2. sksparse.umfpack.UMFFactor.solve (if available)
         # 3. scipy.sparse.linalg.splu
         # 4. scipy.sparse.linalg.lsqr
         solved = False
@@ -288,7 +289,7 @@ def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
                 if np.any(np.isnan(p)) or np.any(np.isnan(q)):
                     raise LinAlgError
                 solved = True
-            except (LinAlgError, ValueError, TypeError) as e:
+            except (LinAlgError, ValueError, TypeError, *_solver_errors) as e:
                 # Usually this doesn't happen. If it does, it happens when
                 # there are redundant constraints or when approaching the
                 # solution. If so, change solver.
@@ -325,7 +326,7 @@ def _get_delta(A, b, c, x, y, z, tau, kappa, gamma, eta, sparse=False,
                 else:
                     raise e
                 solve = _get_solver(M, sparse, lstsq, sym_pos,
-                                    cholesky, permc_spec)
+                                    cholesky, permc_spec, factor_cache)
         # [4] Results after 8.29
         d_tau = ((rhatg + 1 / tau * rhattk - (-c.dot(u) + b.dot(v))) /
                  (1 / tau * kappa + (-c.dot(p) + b.dot(q))))
@@ -743,6 +744,10 @@ def _ip_hsd(A, b, c, c0, alpha0, beta, maxiter, disp, tol, sparse, lstsq,
     if sparse:
         A = sps.csc_array(A)
 
+    # Factorizations reused across iterations of this solve only, so that
+    # concurrent solves do not share state.
+    factor_cache = {}
+
     while go:
 
         iteration += 1
@@ -767,7 +772,8 @@ def _ip_hsd(A, b, c, c0, alpha0, beta, maxiter, disp, tol, sparse, lstsq,
             # Solve [4] 8.6 and 8.7/8.13/8.23
             d_x, d_y, d_z, d_tau, d_kappa = _get_delta(
                 A, b, c, x, y, z, tau, kappa, gamma, eta,
-                sparse, lstsq, sym_pos, cholesky, pc, ip, permc_spec)
+                sparse, lstsq, sym_pos, cholesky, pc, ip, permc_spec,
+                factor_cache)
 
             if ip:  # initial point
                 # [4] 4.4
@@ -1006,10 +1012,11 @@ def _linprog_ip(c, c0, A, b, callback, postsolve_args, maxiter=1000, tol=1e-8,
 
     For sparse problems:
 
-    1. ``sksparse.cholmod.cholesky`` (if scikit-sparse and SuiteSparse are installed)
+    1. ``sksparse.cholmod.CholeskyFactor.solve`` (if scikit-sparse and
+        SuiteSparse are installed)
 
-    2. ``scipy.sparse.linalg.factorized``
-        (if scikit-umfpack and SuiteSparse are installed)
+    2. ``sksparse.umfpack.UMFFactor.solve`` (if scikit-sparse and SuiteSparse
+        are installed)
 
     3. ``scipy.sparse.linalg.splu`` (which uses SuperLU distributed with SciPy)
 

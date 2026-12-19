@@ -13,6 +13,7 @@ from scipy.linalg import (get_lapack_funcs, LinAlgError, LinAlgWarning,
 from scipy.optimize import minimize_scalar
 from . import _dierckx
 from . import _fitpack_impl
+from ._polyint import _get_delegate_pickle_state, _set_delegate_pickle_state
 from scipy.sparse import csr_array, diags_array
 from scipy.special import poch
 from itertools import combinations
@@ -1615,19 +1616,10 @@ class BSpline:
         )
 
     def __getstate__(self):
-        # need custom __getstate__ and __setstate__ methods to allow pickling
-        # while holding onto namespaces.
-        # `empty(0)` is a pickling sentinel, never combined with input data
-        return (
-            self._delegate_to,
-            self._xp.empty(0),  # skip device check
-            self._device,
-        )
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        self._delegate_to, sentinel_array, self._device = state
-        self._xp_internal = array_namespace(self._delegate_to.t)
-        self._xp = array_namespace(sentinel_array)
+        _set_delegate_pickle_state(self, state, "t")
 
 
 def _insert(xval, t, c, k, periodic=False):
@@ -2588,8 +2580,9 @@ clamp_values=None, bc_type=None):
             ab, rhs = _norm_eq_clamp_preprocess(ab, rhs, n, k, extradim, ci, cf)
 
         # have observation matrix & rhs, can solve the LSQ problem
-        cho_decomp = cholesky_banded(ab, overwrite_ab=True, lower=lower,
+        cho_decomp = cholesky_banded(ab, lower=lower,
                                      check_finite=check_finite)
+        _warn_if_ill_conditioned(_spd_banded_rcond(k, ab, cho_decomp, 'L'))
         m = rhs.shape[0]
         c = cho_solve_banded((cho_decomp, lower), rhs.reshape(m, -1), overwrite_b=True,
                              check_finite=check_finite).reshape(rhs.shape)
@@ -2602,9 +2595,18 @@ clamp_values=None, bc_type=None):
 
         periodic = (bc_type == 'periodic')
 
-        _, _, c, _, _ = _lsq_solve_qr(
+        R, _, c, _, _ = _lsq_solve_qr(
             x, yy, t, k, w, periodic=periodic, ci=ci, cf=cf,
         )
+        if not periodic and ci is None and cf is None:
+            # convert R to LAPACK upper banded storage
+            ab_r = np.zeros((k + 1, n))
+            for off in range(k + 1):
+                ab_r[k - off, off:n] = R[:n - off, off]
+            tbcon, = get_lapack_funcs(('tbcon',), (ab_r,))
+            rcond, info = tbcon(k, ab_r, norm='1', uplo='U')
+            if info == 0:
+                _warn_if_ill_conditioned(rcond)
 
         if was_complex:
             c = c.view(complex)
@@ -2625,6 +2627,29 @@ clamp_values=None, bc_type=None):
 ######################
 # LSQ spline helpers #
 ######################
+
+def _spd_banded_rcond(kd, ab, factor, uplo):
+    """rcond of an SPD banded matrix from its Cholesky factor."""
+    lansb, pbcon = get_lapack_funcs(('lansb', 'pbcon'), (ab,))
+    anorm = lansb(kd, ab, norm='1', uplo=uplo)
+    rcond, info = pbcon(kd, factor, anorm, uplo=uplo)
+    if info < 0:
+        raise ValueError(
+            f"illegal value in argument {-info} of internal pbcon")
+    return rcond
+
+
+def _warn_if_ill_conditioned(rcond):
+    if rcond < np.finfo(np.float64).eps:
+        # show warning at the user's call site
+        _warn_skips = (os.path.dirname(os.path.dirname(__file__)),)
+        warnings.warn(
+            f"The LSQ system is ill-conditioned (rcond={rcond:.2e}), the "
+            "result may not be accurate. Some basis function may have "
+            "barely any data in its support.",
+            LinAlgWarning, skip_file_prefixes=_warn_skips,
+        )
+
 
 def _lsq_clamp_preprocess(A, offset, nc, k, y_w, ci, cf, x, y, w):
     """
@@ -3007,14 +3032,8 @@ def _solve_smoothing_spline_coefficients(XtWX_banded, lam, omega, XtWy,
     _lhs = XtWX_banded + lam * omega
     factor = cholesky_banded(_lhs, lower=False)
     if check_conditioning:
-        lansb, pbcon = get_lapack_funcs(('lansb', 'pbcon'), (_lhs,))
         kd = _lhs.shape[0] - 1
-        # pbcon needs the 1-norm of the unfactored matrix
-        anorm = lansb(kd, _lhs, norm='1', uplo='U')
-        rcond, info = pbcon(kd, factor, anorm, uplo='U')
-        if info < 0:
-            raise ValueError(
-                f"illegal value in argument {-info} of internal pbcon")
+        rcond = _spd_banded_rcond(kd, _lhs, factor, 'U')
         if rcond < np.finfo(_lhs.dtype).eps:
             # show the warning at the user's call site
             _warn_skips = (os.path.dirname(os.path.dirname(__file__)),)
@@ -3463,40 +3482,49 @@ def fpcheck(x, t, k, periodic=False):
     mesg = f"Schoenberg-Whitney condition is violated with {t = } and {x =}."
 
     if periodic:
+        # every interval (t[j], t[j+k+1]) must contain a data point.
+        # Since the spline is periodic, the first s data points may
+        # move one period up. An interval goes empty when s moves out
+        # its last plain point but moves no point into it from below.
         per = t[n - k - 1] - t[k]
-        m1 = m - 1
-        for shift in range(1, m):
-            for j in range(k, nk1):
-                tj = t[j]
-                tl = t[j + k + 1]
-                found = False
-                for i in range(shift, shift + m1 + 1):
-                    idx = i if i < m else i - m
-                    xi = x[idx] + (0 if i < m else per)
-                    if tj < xi < tl:
-                        found = True
-                        break
-                if not found:
-                    break
-            else:
-                return
+        j = np.arange(k, nk1)
+        tj = t[j]
+        tl = t[j + k + 1]
+
+        # the last plain point inside (t[j], t[j+k+1]), -1 if none
+        last = np.searchsorted(x, tl, side='left') - 1
+        last[(last < 0) | (x[np.maximum(last, 0)] <= tj)] = -1
+
+        # the first moved point inside, m-1 if none
+        xm = x + per
+        first = np.searchsorted(xm, tj, side='right')
+        first[(first >= m) | (xm[np.minimum(first, m - 1)] >= tl)] = m - 1
+
+        # so interval j goes empty for s in last+1, ..., first. Pass
+        # when some s in [1, m-1] empties no interval
+        begin = np.maximum(last + 1, 1)
+        end = np.minimum(first, m - 1)
+        keep = begin <= end
+        empty = np.zeros(m + 1, dtype=np.intp)
+        np.add.at(empty, begin[keep], 1)
+        np.add.at(empty, end[keep] + 1, -1)
+        if (np.cumsum(empty[:m])[1:] == 0).any():
+            return
         raise ValueError(mesg)
     else:
         if (x[0] >= t[k+1]) or (x[-1] <= t[n-k-2]):
             raise ValueError(mesg)
 
         m = x.shape[0]
-        l = k+1
         nk3 = n - k - 3
         if nk3 < 2:
             return
-        for j in range(1, nk3+1):
-            tj = t[j]
-            l += 1
-            tl = t[l]
-            i = np.argmax(x > tj)
-            if i >= m-1:
-                raise ValueError(mesg)
-            if x[i] >= tl:
-                raise ValueError(mesg)
+        # for each j, the first data point right of t[j] must also be
+        # left of t[j+k+1], so the j-th element has data in its support
+        j = np.arange(1, nk3 + 1)
+        i = np.searchsorted(x, t[j], side='right')
+        if (i >= m - 1).any():
+            raise ValueError(mesg)
+        if (x[i] >= t[j + k + 1]).any():
+            raise ValueError(mesg)
         return

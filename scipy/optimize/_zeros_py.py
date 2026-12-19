@@ -4,6 +4,7 @@ import operator
 from . import _zeros
 from ._optimize import OptimizeResult
 import numpy as np
+from scipy._lib._array_api import xp_capabilities
 
 
 _iter = 100
@@ -506,6 +507,7 @@ def _array_newton(func, x0, fprime, args, tol, maxiter, fprime2, full_output):
     return p
 
 
+@xp_capabilities(out_of_scope=True)
 def bisect(f, a, b, args=(),
            xtol=_xtol, rtol=_rtol, maxiter=_iter,
            full_output=False, disp=True):
@@ -608,6 +610,7 @@ def bisect(f, a, b, args=(),
     return results_c(full_output, r, "bisect")
 
 
+@xp_capabilities(out_of_scope=True)
 def ridder(f, a, b, args=(),
            xtol=_xtol, rtol=_rtol, maxiter=_iter,
            full_output=False, disp=True):
@@ -721,6 +724,7 @@ def ridder(f, a, b, args=(),
     return results_c(full_output, r, "ridder")
 
 
+@xp_capabilities(out_of_scope=True)
 def brentq(f, a, b, args=(),
            xtol=_xtol, rtol=_rtol, maxiter=_iter,
            full_output=False, disp=True):
@@ -859,6 +863,7 @@ def brentq(f, a, b, args=(),
     return results_c(full_output, r, "brentq")
 
 
+@xp_capabilities(out_of_scope=True)
 def brenth(f, a, b, args=(),
            xtol=_xtol, rtol=_rtol, maxiter=_iter,
            full_output=False, disp=True):
@@ -1338,6 +1343,7 @@ class TOMS748Solver:
                 return self.get_result(xn, _ECONVERR)
 
 
+@xp_capabilities(out_of_scope=True)
 def toms748(f, a, b, args=(), k=1,
             xtol=_xtol, rtol=_rtol, maxiter=_iter,
             full_output=False, disp=True):

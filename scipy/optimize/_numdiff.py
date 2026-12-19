@@ -904,10 +904,8 @@ class _Fun_Wrapper:
     def __call__(self, x):
         # send user function same fp type as x0. (but only if cs is not being
         # used
-        xp = array_namespace(self.x0)
-
-        if xp.isdtype(x.dtype, "real floating"):
-            x = xp.astype(x, self.x0.dtype)
+        if np.isdtype(x.dtype, "real floating"):
+            x = np.astype(x, self.x0.dtype)
 
         f = np.atleast_1d(self.fun(x, *self.args, **self.kwargs))
         if f.ndim > 1:

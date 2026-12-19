@@ -6,7 +6,7 @@ set -o nounset
 set -o errexit
 
 REPO_URL="https://github.com/pypa/packaging"
-COMMIT_HASH="f58537628042c7f29780b9d33f31597e7fc9d664"
+COMMIT_HASH="19a13d0652ab358ac6be3f069a7fb2f1b304ac73" # 26.4 tag
 
 # XXX: run this from the repo top level like `./tools/vendoring/vendor_packaging_version.sh`
 ROOT_DIR="scipy/_external/packaging_version/src"

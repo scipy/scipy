@@ -199,7 +199,7 @@ class errstate:
     --------
     geterr : get the current way of handling special-function errors
     seterr : set how special-function errors are handled
-    numpy.errstate : similar numpy function for floating-point errors
+    :class:`numpy.errstate` : similar numpy context manager for floating-point errors
 
     Examples
     --------

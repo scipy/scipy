@@ -1276,8 +1276,7 @@ const char *elliprd_doc = R"(
     .. math::
 
         R_{\mathrm{D}}(x, y, z) =
-           \frac{3}{2} \int_0^{+\infty} [(t + x) (t + y)]^{-1/2} (t + z)^{-3/2}
-           dt
+           \frac{3}{2} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-3/2} dt
 
     Parameters
     ----------
@@ -1367,7 +1366,7 @@ const char *elliprf_doc = R"(
     .. math::
 
         R_{\mathrm{F}}(x, y, z) =
-           \frac{1}{2} \int_0^{+\infty} [(t + x) (t + y) (t + z)]^{-1/2} dt
+           \frac{1}{2} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-1/2} dt
 
     Parameters
     ----------
@@ -1456,7 +1455,7 @@ const char *elliprg_doc = R"(
     .. math::
 
         R_{\mathrm{G}}(x, y, z) =
-           \frac{1}{4} \int_0^{+\infty} [(t + x) (t + y) (t + z)]^{-1/2}
+           \frac{1}{4} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-1/2}
            \left(\frac{x}{t + x} + \frac{y}{t + y} + \frac{z}{t + z}\right) t
            dt
 
@@ -1564,7 +1563,7 @@ const char *elliprj_doc = R"(
     .. math::
 
         R_{\mathrm{J}}(x, y, z, p) =
-           \frac{3}{2} \int_0^{+\infty} [(t + x) (t + y) (t + z)]^{-1/2}
+           \frac{3}{2} \int_0^{+\infty} (t + x)^{-1/2} (t + y)^{-1/2} (t + z)^{-1/2}
            (t + p)^{-1} dt
 
     .. warning::
@@ -1962,20 +1961,20 @@ const char *erfcinv_doc = R"(
     Computes the inverse of the complementary error function.
 
     In the complex domain, there is no unique complex number :math:`w` satisfying
-    :math:`\\operatorname{erfc}(w) = z`. This indicates a true inverse function
+    :math:`\operatorname{erfc}(w) = z`. This indicates a true inverse function
     would be multivalued.
     When the domain restricts to the real interval :math:`0 < x < 2`, there is
     a unique real number satisfying
 
     .. math::
 
-        \\operatorname{erfc}(\\operatorname{erfcinv}(x)) = x
+        \operatorname{erfc}(\operatorname{erfcinv}(x)) = x
 
     It is related to the inverse of the error function by
 
     .. math::
 
-        \\operatorname{erfcinv}(1 - x) = \\operatorname{erfinv}(x)
+        \operatorname{erfcinv}(1 - x) = \operatorname{erfinv}(x)
 
     Parameters
     ----------
@@ -1987,7 +1986,7 @@ const char *erfcinv_doc = R"(
     Returns
     -------
     erfcinv : scalar or ndarray
-        The inverse of :math:`\\operatorname{erfc}` of :math:`y`, element-wise
+        The inverse of :math:`\operatorname{erfc}` of :math:`y`, element-wise
 
     See Also
     --------
