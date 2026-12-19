@@ -384,10 +384,25 @@ class TestSoftmax:
         xp_assert_close(softmax(x3d, axis=(1, 2)),
                         xp.reshape(expected, (2, 2, 2)), rtol=1e-13)
 
-    @pytest.mark.xfail_xp_backends("array_api_strict", reason="int->float promotion")
     def test_softmax_int_array(self, xp):
         xp_assert_close(softmax(xp.asarray([1000, 0, 0, 0])),
                         xp.asarray([1., 0., 0., 0.]), rtol=1e-13)
+
+    @pytest.mark.parametrize("dtype", ["uint64", "int64"])
+    def test_softmax_integer_extremes(self, xp, dtype):
+        if xp.__name__ == "array_api_strict" and dtype == "uint64":
+            pytest.xfail("array_api_strict may not support uint64")
+        dtype = getattr(xp, dtype)
+        if dtype == getattr(xp, "uint64", None):
+            x = xp.asarray([0, 1], dtype=dtype)
+        else:
+            x = xp.asarray([np.iinfo(np.int64).min, np.iinfo(np.int64).max],
+                           dtype=dtype)
+        if dtype == getattr(xp, "uint64", None):
+            expected = xp.asarray([1., np.e])/(1 + np.e)
+        else:
+            expected = xp.asarray([0., 1.])
+        xp_assert_close(softmax(x), expected, rtol=1e-13)
 
     def test_softmax_scalar(self):
         xp_assert_close(softmax(1000), np.asarray(1.), rtol=1e-13)
@@ -403,10 +418,19 @@ class TestLogSoftmax:
         xp_assert_close(log_softmax(xp.asarray([1000., 1.])),
                         xp.asarray([0., -999.]), rtol=1e-13)
 
-    @pytest.mark.xfail_xp_backends("array_api_strict", reason="int->float promotion")
     def test_log_softmax_int_array(self, xp):
         xp_assert_close(log_softmax(xp.asarray([1000, 1])),
                         xp.asarray([0., -999.]), rtol=1e-13)
+
+    @pytest.mark.parametrize("dtype", ["uint64", "int64"])
+    def test_log_softmax_integer_extremes(self, xp, dtype):
+        if xp.__name__ == "array_api_strict" and dtype == "uint64":
+            pytest.xfail("array_api_strict may not support uint64")
+        dtype = getattr(xp, dtype)
+        x = xp.asarray([0, 1], dtype=dtype)
+        expected = np.asarray([-np.log1p(np.e), 1 - np.log1p(np.e)])
+        xp_assert_close(log_softmax(x),
+                        xp.asarray(expected), rtol=1e-13)
 
     def test_log_softmax_scalar(self):
         xp_assert_close(log_softmax(1.0), 0.0, rtol=1e-13)
