@@ -272,7 +272,7 @@ def direct(
         func, args, callback, eps, f_min,
     )
     if dtype == np.dtype(np.float32):
-        limit = np.finfo(dtype).max
+        limit = np.finfo(np.float32).max
         if np.any(np.abs(lb) > limit) or np.any(np.abs(ub) > limit):
             raise ValueError("bounds cannot be represented in float32.")
         lb = np.ascontiguousarray(lb, dtype=dtype)
