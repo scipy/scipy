@@ -44,7 +44,7 @@ from scipy._lib._array_api import (_asarray, array_namespace, is_array_api_obj,
                                    xp_promote, xp_capabilities, xp_device,
                                    xp_result_type)
 from scipy._lib._array_api_override import _validate_array_cls
-from scipy._lib._util import _asarray_validated, _transition_to_rng, broadcastable
+from scipy._lib._util import _transition_to_rng, broadcastable
 from scipy._lib.deprecation import _NoValue
 from scipy._external import array_api_extra as xpx
 from scipy.special import rel_entr
@@ -1750,6 +1750,9 @@ _METRICS_NAMES = list(_METRICS.keys())
 _TEST_METRICS = {'test_' + info.canonical_name: info for info in _METRIC_INFOS}
 
 
+@xp_capabilities(
+    skip_backends=[("dask.array", "triu_indices has unknown size in Dask")]
+)
 def pdist(X, metric='euclidean', *, out=None, **kwargs):
     """
     Pairwise distances between observations in n-dimensional space.
@@ -2028,49 +2031,35 @@ def pdist(X, metric='euclidean', *, out=None, **kwargs):
     # between all pairs of vectors in X using the distance metric 'abc' but
     # with a more succinct, verifiable, but less efficient implementation.
 
-    X = _asarray(X)
+    xp = array_namespace(X)
+    X = _asarray(X, xp=xp)
     if X.ndim != 2:
         raise ValueError('A 2-dimensional array must be passed. '
                          f'(Shape was {X.shape}).')
 
-    n = X.shape[0]
-    return xpx.lazy_apply(_np_pdist, X, out,
-                          # lazy_apply doesn't support Array kwargs
-                          kwargs.pop('w', None),
-                          kwargs.pop('V', None),
-                          kwargs.pop('VI', None),
-                          # See src/distance_pybind.cpp::pdist
-                          shape=((n * (n - 1)) // 2, ), dtype=X.dtype,
-                          as_numpy=True, metric=metric, **kwargs)
-
-
-def _np_pdist(X, out, w, V, VI, metric='euclidean', **kwargs):
-
-    X = _asarray_validated(X, sparse_ok=False, objects_ok=True, mask_ok=True,
-                           check_finite=False)
     m, n = X.shape
-
-    if w is not None:
-        kwargs["w"] = w
-    if V is not None:
-        kwargs["V"] = V
-    if VI is not None:
-        kwargs["VI"] = VI
+    if 'axis' in kwargs or 'keepdims' in kwargs:
+        raise TypeError("pdist does not support `axis` or `keepdims`.")
 
     if callable(metric):
-        mstr = getattr(metric, '__name__', 'UnknownCustomMetric')
-        metric_info = _METRIC_ALIAS.get(mstr, None)
-
-        if metric_info is not None:
-            X, typ, kwargs = _validate_pdist_input(
-                X, m, n, metric_info, **kwargs)
-
-        return _pdist_callable(X, metric=metric, out=out, **kwargs)
-    elif isinstance(metric, str):
+        metric_info = _METRIC_ALIAS.get(getattr(metric, '__name__', None))
+        if metric_info is None or metric is not metric_info.dist_func:
+            # Custom metrics are not known to broadcast, so they get one pair at a time
+            if not is_numpy(xp):
+                return _pdist_xp_loop(X, metric=metric, xp=xp, **kwargs)
+            return _pdist_callable(X, metric=metric, out=out, **kwargs)
+        # Our metrics passed as functions take the same path as their names
+        metric = metric_info.canonical_name
+    if isinstance(metric, str):
         mstr = metric.lower()
         metric_info = _METRIC_ALIAS.get(mstr, None)
 
         if metric_info is not None:
+            if not is_numpy(xp):
+                if metric_info.dist_func is jensenshannon:
+                    # TODO: drop once jensenshannon defaults to axis=-1
+                    return _pdist_xp(X, fn=jensenshannon, xp=xp, axis=-1, **kwargs)
+                return _pdist_xp(X, fn=metric_info.dist_func, xp=xp, **kwargs)
             pdist_fn = metric_info.pdist_func
             return pdist_fn(X, out=out, **kwargs)
         elif mstr.startswith("test_"):
@@ -2086,6 +2075,22 @@ def _np_pdist(X, out, w, V, VI, metric='euclidean', **kwargs):
     else:
         raise TypeError('2nd argument metric must be a string identifier '
                         'or a function.')
+
+
+def _pdist_xp(X, fn, xp, **kwargs):
+    i, j = xpx.triu_indices(X.shape[0], offset=1, device=xp_device(X), xp=xp)
+    return fn(xp.take(X, i, axis=0), xp.take(X, j, axis=0), **kwargs)
+
+
+def _pdist_xp_loop(X, metric, xp, **kwargs):
+    m = X.shape[0]
+    device = xp_device(X)
+    if m < 2:
+        # Without pairs the metric is never called, so its result dtype is unknown
+        dtype = xp_result_type(X, force_floating=True, xp=xp)
+        return xp.empty(0, dtype=dtype, device=device)
+    return xp.stack([xp.asarray(metric(X[i, :], X[j, :], **kwargs), device=device)
+                     for i in range(m) for j in range(i + 1, m)])
 
 
 @xp_capabilities()
