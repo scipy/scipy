@@ -1154,6 +1154,19 @@ def test_vector_constraint():
     assert res.success
 
 
+def test_local_constraints_override_global_constraints():
+    # gh-26881
+    global_constraint = {'type': 'ineq', 'fun': lambda x: x[0]}
+    local_constraint = {'type': 'ineq', 'fun': lambda x: 0.75 - x[0]}
+
+    res = shgo(lambda x: (x[0] - 2)**2, [(0, 1)],
+               constraints=global_constraint,
+               minimizer_kwargs={'constraints': [global_constraint, local_constraint]})
+
+    assert res.success
+    assert_allclose(res.x, [0.75])
+
+
 @pytest.mark.filterwarnings("ignore:delta_grad")
 def test_trust_constr():
     def quad(x):
