@@ -113,6 +113,14 @@ _deBoor_D(const double *t, double x, int k, int ell, int m, double *result);
 
 
 /*
+ * Invert the 4 central bands of a banded matrix given its scaled
+ * Cholesky factor u and diagonal d.
+ */
+void
+compute_b_inv(const double* uptr, const double* dptr, double* bptr, int64_t n);
+
+
+/*
  *  Find an interval such that t[interval] <= xval < t[interval+1].
  */
 int64_t
