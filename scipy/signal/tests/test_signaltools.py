@@ -5122,15 +5122,18 @@ def test_filtfilt_integer_padding(dtype, start, filter_dtype, use_sos):
     xp_assert_equal(actual, expected)
 
 
-@pytest.mark.parametrize('dtype', [np.uint8, np.uint16, np.int16])
+@skip_xp_backends("cupy", reason="padtype not supported by upfirdn")
+@make_xp_test_case(signal.resample_poly)
+@pytest.mark.parametrize('dtype', ['uint8', 'uint16', 'int16'])
 @pytest.mark.parametrize('padtype', ['minimum', 'maximum'])
-def test_resample_poly_integer_background(dtype, padtype):
-    x = np.array([100, 90, 80, 90, 100], dtype=dtype)
-    if dtype == np.int16:
-        x = np.array([30000, 0, -30000, 0, 30000], dtype=dtype)
-    window = np.array([0.25, 0.5, 0.25])
-    expected = signal.resample_poly(x.astype(float), 2, 1, window=window,
-                             padtype=padtype)
+def test_resample_poly_integer_background(dtype, padtype, xp):
+    x = [100, 90, 80, 90, 100]
+    if dtype == 'int16':
+        x = [30000, 0, -30000, 0, 30000]
+    x = xp.asarray(x, dtype=getattr(xp, dtype))
+    window = xp.asarray([0.25, 0.5, 0.25], dtype=xp.float64)
+    expected = signal.resample_poly(xp.astype(x, xp.float64), 2, 1,
+                                    window=window, padtype=padtype)
     actual = signal.resample_poly(x, 2, 1, window=window, padtype=padtype)
     xp_assert_equal(actual, expected)
 
