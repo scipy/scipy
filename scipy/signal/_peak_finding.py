@@ -1175,22 +1175,26 @@ def _identify_ridge_lines(matr, max_distances, gap_thresh):
         for line in ridge_lines:
             line[2] += 1
 
-        # XXX These should always be all_max_cols[row]
-        # But the order might be different. Might be an efficiency gain
-        # to make sure the order is the same and avoid this iteration
+        # Match against a snapshot: ridges added below are not candidates
+        # until the next row. Their endpoints need not be in column order.
         prev_ridge_cols = np.array([line[1][-1] for line in ridge_lines])
-        # Look through every relative maximum found at current row
-        # Attempt to connect them with existing ridge lines.
+        if len(prev_ridge_cols) and len(this_max_cols):
+            # Keep the first ridge at each column, as in argmin.
+            positions, indices = np.unique(prev_ridge_cols, return_index=True)
+            insertion = np.searchsorted(positions, this_max_cols)
+            left = indices[np.maximum(insertion - 1, 0)]
+            right = indices[np.minimum(insertion, len(indices) - 1)]
+            dl = np.abs(this_max_cols - prev_ridge_cols[left])
+            dr = np.abs(this_max_cols - prev_ridge_cols[right])
+            # Equal distances are resolved by ridge order, not column order.
+            use_left = (dl < dr) | ((dl == dr) & (left < right))
+            nearest = np.where(use_left, left, right)
+            distances = np.minimum(dl, dr)
+
         for ind, col in enumerate(this_max_cols):
-            # If there is a previous ridge line within
-            # the max_distance to connect to, do so.
-            # Otherwise start a new one.
             line = None
-            if len(prev_ridge_cols) > 0:
-                diffs = np.abs(col - prev_ridge_cols)
-                closest = np.argmin(diffs)
-                if diffs[closest] <= max_distances[row]:
-                    line = ridge_lines[closest]
+            if len(prev_ridge_cols) and distances[ind] <= max_distances[row]:
+                line = ridge_lines[nearest[ind]]
             if line is not None:
                 # Found a point close enough, extend current ridge line
                 line[1].append(col)
