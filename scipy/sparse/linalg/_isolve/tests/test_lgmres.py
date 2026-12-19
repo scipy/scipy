@@ -3,6 +3,7 @@
 import threading
 import warnings
 
+import pytest
 from numpy.testing import (assert_, assert_allclose, assert_equal)
 
 
@@ -225,3 +226,53 @@ class TestLGMRES:
 
         if info == 0:
             assert_allclose(A.dot(xp), b)
+
+    @pytest.mark.parametrize('dtype', [np.complex64, np.complex128])
+    def test_complex_breakdown_denormals_nans(self, dtype):
+        # Regression test for gh-19644 (shared _fgmres Arnoldi breakdown).
+        rdtype = np.finfo(dtype).dtype
+        A_id = np.eye(4, dtype=rdtype)
+        tol = 1e-6 if dtype == np.complex64 else 1e-12
+        for b_vec in (np.ones(4, dtype=dtype),
+                      np.array([1j, 0, 0, 0], dtype=dtype)):
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", RuntimeWarning)
+                x, info = lgmres(A_id, b_vec, rtol=tol, atol=0)
+            assert_equal(info, 0)
+            assert_allclose(x, b_vec, rtol=tol, atol=tol)
+
+        eps_min = np.nextafter(rdtype.type(0), rdtype.type(1))
+        A_den = np.array([[1, 2], [3, 4]], dtype=rdtype) * (100 * eps_min)
+        b_den = np.array([1 + 1j, 1 - 2j], dtype=dtype)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            xp, info = lgmres(A_den, b_den)
+        if info == 0:
+            assert_allclose(A_den @ xp, b_den)
+
+        A_nan = np.eye(3, dtype=rdtype)
+        A_nan[1, 1] = np.nan
+        b_nan = np.ones(3, dtype=dtype) * dtype(1 + 2j)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            _, info_nan = lgmres(A_nan, b_nan, rtol=0, maxiter=10)
+        assert_equal(info_nan, 1)
+
+    @pytest.mark.parametrize('dtype, scale', [
+        (np.float64, 1e200),
+        (np.complex128, 1e200),
+        (np.float32, 1e25),
+        (np.complex64, 1e25),
+    ])
+    def test_finite_y_overflow(self, dtype, scale):
+        rdtype = np.finfo(dtype).dtype
+        A_tiny = np.diag(np.array([1.0, 2.0], dtype=rdtype) / rdtype.type(scale))
+        if np.issubdtype(dtype, np.complexfloating):
+            b_huge = np.array([1 + 1j, 1 - 1j], dtype=dtype) * rdtype.type(scale)
+        else:
+            b_huge = np.array([1.0, 1.0], dtype=dtype) * rdtype.type(scale)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            _, info = lgmres(A_tiny, b_huge)
+        assert_equal(info, 1)

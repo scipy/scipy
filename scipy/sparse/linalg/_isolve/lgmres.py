@@ -186,7 +186,8 @@ def lgmres(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=1000, M=None, callback=
                                                atol=ptol,
                                                outer_v=outer_v,
                                                prepend_outer_v=prepend_outer_v)
-            y *= inner_res_0
+            with np.errstate(over='ignore'):
+                y *= inner_res_0
             if not np.isfinite(y).all():
                 # Overflow etc. in computation. There's no way to
                 # recover from this, so we have to bail out.

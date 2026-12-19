@@ -126,15 +126,16 @@ def _fgmres(matvec, v0, m, atol, lpsolve=None, rpsolve=None, cs=(), outer_v=(),
             hcur[i] = alpha
             w = axpy(v, w, v.shape[0], -alpha)  # w -= alpha*v
         hcur[i+1] = nrm2(w)
+        hcur_last = hcur[-1].real
 
         with np.errstate(over='ignore', divide='ignore'):
             # Careful with denormals
-            alpha = 1/hcur[-1]
+            alpha = 1 / hcur_last
 
         if np.isfinite(alpha):
             w = scal(alpha, w)
 
-        if not (hcur[-1] > eps * w_norm):
+        if not (hcur_last > eps * w_norm):
             # w essentially in the span of previous vectors,
             # or we have nans. Bail out after updating the QR
             # solution.
@@ -177,6 +178,9 @@ def _fgmres(matvec, v0, m, atol, lpsolve=None, rpsolve=None, cs=(), outer_v=(),
     # bad (or in case of breakdown the last diagonal entry may be
     # zero), so use lstsq instead of trtrs.
     y, _, _, _, = lstsq(R[:j+1,:j+1], Q[0,:j+1].conj())
+    if not np.isfinite(y).all():
+        # Overflow etc. in computation, bail out
+        raise LinAlgError()
 
     B = B[:,:j+1]
 
@@ -342,13 +346,17 @@ def gcrotmk(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=1000, M=None, callback
         # U := U P R^-1,  back-substitution
         new_us = []
         for j in range(len(cs)):
-            u = us[P[j]]
-            for i in range(j):
-                u = axpy(us[P[i]], u, u.shape[0], -R[i,j])
-            if abs(R[j,j]) < 1e-12 * abs(R[0,0]):
+            if not (abs(R[j,j]) > 1e-12 * abs(R[0,0])):
                 # discard rest of the vectors
                 break
-            u = scal(1.0/R[j,j], u)
+            with np.errstate(over='ignore', divide='ignore', invalid='ignore'):
+                inv_r = 1.0 / R[j,j]
+            if not np.isfinite(inv_r):
+                break
+            u = us[P[j]]
+            for i in range(j):
+                u = axpy(new_us[i], u, u.shape[0], -R[i,j])
+            u = scal(inv_r, u)
             new_us.append(u)
 
         # Form the new CU lists
@@ -401,7 +409,10 @@ def gcrotmk(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=1000, M=None, callback
                                                rpsolve=psolve,
                                                atol=max(atol, rtol*b_norm)/beta,
                                                cs=cs)
-            y *= beta
+            with np.errstate(over='ignore'):
+                y *= beta
+            if not np.isfinite(y).all():
+                raise LinAlgError()
         except LinAlgError:
             # Floating point over/underflow, non-finite result from
             # matmul etc. -- report failure.
