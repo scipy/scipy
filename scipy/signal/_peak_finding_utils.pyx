@@ -132,11 +132,11 @@ def _select_by_peak_distance(const np.intp_t[::1] peaks not None,
     # for `peaks` sorted by position). This allows to iterate `peaks` and `keep`
     # with `j` by order of `priority` while still maintaining the ability to
     # step to neighbouring peaks with (`j` + 1) or (`j` - 1).
-    priority_to_position = np.argsort(priority)
+    # Process higher peaks first, preserving their order for equal heights.
+    priority_to_position = np.argsort(np.negative(priority), stable=True)
 
     with nogil:
-        # Highest priority first -> iterate in reverse order (decreasing)
-        for i in range(peaks_size - 1, -1, -1):
+        for i in range(peaks_size):
             # "Translate" `i` to `j` which points to current peak whose
             # neighbours are to be evaluated
             j = priority_to_position[i]

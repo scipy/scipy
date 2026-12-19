@@ -821,7 +821,8 @@ def find_peaks(x, height=None, threshold=None, distance=None,
     distance : number, optional
         Required minimal horizontal distance (>= 1) in samples between
         neighbouring peaks. Smaller peaks are removed first until the condition
-        is fulfilled for all remaining peaks.
+        is fulfilled for all remaining peaks. For peaks of equal height,
+        the earlier peak takes precedence.
     prominence : number or ndarray or sequence, optional
         Required prominence of peaks. Either a number, ``None``, an array
         matching `x` or a 2-element sequence of the former. The first
