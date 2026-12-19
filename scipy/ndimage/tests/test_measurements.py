@@ -1402,6 +1402,34 @@ def test_center_of_mass09(xp):
     xp_assert_equal(xp.asarray(output), xp.asarray(expected))
 
 
+@skip_xp_backends(np_only=True, reason="NumPy integer accumulation")
+@pytest.mark.uses_xp_capabilities(False, reason="checks NumPy integer overflow")
+@pytest.mark.parametrize("dtype, mass", [
+    (np.uint64, 2**63),
+    (np.int64, 2**62),
+    (np.int64, -2**62 - 1),
+])
+@pytest.mark.parametrize("labels, index", [
+    (None, None), ([1, 1], None), ([1, 1], 1), ([1, 1], [1]),
+])
+def test_center_of_mass_integer_overflow(xp, dtype, mass, labels, index):
+    # The two equal masses put the center halfway between the two samples.
+    # Their sum overflows the 64-bit integer accumulator.
+    result = ndimage.center_of_mass(xp.asarray([mass, mass], dtype=dtype),
+                                    labels, index)
+    expected = [(0.5,)] if isinstance(index, list) else (0.5,)
+    assert_almost_equal(result, expected)
+
+
+@skip_xp_backends(np_only=True, reason="NumPy integer accumulation")
+@pytest.mark.uses_xp_capabilities(False, reason="checks NumPy integer overflow")
+def test_center_of_mass_integer_cancellation(xp):
+    # Casting these masses to float first would make the total zero.
+    first = 2**63 - 1
+    masses = xp.asarray([first, 1 - first], dtype=xp.int64)
+    assert ndimage.center_of_mass(masses) == (float(1 - first),)
+
+
 @make_xp_test_case(ndimage.histogram)
 def test_histogram01(xp):
     expected = xp.ones(10)
