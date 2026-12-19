@@ -12,7 +12,8 @@ from numpy.testing import (assert_array_almost_equal,
 from pytest import raises as assert_raises
 
 from scipy.io.arff import loadarff
-from scipy.io.arff._arffread import read_header, ParseArffError
+from scipy.io.arff._arffread import (read_header, ParseArffError,
+                                     tokenize_attribute)
 
 
 data_path = pjoin(os.path.dirname(__file__), 'data')
@@ -371,6 +372,14 @@ class TestQuotedNominal:
 
         assert_array_equal(self.data["age"], age_expected)
         assert_array_equal(self.data["smoker"], smoker_expected)
+
+
+def test_tokenize_attribute_one_character_quoted_name():
+    # gh-27282: the quotes were kept on a one character quoted name
+    attribute, _ = tokenize_attribute(iter([0]), "@attribute 'a' real")
+    assert_equal(attribute.name, 'a')
+    attribute, _ = tokenize_attribute(iter([0]), "@attribute 'ab' real")
+    assert_equal(attribute.name, 'ab')
 
 
 class TestQuotedNominalSpaces:
