@@ -2,7 +2,7 @@ import os
 from collections import OrderedDict
 from os.path import join as pjoin, dirname
 from glob import glob
-from io import BytesIO
+from io import BufferedWriter, BytesIO
 import re
 from tempfile import mkdtemp
 
@@ -1549,11 +1549,14 @@ def test_write_subsystem_offset_skipped(tmp_path):
         savemat(f, workspace, do_compression=True)
     with gzip.GzipFile(fileobj=gzip_buffer, mode='wb') as f:
         savemat(f, workspace, do_compression=True)
+    with BufferedWriter(gzip.open(tmp_path / 'buffered.gz', 'wb')) as f:
+        savemat(f, workspace, do_compression=True)
     fd = os.open(tmp_path / 'o_append.mat', os.O_WRONLY | os.O_CREAT | os.O_APPEND)
     with os.fdopen(fd, 'wb') as f:  # appends although the mode says 'wb'
         savemat(f, workspace, do_compression=True)
     for raw in ((tmp_path / 'append.mat').read_bytes(),
                 gzip.decompress(gzip_buffer.getvalue()),
+                gzip.decompress((tmp_path / 'buffered.gz').read_bytes()),
                 (tmp_path / 'o_append.mat').read_bytes()):
         assert raw[116:124] == bytes(8)
         assert set(objects) <= set(loadmat(BytesIO(raw)))

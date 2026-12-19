@@ -75,7 +75,7 @@ import time
 import sys
 import zlib
 
-from io import BufferedRandom, BufferedWriter, BytesIO
+from io import BufferedRandom, BufferedWriter, BytesIO, FileIO
 
 import warnings
 
@@ -867,10 +867,12 @@ def _can_patch_header(stream):
     if type(stream) not in (BufferedWriter, BufferedRandom):
         return False
     try:
-        name, mode = stream.name, stream.mode
-    except (AttributeError, OSError):
+        raw = stream.raw
+        name, mode = raw.name, raw.mode
+    except (AttributeError, OSError, ValueError):
         return False
-    return 'a' not in mode and isinstance(name, str) and os.path.isfile(name)
+    return (type(raw) is FileIO and 'a' not in mode
+            and isinstance(name, (str, bytes)) and os.path.isfile(name))
 
 
 class MatFile5Writer:
