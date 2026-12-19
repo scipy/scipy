@@ -851,7 +851,9 @@ class _spbase(SparseABC):
                 raise ValueError("inconsistent shapes")
             return self._add_sparse(other)
         elif isdense(other):
-            other = np.broadcast_to(other, self.shape)
+            broadcast_shape = np.broadcast_shapes(self.shape, other.shape)
+            self = self._broadcast_to(broadcast_shape)
+            other = np.broadcast_to(other, broadcast_shape)
             return self._add_dense(other)
         else:
             return NotImplemented
@@ -870,7 +872,9 @@ class _spbase(SparseABC):
                 raise ValueError("inconsistent shapes")
             return self._sub_sparse(other)
         elif isdense(other):
-            other = np.broadcast_to(other, self.shape)
+            broadcast_shape = np.broadcast_shapes(self.shape, other.shape)
+            self = self._broadcast_to(broadcast_shape)
+            other = np.broadcast_to(other, broadcast_shape)
             return self._sub_dense(other)
         else:
             return NotImplemented
@@ -882,7 +886,6 @@ class _spbase(SparseABC):
             raise NotImplementedError('subtracting a sparse array from a '
                                       'nonzero scalar is not supported')
         elif isdense(other):
-            other = np.broadcast_to(other, self.shape)
             return self._rsub_dense(other)
         else:
             return NotImplemented

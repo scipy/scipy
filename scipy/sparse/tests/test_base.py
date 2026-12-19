@@ -1708,6 +1708,23 @@ class _TestCommon:
 
             check(dtype)
 
+    def test_sub_dense_broadcasting(self):
+        for dtype in self.math_dtypes:
+            if dtype == np.dtype('bool'):
+                # boolean array subtraction deprecated in 1.9.0
+                continue
+            dat = self.dat_dtypes[dtype]
+
+            s_col = self.spcreator(np.ones((3, 1), dtype=dtype))
+
+            # sparse - dense (exercises __sub__ -> _sub_dense)
+            expected = s_col.toarray() - dat
+            assert_array_equal(s_col - dat, expected)
+
+            # dense - sparse (exercises __rsub__ -> _rsub_dense)
+            expected = dat - s_col.toarray()
+            assert_array_equal(dat - s_col, expected)
+
     def test_rsub(self):
         def check(dtype):
             dat = self.dat_dtypes[dtype]
@@ -2194,6 +2211,27 @@ class _TestCommon:
 
         for dtype in self.math_dtypes:
             check(dtype)
+    
+    def test_add_dense_broadcasting(self):
+        for dtype in self.math_dtypes:
+            dat = self.dat_dtypes[dtype]
+            assert dat.shape == (3, 4)
+
+            # all-zero sparse column
+            s_col = self.spcreator(np.zeros((3, 1), dtype=dtype))
+            assert_array_equal(dat + s_col, dat)
+            assert_array_equal(s_col + dat, dat)
+
+            # sparse row broadcast
+            s_row = self.spcreator(np.zeros((1, 4), dtype=dtype))
+            assert_array_equal(dat + s_row, dat)
+            assert_array_equal(s_row + dat, dat)
+
+            # nonzero sparse column: exercises the scatter-add path
+            s_col_nz = self.spcreator(np.ones((3, 1), dtype=dtype))
+            expected = dat + np.ones((3, 4), dtype=dtype)
+            assert_array_equal(dat + s_col_nz, expected)
+            assert_array_equal(s_col_nz + dat, expected)
 
     def test_sub_dense(self):
         # subtracting a dense matrix to/from a sparse matrix
