@@ -2064,6 +2064,21 @@ class TestPoissonMeansTest:
         res = stats.poisson_means_test(count1, nobs1, count2, nobs2)
         assert_allclose(res.pvalue, 1)
 
+    def test_equal_observed_rates_pvalue_one(self):
+        # gh-26843: when observed rates are equal (k1/n1 == k2/n2), the pivot
+        # statistic is 0.0 and every null outcome satisfies |T| >= 0, so the
+        # two-sided p-value must be 1.0.  Previously the (x1=0, x2=0) outcome
+        # produced 0/0 = nan in the pivot, which comparison rules excluded,
+        # giving pvalue ~= 1 - exp(-2).
+        res = stats.poisson_means_test(1, 1, 1, 1, alternative='two-sided')
+        assert_allclose(res.statistic, 0.0, atol=1e-15)
+        assert_allclose(res.pvalue, 1.0, atol=1e-10)
+
+        # Different equal-rate case: k1/n1 = k2/n2 = 3
+        res2 = stats.poisson_means_test(3, 1, 3, 1, alternative='two-sided')
+        assert_allclose(res2.statistic, 0.0, atol=1e-15)
+        assert_allclose(res2.pvalue, 1.0, atol=1e-10)
+
     def test_input_validation(self):
         count1, count2 = 0, 0
         nobs1, nobs2 = 1, 1
