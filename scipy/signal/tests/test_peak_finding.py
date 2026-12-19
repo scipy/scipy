@@ -148,14 +148,32 @@ class TestLocalMaxima1d:
 
 class TestRidgeLines:
 
-    def test_unsorted_tie(self):
+    @pytest.mark.parametrize("extra", [0, 8])
+    def test_unsorted_tie(self, extra):
         # The older ridge is to the right of the newer one.
-        matrix = np.zeros((3, 9))
+        # Extra peaks exercise the indexed lookup as well as the scalar scan.
+        matrix = np.zeros((3, 9 + 2 * extra))
+        matrix[:, 8:-1:2] = 1
         matrix[2, 6] = matrix[1, 2] = matrix[0, 4] = 1
         lines = _identify_ridge_lines(matrix, np.full(3, 2), 1)
-        assert len(lines) == 2
+        assert len(lines) == 2 + extra
         xp_assert_equal(lines[0][1], np.array([4, 6]))
-        xp_assert_equal(lines[1][1], np.array([2]))
+        xp_assert_equal(lines[-1][1], np.array([2]))
+
+    def test_strict_interior_maxima(self):
+        # Ignore endpoints, plateaus, and candidates adjacent to NaN.
+        matrix = np.array([[3, 0, 2, 2, 0, 1, np.nan, 0, 1, 0, 3]])
+        lines = _identify_ridge_lines(matrix, [0], 0)
+        assert len(lines) == 1
+        xp_assert_equal(lines[0][1], np.array([8]))
+
+    def test_single_peak_many_ridges(self):
+        matrix = np.zeros((2, 133))
+        matrix[1, 1::2] = 1
+        matrix[0, 2] = 1
+        lines = _identify_ridge_lines(matrix, [1, 1], 1)
+        assert len(lines) == 66
+        xp_assert_equal(lines[0][1], np.array([2, 1]))
 
     def test_restart_after_gap(self):
         matrix = np.zeros((3, 9))
