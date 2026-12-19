@@ -8,7 +8,7 @@ from scipy.signal._wavelets import _cwt, _ricker
 from scipy.stats import scoreatpercentile
 from scipy._lib._array_api import (
     array_namespace, xp_result_device, xp_take, enter_numpy_sandwich,
-    enter_numpy_sandwich_with_sequence_args, exit_numpy_sandwich, np_compat,
+    enter_numpy_sandwich_with_sequence_args, exit_numpy_sandwich,
     is_array_api_obj, is_numpy_array, is_numpy
 )
 
@@ -1097,6 +1097,45 @@ def find_peaks(x, height=None, threshold=None, distance=None,
 
 
 
+def _ridge_matches(lines, peaks, max_distance):
+    """Return the nearest ridge index per peak, or -1 for no match."""
+    if not len(peaks):
+        return []
+    if not lines:
+        return [-1] * len(peaks)
+
+    # Take a snapshot before the caller starts extending ridges.
+    endpoints = [line[1][-1] for line in lines]
+    # Bound the scalar scan by the number of comparisons, not row width.
+    # This avoids sorting and array setup for a handful of peaks.
+    if len(peaks) * len(lines) <= 64:
+        matches = []
+        for peak in peaks:
+            distance, idx = min((abs(peak - x), i)
+                                for i, x in enumerate(endpoints))
+            matches.append(idx if distance <= max_distance else -1)
+        return matches
+
+    endpoints = np.asarray(endpoints)
+    # For a single query, sorting cannot amortize its cost.
+    if len(peaks) == 1:
+        distances = np.abs(peaks[0] - endpoints)
+        idx = np.argmin(distances)
+        return [idx if distances[idx] <= max_distance else -1]
+
+    # Keep the first ridge at each column, as in argmin.
+    positions, indices = np.unique(endpoints, return_index=True)
+    insertion = np.searchsorted(positions, peaks)
+    left = indices[np.maximum(insertion - 1, 0)]
+    right = indices[np.minimum(insertion, len(indices) - 1)]
+    dl = np.abs(peaks - endpoints[left])
+    dr = np.abs(peaks - endpoints[right])
+    # Equal distances are resolved by ridge order, not column order.
+    use_left = (dl < dr) | ((dl == dr) & (left < right))
+    nearest = np.where(use_left, left, right)
+    return np.where(np.minimum(dl, dr) <= max_distance, nearest, -1)
+
+
 def _identify_ridge_lines(matr, max_distances, gap_thresh):
     """
     Identify ridges in the 2-D matrix.
@@ -1151,9 +1190,12 @@ def _identify_ridge_lines(matr, max_distances, gap_thresh):
         raise ValueError('Max_distances must have at least as many rows '
                          'as matr')
 
-    all_max_cols = _boolrelextrema(
-        matr, np.greater, axis=1, order=1, xp=np_compat, device=None
-    )
+    # With order 1 and clipped boundaries, only interior columns can
+    # be strict maxima. Compare views instead of gathering shifted copies.
+    matr = np.asarray(matr)
+    all_max_cols = np.zeros(matr.shape, dtype=bool)
+    center = matr[:, 1:-1]
+    all_max_cols[:, 1:-1] = (center > matr[:, :-2]) & (center > matr[:, 2:])
     # Highest row for which there are any relative maxima
     has_relmax = np.nonzero(all_max_cols.any(axis=1))[0]
     if len(has_relmax) == 0:
@@ -1166,36 +1208,18 @@ def _identify_ridge_lines(matr, max_distances, gap_thresh):
                    0] for col in np.nonzero(all_max_cols[start_row])[0]]
     final_lines = []
     rows = np.arange(start_row - 1, -1, -1)
-    cols = np.arange(0, matr.shape[1])
     for row in rows:
-        this_max_cols = cols[all_max_cols[row]]
+        this_max_cols = np.nonzero(all_max_cols[row])[0]
 
         # Increment gap number of each line,
         # set it to zero later if appropriate
         for line in ridge_lines:
             line[2] += 1
 
-        # Match against a snapshot: ridges added below are not candidates
-        # until the next row. Their endpoints need not be in column order.
-        prev_ridge_cols = np.array([line[1][-1] for line in ridge_lines])
-        if len(prev_ridge_cols) and len(this_max_cols):
-            # Keep the first ridge at each column, as in argmin.
-            positions, indices = np.unique(prev_ridge_cols, return_index=True)
-            insertion = np.searchsorted(positions, this_max_cols)
-            left = indices[np.maximum(insertion - 1, 0)]
-            right = indices[np.minimum(insertion, len(indices) - 1)]
-            dl = np.abs(this_max_cols - prev_ridge_cols[left])
-            dr = np.abs(this_max_cols - prev_ridge_cols[right])
-            # Equal distances are resolved by ridge order, not column order.
-            use_left = (dl < dr) | ((dl == dr) & (left < right))
-            nearest = np.where(use_left, left, right)
-            distances = np.minimum(dl, dr)
-
-        for ind, col in enumerate(this_max_cols):
-            line = None
-            if len(prev_ridge_cols) and distances[ind] <= max_distances[row]:
-                line = ridge_lines[nearest[ind]]
-            if line is not None:
+        matches = _ridge_matches(ridge_lines, this_max_cols, max_distances[row])
+        for col, idx in zip(this_max_cols, matches):
+            if idx >= 0:
+                line = ridge_lines[idx]
                 # Found a point close enough, extend current ridge line
                 line[1].append(col)
                 line[0].append(row)
@@ -1205,6 +1229,9 @@ def _identify_ridge_lines(matr, max_distances, gap_thresh):
                             [col],
                             0]
                 ridge_lines.append(new_line)
+
+        # Release the row's indices before the next row or final assembly.
+        del matches
 
         # Remove the ridge lines with gap_number too high
         # XXX Modifying a list while iterating over it.
