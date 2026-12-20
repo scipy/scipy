@@ -842,6 +842,54 @@ def lobpcg(
         activeBlockVectorR, activeBlockVectorBR, _ = aux
 
         if activeBlockVectorR is None:
+            # The residuals, computed from A X and B X updated by the
+            # recurrence, can be nearly dependent near attainable accuracy,
+            # more so in float32, while those of A and B times X are not.
+            # As in lobpcg.m, recompute A X and B X, the residuals and their
+            # norms, drop P in this iteration, and stop only if the residuals
+            # are still not of full rank, gh-27325.
+            if verbosityLevel:
+                warnings.warn(
+                    f"Residuals not of full rank at iteration "
+                    f"{iterationNumber}; recomputing A X and B X.",
+                    UserWarning, stacklevel=2
+                )
+            forcedRestart = True
+            blockVectorAX = A(blockVectorX)
+            if B is not None:
+                blockVectorBX = B(blockVectorX)
+                aux = blockVectorBX * _lambda[np.newaxis, :]
+            else:
+                aux = blockVectorX * _lambda[np.newaxis, :]
+            blockVectorR = blockVectorAX - aux
+            if blockVectorY is not None:
+                _applyConstraints(blockVectorR, gramYBY, blockVectorY,
+                                  blockVectorBY)
+            aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
+            residualNorms = np.sqrt(np.abs(aux))
+            if retResidualNormsHistory:
+                residualNormsHistory[iterationNumber, :] = residualNorms
+            if bestIterationNumber == iterationNumber:
+                smallestResidualNorm = np.sum(np.abs(residualNorms)) / sizeX
+            activeBlockVectorR = _as2d(blockVectorR[:, activeMask])
+            if M is not None:
+                activeBlockVectorR = M(activeBlockVectorR)
+            if blockVectorY is not None:
+                _applyConstraints(activeBlockVectorR, gramYBY, blockVectorBY,
+                                  blockVectorY)
+            if B is not None:
+                activeBlockVectorR = activeBlockVectorR - (
+                    blockVectorX @ (blockVectorBX.T.conj() @ activeBlockVectorR)
+                )
+            else:
+                activeBlockVectorR = activeBlockVectorR - (
+                    blockVectorX @ (blockVectorX.T.conj() @ activeBlockVectorR)
+                )
+            aux = _b_orthonormalize(
+                B, activeBlockVectorR, verbosityLevel=verbosityLevel)
+            activeBlockVectorR, activeBlockVectorBR, _ = aux
+
+        if activeBlockVectorR is None:
             warnings.warn(
                 f"Failed at iteration {iterationNumber} with accuracies "
                 f"{residualNorms}\n not reaching the requested "
