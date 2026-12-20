@@ -315,8 +315,12 @@ class TestDunnett:
         assert res._ci is None
         assert res._ci_cl is None
         ci = res.confidence_interval(confidence_level=0.95)
-        assert_allclose(ci.low, ci_ref[0], rtol=5e-3, atol=1e-5)
-        assert_allclose(ci.high, ci_ref[1], rtol=5e-3, atol=1e-5)
+        # Scale the tolerance by the allowance, since an endpoint can be
+        # arbitrarily close to zero after subtracting the allowance.
+        mean_samples = np.array([np.mean(sample) for sample in samples])
+        center = mean_samples - np.mean(control)
+        assert_allclose(ci.low - center, ci_ref[0] - center, rtol=5e-3, atol=1e-5)
+        assert_allclose(ci.high - center, ci_ref[1] - center, rtol=5e-3, atol=1e-5)
 
         # re-run to use the cached value "is" to check id as same object
         assert res._ci is ci
