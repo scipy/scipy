@@ -1301,7 +1301,7 @@ def yule(u, v, w=None):
     # Equal input vectors lead to 0/0, but have a defined dissimilarity of 0. To avoid
     # division by zero, we add one to the denominator. Zero-sized or zero-weighted
     # vectors yield NaN.
-    equal = (denom == 0) & (ntf + nft == 0) & (n != 0)  # Only equal vectors are defined as 0
+    equal = (denom == 0) & (ntf + nft == 0) & (n != 0)  # Only equal vectors are 0
     res = 2 * half_R / (denom + xp.astype(equal, dtype))
     return _bool_result(res, nan, xp)
 
