@@ -673,7 +673,9 @@ def lobpcg(
             "by the primary matrix."
         )
 
-    _lambda, eigBlockVector = eigh(gramXAX, check_finite=False)
+    # The upper triangle, as in the Rayleigh-Ritz steps of the iterations
+    # below, gh-27325.
+    _lambda, eigBlockVector = eigh(gramXAX, lower=False, check_finite=False)
     ii = _get_indx(_lambda, sizeX, largest)
     _lambda = _lambda[ii]
     if retLambdaHistory:
@@ -929,8 +931,14 @@ def lobpcg(
                 if _is_ill_conditioned(condestG, condestGmean, gramB.dtype):
                     # Restart, dropping P from the Rayleigh-Ritz procedure, gh-27268.
                     raise LinAlgError("ill-conditioned Gram matrix")
+                # Read the upper triangles, as eig in lobpcg.m does in MATLAB
+                # and Octave. The components of the Ritz vectors of converged
+                # columns along R and P are tiny; reading the lower triangles,
+                # eigh returns them as exact zeros, so P gets zero columns and
+                # is dropped in most iterations after stagnation, gh-27325.
                 _lambda, eigBlockVector = eigh(gramA,
                                                gramB,
+                                               lower=False,
                                                check_finite=False)
             except LinAlgError as e:
                 # raise ValueError("eigh failed in lobpcg iterations") from e
@@ -953,8 +961,12 @@ def lobpcg(
                 if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
                     raise LinAlgError("non-finite Gram matrices")
                 condestG = _log_cond(gramB)
+                # The upper triangles also without P: the coefficients of R
+                # give the next P, which would get zero columns from exactly
+                # zero coefficients, gh-27325.
                 _lambda, eigBlockVector = eigh(gramA,
                                                gramB,
+                                               lower=False,
                                                check_finite=False)
             except LinAlgError as e:
                 # raise ValueError("eigh failed in lobpcg iterations") from e
@@ -1109,8 +1121,11 @@ def lobpcg(
             "by the primary or secondary matrix."
         )
     try:
+        # The upper triangles, as in the Rayleigh-Ritz steps of the
+        # iterations, gh-27325.
         _lambda, eigBlockVector = eigh(gramXAX,
                                        gramXBX,
+                                       lower=False,
                                        check_finite=False)
     except LinAlgError as e:
         raise ValueError("eigh has failed in lobpcg postprocessing") from e
