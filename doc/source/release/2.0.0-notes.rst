@@ -162,13 +162,15 @@ New features
   Both functions are also available in `scipy.special.cython_special`.
 - A new function is available for calculating the Poisson binomial cumulative
   distribution function, `scipy.special.poisson_binom_cdf`.
-- `scipy.special.stdtridf`, `scipy.special.ncfdtrinc`, and `scipy.special.nctdtrinc`
-  have been migrated to leverage their ``boost`` implementations.
+- `scipy.special.stdtridf`, `scipy.special.ncfdtrinc`, `scipy.special.nctdtridf`,
+  and `scipy.special.nctdtrinc` have been migrated to leverage their ``boost``
+  implementations.
 - `scipy.special.ellipj` now supports negative ``m`` parameter values.
 - The inverse of the digamma function has been added as `scipy.special.digammainv`.
-- The logs of the lower and upper incomplete gamma functions are now available as
-  `scipy.special.log_gammainc` and `scipy.special.log_gammaincc`, respectively.
-- `scipy.special.mathieu_a`, `scipy.special.mathieu_b`, have new, more accurate
+- The logarithms of the regularized lower and upper incomplete gamma functions
+  are now available as `scipy.special.log_gammainc` and
+  `scipy.special.log_gammaincc`, respectively.
+- `scipy.special.mathieu_a` and `scipy.special.mathieu_b` have new, more accurate
   implementations.
 - `scipy.special.roots_legendre` now computes Gauss-Legendre nodes and weights faster
   and more accurately, using an iteration-free algorithm.
@@ -180,8 +182,10 @@ New features
 ``scipy.stats`` improvements
 ============================
 - The accuracy of ``isf`` has been improved for ``powerlaw``, ``recipinvgauss``,
-  ``rdist``, ``semicircular``, and ``moyal``.
-- The performance of ``multivariate_normal.cdf`` has improved.
+  ``rdist``, ``semicircular``, ``moyal``, and ``rice``. The ``sf`` and ``logsf``
+  methods of `scipy.stats.rice` are also more accurate in the right tail.
+- ``multivariate_normal.cdf`` and ``multivariate_normal.logcdf`` are now faster
+  and more accurate for three-dimensional distributions.
 - `scipy.stats.gennorm` now has analytic implementations for ``logcdf`` and ``logsf``.
 - ``axis``, ``nan_policy``, and ``keepdims`` options are now available for
   `scipy.stats.anderson_ksamp` and `scipy.stats.anderson`.
