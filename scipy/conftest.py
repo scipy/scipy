@@ -103,6 +103,16 @@ def pytest_configure(config):
             "iterations(n): run the given test function `n` times in each thread",
         )
 
+    config.addinivalue_line(
+        "filterwarnings",
+        "ignore:The NumPy global RNG was seeded:FutureWarning",
+    )
+    config.addinivalue_line(
+        "filterwarnings",
+        r"ignore:^`scipy\.special\.(cython_special\.)?mathieu_(cem|sem)` "
+        "is deprecated:DeprecationWarning",
+    )
+
     if (sys.version_info < (3, 14)
             and 'forkserver' in multiprocessing.get_all_start_methods()):
         # On POSIX, Python 3.13 and older uses the 'fork' context by
