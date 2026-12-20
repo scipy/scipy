@@ -239,6 +239,19 @@ def gmean(a, axis=0, dtype=None, weights=None):
     return xp.exp(_xp_mean(log_a, axis=axis, weights=weights))
 
 
+def _align_1d_weights(a, weights, axis, xp):
+    if (
+        weights is not None
+        and weights.ndim == 1
+        and isinstance(axis, int)
+        and a.ndim > 1
+    ):
+        shape = [1] * a.ndim
+        shape[axis] = weights.shape[0]
+        return xp.reshape(weights, tuple(shape))
+    return weights
+
+
 @xp_capabilities(marray=True)
 @_axis_nan_policy_factory(
         lambda x: x, n_samples=1, n_outputs=1, too_small=0, paired=True,
@@ -325,6 +338,7 @@ def hmean(a, axis=0, dtype=None, *, weights=None):
 
     if weights is not None:
         weights = xp.asarray(weights, dtype=dtype)
+        weights = _align_1d_weights(a, weights, axis, xp)
 
     negative_mask = a < 0
     a = xp.where(negative_mask, xp.nan, a)
@@ -455,6 +469,7 @@ def pmean(a, p, *, axis=0, dtype=None, weights=None):
 
     if weights is not None:
         weights = xp.asarray(weights, dtype=dtype)
+        weights = _align_1d_weights(a, weights, axis, xp)
 
     negative_mask = a < 0
     a = xp.where(negative_mask, np.nan, a)

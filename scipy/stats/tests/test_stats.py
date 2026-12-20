@@ -7161,6 +7161,23 @@ class TestPMean:
         with pytest.raises(ValueError, match='Power mean only defined for'):
             stats.pmean(xp.asarray([1, 2, 3]), xp.asarray([0]))
 
+    def test_1d_weights_non_trailing_axis(self, xp):
+        # Regression test for gh-27093
+        x = xp.asarray([[1.0, 2.0], [3.0, 4.0]])
+        w = xp.asarray([3.0, 1.0])
+        xp_assert_close(
+            stats.hmean(x, axis=0, weights=w),
+            xp.asarray([1.2, 16.0 / 7.0]),
+        )
+        xp_assert_close(
+            stats.pmean(x, 2, axis=0, weights=w),
+            xp.asarray([np.sqrt(3.0), np.sqrt(7.0)]),
+        )
+        xp_assert_close(
+            stats.hmean(xp.ones((3, 4)), axis=0, weights=xp.ones(3)),
+            xp.ones(4),
+        )
+
     @pytest.mark.parametrize('dtype', [None, 'int64', 'float32', 'float64'])
     def test_1d(self, dtype, xp):
         dtype = dtype if dtype is None else getattr(xp, dtype)
