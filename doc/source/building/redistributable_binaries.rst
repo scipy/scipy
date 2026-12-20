@@ -38,9 +38,9 @@ most cases (except for ``numpy``). E.g.::
     "pybind11>=2.12.0,<2.13.0",
 
     #   ...
-    #   3. The <2.3 upper bound is for matching the numpy deprecation policy,
+    #   3. The <2.9 upper bound is for matching the numpy deprecation policy,
     #      it should not be loosened.
-    "numpy>=2.0.0rc1,<2.3",
+    "numpy>=2.1.3,<2.9",
 
 Non-Python build requirements are:
 
