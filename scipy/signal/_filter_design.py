@@ -5647,7 +5647,7 @@ def _bessel_poly(n, reverse=False):
     Sequence is http://oeis.org/A001498, and output can be confirmed to
     match http://oeis.org/A001498/b001498.txt :
 
-    .. code_block:: python
+    .. code-block:: python
 
         from scipy.signal._filter_design import _bessel_poly
         i = 0

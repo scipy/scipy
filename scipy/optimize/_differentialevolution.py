@@ -630,7 +630,7 @@ class DifferentialEvolutionSolver:
 
     rng : {None, int, `numpy.random.Generator`}, optional
 
-        ..versionchanged:: 1.15.0
+        .. versionchanged:: 1.15.0
             As part of the `SPEC-007 <https://scientific-python.org/specs/spec-0007/>`_
             transition from use of `numpy.random.RandomState` to
             `numpy.random.Generator` this keyword was changed from `seed` to `rng`.

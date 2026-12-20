@@ -36,18 +36,7 @@ version = "2.1.0.dev0"
 license = "BSD-3-Clause AND BSD-2-Clause AND BSL-1.0 AND MIT AND Qhull AND BSD-3-Clause-LBNL AND Apache-2.0 WITH LLVM-exception AND Zlib AND Minpack"
 license-files = [
     "LICENSE.txt",
-    "LICENSES/LICENSE_Chebfun.txt",
-    "LICENSES/LICENSE_L-BFGS-B.txt",
-    "LICENSES/LICENSE_L-BFGS-B_python_wrapper.txt",
-    "LICENSES/LICENSE_LAPJVS.txt",
-    "LICENSES/LICENSE_MINPACK.txt",
-    "LICENSES/LICENSE_NumPy.txt",
-    "LICENSES/LICENSE_Pythran.txt",
-    "LICENSES/LICENSE_SLSQP.txt",
-    "LICENSES/LICENSE_cctbx.txt",
-    "LICENSES/LICENSE_getLebedevSphere.txt",
-    "LICENSES/LICENSE_mdspan.txt",
-    "LICENSES/LICENSE_pybind11.txt",
+    "LICENSES/LICENSE*",
     "LICENSES/README.txt",
     "scipy/_external/packaging_version/src/LICENSE.BSD",
     "scipy/_lib/_uarray/LICENSE",
@@ -106,6 +95,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Software Development :: Libraries",
     "Topic :: Scientific/Engineering",
     "Operating System :: Microsoft :: Windows",
@@ -132,8 +122,6 @@ all = [
     "pooch",  # datasets
     "threadpoolctl",  # io.mm{...}
     "matplotlib",  # cluster.hierarchy.dendrogram, stats.probplot
-    # circular dependency issues, https://github.com/scipy/scipy/issues/19783
-    # "scikit-umfpack",  # optimize, sparse.linalg
 ]
 
 [dependency-groups]
@@ -141,8 +129,13 @@ optional-runtime-deps = [
     "pooch",  # datasets
     "threadpoolctl",  # io.mm{...}
     "matplotlib",  # cluster.hierarchy.dendrogram, stats.probplot
-    # circular dependency issues, https://github.com/scipy/scipy/issues/19783
-    # "scikit-umfpack",  # optimize, sparse.linalg
+]
+
+# Optional sparse direct solvers (sparse.linalg, optimize). Kept separate from
+# `optional-runtime-deps` because it is only distributed as an sdist and needs
+# the SuiteSparse libraries and headers installed to build.
+scikit-sparse = [
+    "scikit-sparse>=0.5.0",
 ]
 
 build = [
@@ -261,8 +254,6 @@ typecheck = [
     "dask",
     "matplotlib",
     "pybind11",
-    # circular dependency issues, https://github.com/scipy/scipy/issues/19783
-    # "scikit-umfpack",
     "sphinx",
     "sympy",
     "uarray",
@@ -304,7 +295,8 @@ dependency-versions = "pinned"
 build-frontend = { name = "build", args = ["--no-isolation"] }
 before-build = "bash {project}/tools/wheels/cibw_before_build.sh {project}"
 before-test = "bash {project}/tools/wheels/cibw_before_test.sh {project}"
-test-command = "bash {project}/tools/wheels/cibw_test_command.sh {project}"
+# scipy-release provides its own test-command without --warnings-as-errors
+test-command = "bash {project}/tools/wheels/cibw_test_command.sh {project} --warnings-as-errors"
 
 [tool.cibuildwheel.config-settings]
 setup-args = ["-Dconfig-output=portable"]

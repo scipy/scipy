@@ -142,10 +142,10 @@ def gauss_spline(x, n):
     Notes
     -----
     The B-spline basis function can be approximated well by a zero-mean
-    Gaussian function with standard-deviation equal to :math:`\sigma=(n+1)/12`
+    Gaussian function with variance equal to :math:`\sigma^2=(n+1)/12`
     for large `n` :
 
-    .. math::  \frac{1}{\sqrt {2\pi\sigma^2}}exp(-\frac{x^2}{2\sigma})
+    .. math::  \frac{1}{\sqrt {2\pi\sigma^2}}\exp(-\frac{x^2}{2\sigma^2})
 
     References
     ----------
