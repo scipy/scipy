@@ -869,8 +869,13 @@ def lobpcg(
             if not restart:
                 activeBlockVectorBP = activeBlockVectorP
 
-        # Common submatrices:
-        gramXAR = np.dot(blockVectorX.T.conj(), activeBlockVectorAR)
+        # Common submatrices. As in lobpcg.m, each block is the image of its
+        # row block times its column block, e.g., (A X)^H R, not X^H (A R):
+        # the rows of X then use only A X and B X, updated by the recurrence.
+        # Mixing them with the computed A R and B R made the Rayleigh-Ritz
+        # matrix inconsistent, with Ritz values below the smallest
+        # eigenvalue in float32, gh-27325.
+        gramXAR = np.dot(blockVectorAX.T.conj(), activeBlockVectorR)
         gramRAR = np.dot(activeBlockVectorR.T.conj(), activeBlockVectorAR)
 
         gramDtype = activeBlockVectorAR.dtype
@@ -880,7 +885,7 @@ def lobpcg(
             gramXAX = (gramXAX + gramXAX.T.conj()) / 2
             gramXBX = np.dot(blockVectorX.T.conj(), blockVectorBX)
             gramRBR = np.dot(activeBlockVectorR.T.conj(), activeBlockVectorBR)
-            gramXBR = np.dot(blockVectorX.T.conj(), activeBlockVectorBR)
+            gramXBR = np.dot(blockVectorBX.T.conj(), activeBlockVectorR)
         else:
             gramXAX = np.diag(_lambda).astype(gramDtype)
             gramXBX = np.eye(sizeX, dtype=gramDtype)
@@ -888,11 +893,11 @@ def lobpcg(
             gramXBR = np.zeros((sizeX, currentBlockSize), dtype=gramDtype)
 
         if not restart:
-            gramXAP = np.dot(blockVectorX.T.conj(), activeBlockVectorAP)
-            gramRAP = np.dot(activeBlockVectorR.T.conj(), activeBlockVectorAP)
+            gramXAP = np.dot(blockVectorAX.T.conj(), activeBlockVectorP)
+            gramRAP = np.dot(activeBlockVectorAR.T.conj(), activeBlockVectorP)
             gramPAP = np.dot(activeBlockVectorP.T.conj(), activeBlockVectorAP)
-            gramXBP = np.dot(blockVectorX.T.conj(), activeBlockVectorBP)
-            gramRBP = np.dot(activeBlockVectorR.T.conj(), activeBlockVectorBP)
+            gramXBP = np.dot(blockVectorBX.T.conj(), activeBlockVectorP)
+            gramRBP = np.dot(activeBlockVectorBR.T.conj(), activeBlockVectorP)
             if explicitGramFlag:
                 gramPAP = (gramPAP + gramPAP.T.conj()) / 2
                 gramPBP = np.dot(activeBlockVectorP.T.conj(),
