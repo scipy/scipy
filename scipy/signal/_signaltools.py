@@ -390,19 +390,9 @@ def correlation_lags(in1_len, in2_len, mode='full'):
         lags = np.arange(-in2_len + 1, in1_len)
     elif mode == "same":
         # the output is the same size as `in1`, centered
-        # with respect to the 'full' output.
-        # calculate the full output
-        lags = np.arange(-in2_len + 1, in1_len)
-        # determine the midpoint in the full output
-        mid = lags.size // 2
-        # determine lag_bound to be used with respect
-        # to the midpoint
-        lag_bound = in1_len // 2
-        # calculate lag ranges for even and odd scenarios
-        if in1_len % 2 == 0:
-            lags = lags[(mid-lag_bound):(mid+lag_bound)]
-        else:
-            lags = lags[(mid-lag_bound):(mid+lag_bound)+1]
+        # with respect to the 'full' output (matching `_centered`).
+        start = -(in2_len // 2)
+        lags = np.arange(start, start + in1_len)
     elif mode == "valid":
         # the output consists only of those elements that do not
         # rely on the zero-padding. In 'valid' mode, either `in1` or `in2`

@@ -2805,6 +2805,26 @@ def test_correlation_lags_invalid_mode(xp):
         correlation_lags(100, 100, mode="asdfgh")
 
 
+@make_xp_test_case(correlation_lags)
+@pytest.mark.parametrize("in1_len", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("in2_len", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("method", ["direct", "fft"])
+def test_correlation_lags_same_parity(in1_len, in2_len, method, xp):
+    # Regression test for gh-27023
+    rng = np.random.default_rng(1234)
+    in1 = rng.standard_normal(in1_len)
+    in2 = rng.standard_normal(in2_len)
+    full = correlate(in1, in2, mode="full", method=method)
+    same = correlate(in1, in2, mode="same", method=method)
+    full_lags = correlation_lags(in1_len, in2_len, mode="full")
+    same_lags = correlation_lags(in1_len, in2_len, mode="same")
+
+    assert same_lags.shape == (in1_len,)
+    idx = np.searchsorted(full_lags, same_lags)
+    xp_assert_equal(full_lags[idx], same_lags)
+    xp_assert_close(full[idx], same, atol=1e-12)
+
+
 @make_xp_test_case(correlate)
 @pytest.mark.parametrize('dt_name', ['complex64', 'complex128'])
 class TestCorrelateComplex:
