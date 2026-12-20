@@ -7,8 +7,10 @@ from numpy import (atleast_1d, triu, shape, transpose, zeros, prod, greater,
                    finfo, inexact, issubdtype, dtype)
 from scipy import linalg
 from scipy.linalg import svd, cholesky, solve_triangular, LinAlgError
-from scipy._lib._array_api import xp_capabilities
-from scipy._lib._util import _asarray_validated, _contains_nan
+from scipy._lib._array_api import (xp_capabilities, array_namespace, xp_promote,
+                                   _asarray)
+from scipy._lib._sparse import issparse
+from scipy._lib._util import _contains_nan
 from scipy._lib._util import getfullargspec_no_self as _getfullargspec
 import scipy._external.array_api_extra as xpx
 from ._optimize import OptimizeResult, _check_unknown_options, OptimizeWarning
@@ -22,7 +24,10 @@ __all__ = ['fsolve', 'leastsq', 'fixed_point', 'curve_fit']
 
 def _check_func(checker, argname, thefunc, x0, args, numinputs,
                 output_shape=None):
-    res = atleast_1d(thefunc(*((x0[:numinputs],) + args)))
+    res = thefunc(*((x0[:numinputs],) + args))
+    if issparse(res):
+        raise TypeError(f"{checker}: '{argname}' must return a dense array.")
+    res = atleast_1d(res)
     if (output_shape is not None) and (shape(res) != output_shape):
         if (output_shape[0] != 1):
             if len(output_shape) > 1:
@@ -64,7 +69,7 @@ def fsolve(func, x0, args=(), fprime=None, full_output=False,
     args : tuple, optional
         Any extra arguments to `func`.
     fprime : callable ``f(x, *args)``, optional
-        A function to compute the Jacobian of `func` with derivatives
+        A function returning the dense Jacobian of `func` with derivatives
         across the rows. By default, the Jacobian will be estimated.
     full_output : bool, optional
         If True, return optional outputs.
@@ -170,7 +175,7 @@ def fsolve(func, x0, args=(), fprime=None, full_output=False,
                'factor': factor,
                'diag': diag}
 
-    res = _root_hybr(_wrapped_func, x0, args, jac=fprime, **options)
+    res = _root_hybr(_wrapped_func, x0, 'fsolve', args=args, jac=fprime, **options)
     res.nfev = _wrapped_func.nfev
 
     if full_output:
@@ -193,7 +198,7 @@ def fsolve(func, x0, args=(), fprime=None, full_output=False,
         return res['x']
 
 
-def _root_hybr(func, x0, args=(), jac=None,
+def _root_hybr(func, x0, checker, /, args=(), jac=None,
                col_deriv=False, xtol=1.49012e-08, maxfev=0, band=None, eps=None,
                factor=100, diag=None, **unknown_options):
     """
@@ -238,7 +243,8 @@ def _root_hybr(func, x0, args=(), jac=None,
     n = len(x0)
     if not isinstance(args, tuple):
         args = (args,)
-    shape, dtype = _check_func('fsolve', 'func', func, x0, args, n, (n,))
+    func_arg, jac_arg = ('fun', 'jac') if checker == 'root' else ('func', 'fprime')
+    shape, dtype = _check_func(checker, func_arg, func, x0, args, n, (n,))
     if epsfcn is None:
         epsfcn = finfo(dtype).eps
     Dfun = jac
@@ -252,7 +258,7 @@ def _root_hybr(func, x0, args=(), jac=None,
         retval = _minpack._hybrd(func, x0, args, 1, xtol, maxfev,
                                  ml, mu, epsfcn, factor, diag)
     else:
-        _check_func('fsolve', 'fprime', Dfun, x0, args, n, (n, n))
+        _check_func(checker, jac_arg, Dfun, x0, args, n, (n, n))
         if (maxfev == 0):
             maxfev = 100 * (n + 1)
         retval = _minpack._hybrj(func, Dfun, x0, args, 1,
@@ -1112,16 +1118,16 @@ def check_gradient(fcn, Dfcn, x0, args=(), col_deriv=False):
 
 
 def _del2(p0, p1, d):
-    return p0 - np.square(p1 - p0) / d
+    return p0 - (p1 - p0)**2 / d
 
 
 def _relerr(actual, desired):
     return (actual - desired) / desired
 
 
-def _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel):
+def _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel, xp):
     p0 = x0
-    for i in range(maxiter):
+    for _ in range(maxiter):
         p1 = func(p0, *args)
         if use_accel:
             p2 = func(p1, *args)
@@ -1130,13 +1136,14 @@ def _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel):
         else:
             p = p1
         relerr = xpx.apply_where(p0 != 0, (p, p0), _relerr, fill_value=p)
-        if np.all(np.abs(relerr) < xtol):
+        if xp.all(xp.abs(relerr) < xtol):
             return p
         p0 = p
     msg = f"Failed to converge after {maxiter} iterations, value is {p}"
     raise RuntimeError(msg)
 
 
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def fixed_point(func, x0, args=(), xtol=1e-8, maxiter=500, method='del2'):
     """
     Find a fixed point of the function.
@@ -1184,6 +1191,7 @@ def fixed_point(func, x0, args=(), xtol=1e-8, maxiter=500, method='del2'):
     array([ 1.4920333 ,  1.37228132])
 
     """
+    xp = array_namespace(x0)
     use_accel = {'del2': True, 'iteration': False}[method]
-    x0 = _asarray_validated(x0, as_inexact=True)
-    return _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel)
+    x0 = xp_promote(_asarray(x0, check_finite=True, xp=xp), force_floating=True, xp=xp)
+    return _fixed_point_helper(func, x0, args, xtol, maxiter, use_accel, xp)

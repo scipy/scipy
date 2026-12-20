@@ -5,8 +5,9 @@ import os
 import numpy as np
 from scipy.special import factorial
 from scipy._lib._util import (_asarray_validated, float_factorial, check_random_state,
-                              _transition_to_rng)
-from scipy._lib._array_api import xp_capabilities
+                              _transition_to_rng,
+                              get_pickle_state, set_pickle_state)
+from scipy._lib._array_api import array_namespace, xp_capabilities, xp_device
 
 
 __all__ = ["KroghInterpolator", "krogh_interpolate",
@@ -17,6 +18,25 @@ __all__ = ["KroghInterpolator", "krogh_interpolate",
 def _isscalar(x):
     """Check whether x is if a scalar type, or 0-dim"""
     return np.isscalar(x) or hasattr(x, 'shape') and x.shape == ()
+
+
+def _get_delegate_pickle_state(obj):
+    """Encode the public namespace and device independently of the delegate."""
+    state = get_pickle_state(obj, exclude=("_xp", "_xp_internal", "_device"))
+    attrs = state[0] if isinstance(state, tuple) else state
+    xp = obj._xp
+    attrs["_xp"] = xp.empty(0, dtype=xp.bool, device=obj._device)
+    if obj._device is None:
+        attrs["_device"] = None
+    return state
+
+
+def _set_delegate_pickle_state(obj, state, array_attr):
+    set_pickle_state(obj, state)
+    marker = obj.__dict__.pop("_xp")
+    obj._xp_internal = array_namespace(getattr(obj._delegate_to, array_attr))
+    obj._xp = array_namespace(marker)
+    obj._device = obj.__dict__.pop("_device", xp_device(marker))
 
 
 class _Interpolator1D:
@@ -685,7 +705,7 @@ class BarycentricInterpolator(_Interpolator1DWithDerivatives):
     >>> rng = np.random.default_rng()
     >>> xi = rng.random(6) * np.pi/2
     >>> f, f_d1, f_d2, f_d3, f_d4 = np.sin, np.cos, lambda x: -np.sin(x), lambda x: -np.cos(x), np.sin
-    >>> P = BarycentricInterpolator(xi, f(xi), random_state=rng)
+    >>> P = BarycentricInterpolator(xi, f(xi), rng=rng)
     >>> fig, axs = plt.subplots(5, 1, sharex=True, layout='constrained', figsize=(7,10))
     >>> x = np.linspace(0, np.pi, 100)
     >>> axs[0].plot(x, P(x), 'r:', x, f(x), 'k--', xi, f(xi), 'xk')
@@ -713,9 +733,9 @@ class BarycentricInterpolator(_Interpolator1DWithDerivatives):
     >>> x_cheb = np.cos(i*np.pi/(n - 1))  # Chebyshev points on [-1, 1]
     >>> w_i_cheb = (-1.)**i  # Explicit formula for weights of Chebyshev points
     >>> w_i_cheb[[0, -1]] /= 2
-    >>> p_cheb = BarycentricInterpolator(x_cheb, f(x_cheb), wi=w_i_cheb)
+    >>> p_cheb = BarycentricInterpolator(x_cheb, f(x_cheb), wi=w_i_cheb, rng=rng)
     >>> x_equi = np.linspace(-1, 1, n)
-    >>> p_equi = BarycentricInterpolator(x_equi, f(x_equi))
+    >>> p_equi = BarycentricInterpolator(x_equi, f(x_equi), rng=rng)
     >>> xx = np.linspace(-1, 1, 1000)
     >>> fig, ax = plt.subplots()
     >>> ax.plot(xx, f(xx), label="Original Function")
@@ -956,7 +976,8 @@ class BarycentricInterpolator(_Interpolator1DWithDerivatives):
             # to avoid unnecessary re-computation
             self._diff_baryint = BarycentricInterpolator(xi=self.xi,
                                                          yi=self._diff_cij @ self.yi,
-                                                         wi=self.wi)
+                                                         wi=self.wi,
+                                                         rng=np.random.default_rng())
             self._diff_baryint._diff_cij = self._diff_cij
 
         if all_lower:

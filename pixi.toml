@@ -12,7 +12,7 @@ platforms = [
   { subdir = "linux-64", cuda = "13.0" },
 ]
 preview = ["pixi-build"]
-requires-pixi = ">=0.85.0"
+requires-pixi = ">=0.87.0"
 
 [workspace.build-variants]
 c_compiler = ["clang"]
@@ -511,7 +511,6 @@ description = "Launch IPython"
 [feature.ipython-cpu-task.tasks.ipython-cpu]
 cmd = "spin ipython --build-dir=build-cpu --no-build"
 depends-on = "build-cpu"
-env.SCIPY_ARRAY_API = "1"
 description = "Launch IPython (array-api-cpu env)"
 
 
@@ -941,7 +940,7 @@ pythran = "*"
 
 
 [feature.scikit-sparse.dependencies]
-scikit-sparse = "*"
+scikit-sparse = ">=0.5.0"
 
 
 [feature.system-libs.dependencies]

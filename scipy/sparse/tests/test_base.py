@@ -443,11 +443,10 @@ class _TestCommon:
             check(dtype)
 
     def test_eq_ne_different_shapes(self):
-        if self.datsp.format not in ['bsr', 'csc', 'csr']:
-            pytest.skip("Bool comparisons only implemented for BSR, CSC, and CSR.")
-        # Is this what we want? numpy raises when shape differs. we return False.
-        assert (self.datsp == self.datsp.T) is False
-        assert (self.datsp != self.datsp.T) is True
+        with pytest.raises(ValueError, match="inconsistent shape"):
+            self.datsp == self.datsp.T
+        with pytest.raises(ValueError, match="inconsistent shape"):
+            self.datsp != self.datsp.T
 
     def test_lt(self):
         def check(dtype):
@@ -797,6 +796,33 @@ class _TestCommon:
         A = array([[-1.35, 0.56], [17.25, -5.98]], 'd')
         assert_equal(np.around(A, decimals=decimal),
                      round(self.spcreator(A), ndigits=decimal).toarray())
+
+    def test_ufuncs_small_dtypes(self):
+        # gh-26858: ufuncs and round should not fail on int8, uint8, bool
+        # where numpy promotes to unsupported float16
+        ufuncs = [
+            "sin", "tan", "arcsin", "arctan", "sinh", "tanh",
+            "arcsinh", "arctanh", "rint", "expm1", "log1p",
+            "deg2rad", "rad2deg", "sqrt",
+        ]
+        for dtype in (np.int8, np.uint8, np.bool_):
+            arr = np.array([[0, 1], [1, 0]], dtype=dtype)
+            s = self.spcreator(arr)
+            if dtype == np.bool_:
+                res_round = round(s)
+                assert res_round.dtype == np.float32
+                assert_array_equal(
+                    res_round.toarray(), np.around(arr).astype(np.float32)
+                )
+            if not hasattr(s, "sqrt"):
+                continue
+            for f in ufuncs:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    res_f = getattr(s, f)()
+                    expected = getattr(np, f)(arr).astype(np.float32)
+                assert res_f.dtype == np.float32
+                assert_allclose(res_f.toarray(), expected, atol=1e-5)
 
     def test_elementwise_power(self):
         A = array([[-4, -3, -2], [-1, 0, 1], [2, 3, 4]], 'd')
@@ -1344,7 +1370,12 @@ class _TestCommon:
             )
             warnings.filterwarnings(
                 "ignore",
-                "spsolve requires A be CSC or CSR matrix format",
+                "spsolve requires A be CSC format",
+                SparseEfficiencyWarning,
+            )
+            warnings.filterwarnings(
+                "ignore",
+                r"Input.*not in CSC format",
                 SparseEfficiencyWarning,
             )
             sMexp = expm(sM).toarray()
@@ -1359,7 +1390,7 @@ class _TestCommon:
             with warnings.catch_warnings():
                 warnings.filterwarnings(
                     "ignore",
-                    "spsolve requires A be CSC or CSR matrix format",
+                    "spsolve requires A be CSC format",
                     SparseEfficiencyWarning,
                 )
                 warnings.filterwarnings(
@@ -1371,6 +1402,11 @@ class _TestCommon:
                 warnings.filterwarnings(
                     "ignore",
                     "splu converted its input to CSC format",
+                    SparseEfficiencyWarning,
+                )
+                warnings.filterwarnings(
+                    "ignore",
+                    r"Input.*not in CSC format",
                     SparseEfficiencyWarning,
                 )
                 sM = self.spcreator(M, shape=(3,3), dtype=dtype)

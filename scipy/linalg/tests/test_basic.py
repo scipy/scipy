@@ -1,5 +1,6 @@
 import os
 import platform
+import sys
 import math
 import itertools
 import warnings
@@ -13,22 +14,28 @@ from numpy.testing import (assert_equal, assert_almost_equal, assert_,
                            assert_array_equal)
 import pytest
 from pytest import raises as assert_raises
-
+from scipy._lib._array_api import (make_xp_pytest_param,
+                                   make_xp_test_case,
+                                   tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close,
+                                   xp_assert_close, is_numpy)
 from scipy.linalg import (solve, inv, det, lstsq, pinv, pinvh, norm,
                           solve_banded, solveh_banded, solve_triangular,
                           solve_circulant, circulant, LinAlgError, block_diag,
                           matrix_balance, qr, lu, LinAlgWarning, svd, eig, eigh,
-                          cholesky, expm, sqrtm, bandwidth)
+                          cholesky, expm, sqrtm, bandwidth, solve_toeplitz,
+                          matmul_toeplitz)
 from scipy.linalg import _batched_linalg, _internal_matfuncs
 
 from scipy.linalg._testutils import assert_no_overwrite
-from scipy._lib._array_api import xp_assert_close
+
 from scipy._lib._testutils import check_free_memory, IS_MUSL, IS_WASM
 from scipy.linalg.blas import HAS_ILP64
 
 REAL_DTYPES = (np.float32, np.float64, np.longdouble)
 COMPLEX_DTYPES = (np.complex64, np.complex128, np.clongdouble)
 DTYPES = REAL_DTYPES + COMPLEX_DTYPES
+_IS_32BIT = (sys.maxsize < 2**32)
 
 
 parametrize_overwrite_arg = pytest.mark.parametrize(
@@ -577,7 +584,13 @@ class TestSolve:
             x = solve(A, b, assume_a='general')
         assert_allclose(A @ x, b, rtol=1e-12)
 
-    @pytest.mark.parametrize('assume_a', ['pos', 'sym'])
+    @pytest.mark.parametrize('assume_a', [
+        pytest.param('pos', marks=pytest.mark.skipif(
+            _IS_32BIT,
+            reason="Cholesky warning for this matrix is unreliable on 32-bit"
+        )),
+        'sym',
+    ])
     def test_lower_conditioning(self, assume_a):
         # The 1-norm for lower=True left out column 0's off-diagonal entries.
         n = 101
@@ -1457,6 +1470,10 @@ class TestInv:
             Ainv = inv(A)
         assert_allclose(Ainv @ A, np.eye(4), atol=1e-12)
 
+    @pytest.mark.skipif(
+        _IS_32BIT,
+        reason="Cholesky warning for this matrix is unreliable on 32-bit"
+    )
     def test_lower_conditioning(self):
         n = 101
         a = (1 - 1e-6) / np.sqrt(n - 1)
@@ -1999,8 +2016,7 @@ class TestDet:
 
     @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_incompatible_dtype_input(self):
-        # Double backslashes needed for escaping pytest regex.
-        msg = 'cannot be cast to float\\(32, 64\\)'
+        msg = "only boolean and numerical dtypes"
 
         for c, t in zip('SUO', ['bytes8', 'str32', 'object']):
             with assert_raises(TypeError, match=msg):
@@ -2569,6 +2585,20 @@ class TestLstsq:
 
         with pytest.raises(ValueError, match="Input array"):
             lstsq(np.ones(3), np.ones(3))
+
+        with pytest.raises(ValueError, match="Input array a should be at least 2D"):
+            lstsq([1.0, 2.0, 3.0], [1.0, 2.0, 3.0])
+
+    @pytest.mark.parametrize("a, b", [
+        ([[2.0, 0.0], [0.0, 3.0]], [2.0, 6.0]),
+        (([[2.0, 0.0], [0.0, 3.0]], [[1.0, 0.0], [0.0, 4.0]]),
+         [[2.0, 6.0], [1.0, 8.0]]),
+    ])
+    def test_array_like(self, a, b):
+        res = lstsq(a, b)
+        ref = lstsq(np.asarray(a), np.asarray(b))
+        for x, y in zip(res, ref):
+            assert_allclose(x, y)
 
     @parametrize_overwrite_arg
     @parametrize_overwrite_b_arg
@@ -3140,6 +3170,25 @@ class TestMatrix_Balance:
             assert_allclose(y, np.diag(s)[ip, :])
             assert_allclose(solve(y, A).dot(y), x)
 
+    @pytest.mark.parametrize('permute', [False, True])
+    def test_scaling_beyond_int_range(self, permute):
+        # The scaling factors here exceed the int range; casting them to int
+        # with the permutation indices raised a RuntimeWarning.
+        A = np.array([[1, 0, 1, 0, 1],
+                      [1, 2, 1, 1, 1],
+                      [0, 0, 3, 0, 0],
+                      [0, 0, 1, 1, 1e40],
+                      [1, 0, 1, 1e-40, 1]])
+        B, T = matrix_balance(A, permute=permute)
+        _, (s, p) = matrix_balance(A, permute=permute, separate=True)
+        assert_equal(p, [1, 0, 4, 3, 2] if permute else np.arange(5))
+        # T = P D with the permutation matrix P and the diagonal scaling D,
+        # so B = T^{-1} A T = D^{-1} P^T A P D
+        P = np.eye(5)[:, p]
+        D = np.diag(s)
+        assert_allclose(T, P @ D)
+        assert_allclose(B, np.diag(1 / s) @ P.T @ A @ P @ D)
+
     @pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
     def test_empty(self, dt):
         a = np.empty((0, 0), dtype=dt)
@@ -3165,7 +3214,7 @@ class TestMatrix_Balance:
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestDTypes:
-    """Check backwards compatibility for dtypes vs scipy 1.16."""
+    """Check dtype compatibility and shared input validation."""
 
     def get_arr2D(self, tcode):
         # return a valid 2D array for the typecode
@@ -3193,9 +3242,8 @@ class TestDTypes:
     def test_inv(self, tcode):
         # check backwards compat vs scipy 1.16
         a = self.get_arr2D(tcode)
-        if tcode in 'SUVO':
-            # raises
-            with pytest.raises(ValueError):
+        if a.dtype.kind not in 'iufcb':
+            with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
                 inv(a)
         else:
             # passes
@@ -3227,18 +3275,8 @@ class TestDTypes:
         a = self.get_arr2D(tcode_a)
         b = self.get_arr1D(tcode_b)
 
-        can_combine = True
-        try:
-            np.result_type(tcode_a, tcode_b)
-        except TypeError:
-            can_combine = False
-
-        if not can_combine:
-            # np.exceptions.DTypePromotionError subclasses TypeError
-            with pytest.raises(TypeError):
-                solve(a, b)
-        elif tcode_a in 'SUVO' or tcode_b in 'VO':
-            with pytest.raises(ValueError):
+        if a.dtype.kind not in 'iufcb' or b.dtype.kind not in 'iufcb':
+            with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
                 solve(a, b)
         else:
             solve(a, b)
@@ -3584,3 +3622,112 @@ def test_output_allocation_error_from_numpy(func):
     }
     with pytest.raises(MemoryError, match="Unable to allocate"):
         calls[func]()
+
+
+_C = [4., 1. + 0.5j, 0.2]
+_R = [4., 0.5, 0.1j]
+_B = [1., 2., 3.]
+_A = [[4., 1.], [1., 3.]]
+_LSQ_A = [[1., 0.], [0., 1.], [1., 1.]]
+
+
+_ALTERNATIVE_BACKEND_CASES = [
+    (solve, [_A, [1., 2.]], dict(assume_a="pos")),
+    (inv, [_A], dict(assume_a="pos")),
+    (pinv, [_LSQ_A], {}),
+    (pinvh, [_A], {}),
+    (solve_triangular, [[[4., 1.], [0., 3.]], [1., 2.]], {}),
+    (solveh_banded, [[[0., 1.], [4., 3.]], [1., 2.]], {}),
+    (matrix_balance, [[[1., 1000.], [0.01, 2.]]], {}),
+    (solve_toeplitz, [_C, _B], {}),
+    (matmul_toeplitz, [_C, _B], {}),
+    (pinv, [[[1., 1j], [2., 2j], [0., 0.]]], dict(return_rank=True)),
+    (pinvh, [[[1., 1j], [-1j, 1.]]], dict(return_rank=True)),
+    (lstsq, [_LSQ_A, [1., 2., 4.]], {}),
+    (norm, [_B], {}),
+    (norm, [_B], dict(axis=-1)),
+    (norm, [_A], dict(ord=1, axis=(-2, -1))),
+    (norm, [_A], dict(axis=-1)),
+    (norm, [_A], dict(axis=-1, keepdims=True)),
+    (det, [_A], {}),
+    (det, [[[4., 1j], [-1j, 3.]]], {}),
+    (det, [[[2.]]], {}),
+    (det, [np.empty((0, 0))], {}),
+]
+
+
+class TestAlternativeBackends:
+    @pytest.mark.parametrize("func, args, kwargs", [
+        make_xp_pytest_param(func, args, kwargs)
+        for func, args, kwargs in _ALTERNATIVE_BACKEND_CASES
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cases(self, func, args, kwargs, batch_shape, xp):
+        args = [np.asarray(a) for a in args]
+        a = args[0]
+        args[0] = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+        ref = func(*args, **kwargs)
+        args_xp = tuple_aware_to_xp(tuple(args), xp)
+        res = func(*args_xp, **kwargs)
+
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(res, ref, rtol=1e-15, check_0d=not is_numpy(xp))
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(solve_toeplitz),
+        make_xp_pytest_param(matmul_toeplitz),
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_toeplitz_tuple(self, func, batch_shape, xp):
+        c, r, b = map(np.asarray, (_C, _R, _B))
+        c = np.broadcast_to(c, batch_shape + c.shape).copy()
+
+        ref = func((c, r), b)
+        c, r, b = map(xp.asarray, (c, r, b))
+        res = func((c, r), b)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
+
+    @make_xp_test_case(solve_banded)
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_solve_banded(self, xp, batch_shape):
+        ab = np.array([[0., 1.], [4., 3.], [1., 0.]])
+        b = np.array([1., 2.])
+        ab = np.broadcast_to(ab, batch_shape + ab.shape).copy()
+
+        ref = solve_banded((1, 1), ab, b)
+        ab, b = xp.asarray(ab), xp.asarray(b)
+        res = solve_banded((1, 1), ab, b)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)
+
+    @make_xp_test_case(norm)
+    def test_matrix_norm_1_default_axis(self, xp):
+        a = np.asarray(_A)
+
+        ref = norm(a, ord=1)
+        a = xp.asarray(a)
+        res = norm(a, ord=1)
+
+        xp_assert_close(res, xp.asarray(ref), check_0d=not is_numpy(xp), rtol=1e-15)
+
+    @make_xp_test_case(solve_circulant)
+    @pytest.mark.parametrize("c, b, kwargs", [
+        ([2., 2., 4.], [1., 2., 3.], {}),
+        ([2., 2j, 4.], [1., 2., 3.], {}),
+        ([1., 1., 0., 0.], [1., 2., 3., 4.], dict(singular="lstsq")),
+        ([[2., 2., 4.], [3., 1., 2.]], [1., 2., 3.], {}),
+        ([2., 2., 4.], [[1., 2.], [3., 4.], [5., 6.]], {}),
+        ([2., 2., 4.], [[1., 2., 3.], [4., 5., 6.]],
+         dict(baxis=-1, outaxis=-1)),
+        ([2., 2., 4.], np.empty((3, 0)), {}),
+        ([], [], {}),
+    ])
+    def test_solve_circulant(self, xp, c, b, kwargs):
+        c, b = map(np.asarray, (c, b))
+        ref = solve_circulant(c, b, **kwargs)
+        c, b = map(xp.asarray, (c, b))
+        res = solve_circulant(c, b, **kwargs)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)

@@ -2,6 +2,7 @@
 #
 # Further enhancements and tests added by numerous SciPy developers.
 #
+import pickle
 import sys
 import warnings
 from functools import partial
@@ -1301,10 +1302,6 @@ class TestBinomTest:
         xp_assert_equal(res.low, ref.low)
         xp_assert_equal(res.high, ref.high)
 
-    @pytest.mark.xfail_xp_backends(
-        "array_api_strict",
-        reason="https://github.com/data-apis/array-api-strict/pull/223",
-    )
     @pytest.mark.parametrize("dtype", [None, 'float32', 'float64'])
     @pytest.mark.parametrize("alternative", ['less', 'greater', 'two-sided'])
     @pytest.mark.parametrize("method", ['exact', 'wilson', 'wilsoncc'])
@@ -2212,7 +2209,7 @@ class TestWilcoxon:
     def test_permutation_method(self, size, xp):
         rng = np.random.default_rng(92348034828501345)
         x = rng.random(size=size).tolist()
-        res = stats.wilcoxon(xp.asarray(x), method=stats.PermutationMethod())
+        res = stats.wilcoxon(xp.asarray(x), method=stats.PermutationMethod(rng=rng))
         ref = stats.wilcoxon(x, method='exact')  # all backends test against NumPy
         dtype = xpx.default_dtype(xp)
         xp_assert_equal(res.statistic, xp.asarray(ref.statistic, dtype=dtype))
@@ -2222,10 +2219,12 @@ class TestWilcoxon:
         rng = np.random.default_rng(59234803482850134)
         pm = stats.PermutationMethod(n_resamples=99, rng=rng)
         ref = stats.wilcoxon(x, method=pm)
+
         # preserve use of old random_state during SPEC 7 transition
         rng = np.random.default_rng(59234803482850134)
-        pm = stats.PermutationMethod(n_resamples=99, random_state=rng)
-        res = stats.wilcoxon(x, method=pm)
+        with pytest.warns(DeprecationWarning, match="Use of keyword argument..."):
+            pm = stats.PermutationMethod(n_resamples=99, random_state=rng)
+            res = stats.wilcoxon(x, method=pm)
 
         xp_assert_equal(xp.round(res.pvalue*100)/100, res.pvalue)  # n_resamples used
         xp_assert_equal(res.pvalue, ref.pvalue)  # rng/random_state used
@@ -3598,3 +3597,20 @@ class TestCommonAxis:
         res = fun(x, **kwargs, axis=None)
         ref = fun(xp.reshape(x, (-1,)), **kwargs)
         xp_assert_close(res, ref)
+
+
+# Bind the eager function before the xp fixture wraps scipy.stats functions.
+_binomtest_for_pickle = partial(stats.binomtest)
+
+
+@make_xp_test_case(stats.binomtest)
+def test_pickle_binomtest_result(xp):
+    result = _binomtest_for_pickle(xp.asarray([4]), xp.asarray([11]),
+                                  alternative="less")
+    result.extra = {"estimate": result.statistic}
+    restored = pickle.loads(pickle.dumps(result))
+    assert type(restored) is type(result)
+    assert restored.extra["estimate"] is restored.statistic
+    ci, expected = (r.proportion_ci(method="wilson") for r in (restored, result))
+    xp_assert_close(ci.low, expected.low)
+    xp_assert_close(ci.high, expected.high)

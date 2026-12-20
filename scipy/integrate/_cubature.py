@@ -15,7 +15,7 @@ from scipy._lib._array_api import (
     xp_capabilities
 )
 import scipy._external.array_api_extra as xpx
-from scipy._lib._util import MapWrapper
+from scipy._lib._util import MapWrapper, get_pickle_state, set_pickle_state
 
 from scipy.integrate._rules import (
     ProductNestedFixed,
@@ -36,6 +36,13 @@ class CubatureRegion:
     a: Array
     b: Array
     _xp: ModuleType = field(repr=False)
+
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_xp",))
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self.a, self.b)
 
     def __lt__(self, other):
         # Consider regions with higher error estimates as being "less than" regions with
@@ -636,6 +643,13 @@ class _InfiniteLimitsTransform(_VariableTransform):
         self._num_inf = self._xp.sum(
             self._xp.astype(self._double_inf_pos | self._semi_inf_pos, self._xp.int64),
         ).__int__()
+
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_xp",))
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self._orig_a, self._orig_b)
 
     @property
     def transformed_limits(self):

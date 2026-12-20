@@ -4,6 +4,8 @@ from pytest import raises as assert_raises
 import numpy as np
 from scipy.linalg import lu, lu_factor, lu_solve, get_lapack_funcs, solve
 from numpy.testing import assert_allclose, assert_array_equal, assert_equal
+from scipy._lib._array_api import (make_xp_test_case, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close, xp_assert_close)
 from scipy._lib._util import HAS_ILP64
 
 
@@ -323,3 +325,39 @@ class TestLUSolve:
         x = lu_solve(lu_and_piv, b)
         assert x.shape == (0, 0)
         assert x.dtype == m.dtype
+
+
+@make_xp_test_case(lu_factor)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_lu_factor_alternative_backends(batch_shape, xp):
+    a_np = np.array([[1., 2.], [3., 4.]])
+    a_np = np.broadcast_to(a_np, batch_shape + a_np.shape).copy()
+
+    ref = lu_factor(a_np)
+    a = xp.asarray(a_np)
+    res = lu_factor(a)
+    ref = tuple_aware_to_xp(ref, xp)
+
+    tuple_aware_xp_assert_close(res, ref)
+
+
+@make_xp_test_case(lu_solve)
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+@pytest.mark.parametrize("matrix_rhs", [False, True])
+def test_lu_solve_alternative_backends(batch_shape, matrix_rhs, xp):
+    a_np = np.array([[1., 2.], [3., 4.]])
+    a_np = np.broadcast_to(a_np, batch_shape + a_np.shape).copy()
+    lu_and_piv_np = lu_factor(a_np)
+
+    b_np = np.array([1., 2.])
+    if matrix_rhs:
+        b_np = np.stack((b_np, -b_np), axis=-1)
+
+    ref = lu_solve(lu_and_piv_np, b_np)
+
+    lu_and_piv = tuple_aware_to_xp(lu_and_piv_np, xp)
+    b = xp.asarray(b_np)
+    res = lu_solve(lu_and_piv, b)
+    ref = xp.asarray(ref)
+
+    xp_assert_close(res, ref)

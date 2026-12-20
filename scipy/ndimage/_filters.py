@@ -1026,6 +1026,24 @@ def generic_laplace(input, derivative2, output=None, mode="reflect",
     generic_laplace : ndarray
         Filtered array. Has the same shape as `input`.
 
+    Examples
+    --------
+    Computing a 2-D Laplace filter using a 1-D Gaussian second derivative.
+
+    >>> from scipy import ndimage, datasets
+    >>> import matplotlib.pyplot as plt
+    >>> fig, (ax1, ax2) = plt.subplots(1, 2)
+    >>> plt.gray()  # show the filtered result in grayscale
+    >>> ascent = datasets.ascent().astype(float)
+    >>> def derivative2(input, axis, output, mode, cval):
+    ...     return ndimage.gaussian_filter1d(
+    ...         input, sigma=2, axis=axis, order=2,
+    ...         output=output, mode=mode, cval=cval
+    ...     )
+    >>> result = ndimage.generic_laplace(ascent, derivative2)
+    >>> ax1.imshow(ascent)
+    >>> ax2.imshow(result)
+    >>> plt.show()
     """
     if extra_keywords is None:
         extra_keywords = {}
@@ -1413,11 +1431,13 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
         is 0.0
     origin : int or sequence, optional
         Controls the placement of the filter on the input array's pixels.
-        A value of 0 (the default) centers the filter over the pixel, with
-        positive values shifting the filter to the right, and negative ones
-        to the left. By passing a sequence of origins with length equal to
-        the number of dimensions of the input array, different shifts can
-        be specified along each axis.
+        This is an offset from the default center of `weights`. Positive
+        values shift the center towards higher indices of `weights`, and
+        negative values towards lower indices. For example, with a 3x3
+        filter, ``origin=0`` (the default) selects the center at index
+        ``(1, 1)``, while ``origin=-1`` selects index ``(0, 0)``.
+        By passing a sequence of origins with length equal to the number
+        of filtered axes, different shifts can be specified along each axis.
     axes : tuple of int or None, optional
         If None, `input` is filtered along all axes. Otherwise,
         `input` is filtered along the specified axes. When `axes` is
@@ -1439,8 +1459,15 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
     Each value in result is :math:`C_i = \\sum_j{I_{i+k-j} W_j}`, where
     W is the `weights` kernel,
     j is the N-D spatial index over :math:`W`,
-    I is the `input` and k is the coordinate of the center of
-    W, specified by `origin` in the input parameters.
+    I is the `input` and k is the coordinate of the effective center of W.
+
+    The default center is ``c = np.array(weights.shape) // 2``, calculated
+    independently along each axis of `weights`. For an axis of even length,
+    this selects the central element with the higher index. The effective
+    center in the formula above is ``k = c + origin``. A scalar `origin`
+    applies the same offset along every filtered axis; a sequence specifies
+    an offset for each filtered axis. Thus, ``origin=0`` selects the default
+    center, rather than index zero of `weights`.
 
     Examples
     --------
@@ -1506,6 +1533,25 @@ def convolve(input, weights, output=None, mode='reflect', cval=0.0,
     array([[7, 0, 3],
            [5, 0, 2],
            [3, 0, 1]])
+
+    For a 2x2 kernel, ``origin=0`` selects index ``(1, 1)`` as its center:
+
+    >>> d = np.array([[1, 2, 3],
+    ...               [4, 5, 6],
+    ...               [7, 8, 9]])
+    >>> w_simple = np.array([[0, 1],
+    ...                      [1, 0]])
+    >>> ndimage.convolve(d, w_simple, mode='constant')
+    array([[ 6,  8,  6],
+           [12, 14,  9],
+           [ 8,  9,  0]])
+
+    With ``origin=-1``, the effective center is at index ``(0, 0)``:
+
+    >>> ndimage.convolve(d, w_simple, mode='constant', origin=-1)
+    array([[ 0,  1,  2],
+           [ 1,  6,  8],
+           [ 4, 12, 14]])
 
     """
     return _correlate_or_convolve(input, weights, output, mode, cval,
@@ -2014,13 +2060,16 @@ def _rank_filter(input, rank, size=None, footprint=None, output=None,
         # if algorithmic fixes are found.
         lim2 = input.size - ((footprint.size - 1) // 2 - origin)
         if input.ndim == 1 and ((lim2 >= 0) or (input.size == 1)):
+            # Dispatch on `dtype.type` so that non-native byte order takes the
+            # same route as native; the C code converts to native order.
+            input_type = input.dtype.type
             if (
-                (input.dtype in (np.int64, np.float64, np.float32))
+                (input_type in (np.int64, np.float64, np.float32))
                 and (input.dtype.char != 'q')   # np.longlong pretending to be int64
             ):
                 x = input
                 x_out = output if output.dtype == x.dtype else np.empty_like(x)
-            elif input.dtype == np.float16:
+            elif input_type == np.float16:
                 x = input.astype('float32')
                 x_out = np.empty(x.shape, dtype='float32')
             elif np.result_type(input, np.int64) == np.int64:

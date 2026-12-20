@@ -197,7 +197,7 @@ BatchStatus dispatch_dtype(const int typenum, F &&f) noexcept
 
 
 // Structure tags; python side maps assume_a strings to these values
-enum St : Py_ssize_t
+enum class St : Py_ssize_t
 {
     NONE = -1,
     GENERAL = 0,

@@ -123,7 +123,6 @@ ryu (BSL-1.0)                     scipy/io/_fast_matrix_market/fast_matrix_marke
 DIRECT (MIT)                      scipy/optimize/_direct/COPYING
 TNC (MIT)                         scipy/optimize/tnc/LICENSE
 ndimage (BSD-3-Clause)            scipy/ndimage/LICENSE.txt
-SuperLU (BSD-3-Clause)            scipy/sparse/linalg/_dsolve/SuperLU/License.txt
 ARNAUD / ARPACK (BSD-3-Clause)    scipy/sparse/linalg/_eigen/arpack/arnaud/LICENSE
                                     and ARPACK_LICENSE.txt in that directory
 PROPACK (BSD-3-Clause)            scipy/sparse/linalg/_propack/PROPACK/LICENSE
@@ -136,9 +135,8 @@ Boost.Math (BSL-1.0)              subprojects/boost_math/math/LICENSE
 COBYQA (BSD-3-Clause)             subprojects/cobyqa/LICENSE
 ducc0 (BSD-3-Clause)              subprojects/duccfft/LICENSE.md
 HiGHS (MIT)                       subprojects/highs/LICENSE.txt
-  filereaderlp (MIT)              subprojects/highs/extern/filereaderlp/LICENSE
   pdqsort (Zlib)                  subprojects/highs/extern/pdqsort/license.txt
-  Boost code (BSL-1.0)            subprojects/highs/extern/LICENCE_1_0.txt
+  cuPDLP-C (MIT)                  subprojects/highs/highs/pdlp/cupdlp/LICENSE
 PRIMA (BSD-3-Clause)              subprojects/pyprima/pyprima/LICENCE.txt
 UNU.RAN (BSD-3-Clause)            subprojects/unuran/license.txt
 Qhull (Qhull)                     subprojects/qhull_r/libqhull_r/COPYING.txt
@@ -146,6 +144,7 @@ Qhull (Qhull)                     subprojects/qhull_r/libqhull_r/COPYING.txt
   Modification notices             scipy/spatial/qhull_misc_README.txt covers
                                     qhull_misc.c and the backported fix in
                                     subprojects/qhull_r/libqhull_r/poly2_r.c
+SuperLU (BSD-3-Clause)            subprojects/superlu/superlu/License.txt
 xsf                               subprojects/xsf/LICENSE and LICENSES_bundled.txt
   Includes Cephes (BSD-3-Clause), Faddeeva (MIT), qd (BSD-3-Clause-LBNL), and
   mdspan (Apache-2.0 WITH LLVM-exception; complete text listed above).
@@ -162,6 +161,13 @@ and do not contribute to the wheel's license expression or license-file list:
 - AMPGO benchmark functions (MIT): benchmarks/benchmarks/go_benchmark_functions;
   forked from https://code.google.com/archive/p/ampgo
 - ninjatracing (Apache-2.0): the notice in tools/building/ninjatracing.py
+- HiGHS third-party headers retained for extras API declarations, under
+  subprojects/highs/extern/:
+  - amd (BSD-3-Clause): amd/License.txt;
+  - rcm (MIT): rcm/LICENSE.
+  Only amd.h, SuiteSparse_config.h, rcm.h and blas/mycblas.h (HiGHS code)
+  are retained from these directories, along with the amd and rcm licenses.
+  Their implementation sources are not vendored.
 
 This inventory records known bundled components. A broader audit of historical
 copyright headers is separate work.

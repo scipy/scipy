@@ -34,6 +34,7 @@
 
 from functools import wraps, partial
 import os.path
+import re
 import sys
 import platform
 import sysconfig
@@ -468,7 +469,6 @@ wcdist_no_const = _weight_checked(cdist, default_axis=1,
 wpdist = _weight_checked(pdist, default_axis=1, squeeze=False, n_args=1)
 wpdist_no_const = _weight_checked(pdist, default_axis=1, squeeze=False,
                                   const_test=False, n_args=1)
-wdice = _weight_checked(dice)
 
 
 class TestCdist:
@@ -721,8 +721,7 @@ class TestCdist:
             cdist(X1, X2, metric, out=out5, **kwargs)
 
     def test_striding(self, metric):
-        # test that striding is handled correct with calls to
-        # _copy_array_if_base_present
+        # test that striding is handled correctly
         eps = 1e-15
         X1 = eo['cdist-X1'][::2, ::2]
         X2 = eo['cdist-X2'][::2, ::2]
@@ -1401,8 +1400,7 @@ class TestPdist:
             pdist(X, metric, out=out5, **kwargs)
 
     def test_striding(self, metric):
-        # test that striding is handled correct with calls to
-        # _copy_array_if_base_present
+        # test that striding is handled correctly
         eps = 1e-15
         X = eo['random-float32-data'][::5, ::2]
         X_copy = X.copy()
@@ -1448,22 +1446,91 @@ class TestMinkowski:
             minkowski(xp.asarray([1, 2]), xp.asarray([3, 4]), p, xp.asarray([1, 1]))
 
 
+@make_xp_test_case(dice)
 class TestDice:
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 7),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 0.5),  # mtica example 2
+    ])
+    def test_dice(self, xp, x, y, expected, dtype):
+        dtype = getattr(xp, dtype)
+        x = xp.asarray(x, dtype=dtype)
+        y = xp.asarray(y, dtype=dtype)
+        dtype = xp_result_type(x, force_floating=True, xp=xp)
+        xp_assert_close(dice(x, y), xp.asarray(expected, dtype=dtype))
+
+    @pytest.mark.parametrize("x, y, expected", [
+        ([1, 0, 1, 1, 0], [1, 1, 0, 1, 1], 3 / 7),  # mtica example 1
+        ([1, 0, 1], [1, 1, 0], 0.5),  # mtica example 2
+    ])
+    def test_dice_array_like(self, x, y, expected):
+        xp_assert_close(dice(x, y), np.asarray(expected))
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int64", "bool"])
+    def test_weight_invariance(self, xp, dtype):
+        rng = np.random.default_rng(42)
+        x = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        y = xp.asarray(rng.integers(2, size=100).astype(dtype))
+        xp_assert_ones_weight(dice, x, y)
+        xp_assert_scaling_weight(dice, x, y)
+        xp_assert_zero_weight(dice, x, y)
+        xp_assert_duplication_weight(dice, x, y)
+        xp_assert_split_weight(dice, x, y)
+
+    @pytest.mark.filterwarnings("ignore:invalid value")  # TODO: unify handling
+    def test_dice_all_false(self, xp):
+        x = xp.asarray([False, False, False])
+        xp_assert_equal(dice(x, x), xp.asarray(xp.nan))
+
+    def test_non_01_input(self, xp):
+        x, y = xp.asarray([-10, 2.5, 0]), xp.asarray([2, -5, 2])
+        xp_assert_close(dice(x, y), xp.asarray(0.2))
+
+    def test_nan_propagates(self, xp):
+        u, v = xp.asarray([xp.nan, 1.0, 0.0]), xp.asarray([1.0, 1.0, 0.0])
+        xp_assert_equal(dice(u, v), xp.asarray(xp.nan))
+        xp_assert_equal(dice(v, u), xp.asarray(xp.nan))
+        # Weights also propagate NaNs
+        u = xp.asarray([1.0, 1.0, 0.0])
+        w = xp.asarray([xp.nan, 1.0, 1.0])
+        xp_assert_equal(dice(u, u, w=w), xp.asarray(xp.nan))
+
+    def test_complex_raises(self, xp):
+        x = xp.asarray([1, 0, 1], dtype=xp.complex128)
+        y = xp.asarray([1, 1, 0])
+        with pytest.raises(TypeError, match="must be real"):
+            dice(x, y)
+        with pytest.raises(TypeError, match="must be real"):
+            dice(y, x)
+        with pytest.raises(TypeError, match="must be real"):
+            dice(y, y, w=x)
+
     def test_pdist_dice_mtica1(self):
-        m = wdice(np.array([1, 0, 1, 1, 0]),
+        m = dice(np.array([1, 0, 1, 1, 0]),
                   np.array([1, 1, 0, 1, 1]))
-        m2 = wdice(np.array([1, 0, 1, 1, 0], dtype=bool),
+        m2 = dice(np.array([1, 0, 1, 1, 0], dtype=bool),
                    np.array([1, 1, 0, 1, 1], dtype=bool))
         xp_assert_close(m, 3 / 7, rtol=0, atol=1e-10)
         xp_assert_close(m2, 3 / 7, rtol=0, atol=1e-10)
 
     def test_pdist_dice_mtica2(self):
-        m = wdice(np.array([1, 0, 1]),
+        m = dice(np.array([1, 0, 1]),
                   np.array([1, 1, 0]))
-        m2 = wdice(np.array([1, 0, 1], dtype=bool),
+        m2 = dice(np.array([1, 0, 1], dtype=bool),
                    np.array([1, 1, 0], dtype=bool))
         xp_assert_close(m, 0.5, rtol=0, atol=1e-10)
         xp_assert_close(m2, 0.5, rtol=0, atol=1e-10)
+
+    def test_pdist_cdist_nan_propagates(self):
+        # NaN in the input
+        X = np.asarray([[np.nan, 1.0, 0.0], [1.0, 1.0, 0.0]])
+        xp_assert_equal(pdist(X, "dice"), np.asarray([np.nan]))
+        xp_assert_equal(cdist(X[:1], X[1:], "dice"), np.asarray([[np.nan]]))
+        X = np.ones((2, 3))
+        w = np.array([np.nan, 1.0, 1.0])
+        xp_assert_equal(pdist(X, "dice", w=w), np.asarray([np.nan]))
+        xp_assert_equal(cdist(X[:1], X[1:], "dice", w=w), np.asarray([[np.nan]]))
 
 
 @make_xp_test_case(rogerstanimoto)
@@ -1965,8 +2032,22 @@ class TestSquareForm:
     ])
     def test_squareform_object_dtype(self, X):
         # gh-22929: copying objects as raw bytes corrupted their refcounts
-        with pytest.raises(TypeError, match="object arrays"):
+        with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
             squareform(X)
+
+    @make_xp_test_case(squareform)
+    @pytest.mark.parametrize("dtype", checked_dtypes)
+    def test_squareform_xp_vector(self, dtype, xp):
+        v = np.random.default_rng(0).integers(10, size=10).astype(dtype)
+        xp_assert_equal(squareform(xp.asarray(v)), xp.asarray(squareform(v)))
+
+    @make_xp_test_case(squareform)
+    @pytest.mark.parametrize("dtype", checked_dtypes)
+    def test_squareform_xp_matrix(self, dtype, xp):
+        M = squareform(np.random.default_rng(0).integers(10, size=10).astype(dtype))
+        M_xp = xp.asarray(M)
+        res = squareform(M_xp, checks=not is_lazy_array(M_xp))
+        xp_assert_equal(res, xp.asarray(squareform(M)))
 
     def test_squareform_multi_matrix(self):
         for n in range(2, 5):
@@ -2024,113 +2105,107 @@ class TestNumObsY:
                     num_obs_y(xp.asarray(rng.random(i)))
 
 
+@make_xp_test_case(num_obs_dm)
 class TestNumObsDM:
+    @pytest.mark.parametrize("n", range(1, 10))
+    def test_num_obs_dm(self, n, xp):
+        X = np.arange(n * 4).reshape(n, 4)
+        D = xp.asarray(squareform(pdist(X)), dtype=xpx.default_dtype(xp))
+        assert num_obs_dm(D) == n
 
-    def test_num_obs_dm_multi_matrix(self):
-        for n in range(1, 10):
-            X = np.random.rand(n, 4)
-            Y = wpdist_no_const(X)
-            A = squareform(Y)
-            assert num_obs_dm(A) == n
+    @pytest.mark.parametrize("n", range(5))
+    def test_invalid_matrix(self, n, xp):
+        D = xp.reshape(xp.arange(1, n * n + 1, dtype=xpx.default_dtype(xp)), (n, n))
+        assert num_obs_dm(D) == n
+    def test_zero_dim(self, xp):
+        assert num_obs_dm(xp.zeros((0, 0))) == 0
 
-    def test_num_obs_dm_0(self):
-        # Tests num_obs_dm(D) on a 0x0 distance matrix. Expecting exception.
-        assert self.check_D(0)
-
-    def test_num_obs_dm_1(self):
-        # Tests num_obs_dm(D) on a 1x1 distance matrix.
-        assert self.check_D(1)
-
-    def test_num_obs_dm_2(self):
-        assert self.check_D(2)
-
-    def test_num_obs_dm_3(self):
-        assert self.check_D(2)
-
-    def test_num_obs_dm_4(self):
-        assert self.check_D(4)
-
-    def check_D(self, n):
-        return num_obs_dm(self.make_D(n)) == n
-
-    def make_D(self, n):
-        return np.random.rand(n, n)
-
-
-def is_valid_dm_throw(D):
-    return is_valid_dm(D, throw=True)
-
-
+@make_xp_test_case(is_valid_dm)
 class TestIsValidDM:
+    @pytest.mark.parametrize("throw, warning", [(True, False), (False, True),
+                                               (True, True)])
+    @pytest.mark.parametrize("name", ["D", "custom", None, ""])
+    @pytest.mark.parametrize("D, tol, message", [
+        ([[0, 0], [0, 0]], 0, None),
+        ([0], 0, "must have shape=2 (i.e. be two-dimensional)."),
+        ([[0, 1, 2], [1, 0, 3]], 0, "must be square."),
+        ([[0, 1], [2, 0]], 0, "must be symmetric."),
+        ([[1, 0], [0, 0]], 0, "diagonal must be zero."),
+        ([[0, 1], [2, 0]], 0.5,
+         "must be symmetric within tolerance 0.50000."),
+        ([[1, 0], [0, 0]], 0.5,
+         "diagonal must be close to zero within tolerance 0.50000."),
+    ])
+    def test_is_valid_dm_messages(self, D, tol, message, name, throw, warning, xp):
+        D = xp.asarray(D, dtype=xpx.default_dtype(xp))
+        lazy = is_lazy_array(D)
+        if lazy:
+            message = "`throw` and `warning` cannot be used with lazy arrays."
+        elif message is None:
+            assert is_valid_dm(D, tol=tol, name=name, throw=throw, warning=warning)
+            return
+        else:
+            prefix = f"Distance matrix '{name}' " if name else "Distance matrix "
+            message = prefix + message
+        match = re.escape(message)
+        context = (pytest.raises(ValueError, match=match) if lazy or throw
+                   else pytest.warns(UserWarning, match=match))
+        with context:
+            assert not is_valid_dm(D, tol=tol, name=name, throw=throw, warning=warning)
 
-    def test_is_valid_dm_improper_shape_1D_E(self):
-        D = np.zeros((5,), dtype=np.float64)
-        with pytest.raises(ValueError):
-            is_valid_dm_throw(D)
+    @pytest.mark.parametrize("shape", [(5,), (3, 3, 3)])
+    @pytest.mark.parametrize("error", [True, False])
+    def test_is_valid_dm_improper_shape(self, shape, error, xp):
+        D = xp.zeros(shape, dtype=xpx.default_dtype(xp))
+        if error:
+            with pytest.raises(ValueError):
+                is_valid_dm(D, throw=True)
+        else:
+            assert not is_valid_dm(D)
 
-    def test_is_valid_dm_improper_shape_1D_F(self):
-        D = np.zeros((5,), dtype=np.float64)
-        assert not is_valid_dm(D)
-
-    def test_is_valid_dm_improper_shape_3D_E(self):
-        D = np.zeros((3, 3, 3), dtype=np.float64)
-        with pytest.raises(ValueError):
-            is_valid_dm_throw(D)
-
-    def test_is_valid_dm_improper_shape_3D_F(self):
-        D = np.zeros((3, 3, 3), dtype=np.float64)
-        assert not is_valid_dm(D)
-
-    def test_is_valid_dm_nonzero_diagonal_E(self):
+    @pytest.mark.parametrize("error", [True, False])
+    def test_is_valid_dm_nonzero_diagonal(self, error, xp):
         y = np.random.rand(10)
         D = squareform(y)
         for i in range(0, 5):
             D[i, i] = 2.0
-        with pytest.raises(ValueError):
-            is_valid_dm_throw(D)
+        D = xp.asarray(D)
+        if error:
+            with pytest.raises(ValueError):
+                is_valid_dm(D, throw=True)
+        else:
+            assert not is_valid_dm(D)
 
-    def test_is_valid_dm_nonzero_diagonal_F(self):
-        y = np.random.rand(10)
-        D = squareform(y)
-        for i in range(0, 5):
-            D[i, i] = 2.0
-        assert not is_valid_dm(D)
+    @pytest.mark.parametrize("diagonal, expected", [
+        (-0.5, False), (-0.25, True), (0.25, True), (0.5, False),
+    ])
+    def test_is_valid_dm_diagonal_tolerance(self, diagonal, expected, xp):
+        D = xp.asarray([[diagonal, 1], [1, diagonal]], dtype=xpx.default_dtype(xp))
+        assert is_valid_dm(D, tol=0.25) == expected
 
-    def test_is_valid_dm_asymmetric_E(self):
+    def test_is_valid_dm_bool(self, xp):
+        assert is_valid_dm(xp.asarray([[False, True], [True, False]]))
+
+    @pytest.mark.parametrize("error", [True, False])
+    def test_is_valid_dm_asymmetric(self, error, xp):
         y = np.random.rand(10)
         D = squareform(y)
         D[1, 3] = D[3, 1] + 1
-        with pytest.raises(ValueError):
-            is_valid_dm_throw(D)
+        D = xp.asarray(D)
+        if error:
+            with pytest.raises(ValueError):
+                is_valid_dm(D, throw=True)
+        else:
+            assert not is_valid_dm(D)
 
-    def test_is_valid_dm_asymmetric_F(self):
-        y = np.random.rand(10)
-        D = squareform(y)
-        D[1, 3] = D[3, 1] + 1
-        assert not is_valid_dm(D)
-
-    def test_is_valid_dm_correct_1_by_1(self):
-        D = np.zeros((1, 1), dtype=np.float64)
+    def test_is_valid_dm_correct_1_by_1(self, xp):
+        D = xp.zeros((1, 1), dtype=xpx.default_dtype(xp))
         assert is_valid_dm(D)
 
-    def test_is_valid_dm_correct_2_by_2(self):
-        y = np.random.rand(1)
-        D = squareform(y)
-        assert is_valid_dm(D)
-
-    def test_is_valid_dm_correct_3_by_3(self):
-        y = np.random.rand(3)
-        D = squareform(y)
-        assert is_valid_dm(D)
-
-    def test_is_valid_dm_correct_4_by_4(self):
-        y = np.random.rand(6)
-        D = squareform(y)
-        assert is_valid_dm(D)
-
-    def test_is_valid_dm_correct_5_by_5(self):
-        y = np.random.rand(10)
-        D = squareform(y)
+    @pytest.mark.parametrize("n", [1, 3, 6, 10])
+    def test_is_valid_dm_correct_n_by_n(self, n, xp):
+        y = np.random.rand(n)
+        D = xp.asarray(squareform(y))
         assert is_valid_dm(D)
 
 
@@ -2641,14 +2716,15 @@ class TestYule:
         xp_assert_equal(yule(u, v), np.asarray([0.0, 2.0]))
 
 
-def test_gh_17703():
+@pytest.mark.parametrize("w", [None, np.asarray([1.0, 2.0, 3.0])])
+def test_gh_17703(w):
     arr_1 = np.array([1, 0, 0])
     arr_2 = np.array([2, 0, 0])
-    expected = dice(arr_1, arr_2)
-    actual = pdist([arr_1, arr_2], metric='dice')
+    expected = dice(arr_1, arr_2, w=w)
+    actual = pdist([arr_1, arr_2], metric='dice', w=w)
     xp_assert_close(actual, np.asarray([expected]))
     actual = cdist(np.atleast_2d(arr_1),
-                   np.atleast_2d(arr_2), metric='dice')
+                   np.atleast_2d(arr_2), metric='dice', w=w)
     xp_assert_close(actual, np.asarray([[expected]]))
 
 
@@ -2941,7 +3017,6 @@ class TestChebyshev:
         make_xp_pytest_param(canberra, None),
         # jensenshannon takes no w vector. Tested in TestJensenShannon
         make_xp_pytest_param(braycurtis, None),
-        (dice, None),
     ],
 )
 @pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
@@ -2949,7 +3024,9 @@ class TestChebyshev:
 def test_distance_nd(func, p, weights, u_shape, v_shape, w_shape):
     #  check that inputs broadcast correctly against a reference implementation
     rng = np.random.default_rng(6738657865438)
-    ref_func = _apply_over_batch(('u', 1), ('v', 1), ('p', 1), ('w', 1))(func)
+    argdefs = ([('u', 1), ('v', 1), ('p', 0), ('w', 1)] if func == minkowski else
+               [('u', 1), ('v', 1), ('w', 1)])
+    ref_func = _apply_over_batch(*argdefs)(func)
 
     u = rng.random(u_shape)
     v = rng.random(v_shape)
@@ -2982,6 +3059,10 @@ def test_distance_nd(func, p, weights, u_shape, v_shape, w_shape):
     make_xp_pytest_param(russellrao),
     make_xp_pytest_param(sokalsneath),
     make_xp_pytest_param(yule),
+    make_xp_pytest_param(
+        dice,
+        additional_marks=pytest.mark.filterwarnings("ignore:invalid value"),
+    ),
 ])
 @pytest.mark.parametrize("u_shape, v_shape, w_shape", _broadcast_shapes)
 @pytest.mark.parametrize("weights", [True, False])

@@ -5,6 +5,7 @@ from numpy import (atleast_2d, arange, zeros_like, imag, diag,
                    iscomplexobj, tril, triu, argsort)
 from numpy.exceptions import ComplexWarning
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch, HAS_ILP64
 from ._decomp import _asarray_validated
 from .lapack import get_lapack_funcs, _compute_lwork
@@ -12,7 +13,8 @@ from .lapack import get_lapack_funcs, _compute_lwork
 __all__ = ['ldl']
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i),(i,i),int(i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i),(i,i),int(i)", as_numpy=True)
 def ldl(A, lower=True, hermitian=True, overwrite_a=False, check_finite=True):
     """ Computes the LDLt or Bunch-Kaufman factorization of a symmetric/
     hermitian matrix.

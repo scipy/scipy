@@ -8,7 +8,10 @@ from numpy import (dot, diag, prod, logical_not, ravel, transpose,
                    conjugate, absolute, amax, sign, isfinite, triu)
 
 from scipy._lib._util import _apply_over_batch, _deprecate_dtypes
-from scipy._lib._array_api import array_namespace, xp_size, xp_capabilities
+from scipy._lib._array_api import (
+    array_namespace, xp_size, xp_capabilities, enter_numpy_sandwich,
+    exit_numpy_sandwich,
+)
 
 # Local imports
 from ._misc import LinAlgError, LinAlgWarning, norm
@@ -96,7 +99,8 @@ def _maybe_real(A, B, tol=None):
 # Matrix functions.
 
 
-@_apply_over_batch(('A', 2), signature='(i,i)->complex(i,i)')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature='(i,i)->complex(i,i)', as_numpy=True)
 def fractional_matrix_power(A, t):
     """
     Compute the fractional power of a matrix.
@@ -144,7 +148,8 @@ def fractional_matrix_power(A, t):
     return scipy.linalg._matfuncs_inv_ssq._fractional_matrix_power(A, t)
 
 
-@_apply_over_batch(('A', 2), signature='(i,i)->(i,i)')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature='(i,i)->(i,i)', as_numpy=True)
 def logm(A):
     """
     Compute matrix logarithm.
@@ -208,6 +213,7 @@ def logm(A):
     return F
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def expm(A):
     """Compute the matrix exponential of an array.
 
@@ -279,11 +285,12 @@ def expm(A):
            [ 1.06860742+0.48905626j, -1.71075555+0.91406299j]])
 
     """
-    a = np.asarray(A)
+    (a,), xp, device = enter_numpy_sandwich(A)
+    a = np.asarray(a)
     _deprecate_dtypes("expm", a)
 
     if a.size == 1 and a.ndim < 2:
-        return np.array([[np.exp(a.item())]])
+        return exit_numpy_sandwich(np.array([[np.exp(a.item())]]), xp, device)
 
     if a.ndim < 2:
         raise LinAlgError('The input array must be at least two-dimensional')
@@ -293,11 +300,11 @@ def expm(A):
     # Empty array
     if min(*a.shape) == 0:
         dtype = expm(np.eye(2, dtype=a.dtype)).dtype
-        return np.empty_like(a, dtype=dtype)
+        return exit_numpy_sandwich(np.empty_like(a, dtype=dtype), xp, device)
 
     # Scalar case
     if a.shape[-2:] == (1, 1):
-        return np.exp(a)
+        return exit_numpy_sandwich(np.exp(a), xp, device)
 
     a, = _ensure_dtype_cdsz(a)
     a, _ = _ensure_aligned_and_native(a, False)
@@ -323,9 +330,10 @@ def expm(A):
             raise RuntimeError("scipy.linalg.expm: Internal LAPACK "
                                 "error during the exponential computation "
                                 f"(error code {info})")
-    return eA
+    return exit_numpy_sandwich(eA, xp, device)
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def sqrtm(A):
     """
     Compute, if exists, the matrix square root.
@@ -389,10 +397,11 @@ def sqrtm(A):
            [ 1.,  4.]])
 
     """
-    a = np.asarray(A)
+    (a,), xp, device = enter_numpy_sandwich(A)
+    a = np.asarray(a)
     _deprecate_dtypes('sqrtm', a)
     if a.size == 1 and a.ndim < 2:
-        return np.array([[np.sqrt(a.item())]])
+        return exit_numpy_sandwich(np.array([[np.sqrt(a.item())]]), xp, device)
 
     if a.ndim < 2:
         raise LinAlgError('The input array must be at least two-dimensional')
@@ -402,11 +411,11 @@ def sqrtm(A):
     # Empty array
     if min(*a.shape) == 0:
         dtype = sqrtm(np.eye(2, dtype=a.dtype)).dtype
-        return np.empty_like(a, dtype=dtype)
+        return exit_numpy_sandwich(np.empty_like(a, dtype=dtype), xp, device)
 
     # Scalar case
     if a.shape[-2:] == (1, 1):
-        return np.emath.sqrt(a)
+        return exit_numpy_sandwich(np.emath.sqrt(a), xp, device)
 
     a, = _ensure_dtype_cdsz(a)
 
@@ -428,10 +437,11 @@ def sqrtm(A):
                    " or the array might not have a square root.")
         warnings.warn(msg, LinAlgWarning, stacklevel=2)
 
-    return res
+    return exit_numpy_sandwich(res, xp, device)
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def cosm(A):
     """
     Compute the matrix cosine.
@@ -472,7 +482,8 @@ def cosm(A):
         return expm(1j*A).real
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def sinm(A):
     """
     Compute the matrix sine.
@@ -513,7 +524,8 @@ def sinm(A):
         return expm(1j*A).imag
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def tanm(A):
     """
     Compute the matrix tangent.
@@ -553,7 +565,8 @@ def tanm(A):
     return _maybe_real(A, solve(cosm(A), sinm(A)))
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def coshm(A):
     """
     Compute the hyperbolic matrix cosine.
@@ -593,7 +606,8 @@ def coshm(A):
     return _maybe_real(A, 0.5 * (expm(A) + expm(-A)))
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def sinhm(A):
     """
     Compute the hyperbolic matrix sine.
@@ -633,7 +647,8 @@ def sinhm(A):
     return _maybe_real(A, 0.5 * (expm(A) - expm(-A)))
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def tanhm(A):
     """
     Compute the hyperbolic matrix tangent.
@@ -772,7 +787,8 @@ def funm(A, func, disp=True):
         return F, err
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i)", as_numpy=True)
 def signm(A):
     """
     Matrix sign function.

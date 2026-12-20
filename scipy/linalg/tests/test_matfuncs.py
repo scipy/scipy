@@ -13,7 +13,9 @@ from numpy import array, identity, sqrt
 from numpy.testing import (assert_array_almost_equal, assert_allclose, assert_,
                            assert_array_less, assert_array_equal)
 
-from scipy._lib._array_api import make_xp_test_case, xp_assert_close, xp_assert_equal
+from scipy._lib._array_api import (make_xp_test_case, xp_assert_close, xp_assert_equal,
+                                   make_xp_pytest_param, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close, is_numpy)
 import scipy._external.array_api_extra as xpx
 import scipy.linalg
 from scipy.linalg import (funm, signm, logm, sqrtm, fractional_matrix_power,
@@ -1268,3 +1270,60 @@ def test_field_view_strides(func, dtype, pad, shape):
     view = rec["z"]
     assert view.strides[-1] % view.itemsize != 0
     xp_assert_equal(func(view), func(a))
+
+
+_A = [[2., 0.2], [0.1, 3.]]
+_B = [[1., 2.], [3., 4.]]
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    expm: ((_A,), {}),
+    sqrtm: ((_A,), {}),
+    fractional_matrix_power: ((_A,), dict(t=0.5)),
+    logm: ((_A,), {}),
+    cosm: ((_A,), {}),
+    sinm: ((_A,), {}),
+    tanm: ((_A,), {}),
+    coshm: ((_A,), {}),
+    sinhm: ((_A,), {}),
+    tanhm: ((_A,), {}),
+    signm: (([[2., 0.2], [0.1, -3.]],), {}),
+    khatri_rao: ((_A, _B), {}),
+    expm_frechet: ((_A, _B), {}),
+    expm_cond: ((_A,), {}),
+}
+
+
+class TestAlternativeBackends:
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+    ])
+    @pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+    def test_cases(self, func, batch_shape, xp):
+        args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+        args = [np.asarray(a) for a in args]
+        a = args[0]
+        args[0] = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+        ref = func(*args, **kwargs)
+        args_xp = tuple_aware_to_xp(tuple(args), xp)
+        res = func(*args_xp, **kwargs)
+
+        ref = tuple_aware_to_xp(ref, xp)
+        tuple_aware_xp_assert_close(
+            res, ref, rtol=1e-15, check_0d=not is_numpy(xp)
+        )
+
+    @pytest.mark.parametrize("func", [
+        make_xp_pytest_param(expm),
+        make_xp_pytest_param(sqrtm),
+    ])
+    @pytest.mark.parametrize("shape", [(), (1,), (2, 1, 1), (0, 0)])
+    def test_expm_sqrtm_shapes(self, xp, func, shape):
+        a = np.full(shape, 2.)
+
+        ref = func(a)
+        a = xp.asarray(a)
+        res = func(a)
+
+        xp_assert_close(res, xp.asarray(ref), rtol=1e-15)

@@ -733,19 +733,26 @@ class SHGO:
             self.iterate_complex = self.iterate_delaunay
             # Sampling method used
             if sampling_method in ['halton', 'sobol']:
-                if sampling_method == 'sobol':
-                    self.n = int(2 ** np.ceil(np.log2(self.n)))
-                    # self.n #TODO: Should always be self.n, this is
-                    # unacceptable for shgo, check that nfev behaves as
-                    # expected.
-                    self.nc = 0
-                    self.sampling_method = 'sobol'
-                    self.qmc_engine = qmc.Sobol(d=self.dim, scramble=False,
-                                                seed=0)
-                else:
-                    self.sampling_method = 'halton'
-                    self.qmc_engine = qmc.Halton(d=self.dim, scramble=True,
-                                                 seed=0)
+                # to preserve existing output, don't change to new argument until
+                # SPEC 7 deprecations expire (nominally SciPy 2.4)
+                with warnings.catch_warnings():
+                    message = "Use of keyword argument `seed` is deprecated"
+                    warnings.filterwarnings("ignore", message=message,
+                                            category=DeprecationWarning)
+
+                    if sampling_method == 'sobol':
+                        self.n = int(2 ** np.ceil(np.log2(self.n)))
+                        # self.n #TODO: Should always be self.n, this is
+                        # unacceptable for shgo, check that nfev behaves as
+                        # expected.
+                        self.nc = 0
+                        self.sampling_method = 'sobol'
+                        self.qmc_engine = qmc.Sobol(d=self.dim, scramble=False,
+                                                    seed=0)
+                    else:
+                        self.sampling_method = 'halton'
+                        self.qmc_engine = qmc.Halton(d=self.dim, scramble=True,
+                                                    seed=0)
 
                 def sampling_method(n, d):
                     return self.qmc_engine.random(n)
@@ -1244,8 +1251,9 @@ class SHGO:
 
             # Find local minimum at the miniser with the greatest Euclidean
             # distance from the current solution
-            ind_xmin_l = self.Z[:, -1]
-            lres_f_min = self.minimize(self.Ss[-1, :], self.minimizer_pool[-1])
+            ind_xmin_l = self.Z[0, -1]
+            lres_f_min = self.minimize(self.X_min[ind_xmin_l],
+                                      self.minimizer_pool[ind_xmin_l])
 
             # Trim minimised point from current minimizer set
             self.trim_min_pool(ind_xmin_l)
@@ -1256,10 +1264,11 @@ class SHGO:
 
     def sort_min_pool(self):
         # Sort to find minimum func value in min_pool
-        self.ind_f_min = np.argsort(self.minimizer_pool_F)
+        self.ind_f_min = np.argsort(np.ravel(self.minimizer_pool_F))
         self.minimizer_pool = np.array(self.minimizer_pool)[self.ind_f_min]
         self.minimizer_pool_F = np.array(self.minimizer_pool_F)[
             self.ind_f_min]
+        self.X_min = self.X_min[self.ind_f_min]
         return
 
     def trim_min_pool(self, trim_ind):
@@ -1282,8 +1291,6 @@ class SHGO:
         self.Z = np.argsort(self.Y, axis=-1)
 
         self.Ss = X_min[self.Z][0]
-        self.minimizer_pool = self.minimizer_pool[self.Z]
-        self.minimizer_pool = self.minimizer_pool[0]
         return self.Ss
 
     # Local bound functions

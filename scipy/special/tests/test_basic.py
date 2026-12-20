@@ -2001,6 +2001,15 @@ class TestCombinatorics:
         expected = np.array([1.0, 1.0, 1.0])
         assert_equal(result, expected)
 
+    @pytest.mark.parametrize('exact', [True, False])
+    def test_comb_repetition_negative_n(self, exact):
+        # Regression test for gh-27145
+        for N, k in [(-1, 0), (-1, 1), (-2, 2), (-5, 3)]:
+            assert special.comb(N, k, exact=exact, repetition=True) == 0
+        if not exact:
+            result = special.comb([-2, -1, 0, 3], [2, 0, 0, 2], repetition=True)
+            assert_equal(result, [0.0, 0.0, 1.0, 6.0])
+
     def test_perm(self):
         assert_allclose(special.perm([10, 10], [3, 4]), [720., 5040.])
         assert_allclose(special.perm(10, 3), 720., atol=1.5e-7, rtol=0)
@@ -5266,6 +5275,14 @@ class TestParabolicCylinder:
         pbv = special.pbdv_seq(1,.1)
         assert_allclose(pbv, (real(pbn[0]), real(pbn[1])), atol=1.5e-4, rtol=0)
 
+    @pytest.mark.parametrize('v', [0, 0.5])
+    def test_pbdv_seq_below_one(self, v):
+        # gh-27156: for v < 1 the documented sequence v - int(v), ..., v
+        # has a single entry; an extra order must not be returned.
+        values, derivatives = special.pbdv_seq(v, 0)
+        assert_allclose(values, special.pbdv(v, 0)[0], atol=1e-15)
+        assert_allclose(derivatives, special.pbdv(v, 0)[1], atol=1e-15)
+
     def test_pbdv_points(self):
         # simple case
         eta = np.linspace(-10, 10, 5)
@@ -5293,6 +5310,12 @@ class TestParabolicCylinder:
         eps = 1e-7 + 1e-7*abs(x)
         dp = (special.pbvv(eta, x + eps)[0] - special.pbvv(eta, x - eps)[0]) / eps / 2.
         assert_allclose(p[1], dp, rtol=1e-6, atol=1e-6)
+
+    @pytest.mark.parametrize('v', [0, 0.5])
+    def test_pbvv_seq_below_one(self, v):
+        values, derivatives = special.pbvv_seq(v, 0)
+        assert_allclose(values, special.pbvv(v, 0)[0], atol=1e-15)
+        assert_allclose(derivatives, special.pbvv(v, 0)[1], atol=1e-15)
 
     def test_pbvv_seq(self):
         res1, res2 = special.pbvv_seq(2, 3)

@@ -51,13 +51,6 @@ from scipy.special import rel_entr
 from . import _hausdorff, _distance_pybind, _distance_wrap
 
 
-def _copy_array_if_base_present(a):
-    """Copy the array if its base points to a parent array."""
-    if a.base is not None:
-        return a.copy()
-    return a
-
-
 def _promote(*args, xp, order=None):
     """Promote array to float64 for numpy, else according to the Array API spec.
 
@@ -108,50 +101,6 @@ def _correlation_pdist_wrap(X, dm, **kwargs):
 
 def _convert_to_type(X, out_type):
     return np.ascontiguousarray(X, dtype=out_type)
-
-
-def _nbool_correspond_all(u, v, w=None):
-    if u.dtype == v.dtype == bool and w is None:
-        not_u = ~u
-        not_v = ~v
-        nff = (not_u & not_v).sum(axis=-1)
-        nft = (not_u & v).sum(axis=-1)
-        ntf = (u & not_v).sum(axis=-1)
-        ntt = (u & v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        not_u = 1.0 - u
-        not_v = 1.0 - v
-        if w is not None:
-            not_u = w * not_u
-            u = w * u
-        nff = (not_u * not_v).sum(axis=-1)
-        nft = (not_u * v).sum(axis=-1)
-        ntf = (u * not_v).sum(axis=-1)
-        ntt = (u * v).sum(axis=-1)
-    return (nff, nft, ntf, ntt)
-
-
-def _nbool_correspond_ft_tf(u, v, w=None):
-    if u.dtype == v.dtype == bool and w is None:
-        not_u = ~u
-        not_v = ~v
-        nft = (not_u & v).sum(axis=-1)
-        ntf = (u & not_v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        not_u = 1.0 - u
-        not_v = 1.0 - v
-        if w is not None:
-            not_u = w * not_u
-            u = w * u
-        nft = (not_u * v).sum(axis=-1)
-        ntf = (u * not_v).sum(axis=-1)
-    return (nft, ntf)
 
 
 def _bool_inputs(u, v, w, xp):
@@ -299,8 +248,6 @@ def _validate_seuclidean_kwargs(X, m, n, **kwargs):
     return kwargs
 
 
-
-
 @_transition_to_rng('seed', position_num=2, replace_doc=False)
 def directed_hausdorff(u, v, rng=0):
     """
@@ -394,6 +341,7 @@ def directed_hausdorff(u, v, rng=0):
 
     >>> from scipy.spatial.distance import directed_hausdorff
     >>> import numpy as np
+    >>> rng = np.random.default_rng()
     >>> u = np.array([(1.0, 0.0),
     ...               (0.0, 1.0),
     ...               (-1.0, 0.0),
@@ -403,21 +351,21 @@ def directed_hausdorff(u, v, rng=0):
     ...               (-2.0, 0.0),
     ...               (0.0, -4.0)])
 
-    >>> directed_hausdorff(u, v)[0]
+    >>> directed_hausdorff(u, v, rng=rng)[0]
     2.23606797749979
-    >>> directed_hausdorff(v, u)[0]
+    >>> directed_hausdorff(v, u, rng=rng)[0]
     3.0
 
     Find the general (symmetric) Hausdorff distance between two 2-D
     arrays of coordinates:
 
-    >>> max(directed_hausdorff(u, v)[0], directed_hausdorff(v, u)[0])
+    >>> max(directed_hausdorff(u, v, rng=rng)[0], directed_hausdorff(v, u, rng=rng)[0])
     3.0
 
     Find the indices of the points that generate the Hausdorff distance
     (the Hausdorff pair):
 
-    >>> directed_hausdorff(v, u)[1:]
+    >>> directed_hausdorff(v, u, rng=rng)[1:]
     (3, 3)
 
     """
@@ -1354,6 +1302,7 @@ def yule(u, v, w=None):
     return _bool_result(res, nan, xp)
 
 
+@xp_capabilities()
 def dice(u, v, w=None):
     """
     Compute the Dice dissimilarity between boolean vectors.
@@ -1381,7 +1330,7 @@ def dice(u, v, w=None):
 
     Returns
     -------
-    dice : double
+    dice : float or array
         The Dice dissimilarity between 1-D arrays `u` and `v`.
 
     Notes
@@ -1398,24 +1347,14 @@ def dice(u, v, w=None):
     >>> distance.dice([1, 0, 0], [1, 1, 0])
     0.3333333333333333
     >>> distance.dice([1, 0, 0], [2, 0, 0])
-    -0.3333333333333333
+    0.0
 
     """
-    u, v, w = xp_promote(u, v, w, broadcast=True, xp=np)
-    if w is not None:
-        w = _validate_weights(w)
-    if u.dtype == v.dtype == bool and w is None:
-        ntt = (u & v).sum(axis=-1)
-    else:
-        dtype = np.result_type(int, u.dtype, v.dtype)
-        u = u.astype(dtype)
-        v = v.astype(dtype)
-        if w is None:
-            ntt = (u * v).sum(axis=-1)
-        else:
-            ntt = (u * v * w).sum(axis=-1)
-    (nft, ntf) = _nbool_correspond_ft_tf(u, v, w=w)
-    return (ntf + nft) / (2.0 * ntt + ntf + nft)
+    xp = array_namespace(u, v, w)
+    u, v, w, _, dtype, nan = _bool_inputs(u, v, w, xp)
+    ntt = _bool_count(u & v, w, dtype, xp)
+    n_unequal = _bool_count(u ^ v, w, dtype, xp)
+    return _bool_result(n_unequal / (2 * ntt + n_unequal), nan, xp)
 
 
 @xp_capabilities()
@@ -1572,7 +1511,6 @@ def sokalsneath(u, v, w=None):
 
 
 _convert_to_double = partial(_convert_to_type, out_type=np.float64)
-_convert_to_bool = partial(_convert_to_type, out_type=bool)
 
 # adding python-only wrappers to _distance_wrap module
 _distance_wrap.pdist_correlation_double_wrap = _correlation_pdist_wrap
@@ -2150,6 +2088,7 @@ def _np_pdist(X, out, w, V, VI, metric='euclidean', **kwargs):
                         'or a function.')
 
 
+@xp_capabilities()
 def squareform(X, force="no", checks=True):
     """
     Convert a vector-form distance vector to a square-form distance
@@ -2169,6 +2108,7 @@ def squareform(X, force="no", checks=True):
         ``X - X.T1`` is small and ``diag(X)`` is close to zero.
         These values are ignored any way so they do not disrupt the
         squareform transformation.
+        Not supported for lazy arrays.
 
     Returns
     -------
@@ -2236,10 +2176,8 @@ def squareform(X, force="no", checks=True):
     array([2.23606798, 6.40312424, 7.34846923, 2.82842712, 4.89897949,
            6.40312424, 1.        , 5.38516481, 4.58257569, 5.47722558])
     """
-    X = np.ascontiguousarray(X)
-    if X.dtype.hasobject:
-        # the C code copies raw bytes, which breaks the refcounts of objects
-        raise TypeError("squareform does not support object arrays")
+    xp = array_namespace(X)
+    X = np.ascontiguousarray(X) if is_numpy(xp) else xp.asarray(X)
 
     s = X.shape
 
@@ -2255,7 +2193,7 @@ def squareform(X, force="no", checks=True):
     # X = squareform(v)
     if len(s) == 1:
         if s[0] == 0:
-            return np.zeros((1, 1), dtype=X.dtype)
+            return xp.zeros((1, 1), dtype=X.dtype, device=xp_device(X))
 
         # Grab the closest value to the square root of the number
         # of elements times 2 to see if the number of elements
@@ -2267,14 +2205,13 @@ def squareform(X, force="no", checks=True):
             raise ValueError('Incompatible vector size. It must be a binomial '
                              'coefficient n choose 2 for some integer n >= 2.')
 
+        if not is_numpy(xp):
+            return _squareform_vec2mat(X, d, xp)
+
         # Allocate memory for the distance matrix.
         M = np.zeros((d, d), dtype=X.dtype)
 
-        # Since the C code does not support striding using strides.
-        # The dimensions are used instead.
-        X = _copy_array_if_base_present(X)
-
-        # Fill in the values of the distance matrix.
+        # X is already C-contiguous, as the C code requires
         _distance_wrap.to_squareform_from_vector_wrap(M, X)
 
         # Return the distance matrix.
@@ -2289,16 +2226,15 @@ def squareform(X, force="no", checks=True):
         d = s[0]
 
         if d <= 1:
-            return np.array([], dtype=X.dtype)
+            return xp.zeros((0,), dtype=X.dtype, device=xp_device(X))
+
+        if not is_numpy(xp):
+            return _squareform_mat2vec(X, d, xp)
 
         # Create a vector.
         v = np.zeros((d * (d - 1)) // 2, dtype=X.dtype)
 
-        # Since the C code does not support striding using strides.
-        # The dimensions are used instead.
-        X = _copy_array_if_base_present(X)
-
-        # Convert the vector to squareform.
+        # X is already C-contiguous, as the C code requires
         _distance_wrap.to_vector_from_squareform_wrap(X, v)
         return v
     else:
@@ -2306,12 +2242,33 @@ def squareform(X, force="no", checks=True):
                          f"array. A {len(s)}-dimensional array is not permitted")
 
 
+def _squareform_vec2mat(v, d, xp):
+    r = xp.arange(d, device=xp_device(v))
+    # Map each matrix entry (row, col) to its upper-triangle pair
+    # (min(row, col), max(row, col))
+    lo = xp.minimum(r[:, None], r[None, :])
+    hi = xp.maximum(r[:, None], r[None, :])
+    # Map each pair to its vector index by summing up how many upper triangle entries
+    # precede the current row, and adding the offset within the current row
+    # The formula uses D * row - gauss sum from 1 to row, plus the offset within the row
+    k = xp.where(lo == hi, 0, d * lo - lo * (lo + 1) // 2 + hi - lo - 1)
+    M = xp.reshape(xp.take(v, xp.reshape(k, (-1,))), (d, d))
+    return xp.where(lo == hi, xp.zeros_like(M), M)
+
+
+def _squareform_mat2vec(M, d, xp):
+    i, j = xpx.triu_indices(d, offset=1, device = xp_device(M), xp=xp)
+    # Dask does not support advanced indexing, so we manually flatten and take instead
+    return xp.take(xp.reshape(M, (-1,)), i*d + j)
+
+
+@xp_capabilities()
 def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     """
     Return True if input array satisfies basic distance matrix properties
     (symmetry and zero diagonal).
 
-    This function checks whether the input is a 2-dimensional square NumPy array
+    This function checks whether the input is a 2-dimensional square array
     with a zero diagonal and symmetry within a specified tolerance. These are
     necessary properties for a distance matrix but not sufficient -- in particular,
     this function does **not** check the triangle inequality, which is required
@@ -2330,21 +2287,24 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
         tolerance is used to determine whether diagonal entries are effectively zero.
     throw : bool, optional
         If True, raises an exception when the input is invalid.
+        Not supported for lazy arrays.
     name : str, optional
         The name of the variable to check. This is used in exception messages when
         `throw` is True to identify the offending variable.
     warning : bool, optional
         If True, a warning message is raised instead of throwing an exception.
+        Not supported for lazy arrays.
 
     Returns
     -------
-    valid : bool
+    valid : bool or scalar array
         True if the input satisfies the symmetry and zero-diagonal conditions.
 
     Raises
     ------
     ValueError
-        If `throw` is True and `D` is not a valid distance matrix.
+        If `throw` is True and `D` is not a valid distance matrix, or if
+        `throw` or `warning` is True and `D` is a lazy array.
     UserWarning
         If `warning` is True and `D` is not a valid distance matrix.
 
@@ -2387,50 +2347,42 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
     False
 
     """
-    D = np.asarray(D, order='c')
-    valid = True
-    try:
-        s = D.shape
-        if len(D.shape) != 2:
-            if name:
-                raise ValueError(f"Distance matrix '{name}' must have shape=2 "
-                                 "(i.e. be two-dimensional).")
-            else:
-                raise ValueError('Distance matrix must have shape=2 (i.e. '
-                                 'be two-dimensional).')
+    xp = array_namespace(D)
+    D = _asarray(D, order='C', xp=xp)
+    report_error = throw or warning
+    if report_error and is_lazy_array(D):
+        raise ValueError("`throw` and `warning` cannot be used with lazy arrays.")
+    valid = False
+    message = None
+    if D.ndim != 2:
+        message = "must have shape=2 (i.e. be two-dimensional)"
+    elif D.shape[0] != D.shape[1]:
+        message = "must be square"
+    else:
         if tol == 0.0:
-            if not (D == D.T).all():
-                if name:
-                    raise ValueError(f"Distance matrix '{name}' must be symmetric.")
-                else:
-                    raise ValueError('Distance matrix must be symmetric.')
-            if not (D[range(0, s[0]), range(0, s[0])] == 0).all():
-                if name:
-                    raise ValueError(f"Distance matrix '{name}' diagonal must be zero.")
-                else:
-                    raise ValueError('Distance matrix diagonal must be zero.')
+            symmetric = xp.all(D == D.T)
+            zero_diagonal = ~xp.any(xp.linalg.diagonal(D))
         else:
-            if not (D - D.T <= tol).all():
-                if name:
-                    raise ValueError(f'Distance matrix \'{name}\' must be '
-                                     f'symmetric within tolerance {tol:5.5f}.')
-                else:
-                    raise ValueError('Distance matrix must be symmetric within '
-                                     f'tolerance {tol:5.5f}.')
-            if not (D[range(0, s[0]), range(0, s[0])] <= tol).all():
-                if name:
-                    raise ValueError(f'Distance matrix \'{name}\' diagonal must be '
-                                     f'close to zero within tolerance {tol:5.5f}.')
-                else:
-                    raise ValueError(('Distance matrix \'{}\' diagonal must be close '
-                                      'to zero within tolerance {:5.5f}.').format(*tol))
-    except Exception as e:
+            symmetric = xp.all(xp.abs(D - D.T) <= tol)
+            zero_diagonal = xp.all(xp.abs(xp.linalg.diagonal(D)) <= tol)
+        valid = symmetric & zero_diagonal
+
+        if report_error and not valid:
+            if not symmetric:
+                message = "must be symmetric"
+            else:
+                zero = "zero" if tol == 0.0 else "close to zero"
+                message = f"diagonal must be {zero}"
+            if tol != 0.0:
+                message += f" within tolerance {tol:5.5f}"
+
+    if report_error and message is not None:
+        name_str = f"'{name}' " if name else ""
+        message = f"Distance matrix {name_str}{message}."
         if throw:
-            raise
-        if warning:
-            warnings.warn(str(e), stacklevel=2)
-        valid = False
-    return valid
+            raise ValueError(message)
+        warnings.warn(message, stacklevel=2)
+    return valid if is_lazy_array(D) else bool(valid)
 
 
 @xp_capabilities()
@@ -2504,6 +2456,12 @@ def is_valid_y(y, warning=False, throw=False, name=None):
     return True
 
 
+@xp_capabilities(
+    skip_backends=[
+        ("dask.array", "distance matrix validation requires eager arrays"),
+        ("jax.numpy", "distance matrix validation requires eager arrays"),
+    ],
+)
 def num_obs_dm(d):
     """
     Return the number of original observations that correspond to a
@@ -2529,8 +2487,9 @@ def num_obs_dm(d):
     >>> num_obs_dm(d)
     3
     """
-    d = np.asarray(d, order='c')
-    is_valid_dm(d, tol=np.inf, throw=True, name='d')
+    xp = array_namespace(d)
+    d = xp.asarray(d)
+    is_valid_dm(d, tol=xp.inf, throw=True, name='d')
     return d.shape[0]
 
 

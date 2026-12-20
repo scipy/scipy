@@ -1,16 +1,13 @@
 .. _dev-arrayapi:
 
-Support for the array API standard
-==================================
+Adding support for the array API standard
+=========================================
 
-.. note:: Array API standard support is still experimental and hidden behind an
-          environment variable. Only a small part of the public API is covered
-          right now.
-
-This guide describes how to **use** and **add support for** the
+This guide describes how to contribute to SciPy's support for the
 `Python array API standard <https://data-apis.org/array-api/latest/index.html>`_.
 This standard allows users to use any array API compatible array library
 with parts of SciPy out of the box.
+See :ref:`array-api` for guidance on utilising this support when using SciPy.
 
 The `RFC`_ defines how SciPy implements support for the standard, with the main
 principle being *"array type in equals array type out"*. In addition, the
@@ -130,15 +127,14 @@ as ``xp.concat`` (which, for numpy, mapped to ``np.concatenate`` before NumPy ad
 ``np.concat`` in NumPy 2.0). This allows using a uniform API across NumPy, PyTorch,
 CuPy and JAX (with other libraries, such as Dask, being worked on).
 
-When the environment variable isn't set and hence array API standard support in
-SciPy is disabled, we still use the wrapped version of the NumPy namespace,
-which is ``array_api_compat.numpy``. That should not change behavior of SciPy
-functions, as it's effectively the existing ``numpy`` namespace with a number of
-aliases added and a handful of functions amended/added for array API standard
-support. When support is enabled, ``xp = array_namespace(input)`` will
-be the standard-compatible namespace matching the input array type to a
-function (e.g., if the input to `cluster.vq.kmeans` is a PyTorch tensor, then
-``xp`` is ``array_api_compat.torch``).
+For NumPy inputs, SciPy uses the wrapped NumPy namespace,
+``array_api_compat.numpy``. This is effectively the existing ``numpy`` namespace
+with a number of aliases added and a handful of functions amended/added for
+array API standard support. For other array types,
+``xp = array_namespace(input)`` returns the standard-compatible namespace
+matching the input array type to a function (e.g., if the input to
+`cluster.vq.kmeans` is a PyTorch tensor, then ``xp`` is
+``array_api_compat.torch``).
 
 .. _dev-arrayapi_adding_support:
 
@@ -1074,9 +1070,9 @@ equivalents, or directly,
 
   spin test -b numpy -b torch -s cluster
 
-This automatically sets ``SCIPY_ARRAY_API`` appropriately and will cause
-tests with the ``xp`` fixture to run only for the selected backends to be
-collected. Valid backends are ``numpy``, ``array_api_strict``, ``cupy``,
+This sets ``SCIPY_TESTED_BACKENDS`` to select which backends are used by tests with the
+``xp`` fixture.
+Valid backends are ``numpy``, ``array_api_strict``, ``cupy``,
 ``dask.array``, ``jax.numpy``, and ``torch``. One may also use the
 ``-m array_api_backends`` option to restrict collection to only tests using
 the ``xp`` fixture. For instance the following command causes pytest to only
@@ -1404,4 +1400,3 @@ function looks like this:
 .. literalinclude:: ../../../../scipy/signal/_delegators.py
     :pyobject: firwin_signature
     :lineno-match:
-
