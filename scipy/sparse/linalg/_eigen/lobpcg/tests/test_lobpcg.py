@@ -804,6 +804,34 @@ def test_ritz_values_past_convergence(seed, monkeypatch):
     assert min(ritz) > smallest - 1e-8
 
 
+@pytest.mark.parametrize("seed", [4, 14])
+def test_ritz_values_float32(seed, monkeypatch):
+    """Check that in float32 the Ritz values stay near or above the smallest
+    eigenvalue of a positive definite matrix, that the iterations do not
+    stop early, and that the returned eigenvalues are accurate, gh-27325.
+    """
+    n, m = 50, 3
+    sakurai = Sakurai(n)
+    A = sakurai.tosparse().toarray().astype(np.float32)
+    exact = np.sort(sakurai.eigenvalues(m))
+    module = sys.modules[lobpcg.__module__]
+    eigh_orig = module.eigh
+    ritz = []
+
+    def recording_eigh(a, b=None, **kwargs):
+        w, v = eigh_orig(a, b, **kwargs)
+        ritz.append(w.min())
+        return w, v
+
+    monkeypatch.setattr(module, "eigh", recording_eigh)
+    X = np.random.default_rng(seed).standard_normal((n, m)).astype(np.float32)
+    with pytest.warns(UserWarning, match="Exited") as record:
+        eigvals, _ = lobpcg(A, X, tol=1e-9, maxiter=1999, largest=False)
+    assert not any("Failed" in str(w.message) for w in record)
+    assert min(ritz) > exact[0] / 2
+    assert_allclose(np.sort(eigvals), exact, rtol=1e-2)
+
+
 @pytest.mark.parametrize("verbosityLevel", [0, 1])
 def test_B_raises(verbosityLevel):
     """Check that an exception raised by `B` propagates, gh-27271."""
