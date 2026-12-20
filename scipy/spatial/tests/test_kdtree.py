@@ -12,7 +12,7 @@ from pytest import raises as assert_raises
 import pytest
 import numpy as np
 from scipy._lib._array_api import (
-    is_numpy, make_xp_test_case, xp_assert_close, xp_assert_equal,
+    make_xp_test_case, xp_assert_close, xp_assert_equal,
 )
 import scipy._external.array_api_extra as xpx
 from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
@@ -592,14 +592,13 @@ class Test_rectangle:
         xp_assert_equal(rect.volume(), xp.asarray(6, dtype=dtype)[()])
         point = xp.asarray([4, 2], dtype=dtype)
         other = Rectangle(point, xp.asarray([5, -1], dtype=dtype))
-        distance_dtype = xp.float64 if is_numpy(xp) else dtype
-        minimum = xp.asarray(1, dtype=distance_dtype)[()]
-        maximum = xp.asarray(3*np.sqrt(2), dtype=distance_dtype)[()]
+        minimum = xp.asarray(1, dtype=dtype)[()]
+        maximum = xp.asarray(3*np.sqrt(2), dtype=dtype)[()]
         xp_assert_close(rect.min_distance_point(point), minimum)
         xp_assert_close(rect.max_distance_point(point), maximum)
         xp_assert_close(rect.min_distance_rectangle(other), minimum)
         xp_assert_close(rect.max_distance_rectangle(other),
-                        xp.asarray(5, dtype=distance_dtype)[()])
+                        xp.asarray(5, dtype=dtype)[()])
         less, greater = rect.split(0, 2)
         xp_assert_equal(less.maxes, xp.asarray([2, 2], dtype=dtype))
         xp_assert_equal(greater.mins, xp.asarray([2, -1], dtype=dtype))
