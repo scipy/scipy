@@ -17,18 +17,18 @@ auto from_quat = [](Span in, Span out) {
     // Prepare indices for scalar_first and scalar_last quats
     constexpr int x_idx = scalar_first ? 1 : 0, w_idx = scalar_first ? 0 : 3;
     T q[4] = {in(x_idx), in(x_idx + 1), in(x_idx + 2), in(w_idx)};
+    T norm = 1;
     if constexpr (normalize) {
-        T norm = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        norm = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
         if (norm == 0) {
             PyGILState_STATE state = PyGILState_Ensure();
             PyErr_SetString(PyExc_ValueError, "Found zero norm quaternions in `quat`.");
             PyGILState_Release(state);
             return;
         }
-        T inv_norm = 1 / norm;
-        for (T &v : q) v *= inv_norm;
     }
-    for (int i = 0; i < 4; ++i) out(i) = q[i];
+    T inv_norm = 1 / norm;
+    for (int i = 0; i < 4; ++i) out(i) = q[i] * inv_norm;
 };
 
 // xsf map_dims template for fixed-size signatures.
