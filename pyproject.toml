@@ -203,11 +203,11 @@ coverage = [
     "pytest-cov",
 ]
 openblas32 = [
-    "scipy-openblas32==0.3.34.237.2",
+    "scipy-openblas32==0.3.34.481.7",
     'pkgconf==3.0.7.post0; sys_platform == "win32"',
 ]
 openblas64 = [
-    "scipy-openblas64==0.3.34.237.2",
+    "scipy-openblas64==0.3.34.481.7",
     'pkgconf==3.0.7.post0; sys_platform == "win32"',
 ]
 bench = [
