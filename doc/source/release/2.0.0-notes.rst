@@ -401,6 +401,9 @@ Backwards incompatible changes
   names aren't semantically meaningful and are regularly changed.
 - Batch support has been removed from `scipy.linalg.orth` and `scipy.linalg.null_space`
   because the output shape would be rank dependent.
+- Calling `scipy.linalg.eigh` and `scipy.linalg.eigvalsh` with batched input and
+  ``subset_by_value`` now raises automatically since the number of obtained eigenvalues
+  could differ per slice.
 - The eigenvectors returned by `scipy.linalg.eig` are now always of complex dtype,
   consistent with the eigenvalues, `numpy.linalg.eig`, and the array API standard.
   Previously, they were returned with a real dtype if all imaginary components
