@@ -317,6 +317,7 @@ drawn from a specified distribution or a distribution with specified properties
 
    ttest_1samp
    binomtest
+   gaffke_test
    quantile_test
    skewtest
    kurtosistest
@@ -619,6 +620,7 @@ from .distributions import *
 from ._morestats import *
 from ._multicomp import *
 from ._binomtest import binomtest
+from ._gaffke import gaffke_test
 from ._binned_statistic import *
 from ._kde import gaussian_kde
 from . import qmc
