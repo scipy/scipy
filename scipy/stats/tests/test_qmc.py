@@ -1053,6 +1053,19 @@ class TestPoisson(QMCEngineTests):
         rtol = 1e-6
         assert l2_norm(sample) >= radius * (1 - rtol)
 
+    @pytest.mark.parametrize("offset", [[500_000, 4_500_000],
+                                        [-500_000, -4_500_000]])
+    def test_fill_space_large_offset(self, offset):
+        # gh-27297: the sample grid stored absolute positions in float32,
+        # so at large offsets neighbouring points could be much closer
+        # than `radius`
+        radius = 0.25
+        l_bounds = np.asarray(offset, dtype=float)
+        engine = self.qmce(d=2, radius=radius, rng=0,
+                           l_bounds=l_bounds, u_bounds=l_bounds + 2.5)
+        sample = engine.fill_space()
+        assert l2_norm(sample) >= radius * (1 - 1e-6)
+
     def test_bounds_shift_scale(self):
         # test a reasonable property: as long as shape of region is a hypercube,
         # bounds just shift and scale the sample.
