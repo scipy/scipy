@@ -1515,6 +1515,8 @@ def yen(
         msg = ("For csgraph with shape (N, N), must have 0 <= source < N and "
                f"0 <= sink < N. Got {N=}, {source=}, {sink=}.")
         raise ValueError(msg)
+    if K < 1:
+        raise ValueError(f"K must be a positive integer. Got {K=}.")
     cdef int has_negative_weights = False
     dist_array = np.full(K, INFINITY, dtype=DTYPE)
 
