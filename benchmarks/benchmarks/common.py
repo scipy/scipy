@@ -169,7 +169,8 @@ class XPBenchmark(Benchmark):
                 torch.empty(0, device=device)
             except (RuntimeError, AssertionError):
                 raise SkipNotImplemented(f"{device=} not available")
-            torch.set_default_device(device)
+            # scipy.conftest sets a default device, which slows down every torch call
+            torch.set_default_device(None)
 
             if device == "cuda":
                 def wrapper(*args, **kwargs):
@@ -243,6 +244,7 @@ class XPBenchmark(Benchmark):
         elif self.backend == "torch:cuda":
             import torch
 
+            arrays = tuple(array.to("cuda") for array in arrays)
             torch.cuda.synchronize()
         elif self.backend == "cupy":
             import cupy
