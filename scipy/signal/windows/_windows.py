@@ -1297,10 +1297,17 @@ def hamming(M, sym=True, *, xp=None, device=None):
 
     Notes
     -----
-    The Hamming window is defined as
+    The *symmetric* :math:`M`-point Hamming window is defined as
 
-    .. math::  w(n) = 0.54 - 0.46 \cos\left(\frac{2\pi{n}}{M-1}\right)
-               \qquad 0 \leq n \leq M-1
+    .. math:: w_s[k] = a_0 - a_1 \cos\left(\frac{2\pi k}{M-1}\right) \,,
+                                                    \qquad 0 \leq k < M \,,
+
+    whereas the *periodic* :math:`M`-point Hamming window is given by
+
+    .. math:: w_p[k] = a_0 - a_1 \cos\left(\frac{2\pi k}{M}\right) \,,
+                                                    \qquad 0 \leq k < M \,,
+
+    with :math:`a_0 = 0.54` and :math:`a_1 = 0.46 = 1 - a_0`.
 
     The Hamming was named for R. W. Hamming, an associate of J. W. Tukey and
     is described in Blackman and Tukey. It was recommended for smoothing the
@@ -1310,6 +1317,41 @@ def hamming(M, sym=True, *, xp=None, device=None):
     smoothing values.  It is also known as an apodization (which means
     "removing the foot", i.e. smoothing discontinuities at the beginning
     and end of the sampled signal) or tapering function.
+
+    The continuous-time function corresponding to the periodic window,
+    centered at :math:`t=0` with width :math:`\tau = MT` (where :math:`T` is
+    the sampling interval), is
+
+    .. math::
+
+        h(t) = \begin{cases} a_0 + a_1 \cos\left(\frac{2\pi t}{\tau}\right) &
+                              \text{for } |t| \leq \tau/2 \,,\\
+                              0 & \text{otherwise.} \end{cases}
+
+    whose Fourier transform is
+
+    .. math::
+
+        H(f) = \tau \left(a_0 \operatorname{sinc}(f\tau)
+               + \frac{a_1}{2}\left[\operatorname{sinc}(f\tau - 1)
+               + \operatorname{sinc}(f\tau + 1)\right]\right) \,,
+
+    with :math:`\operatorname{sinc}(x) := \sin(\pi x) / (\pi x)`.
+    The discrete-time Fourier transform of the periodic discrete window
+    :math:`w_p[k]` is given in terms of the Dirichlet kernel
+    :math:`D_M(\omega) = e^{-j\omega(M-1)/2} \sin(\omega M / 2) / \sin(\omega / 2)` by
+
+    .. math::
+
+        W_p(\omega) = a_0 D_M(\omega)
+                      - \frac{a_1}{2}\left[D_M\!\left(\omega - \frac{2\pi}{M}\right)
+                      + D_M\!\left(\omega + \frac{2\pi}{M}\right)\right] \,.
+
+    For :math:`M > 2` and integer DFT bins
+    :math:`l \in \{0, \ldots, M-1\}`, this simplifies to
+    :math:`W_p[0] = a_0 M`, :math:`W_p[1] = W_p[M-1] = -(a_1 / 2) M`, and
+    :math:`W_p[l] = 0` for all other :math:`l`.
+
 
     References
     ----------
