@@ -130,7 +130,7 @@ class RungeKutta(OdeSolver):
         step_rejected = False
 
         while not step_accepted:
-            if h_abs < min_step:
+            if h_abs < min_step or np.isnan(h_abs):
                 return False, self.TOO_SMALL_STEP
 
             h = h_abs * self.direction
