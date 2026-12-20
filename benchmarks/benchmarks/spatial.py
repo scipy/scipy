@@ -562,3 +562,18 @@ class RotationBench(Benchmark):
     def time_mul_inv(self, num_rotations):
         '''Time multiplication and inverse of rotations'''
         self.rotations * self.rotations.inv()
+
+
+class CalibrateCosine(Benchmark):
+    params = [[16, 64, 128], [0.1, 0.5]]
+    param_names = ['n', 'retention']
+
+    def setup(self, n, retention):
+        rng = np.random.default_rng(2372)
+        self.mask = rng.random((n, 256)) < retention
+        x = rng.standard_normal(self.mask.shape) * self.mask
+        x /= np.linalg.norm(x, axis=1, keepdims=True)
+        self.s = x @ x.T
+
+    def time_calibrate_cosine(self, n, retention):
+        distance.calibrate_cosine(self.s, self.mask)

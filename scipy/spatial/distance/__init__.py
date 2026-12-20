@@ -18,6 +18,13 @@ stored in a rectangular array.
    squareform -- convert distance matrix to a condensed one and vice versa
    directed_hausdorff -- directed Hausdorff distance between arrays
 
+Cosine similarity calibration for incomplete observations.
+
+.. autosummary::
+   :toctree: generated/
+
+   calibrate_cosine -- estimate cosine similarities from incomplete data
+
 Predicates for checking the validity of distance matrices, both
 condensed and redundant. Also contained in this module are functions
 for computing the number of observations in a distance matrix.
@@ -70,6 +77,7 @@ computing the distances between all pairs.
 
 from ._distance import (
     braycurtis,
+    calibrate_cosine,
     canberra,
     cdist,
     chebyshev,
@@ -100,6 +108,7 @@ from ._distance import (
 
 __all__ = [
     "braycurtis",
+    "calibrate_cosine",
     "canberra",
     "cdist",
     "chebyshev",

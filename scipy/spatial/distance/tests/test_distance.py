@@ -49,8 +49,11 @@ import scipy.spatial.distance
 
 from scipy.linalg import block_diag
 from scipy.spatial.distance import (
-    squareform, pdist, cdist, num_obs_y, num_obs_dm, is_valid_dm, is_valid_y)
-from scipy.spatial.distance._distance import _validate_weights, _METRICS_NAMES
+    calibrate_cosine, squareform, pdist, cdist, num_obs_y, num_obs_dm,
+    is_valid_dm, is_valid_y)
+from scipy.spatial.distance._distance import (
+    _validate_weights, _METRICS_NAMES, _nearest_correlation
+)
 
 from scipy.spatial.distance import (braycurtis, canberra, chebyshev, cityblock,
                                     correlation, cosine, dice, euclidean,
@@ -1796,6 +1799,65 @@ class TestCosine:
         xp_assert_zero_weight(cosine, x, y)
         xp_assert_duplication_weight(cosine, x, y)
         xp_assert_split_weight(cosine, x, y)
+
+
+class TestCalibrateCosine:
+    def test_unequal_counts(self):
+        # Three of eight entries observed. No row-specific rescaling.
+        s = [[1., 0.25], [0.25, 1.]]
+        m = [[1, 0, 0, 0], [1, 1, 0, 0]]
+        np.testing.assert_allclose(calibrate_cosine(s, m)[0, 1], 2/3)
+
+    @make_xp_test_case(calibrate_cosine)
+    @pytest.mark.parametrize('rho', [-0.75, -0.2, 0, 0.3, 0.9])
+    def test_two_samples(self, rho, xp):
+        # The global retention rate is 1/2, distinct from the overlap rate.
+        s = xp.asarray([[1., rho], [rho, 1.]])
+        mask = xp.asarray([[True, True, False, False], [True, False, False, True]])
+        x = min(1., max(-1., 2*rho))
+        result = calibrate_cosine(s, mask)
+        xp_assert_close(result, xp.asarray([[1., x], [x, 1.]]), atol=1e-12)
+
+    @pytest.mark.parametrize('dtype', [int, np.float32, np.float64])
+    def test_complete(self, dtype):
+        s = np.array([[1, -1], [-1, 1]], dtype=dtype)
+        result = calibrate_cosine(s, np.ones((2, 3), dtype=bool))
+        np.testing.assert_allclose(result, s, atol=1e-12)
+
+    def test_known_projection(self):
+        # Subtract a PSD normal supported on the kernel of the solution.
+        r = 1 / np.sqrt(2.)
+        c = np.array([[1., 0., r], [0., 1., r], [r, r, 1.]])
+        u = np.array([1., 1., -np.sqrt(2.)])
+        s = (c - 0.1*np.outer(u, u)) / 2
+        np.fill_diagonal(s, 1)
+        s.flags.writeable = False
+        mask = np.array([[1, 1, 1, 0, 0, 0]] * 3)
+        result = calibrate_cosine(s, mask)
+        np.testing.assert_allclose(result, c, atol=1e-8, rtol=0)
+        np.testing.assert_allclose(result.diagonal(), 1, atol=1e-14, rtol=0)
+        assert np.linalg.eigvalsh(result)[0] >= -1e-13
+
+    @pytest.mark.parametrize('s', [[], [[1, 0]], [[np.nan]], [[np.inf]], [[0]],
+                                   [[1, 0], [1, 1]], [[1, 2], [2, 1]]])
+    def test_invalid_similarity(self, s):
+        with pytest.raises(ValueError):
+            calibrate_cosine(s, np.ones((len(s), 2)))
+
+    @pytest.mark.parametrize('mask', [[1, 0], [[1]], [[], []], [[0], [1]],
+                                      [[1], [2]], [[1], [0.5]], [[np.nan], [1]]])
+    def test_invalid_mask(self, mask):
+        with pytest.raises(ValueError):
+            calibrate_cosine(np.eye(2), mask)
+
+    def test_complex(self):
+        with pytest.raises(TypeError, match="real"):
+            calibrate_cosine([[1j]], [[1]])
+
+    def test_nonconvergence(self):
+        a = np.array([[1., 2., 0.], [2., 1., 0.], [0., 0., 1.]])
+        with pytest.raises(np.linalg.LinAlgError, match="converge"):
+            _nearest_correlation(a, maxiter=1)
 
 
 @make_xp_test_case(hamming)
