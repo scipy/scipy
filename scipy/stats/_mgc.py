@@ -82,7 +82,10 @@ def _perm_test(x, y, stat, reps=1000, workers=-1, random_state=None):
         null_dist = np.array(list(mapwrapper(parallelp, range(reps))))
 
     # calculate p-value and significant permutation map through list
-    pvalue = (1 + (null_dist >= stat).sum()) / (1 + reps)
+    # allow a small relative tolerance so numerically distinct but
+    # theoretically equal statistics are counted as ties (gh-27180)
+    gamma = 1e-12 * abs(stat) if np.isfinite(stat) else 0.0
+    pvalue = (1 + (null_dist >= stat - gamma).sum()) / (1 + reps)
 
     return pvalue, null_dist
 

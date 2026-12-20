@@ -231,3 +231,27 @@ class TestMGCStat:
 
         res = stats.multiscale_graphcorr(x, y, random_state=1)
         assert_equal(res.stat, res.statistic)
+
+    def test_pvalue_tied_statistics(self):
+        # Regression test for gh-27180: permutations that yield the same
+        # theoretical statistic up to floating-point rounding must be counted.
+        # Here the two groups have identical values, so the observed statistic
+        # is the minimum possible over all permutations and pvalue must be 1.
+        x = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+        y = np.array([1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0])
+        with pytest.warns(RuntimeWarning, match="number of replications is low"):
+            res = stats.multiscale_graphcorr(x, y, reps=200, random_state=0)
+        assert_equal(res.pvalue, 1.0)
+
+        # Also verify all mathematically tied permutations are counted on the
+        # binary/rounded example from gh-27180.
+        rng = np.random.default_rng(9)
+        x2 = rng.integers(0, 2, 12).astype(float)
+        y2 = (x2 + rng.normal(size=12)).round(1)
+        res2 = stats.multiscale_graphcorr(x2, y2, reps=1000, random_state=0)
+        null = res2.mgc_dict["null_dist"]
+        tol = 1e-12 * abs(res2.statistic)
+        expected = (1 + (null >= res2.statistic - tol).sum()) / 1001
+        assert_equal(res2.pvalue, expected)
+        # Confirm that exact >= would have dropped at least one tied permutation
+        assert ((null < res2.statistic) & (null >= res2.statistic - tol)).any()
