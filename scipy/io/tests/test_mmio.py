@@ -863,3 +863,69 @@ def test_gh21999_file_not_exist():
     tmpdir = mkdtemp(suffix=str(threading.get_native_id()))
     wrong_fn = os.path.join(tmpdir, 'not_exist_test_file.mtx')
     assert_raises(FileNotFoundError, mmread, wrong_fn)
+
+
+@pytest.mark.parametrize('symmetry', ['symmetric', 'skew-symmetric', 'hermitian'])
+@pytest.mark.parametrize('shape_str, values', [
+    # Issue gh-27159: nrows < ncols lets row advance past nrows and write OOB.
+    ('1 132', '0\n0\n0\n'),
+    ('2 2097152', '3\n' * 6),
+    ('2 5', '1\n'),
+    # nrows > ncols can also OOB via symmetry remapping (col, row).
+    ('4 2', '1\n2\n3\n4\n'),
+])
+def test_mmread_non_square_symmetric_array(symmetry, shape_str, values):
+    # Non-square symmetric/skew/hermitian array files are invalid Matrix Market
+    # and must raise cleanly instead of crashing or corrupting memory.
+    field = 'complex' if symmetry == 'hermitian' else 'integer'
+    if field == 'complex':
+        body = ''.join(f'{v} 0\n' for v in values.splitlines())
+    else:
+        body = values
+    content = (
+        f'%%MatrixMarket matrix array {field} {symmetry}\n'
+        f'{shape_str}\n{body}'
+    )
+    with pytest.raises(ValueError, match='must be square'):
+        fmm.mmread(io.StringIO(content))
+
+
+@pytest.mark.parametrize('header, body', [
+    # skew-symmetric omits the diagonal; a value in a 1x1 file is excess.
+    ('%%MatrixMarket matrix array integer skew-symmetric\n1 1\n', '1\n'),
+    # zero-row general array with any value is too long (row OOB).
+    ('%%MatrixMarket matrix array integer general\n0 3\n', '1\n'),
+])
+def test_mmread_array_too_many_values_row_oob(header, body):
+    with pytest.raises(ValueError, match='Too many values in array'):
+        fmm.mmread(io.StringIO(header + body))
+
+
+@pytest.mark.parametrize('content, expected', [
+    (
+        '%%MatrixMarket matrix array integer symmetric\n'
+        '2 2\n'
+        '1\n'
+        '2\n'
+        '4\n',
+        [[1, 2], [2, 4]],
+    ),
+    (
+        '%%MatrixMarket matrix array integer skew-symmetric\n'
+        '2 2\n'
+        '2\n',
+        [[0, -2], [2, 0]],
+    ),
+    (
+        '%%MatrixMarket matrix array complex hermitian\n'
+        '2 2\n'
+        '1 0\n'
+        '2 3\n'
+        '4 0\n',
+        [[1+0j, 2-3j], [2+3j, 4+0j]],
+    ),
+])
+def test_mmread_valid_square_symmetric_array(content, expected):
+    # Valid square symmetric-format array files must still round-trip cleanly.
+    a = fmm.mmread(io.StringIO(content))
+    assert_array_equal(np.asarray(a), np.asarray(expected))
