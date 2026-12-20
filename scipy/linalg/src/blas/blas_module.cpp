@@ -8,8 +8,8 @@
  *
  */
 #define PY_ARRAY_UNIQUE_SYMBOL scipy_blas_ARRAY_API
-#include <cstddef>
 #include "blas_helpers.hpp"   /* Python.h, numpy, and FBLAS_MODULE_STR / FBLAS_PYINIT */
+#include <cstddef>
 
 namespace blas{
     namespace capi {
