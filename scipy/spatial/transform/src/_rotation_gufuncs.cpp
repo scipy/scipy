@@ -61,9 +61,7 @@ int module_exec(PyObject *module) {
 PyModuleDef_Slot slots[] = {
     {Py_mod_exec, reinterpret_cast<void *>(module_exec)},
     {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
-#if PY_VERSION_HEX >= 0x030d00f0
     {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-#endif
     {0, nullptr},
 };
 
