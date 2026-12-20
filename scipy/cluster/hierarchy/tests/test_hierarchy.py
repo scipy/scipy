@@ -76,6 +76,8 @@ except Exception:
     have_matplotlib = False
 
 skip_xp_backends = pytest.mark.skip_xp_backends
+# TODO: remove once pdist supports Dask
+skip_dask_pdist = skip_xp_backends("dask.array", reason="pdist does not support Dask")
 
 
 @make_xp_test_case(linkage)
@@ -103,6 +105,7 @@ class TestLinkage:
         expectedZ = getattr(hierarchy_test_data, 'linkage_ytdist_' + method)
         xp_assert_close(Z, xp.asarray(expectedZ), atol=1e-10)
 
+    @skip_dask_pdist
     def test_linkage_X(self, xp):
         for method in ['centroid', 'median', 'ward']:
             self.check_linkage_q(method, xp)
@@ -150,12 +153,14 @@ class TestLinkage:
         ('ward',     [[0, 1, 1.41421356, 2],
                       [2, 3, 2.44948974, 3]]),
     ])
+    @skip_dask_pdist
     def test_linkage_ties(self, method, expect, xp):
         X = xp.asarray([[-1, -1], [0, 0], [1, 1]])
         Z = linkage(X, method=method)
         expect = xp.asarray(expect, dtype=xp.float64)
         xp_assert_close(Z, expect, atol=1e-06)
 
+    @skip_dask_pdist
     def test_unsupported_uncondensed_distance_matrix_linkage_warning(self, xp):
         X = xp.asarray([[0, 1], [1, 0]])
         with eager_warns(ClusterWarning, xp=xp):
@@ -167,6 +172,7 @@ class TestLinkage:
         with pytest.raises(ValueError):
             linkage(X, method=method, metric='cityblock')
 
+    @skip_dask_pdist
     def test_2x2_linkage(self, xp):
         Z1 = linkage(xp.asarray([1]), method='single', metric='euclidean')
         Z2 = linkage(xp.asarray([[0, 1], [0, 0]]), method='single', metric='euclidean')
@@ -186,6 +192,7 @@ class TestLinkage:
             for func in [complete, average, weighted, centroid, median, ward]
         ]
     )
+    @skip_dask_pdist
     def test_wrappers(self, func, xp):
         # This test is required because all functions advertised as
         # supporting alt-backends must be tested with the xp fixture.
@@ -294,6 +301,7 @@ class TestFclusterData:
         + [("distance", t) for t in hierarchy_test_data.fcluster_distance]
         + [("maxclust", t) for t in hierarchy_test_data.fcluster_maxclust]
     )
+    @skip_dask_pdist
     def test_fclusterdata(self, t, criterion, xp):
         # Tests fclusterdata(X, criterion=criterion, t=t) on a random 3-cluster data set
         expectedT = xp.asarray(getattr(hierarchy_test_data, 'fcluster_' + criterion)[t])
@@ -303,6 +311,7 @@ class TestFclusterData:
 
 
 @make_xp_test_case(fcluster)
+@skip_dask_pdist
 class TestFcluster:
 
     @make_xp_test_case(single, is_isomorphic)
@@ -1327,6 +1336,7 @@ def test_cut_tree_non_monotonic_height(xp):
 
 
 @make_xp_test_case(optimal_leaf_ordering)
+@skip_dask_pdist
 def test_optimal_leaf_ordering(xp):
     # test with the distance vector y
     Z = optimal_leaf_ordering(xp.asarray(linkage(hierarchy_test_data.ytdist)),
