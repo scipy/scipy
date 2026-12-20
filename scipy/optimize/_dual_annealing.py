@@ -189,11 +189,14 @@ class EnergyState:
                 reinit_counter += 1
             else:
                 init_error = False
-            # If first time reset, initialize ebest and xbest
-            if self.ebest is None and self.xbest is None:
-                self.ebest = self.current_energy
-                self.xbest = np.copy(self.current_location)
-            # Otherwise, we keep them in case of reannealing reset
+
+        # If first time reset, initialize ebest and xbest after a finite energy
+        # is found; on reannealing reset, update best if the restart improved it.
+        if self.ebest is None and self.xbest is None:
+            self.ebest = self.current_energy
+            self.xbest = np.copy(self.current_location)
+        elif self.current_energy < self.ebest:
+            self.update_best(self.current_energy, self.current_location, 0)
 
     def update_best(self, e, x, context):
         self.ebest = e
