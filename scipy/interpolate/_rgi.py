@@ -10,6 +10,7 @@ from scipy._lib._array_api import (
     array_namespace, xp_capabilities, xp_result_device
 )
 from scipy._external.array_api_compat import is_array_api_obj
+from scipy._lib._util import get_pickle_state, set_pickle_state
 
 from ._interpnd import _ndim_coords_from_arrays
 from ._cubic import PchipInterpolator
@@ -368,6 +369,20 @@ class RegularGridInterpolator:
                     f"{method =} does not accept the 'solver' argument. Got "
                     f" {solver = } and with arguments {solver_args}."
                 )
+
+    def __getstate__(self):
+        state = get_pickle_state(self, exclude=("_asarray",))
+        attrs = state[0] if isinstance(state, tuple) else state
+        # The stored grid and values are NumPy arrays. The marker records the
+        # output namespace and device selected when the interpolator was created.
+        attrs["_asarray"] = self._asarray(np.empty(0, dtype=bool))
+        return state
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        marker = self.__dict__.pop("_asarray")
+        xp = array_namespace(marker)
+        self._asarray = functools.partial(xp.asarray, device=xp_result_device(marker))
 
     def _construct_spline(self, method, solver=None, **solver_args):
         spl = make_ndbspl(

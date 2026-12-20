@@ -1497,7 +1497,7 @@ cdef int _find_simplex(DelaunayInfo d, double *c,
     4. Also, it is not necessarily the facet whose hyperplane distance
        to the point on the paraboloid is the largest.
 
-    ..note::
+    .. note::
 
         If I'm not mistaken, `qh_findbestfacet` finds a facet for
         which the plane distance is maximized -- so it doesn't always

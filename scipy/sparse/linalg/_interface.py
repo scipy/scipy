@@ -50,6 +50,7 @@ import numpy as np
 
 from scipy import sparse
 from scipy._external import array_api_extra as xpx
+from scipy._lib._util import get_pickle_state, set_pickle_state
 from scipy._lib._array_api import (
     _asarray,
     array_namespace,
@@ -271,14 +272,11 @@ class LinearOperator:
         self._xp = xp
 
     def __getstate__(self):
-        result = super().__getstate__()
-        if isinstance(result, tuple):
-            dict_state, slots_state = result
-        else:
-            dict_state, slots_state = result, None
-        dict_state = dict(dict_state) if dict_state else {}
-        dict_state["_xp"] = dict_state["_xp"].empty(0)
-        return dict_state, slots_state
+        state = get_pickle_state(self, exclude=("_xp",))
+        attrs, slots = state if isinstance(state, tuple) else (state, None)
+        # Only the namespace of the marker matters.
+        attrs["_xp"] = self._xp.empty(0)  # skip device check
+        return attrs, slots
 
     def __setstate__(self, state):
         # scipy 1.18.{0,1} pickled state as a flat dict with no `__slots__` support;
@@ -288,10 +286,7 @@ class LinearOperator:
         # scipy 1.17 pickles have no `_xp` (always numpy) and no instance `ndim`.
         xp = dict_state.pop("_xp", None)
         self._xp = np_compat if xp is None else array_namespace(xp)
-        self.__dict__.update(dict_state)
-        if slots_state:
-            for slot, value in slots_state.items():
-                setattr(self, slot, value)
+        set_pickle_state(self, (dict_state, slots_state))
         if not hasattr(self, "ndim"):
             self.ndim = len(self.shape)
 

@@ -507,6 +507,11 @@ def interp_decomp(A, eps_or_k, rand=True, rng=None):
             return exit_numpy_sandwich((k, idx, proj), xp, device)
         else:
             k = int(eps_or_k)
+            if k > min(A.shape[-2:]):
+                raise ValueError(
+                    "Expected rank should be smaller than the minimal dimension of A, "
+                    f"got {A.shape=} and {k=}."
+                )
             if rand:
                 if real:
                     idx, proj = _backend.iddr_aid(A, k, rng=rng)
@@ -529,6 +534,11 @@ def interp_decomp(A, eps_or_k, rand=True, rng=None):
             return exit_numpy_sandwich((k, idx, proj), xp, device)
         else:
             k = int(eps_or_k)
+            if k > min(A.shape[-2:]):
+                raise ValueError(
+                    "Expected rank should be smaller than or equal to the minimal "
+                    f"dimension of A, got {A.shape=} and {k=}"
+                )
             if real:
                 idx, proj = _backend.iddr_rid(A, k, rng=rng)
             else:

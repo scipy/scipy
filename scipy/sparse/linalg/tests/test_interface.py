@@ -950,10 +950,6 @@ def test_attributes(xp):
         assert hasattr(op, "shape")
         assert hasattr(op, "_matvec")
 
-@pytest.mark.skip_xp_backends(
-    "array_api_strict",
-    reason="pickle-ability is not guaranteed by the standard"
-)
 @pytest.mark.xfail_xp_backends('dask.array', reason=(
     "dask does not support broadcast_shapes(). "
     "See: https://github.com/data-apis/array-api-compat/issues/439"
@@ -973,6 +969,9 @@ class TestPickle:
         def _matvec(self, x):
             return self._diagonal * x
 
+    class _SlottedNamespaceOperator(_SlottedOperator):
+        __slots__ = ("_xp",)
+
     @staticmethod
     def _matvec_for_pickle(x):
         """ Needed for test_pickle as local functions are not pickleable """
@@ -990,12 +989,15 @@ class TestPickle:
             for k in A.__dict__:
                 assert getattr(A, k) == getattr(B, k)
 
-    def test_pickle_slots(self, xp):
+    @pytest.mark.parametrize("slotted_namespace", [False, True])
+    def test_pickle_slots(self, xp, slotted_namespace):
         # gh-25871: __slots__-stored state must survive a pickle round-trip.
         import pickle
 
         diagonal = xp.asarray([1.0, 2.0, 3.0])
-        A = self._SlottedOperator(diagonal, xp)
+        cls = (self._SlottedNamespaceOperator if slotted_namespace
+               else self._SlottedOperator)
+        A = cls(diagonal, xp)
         B = pickle.loads(pickle.dumps(A))
 
         xp_assert_equal(B._diagonal, diagonal)

@@ -1,12 +1,13 @@
 .. _dev-arrayapi:
 
-Support for the array API standard
-==================================
+Adding support for the array API standard
+=========================================
 
-This guide describes how to **use** and **add support for** the
+This guide describes how to contribute to SciPy's support for the
 `Python array API standard <https://data-apis.org/array-api/latest/index.html>`_.
 This standard allows users to use any array API compatible array library
 with parts of SciPy out of the box.
+See :ref:`array-api` for guidance on utilising this support when using SciPy.
 
 The `RFC`_ defines how SciPy implements support for the standard, with the main
 principle being *"array type in equals array type out"*. In addition, the
@@ -1368,7 +1369,7 @@ API Coverage
 ------------
 
 The state of alternative backend support across SciPy's modules is summarized in the
-following tables: :ref:`array-api`.
+following tables: :ref:`array-api-coverage`.
 
 
 .. _array_api_support_signal_caveats:
@@ -1399,4 +1400,3 @@ function looks like this:
 .. literalinclude:: ../../../../scipy/signal/_delegators.py
     :pyobject: firwin_signature
     :lineno-match:
-

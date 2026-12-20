@@ -15,8 +15,9 @@ from typing import Literal
 import numpy as np
 from scipy._lib._array_api import (Array, array_namespace, is_lazy_array, is_numpy,
                                    is_marray, xp_size, xp_result_device, xp_result_type,
-                                   xp_capabilities, xp_isscalar, xp_device, np_compat,
-                                   tuple_aware_to_xp, is_numeric_scalar_or_ndarray)
+                                   xp_capabilities, xp_device, np_compat,
+                                   tuple_aware_to_xp, is_numeric_scalar_or_ndarray,
+                                   is_array_api_obj, xp_copy)
 
 from scipy._lib._docscrape import FunctionDoc, Parameter
 from scipy._lib._sparse import issparse
@@ -543,70 +544,124 @@ class _FunctionWrapper:
 
 
 @xp_capabilities()
-def _item_for_scalar_function(x, xp=None):
-    """
-    Extract a value from objects with a single value.
-    e.g. 1.0, [1.0], array(1.0), array([1.0]), etc.
-    1.0 -> 1.0
-    np.array([1.0]) -> np.float64(1.0)
-    [1.0] -> 1.0
-    np.array([1.0]) -> np.array(1.0)
-    """
-    if xp_isscalar(x):
-        return x
+def _item_for_scalar_function(x, *, xp):
+    """Extract the single value returned by a scalar objective function.
 
-    # Handle plain Python containers by unwrapping recursively
-    if isinstance(x, (list, tuple)):
-        if len(x) != 1:
+    Parameters
+    ----------
+    x : object
+        The value returned by a user-provided objective function.
+    xp : namespace
+        The array namespace of the problem being solved, i.e. the namespace of
+        the arrays passed *to* the objective function. It is never inferred from
+        `x`, so that what the objective function returns can't decide it.
+
+    Returns
+    -------
+    scalar or array
+        Python scalars are returned unchanged. Otherwise, a NumPy scalar if `xp`
+        is NumPy, and a 0-D array of namespace `xp` if not.
+
+    Notes
+    -----
+    For NumPy, Python and NumPy scalars are returned unchanged, and anything
+    else that `np.asarray` converts to a size-1 array (e.g. ``[1.0]``,
+    ``np.array(1.0)``, ``np.array([1.0])``, ``[np.array(1.0)]``) is converted
+    to a NumPy scalar. Its dtype is preserved if `x` has a ``dtype``, and is
+    float64 otherwise. Values with more than one dimension (e.g.
+    ``np.array([[1.0]])`` or ``[[1.0]]``) are deprecated.
+
+    For other namespaces, which have never been supported before, only Python
+    scalars and arrays of that namespace with size 1 and at most one dimension
+    (``xp.asarray(1.0)``, ``xp.asarray([1.0])``) are accepted. Python scalars
+    are returned unchanged, and arrays as 0-D arrays.
+    """
+    if is_numpy(xp):
+        if np.isscalar(x):
+            return x
+
+        # TODO: when array API support is added for ScalarFunction (scipy/scipy#25624),
+        # we should:
+        # - start rejecting types that `array_namespace` rejects
+        # - ensure multi-dimensional array-likes are still covered by the
+        #   deprecation warning
+        # - start matching the return type of the generic branch, i.e. return a
+        #   zero-dimensional array instead of a NumPy scalar
+        #
+        # We avoided changing this behaviour for 2.0 to avoid splitting breakage
+        # across multiple versions.
+
+        dtype = getattr(x, "dtype", None)
+        x = np.asarray(x)
+        if x.size != 1:
             raise ValueError(
-                f"can only convert a sequence of size 1 to a Python scalar,"
-                f" got size {len(x)}"
+                f"Expected a single value, got an array of size {x.size}."
             )
-        return _item_for_scalar_function(x[0])
+        if x.ndim > 1:
+            # Deprecationwarning added in 2.0
+            warnings.warn(
+                "Returning arrays with more than one dimension is deprecated when using"
+                " ScalarFunction.",
+                DeprecationWarning,
+                skip_file_prefixes=(os.path.dirname(__file__),)
+            )
+        dtype = x.dtype if isinstance(dtype, np.dtype) else np.dtype(np.float64)
+        return dtype.type(x.item())
 
-    # assume we're an xp array object from here
-    # such as np.float64([1.0]), np.array(1.0)
-    sz = xp_size(x)
-    if sz != 1:
-        raise ValueError(
-            f"can only convert an array of size 1 to a 0D array, got size {x.size}"
+    # Python scalars carry no dtype or device, so leave converting them to the
+    # caller, which knows the problem's dtype and device.
+    if isinstance(x, (int, float, complex)) and not isinstance(x, np.generic):
+        return x
+    if not is_array_api_obj(x) or array_namespace(x) != xp:
+        raise TypeError(
+            "When not using NumPy arrays, the objective function must return a "
+            "Python scalar or an array of the same type as its input, got "
+            f"{type(x)}."
         )
-
-    # supply xp to save checking what namespace we're dealing with
-    xp = xp or array_namespace(x)
-
-    # extract the scalar
+    size = xp_size(x)
+    # `size` may be None for lazy arrays with unknown shape
+    if size is not None and size != 1:
+        raise ValueError(f"Expected a single value, got an array of size {size}.")
     if x.ndim > 1:
-        # Deprecationwarning added in 2.0
-        warnings.warn(
-            "Returning arrays with more than one dimension is deprecated when using"
-            " ScalarFunction.",
-            DeprecationWarning,
-            skip_file_prefixes=(os.path.dirname(__file__),)
+        raise ValueError(
+            f"Expected an array with at most one dimension, got {x.ndim} dimensions."
         )
-    if x.ndim != 0:
-        x = xp.reshape(x, (-1,))[0]
-    return x
+    return x if x.ndim == 0 else xp.reshape(x, ())
 
 
 class _ScalarFunctionWrapper:
     """
     Object to wrap scalar user function, allowing picklability
+
+    `xp` is the array namespace of the problem being solved.
     """
-    def __init__(self, f, args=None):
+    def __init__(self, f, args=None, *, xp=np):
         self.f = f
         self.args = [] if args is None else args
         self.nfev = 0
+        self._xp = xp
+
+    def __getstate__(self):
+        # Modules can't be pickled, so store an empty array of the namespace
+        # in place of `_xp`, and recover the namespace from it on unpickling.
+        state = get_pickle_state(self, exclude=("_xp",))
+        attrs = state[0] if isinstance(state, tuple) else state
+        attrs["_xp"] = self._xp.empty(0)  # skip device check
+        return state
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self.__dict__.pop("_xp"))
 
     def __call__(self, x):
         # Send a copy because the user may overwrite it.
         # The user of this class might want `x` to remain unchanged.
-        fx = self.f(np.copy(x), *self.args)
+        fx = self.f(xp_copy(x, xp=self._xp), *self.args)
         self.nfev += 1
 
         # Make sure the function returns a true scalar
         try:
-            fx = _item_for_scalar_function(fx)
+            fx = _item_for_scalar_function(fx, xp=self._xp)
         except (TypeError, ValueError) as e:
             raise ValueError(
                 "The user-provided objective function "
@@ -1358,3 +1413,35 @@ def broadcastable(*shapes: tuple[int, ...]) -> bool:
     except ValueError:
         return False
     return True
+
+
+# Classes whose instances store derived attributes that cannot be pickled
+# (such as array namespaces) need custom __getstate__ and __setstate__ methods
+# to allow instances to be pickled. The following two helpers are useful when
+# writing such custom methods to ensure user-added attributes, subclass state,
+# and slots are preserved.
+def get_pickle_state(obj, *, exclude=()):
+    """Copy default instance and slot state, omitting specified attributes."""
+    state = object.__getstate__(obj)
+    attrs, slots = state if isinstance(state, tuple) else (state, None)
+    attrs = {} if attrs is None else attrs.copy()
+    if slots is not None:
+        slots = slots.copy()
+    for name in exclude:
+        attrs.pop(name, None)
+        if slots is not None:
+            slots.pop(name, None)
+    if not hasattr(obj, "__dict__"):
+        # needed to allow for deepcopy for instances of slots-only classes
+        return None, slots or {}
+    return attrs if slots is None else (attrs, slots)
+
+
+def set_pickle_state(obj, state):
+    """Restore dictionary and slot state using the default pickle conventions."""
+    attrs, slots = state if isinstance(state, tuple) else (state, None)
+    if attrs:
+        obj.__dict__.update(attrs)
+    if slots:
+        for name, value in slots.items():
+            setattr(obj, name, value)

@@ -427,7 +427,7 @@ There are some additional optional dependencies.
  Library        Version   URL
 =============== ======== ==========================================
 mpmath          Recent    http://mpmath.org/
-scikit-umfpack  Recent    https://pypi.org/project/scikit-umfpack/
+scikit-sparse   Recent    https://pypi.org/project/scikit-sparse/
 pooch           Recent    https://pypi.org/project/pooch/
 =============== ======== ==========================================
 

@@ -2607,14 +2607,17 @@ def test_rotation_within_numpy_array():
     assert_equal(array.shape, (3, 2))
 
 
-@make_xp_test_case((Rotation, "as_matrix"))
-@pytest.mark.skip_xp_backends("array_api_strict",
-                              reason="array API doesn't support pickling")
-def test_pickling(xp):
-    r = Rotation.from_quat(xp.asarray([0, 0, math.sin(np.pi/4), math.cos(np.pi/4)]))
-    pkl = pickle.dumps(r)
-    unpickled = pickle.loads(pkl)
-    xp_assert_close(r.as_matrix(), unpickled.as_matrix(), atol=1e-15)
+@make_xp_test_case((Rotation, "__init__"))
+@pytest.mark.parametrize("shape", [(), (2, 3)])
+def test_pickling(xp, shape):
+    data = xp.asarray([0., 0., 1., 1.])
+    data = xp.broadcast_to(data, shape + (4,))
+    r = Rotation(data)
+    r.extra = "metadata"
+    restored = pickle.loads(pickle.dumps(r))
+    assert restored.extra == r.extra
+    assert restored.shape == shape
+    xp_assert_close(restored.as_matrix(), r.as_matrix(), atol=1e-15)
 
 
 @make_xp_test_case((Rotation, "as_matrix"))
@@ -2624,6 +2627,20 @@ def test_deepcopy(xp):
     r = Rotation.from_quat(xp.asarray([0, 0, math.sin(np.pi/4), math.cos(np.pi/4)]))
     r1 = copy.deepcopy(r)
     xp_assert_close(r.as_matrix(), r1.as_matrix(), atol=1e-15)
+
+
+def test_shallow_copy():
+    r = Rotation.identity(2)
+    r.extra = []
+
+    copied = copy.copy(r)
+    assert copied is not r
+    assert copied.extra is r.extra
+
+    copied[0] = Rotation.from_rotvec([1., 0., 0.])
+    expected = np.array([[1., 0., 0.], [0., 0., 0.]])
+    xp_assert_close(copied.as_rotvec(), expected)
+    xp_assert_close(r.as_rotvec(), expected)
 
 
 def test_as_euler_contiguous():

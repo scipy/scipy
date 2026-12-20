@@ -42,7 +42,9 @@ from scipy.spatial.distance import cdist
 
 from scipy.optimize import milp, LinearConstraint
 from scipy.optimize.elementwise import find_root
-from scipy._lib._util import _get_nan, _rename_parameter, _contains_nan
+from scipy._lib._util import (
+    _get_nan, _rename_parameter, _contains_nan, get_pickle_state, set_pickle_state,
+)
 
 import scipy.special as special
 # Import unused here but needs to stay until end of deprecation period
@@ -6044,6 +6046,17 @@ class TtestResult(TtestResultBase):
         self._dtype = statistic.dtype
         self._xp = array_namespace(statistic, pvalue) if xp is None else xp
 
+    def __getnewargs_ex__(self):
+        # The tuple base passes __dict__ here, including the namespace module.
+        # __new__ only needs the positional fields. The rest is restored as state.
+        return tuple(self), {}
+
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_xp",))
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self.statistic, self.pvalue)
 
     def confidence_interval(self, confidence_level=0.95):
         """

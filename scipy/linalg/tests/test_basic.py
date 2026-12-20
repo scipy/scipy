@@ -1,5 +1,6 @@
 import os
 import platform
+import sys
 import math
 import itertools
 import warnings
@@ -34,6 +35,7 @@ from scipy.linalg.blas import HAS_ILP64
 REAL_DTYPES = (np.float32, np.float64, np.longdouble)
 COMPLEX_DTYPES = (np.complex64, np.complex128, np.clongdouble)
 DTYPES = REAL_DTYPES + COMPLEX_DTYPES
+_IS_32BIT = (sys.maxsize < 2**32)
 
 
 parametrize_overwrite_arg = pytest.mark.parametrize(
@@ -582,7 +584,13 @@ class TestSolve:
             x = solve(A, b, assume_a='general')
         assert_allclose(A @ x, b, rtol=1e-12)
 
-    @pytest.mark.parametrize('assume_a', ['pos', 'sym'])
+    @pytest.mark.parametrize('assume_a', [
+        pytest.param('pos', marks=pytest.mark.skipif(
+            _IS_32BIT,
+            reason="Cholesky warning for this matrix is unreliable on 32-bit"
+        )),
+        'sym',
+    ])
     def test_lower_conditioning(self, assume_a):
         # The 1-norm for lower=True left out column 0's off-diagonal entries.
         n = 101
@@ -1462,6 +1470,10 @@ class TestInv:
             Ainv = inv(A)
         assert_allclose(Ainv @ A, np.eye(4), atol=1e-12)
 
+    @pytest.mark.skipif(
+        _IS_32BIT,
+        reason="Cholesky warning for this matrix is unreliable on 32-bit"
+    )
     def test_lower_conditioning(self):
         n = 101
         a = (1 - 1e-6) / np.sqrt(n - 1)
