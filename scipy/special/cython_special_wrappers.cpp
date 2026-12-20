@@ -1,8 +1,8 @@
+#include "cython_special_wrappers.h"
 #include "mathieu.h"
 
 #include <cmath>
 
-#include "cython_special_wrappers.h"
 #include <xsf/agm.h>
 #include <xsf/cpu/airy.h>
 #include <xsf/cpu/amos.h>
