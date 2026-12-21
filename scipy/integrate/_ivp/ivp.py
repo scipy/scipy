@@ -220,6 +220,10 @@ def solve_ivp(fun, t_span, y0, method='RK45', t_eval=None, dense_output=False,
           order 5 [4]_. The error is controlled with a third-order accurate
           embedded formula. A cubic polynomial which satisfies the
           collocation conditions is used for the dense output.
+          On some stiff problems with time-dependent forcing, this polynomial
+          can be much less accurate inside a step than at its endpoints.
+          To check the accuracy of interpolated values, compare results
+          for successively smaller values of `max_step`.
         * **'BDF'**: Implicit multi-step variable-order (1 to 5) method based
           on a backward differentiation formula for the derivative
           approximation [5]_. The implementation follows the one described
@@ -246,6 +250,9 @@ def solve_ivp(fun, t_span, y0, method='RK45', t_eval=None, dense_output=False,
     t_eval : array_like or None, optional
         Times at which to store the computed solution, must be sorted and lie
         within `t_span`. If None (default), use points selected by the solver.
+        The solver chooses its steps independently of `t_eval`. It interpolates
+        the solution at requested times within each step, even when
+        ``dense_output=False``.
     dense_output : bool, optional
         Whether to compute a continuous solution. Default is False.
     events : callable, or list of callables, optional
