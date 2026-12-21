@@ -755,6 +755,20 @@ def insert(x, tck, m=1, per=0):
         return (tt, cc, k)
 
 
+def _pad_coefficients(t, c, k, xp):
+    # FITPACK pads `c` with trailing zeros so that ``len(c) == len(t)``, and the
+    # formulas below rely on that. `BSpline.tck` and user-built ``(t, c, k)``
+    # tuples may have only the ``len(t) - k - 1`` coefficients that are used.
+    if c.shape[0] < t.shape[0] - k - 1:
+        raise ValueError(f"The length of c must be >= len(t) - k - 1 = "
+                         f"{t.shape[0] - k - 1}, got {c.shape[0]}.")
+    n_pad = t.shape[0] - c.shape[0]
+    if n_pad > 0:
+        c = concat_1d(xp, c, xp.zeros((n_pad,) + c.shape[1:], dtype=c.dtype,
+                                      device=xp_device(c)))
+    return c
+
+
 def splder(tck, n=1, xp=None):
     # see the docstring of `_fitpack_py/splder`
     if n < 0:
@@ -764,6 +778,8 @@ def splder(tck, n=1, xp=None):
 
     if xp is None:
         xp = array_namespace(t, c)
+
+    c = _pad_coefficients(t, c, k, xp)
 
     if n > k:
         raise ValueError(f"Order of derivative (n = {n!r}) must be <= "
@@ -805,6 +821,8 @@ def splantider(tck, n=1, *, xp=None):
 
     if xp is None:
         xp = array_namespace(t, c)
+
+    c = _pad_coefficients(t, c, k, xp)
 
     # Extra axes for the trailing dims of the `c` array:
     sh = (slice(None),) + (None,)*len(c.shape[1:])
