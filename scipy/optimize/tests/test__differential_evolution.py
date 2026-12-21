@@ -1578,15 +1578,17 @@ class TestDifferentialEvolutionSolver:
             calls = []
 
             def f(x):
-                calls.append(x.tobytes())
-                return np.sum((x - 2)**2)
+                calls.append((x + 0.0).tobytes())
+                return np.sum((x - 1)**2)
 
-            res = differential_evolution(f, [(0, 3)] * 4, integrality=True,
+            # bounds span zero, so rounding also produces -0.0
+            res = differential_evolution(f, [(-2, 2)] * 4, integrality=True,
                                          updating=updating, rng=1234,
                                          cache_size=cache_size)
             return res, calls
 
         ref, ref_calls = run(0)
+        assert 'cache_hits' not in ref
         assert ref.nfev == len(ref_calls)
         distinct = set(ref_calls)
         assert len(distinct) < len(ref_calls)
@@ -1599,15 +1601,38 @@ class TestDifferentialEvolutionSolver:
             assert_equal(res.nfev, ref.nfev)
             assert_equal(res.population, ref.population)
             assert_equal(res.population_energies, ref.population_energies)
+            assert res.cache_hits == res.nfev - len(calls)
             assert set(calls) == distinct
             if cache_size is None:
                 assert len(calls) == len(distinct)
             else:
                 assert len(distinct) < len(calls) < len(ref_calls)
 
+    def test_cache_size_polish(self):
+        # mixed problem: polishing also goes through the cache
+        calls = []
+
+        def f(x):
+            calls.append(1)
+            return (x[0] - 1.3)**2 + (x[1] - 2)**2
+
+        hits = []
+
+        def callback(intermediate_result):
+            hits.append(intermediate_result.cache_hits)
+
+        res = differential_evolution(f, [(0, 3), (0, 3)],
+                                     integrality=[False, True], rng=1,
+                                     cache_size=None, callback=callback)
+        assert res.cache_hits > 0
+        assert res.cache_hits == res.nfev - len(calls)
+        assert hits == sorted(hits) and hits[-1] <= res.cache_hits
+
     def test_cache_size_errors(self):
-        with pytest.raises(ValueError, match='non-negative'):
-            differential_evolution(self.quadratic, self.bounds, cache_size=-1)
+        for cache_size in [-1, True, 2.0]:
+            with pytest.raises(ValueError, match='non-negative'):
+                differential_evolution(self.quadratic, self.bounds,
+                                       cache_size=cache_size)
         with pytest.raises(ValueError, match='requires'):
             differential_evolution(self.quadratic, self.bounds, cache_size=8,
                                    workers=map, updating='deferred')

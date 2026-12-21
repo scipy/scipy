@@ -4,7 +4,7 @@ Added by Andrew Nelson 2014
 """
 from collections import OrderedDict
 from functools import partial
-import operator
+from numbers import Integral
 import warnings
 
 import numpy as np
@@ -299,15 +299,20 @@ def differential_evolution(func, bounds, args=(), strategy='best1bin',
     cache_size : int or None, optional
         Number of objective function values kept for reuse. If nonzero, a
         call with an `x` identical to a stored one returns the stored value
-        instead of calling `func` again. Once the cache is full, the least
-        recently used value is discarded. ``None`` means no limit. The
-        default, ``0``, disables caching.
+        instead of calling `func` again (``-0.0`` and ``0.0`` are treated as
+        identical). Once the cache is full, the least recently used value is
+        discarded. ``None`` means no limit, so every evaluated point is kept.
+        The default, ``0``, disables caching.
         Only use this with a deterministic `func` that has no side effects.
-        It is most useful when all decision variables are integral and their
+        It is most useful when decision variables are integral and their
         domains are small, since trial vectors are then often rounded to the
-        same point. Caching does not change the search, and ``nfev`` still
-        counts every requested evaluation, including those served from the
-        cache. Requires ``workers=1`` and ``vectorized=False``.
+        same point. With continuous variables exact repeats are rare.
+        Caching does not change the search, and ``nfev`` still counts every
+        requested evaluation, including those served from the cache. The
+        result then also has a ``cache_hits`` attribute, the number of those
+        evaluations served from the cache, so `func` was called
+        ``nfev - cache_hits`` times. Requires ``workers=1`` and
+        ``vectorized=False``.
 
         .. versionadded:: 2.1.0
 
@@ -810,8 +815,9 @@ class DifferentialEvolutionSolver:
         default, ``0``, disables caching.
         Only use this with a deterministic `func` that has no side effects.
         ``nfev`` and `maxfun` still count every requested evaluation,
-        including those served from the cache. Requires ``workers=1`` and
-        ``vectorized=False``.
+        including those served from the cache; the result's ``cache_hits``
+        attribute gives the number served from the cache. Requires
+        ``workers=1`` and ``vectorized=False``.
     """ # noqa: E501
 
     # Dispatch of mutation strategy method (binomial or exponential).
@@ -856,10 +862,11 @@ class DifferentialEvolutionSolver:
             self._updating = updating
 
         if cache_size is not None:
-            cache_size = operator.index(cache_size)
-            if cache_size < 0:
+            if (isinstance(cache_size, bool)
+                    or not isinstance(cache_size, Integral) or cache_size < 0):
                 raise ValueError("`cache_size` must be a non-negative integer"
                                  " or None.")
+            cache_size = int(cache_size)
         if cache_size != 0 and (workers != 1 or vectorized):
             raise ValueError("`cache_size` requires `workers=1` and"
                              " `vectorized=False`.")
@@ -1360,6 +1367,8 @@ class DifferentialEvolutionSolver:
 
             self._nfev += result.get("nfev", 0)
             DE_result.nfev = self._nfev
+            if isinstance(self.func, _CachedFunction):
+                DE_result.cache_hits = self.func.hits
 
             # Polishing solution is only accepted if there is an improvement in
             # cost function, the polishing was successful and the solution lies
@@ -1404,6 +1413,8 @@ class DifferentialEvolutionSolver:
             population=self._scale_parameters(self.population),
             population_energies=self.population_energies
         )
+        if isinstance(self.func, _CachedFunction):
+            result.cache_hits = self.func.hits
         if self._wrapped_constraints:
             result.constr = [c.violation(result.x)
                              for c in self._wrapped_constraints]
@@ -1965,16 +1976,19 @@ class DifferentialEvolutionSolver:
 
 
 class _CachedFunction:
-    """LRU cache of function values, keyed on the exact bytes of `x`."""
+    """LRU cache of function values, keyed on the bytes of `x`."""
 
     def __init__(self, func, maxsize):
         self.func = func
         self.maxsize = maxsize
         self.cache = OrderedDict()
+        self.hits = 0
 
     def __call__(self, x):
-        key = x.tobytes()
+        # adding 0.0 maps -0.0 (e.g. from rounding -0.4) to 0.0
+        key = (x + 0.0).tobytes()
         if key in self.cache:
+            self.hits += 1
             self.cache.move_to_end(key)
             return self.cache[key]
         fx = self.func(x)
