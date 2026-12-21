@@ -1318,39 +1318,55 @@ def hamming(M, sym=True, *, xp=None, device=None):
     "removing the foot", i.e. smoothing discontinuities at the beginning
     and end of the sampled signal) or tapering function.
 
-    The continuous-time function corresponding to the periodic window,
-    centered at :math:`t=0` with width :math:`\tau = MT` (where :math:`T` is
-    the sampling interval), is
-
+    The corresponding continuous-time function is given by
     .. math::
 
         h(t) = \begin{cases} a_0 + a_1 \cos\left(\frac{2\pi t}{\tau}\right) &
-                              \text{for } |t| \leq \tau/2 \,,\\
-                              0 & \text{otherwise.} \end{cases}
+                                                       \text{for } |t| \leq \tau/2 \,,\\
+               0 & \text{otherwise,} \end{cases}
 
-    whose Fourier transform is
-
-    .. math::
-
-        H(f) = \tau \left(a_0 \operatorname{sinc}(f\tau)
-               + \frac{a_1}{2}\left[\operatorname{sinc}(f\tau - 1)
-               + \operatorname{sinc}(f\tau + 1)\right]\right) \,,
-
-    with :math:`\operatorname{sinc}(x) := \sin(\pi x) / (\pi x)`.
-    The discrete-time Fourier transform of the periodic discrete window
-    :math:`w_p[k]` is given in terms of the Dirichlet kernel
-    :math:`D_M(\omega) = e^{-j\omega(M-1)/2} \sin(\omega M / 2) / \sin(\omega / 2)` by
+    which is centered at :math:`t=0` and has the width of :math:`\tau = MT`. Here,
+    :math:`T` denotes the sampling interval. Its Fourier transform can be expressed by
 
     .. math::
 
-        W_p(\omega) = a_0 D_M(\omega)
-                      - \frac{a_1}{2}\left[D_M\!\left(\omega - \frac{2\pi}{M}\right)
-                      + D_M\!\left(\omega + \frac{2\pi}{M}\right)\right] \,.
+        \begin{aligned}
+        H(f) &= \tau \left(a_0 \operatorname{sinc}(f\tau)
+                + \frac{a_1}{2}\left[\operatorname{sinc}(f\tau - 1)
+                + \operatorname{sinc}(f\tau + 1)\right]\right) \\
+             &= \tau \frac{-a_0 + (2a_0 - 1) f^2\tau^2}{f^2\tau^2 - 1}
+                \operatorname{sinc}(f\tau) \,,
+        \end{aligned}
 
-    For :math:`M > 2` and integer DFT bins
-    :math:`l \in \{0, \ldots, M-1\}`, this simplifies to
-    :math:`W_p[0] = a_0 M`, :math:`W_p[1] = W_p[M-1] = -(a_1 / 2) M`, and
-    :math:`W_p[l] = 0` for all other :math:`l`.
+
+    with :math:`\operatorname{sinc}(f) := \sin(\pi f) / (\pi f)`. The second form
+    shows that :math:`H(f)` has zeros at integer values of :math:`f\tau` with
+    :math:`|f\tau| \geq 2` as well as at
+    :math:`f\tau = \pm\sqrt{a_0 / (2a_0 - 1)} \approx \pm 2.598`, and that the
+    sidelobe heights decrease on the order of :math:`O(|f|^{-1})`.
+
+    Eq. :math:numref:`eq_FFT_SamplingFourierTrafo` in the :ref:`tutorial_FFT_DFT`
+    section of the :ref:`user_guide` can be used to determine the values of the
+    discrete Fourier transform (aka FFT), i.e.,
+
+    .. math::
+
+        W_p[l] := \frac{1}{T\gamma} H(l\Delta f)
+                = \frac{M}{\gamma} \frac{-a_0 + (2a_0 - 1)l^2}{l^2 - 1}
+                  \operatorname{sinc}(l) \,,
+                                               \qquad \Delta f := 1 / \tau = 1 / (MT) \,.
+
+    Here, :math:`\gamma` is the FFT normalization constant (default: :math:`\gamma=1`).
+    For :math:`l \in \mathbb{Z}` and :math:`M > 2`, the values of :math:`W_p` are given
+    by :math:`W_p[0] = a_0 M / \gamma`, :math:`W_p[l \rightarrow \pm 1] = a_1 M / (2\gamma)`,
+    and :math:`W_p[l] = 0` for :math:`|l| \geq 2` (the periodic sequence :math:`w_p[k]`
+    starts at :math:`k=0` rather than :math:`-\tau/2`, introducing an alternating
+    :math:`(-1)^l` phase factor without changing :math:`|W_p[l]|`). The height of the
+    sidelobes decreases on the order of :math:`O(|l|^{-1})`.
+
+    For many applications, like calculating a magnitude spectrum in the example below,
+    a normalized window is needed. Consult the :ref:`tutorial_SpectralAnalysis` section
+    of the :ref:`user_guide` for details.
 
 
     References
@@ -1366,28 +1382,71 @@ def hamming(M, sym=True, *, xp=None, device=None):
 
     Examples
     --------
-    Plot the window and its frequency response:
+    The following example compares the magnitude spectra of a periodic 10-point Hamming
+    window to its continuous-time counterpart.
 
     >>> import numpy as np
-    >>> from scipy import signal
-    >>> from scipy.fft import fft, fftshift
-    >>> import matplotlib.pyplot as plt
+    >>> from matplotlib import pyplot as plt
+    >>> from scipy.fft import fft, fftfreq
+    >>> from scipy.signal.windows import hamming
+    ...
+    >>> M, T = 10, 1/10  # number of samples and sampling interval in seconds
+    >>> k, tau = np.arange(M) * T, M * T  # sample times and window width in seconds
+    >>> a0, a1 = 0.54, 0.46
+    ...
+    >>> w_k = hamming(M, sym=False)  # periodic Hamming window
+    >>> W, f_W = fft(w_k) / sum(w_k), fftfreq(M, T)  # amplitude spectrum of w_k
+    ...
+    >>> # Hamming function and its normalized Fourier transform H(f) / (a0 * tau):
+    >>> t = np.linspace(-.25, M*T + .25, 200, endpoint=True)
+    >>> h = np.where(np.logical_and(0 <= t, t <= tau),
+    ...              a0 - a1 * np.cos(2 * np.pi * t / tau), 0)
+    ...
+    >>> f = np.linspace(-6, 12., 1801, endpoint=True)
+    >>> H, ii0 = np.zeros_like(f), abs(f * tau) != 1
+    >>> u = f[ii0] * tau
+    >>> H[ii0] = ((-a0 + (2 * a0 - 1) * u**2) / (a0 * (u**2 - 1))) * np.sinc(u)
+    >>> H[~ii0] = a1 / (2 * a0)  # value when denominator is zero
+    ...
+    >>> ii1 = np.logical_and(min(f_W) - 0.5 <= f, f < max(f_W) + 0.5)
+    >>> H_abs, f_abs, H1, f_dB = abs(H[ii1]), f[ii1], abs(H[f >= 0]), f[f >= 0]
+    >>> with np.errstate(divide='ignore'):
+    ...     H_dB = np.where(H1 > 0, 20 * np.log10(H1), -1e250)
+    ...
+    >>> ax0, ax1, ax2 = (plt.subplots(num=n_, constrained_layout=True)[1]
+    ...                  for n_ in range(3))
+    >>> ax0.set_title(r"Periodic Hamming window and function of width $\tau=1\,$s")
+    >>> ax0.set(ylabel="Amplitude", xlim=(t[0], t[-1]),
+    ...         xlabel=rf"Time $t$ in seconds (${M}$ samples, ${T=}\,$s)")
+    >>> ax0.plot(t, h, 'C0-', label=r"$a_0 - a_1\cos(2\pi t / \tau)$")
+    >>> ax0.plot(k, w_k, 'C1o', label="Window $w_p[kT]$")
+    >>> ax1.set_title("Magnitude Spectrum of Hamming window and function")
+    >>> ax1.set(ylabel="Magnitude", xlim=(f_abs[0], f_abs[-1]),
+    ...         xlabel=rf"Frequency $f$ in hertz ($\Delta f = {f_W[1]:g}\,$Hz)")
+    >>> ax1.plot(f_abs, H_abs, 'C0-', label=r"$|H(f)| / (a_0\tau)$")
+    >>> ax1.plot(f_W, abs(W), 'C1o', label=r"$|W_p[l\Delta f]|$")
+    >>> ax2.set_title("Magnitude Spectrum of Hamming function")
+    >>> ax2.set(ylabel=r"Magnitude $20\,\log_{10} |H(l) / (a_0\tau)|$ in dB",
+    ...         xlabel=r"Relative Frequency $l=f/\Delta f\ $ ($\Delta f = 1/\tau$)",
+    ...         xlim=(f_dB[0], f_dB[-1]), ylim=(-80, 1),
+    ...         yticks=20*np.arange(-4, 1), xticks=np.arange(13))
+    >>> ax2a = ax2.twinx()  # create right y-axis with non-logarithmic scaling:
+    >>> ax2a.set_ylabel(r"Magnitude $|H(f)| / (a_0\tau)$", rotation=-90, labelpad=15)
+    >>> ax2a.set(ylim=(1e-4, 10 ** (1 / 20)), yscale="log")
+    >>> ax2.plot(f_dB, H_dB, 'C0-', label=r"$|H(l\Delta f)| / (a_0\tau)$")
+    >>> f_env = f_dB[f_dB > 0.5]
+    >>> ax2.plot(f_env, 20 * np.log10((2 * a0 - 1) / (a0 * np.pi * f_env)),
+    ...          'C2--', alpha=0.5, label=r"$\frac{2a_0 - 1}{\pi a_0} l^{-1}$")
+    >>> for ax_ in (ax0, ax1, ax2):
+    ...     ax_.legend(loc='best')
+    ...     ax_.grid(True)
+    >>> plt.show()
 
-    >>> window = signal.windows.hamming(51)
-    >>> plt.plot(window)
-    >>> plt.title("Hamming window")
-    >>> plt.ylabel("Amplitude")
-    >>> plt.xlabel("Sample")
-
-    >>> plt.figure()
-    >>> A = fft(window, 2048) / (len(window)/2.0)
-    >>> freq = np.linspace(-0.5, 0.5, len(A))
-    >>> response = 20 * np.log10(np.abs(fftshift(A / abs(A).max())))
-    >>> plt.plot(freq, response)
-    >>> plt.axis([-0.5, 0.5, -120, 0])
-    >>> plt.title("Frequency response of the Hamming window")
-    >>> plt.ylabel("Normalized magnitude [dB]")
-    >>> plt.xlabel("Normalized frequency [cycles per sample]")
+    The plot of the logarithmically scaled magnitude spectrum illustrates that its
+    zeros are at integers with absolute value ≥ 2 as well as at
+    :math:`|l| = \sqrt{a_0 / (2a_0 - 1)} \approx 2.598`, and that the sidelobes
+    decrease on the order of :math:`O(|f|^{-1})`, which corresponds to -20 dB per
+    frequency decade.
 
     """
     # Docstring adapted from NumPy's hamming function
