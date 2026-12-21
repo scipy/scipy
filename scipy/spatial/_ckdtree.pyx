@@ -1697,10 +1697,10 @@ cdef _run_threads(_thread_func, np.intp_t n, np.intp_t n_jobs):
     # Split the work into a number of tasks at least equal to number of threads
     # (i.e. n_jobs), but divided up into smaller chunks if the amount of data
     # is high enough. Using smaller chunks can save some memory.
-    cdef np.intp_t n_tasks = max(int(round(n / 1000)), n_jobs)
+    cdef np.intp_t n_tasks = max(int(round(n / 100)), n_jobs)
     if n_tasks > 1:
-        start_ranges = [j * n // n_tasks for j in range(n_tasks)]
-        end_ranges = [(j + 1) * n // n_tasks for j in range(n_tasks)]
+        start_ranges = (j * n // n_tasks for j in range(n_tasks))
+        end_ranges = ((j + 1) * n // n_tasks for j in range(n_tasks))
         with ThreadPoolExecutor(n_jobs) as pool:
             for _ in pool.map(_thread_func, start_ranges, end_ranges):
                 pass
