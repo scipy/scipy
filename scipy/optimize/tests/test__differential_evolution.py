@@ -1571,6 +1571,50 @@ class TestDifferentialEvolutionSolver:
         assert ncalls[0] == res2.nfev
         assert res1.nit == res2.nit
 
+    @pytest.mark.parametrize('updating', ['immediate', 'deferred'])
+    def test_cache_size(self, updating):
+        # gh-27302: reusing cached objective values must not change the search
+        def run(cache_size):
+            calls = []
+
+            def f(x):
+                calls.append(x.tobytes())
+                return np.sum((x - 2)**2)
+
+            res = differential_evolution(f, [(0, 3)] * 4, integrality=True,
+                                         updating=updating, rng=1234,
+                                         cache_size=cache_size)
+            return res, calls
+
+        ref, ref_calls = run(0)
+        assert ref.nfev == len(ref_calls)
+        distinct = set(ref_calls)
+        assert len(distinct) < len(ref_calls)
+
+        for cache_size in [16, None]:
+            res, calls = run(cache_size)
+            assert_equal(res.x, ref.x)
+            assert_equal(res.fun, ref.fun)
+            assert_equal(res.nit, ref.nit)
+            assert_equal(res.nfev, ref.nfev)
+            assert_equal(res.population, ref.population)
+            assert_equal(res.population_energies, ref.population_energies)
+            assert set(calls) == distinct
+            if cache_size is None:
+                assert len(calls) == len(distinct)
+            else:
+                assert len(distinct) < len(calls) < len(ref_calls)
+
+    def test_cache_size_errors(self):
+        with pytest.raises(ValueError, match='non-negative'):
+            differential_evolution(self.quadratic, self.bounds, cache_size=-1)
+        with pytest.raises(ValueError, match='requires'):
+            differential_evolution(self.quadratic, self.bounds, cache_size=8,
+                                   workers=map, updating='deferred')
+        with pytest.raises(ValueError, match='requires'):
+            differential_evolution(self.quadratic, self.bounds, cache_size=8,
+                                   vectorized=True, updating='deferred')
+
     def test_vectorized_constraints(self):
         def constr_f(x):
             return np.array([x[0] + x[1]])

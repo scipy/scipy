@@ -2,7 +2,9 @@
 differential_evolution: The differential evolution global optimization algorithm
 Added by Andrew Nelson 2014
 """
+from collections import OrderedDict
 from functools import partial
+import operator
 import warnings
 
 import numpy as np
@@ -30,7 +32,7 @@ def differential_evolution(func, bounds, args=(), strategy='best1bin',
                            callback=None, disp=False, polish=True,
                            init='latinhypercube', atol=0, updating='immediate',
                            workers=1, constraints=(), x0=None, *,
-                           integrality=None, vectorized=False):
+                           integrality=None, vectorized=False, cache_size=0):
     r"""Finds the global minimum of a multivariate function.
 
     The differential evolution method [1]_ is stochastic in nature. It does
@@ -294,6 +296,21 @@ def differential_evolution(func, bounds, args=(), strategy='best1bin',
 
         .. versionadded:: 1.9.0
 
+    cache_size : int or None, optional
+        Number of objective function values kept for reuse. If nonzero, a
+        call with an `x` identical to a stored one returns the stored value
+        instead of calling `func` again. Once the cache is full, the least
+        recently used value is discarded. ``None`` means no limit. The
+        default, ``0``, disables caching.
+        Only use this with a deterministic `func` that has no side effects.
+        It is most useful when all decision variables are integral and their
+        domains are small, since trial vectors are then often rounded to the
+        same point. Caching does not change the search, and ``nfev`` still
+        counts every requested evaluation, including those served from the
+        cache. Requires ``workers=1`` and ``vectorized=False``.
+
+        .. versionadded:: 2.1.0
+
     Returns
     -------
     res : OptimizeResult
@@ -532,7 +549,8 @@ def differential_evolution(func, bounds, args=(), strategy='best1bin',
                                      constraints=constraints,
                                      x0=x0,
                                      integrality=integrality,
-                                     vectorized=vectorized) as solver:
+                                     vectorized=vectorized,
+                                     cache_size=cache_size) as solver:
         ret = solver.solve()
 
     return ret
@@ -784,6 +802,16 @@ class DifferentialEvolutionSolver:
         ignored if ``workers != 1``.
         This option will override the `updating` keyword to
         ``updating='deferred'``.
+    cache_size : int or None, optional
+        Number of objective function values kept for reuse. If nonzero, a
+        call with an `x` identical to a stored one returns the stored value
+        instead of calling `func` again. Once the cache is full, the least
+        recently used value is discarded. ``None`` means no limit. The
+        default, ``0``, disables caching.
+        Only use this with a deterministic `func` that has no side effects.
+        ``nfev`` and `maxfun` still count every requested evaluation,
+        including those served from the cache. Requires ``workers=1`` and
+        ``vectorized=False``.
     """ # noqa: E501
 
     # Dispatch of mutation strategy method (binomial or exponential).
@@ -811,7 +839,7 @@ class DifferentialEvolutionSolver:
                  maxfun=np.inf, callback=None, disp=False, polish=True,
                  init='latinhypercube', atol=0, updating='immediate',
                  workers=1, constraints=(), x0=None, *, integrality=None,
-                 vectorized=False):
+                 vectorized=False, cache_size=0):
 
         if callable(strategy):
             # a callable strategy is going to be stored in self.strategy anyway
@@ -826,6 +854,15 @@ class DifferentialEvolutionSolver:
         # set the updating / parallelisation options
         if updating in ['immediate', 'deferred']:
             self._updating = updating
+
+        if cache_size is not None:
+            cache_size = operator.index(cache_size)
+            if cache_size < 0:
+                raise ValueError("`cache_size` must be a non-negative integer"
+                                 " or None.")
+        if cache_size != 0 and (workers != 1 or vectorized):
+            raise ValueError("`cache_size` requires `workers=1` and"
+                             " `vectorized=False`.")
 
         self.vectorized = vectorized
 
@@ -882,6 +919,8 @@ class DifferentialEvolutionSolver:
         # in the future)
         self.original_func = func
         self.func = _FunctionWrapper(func, args)
+        if cache_size != 0:
+            self.func = _CachedFunction(self.func, cache_size)
         self.args = args
 
         # convert tuple of lower and upper bounds to limits
@@ -1923,6 +1962,26 @@ class DifferentialEvolutionSolver:
         self.random_number_generator.shuffle(self._random_population_index)
         idxs = self._random_population_index[:number_samples + 1]
         return idxs[idxs != candidate][:number_samples]
+
+
+class _CachedFunction:
+    """LRU cache of function values, keyed on the exact bytes of `x`."""
+
+    def __init__(self, func, maxsize):
+        self.func = func
+        self.maxsize = maxsize
+        self.cache = OrderedDict()
+
+    def __call__(self, x):
+        key = x.tobytes()
+        if key in self.cache:
+            self.cache.move_to_end(key)
+            return self.cache[key]
+        fx = self.func(x)
+        self.cache[key] = fx
+        if self.maxsize is not None and len(self.cache) > self.maxsize:
+            self.cache.popitem(last=False)
+        return fx
 
 
 class _ConstraintWrapper:
