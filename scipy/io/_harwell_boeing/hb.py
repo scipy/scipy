@@ -142,7 +142,7 @@ class HBInfo:
         """
         # First line
         line = fid.readline().strip("\n")
-        if not len(line) > 72:
+        if len(line) < 72:
             raise ValueError("Expected at least 72 characters for first line, "
                              f"got: \n{line}")
         title = line[:72]
