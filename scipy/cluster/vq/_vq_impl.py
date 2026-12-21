@@ -20,12 +20,18 @@ __all__ = ['ClusterError', 'kmeans', 'kmeans2', 'py_vq', 'vq', 'whiten']
 # centroids.  The `_transition_to_rng` decorator needs to know if the PRNG will
 # be used or not, so it knows whether to warn.
 def _kmeans_uses_rng(args):
-    return np.size(args['k_or_guess']) == 1
+    return _size(args['k_or_guess']) == 1
 
 
 # kmeans2 accepts 1D arrays, so centroids can be single element arrays.
 def _kmeans2_uses_rng(args):
-    return args['minit'] != 'matrix' and np.size(args['k']) == 1
+    return args['minit'] != 'matrix' and _size(args['k']) == 1
+
+
+def _size(k):
+    # `xp_size` for arrays from any array library; `np.size` for Python
+    # scalars and sequences, which have no `shape`.
+    return xp_size(k) if hasattr(k, 'shape') else np.size(k)
 
 
 class ClusterError(Exception):
