@@ -103,8 +103,13 @@ def _applyConstraints(blockVectorV, factYBY, blockVectorBY, blockVectorY):
 
 
 def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
-                      verbosityLevel=0):
-    """in-place B-orthonormalize the given block vector using Cholesky."""
+                      verbosityLevel=0, checkHermitian=False):
+    """in-place B-orthonormalize the given block vector using Cholesky.
+
+    With `checkHermitian`, also fail if ``V^H B V`` is not Hermitian, as when
+    ``B V`` is updated by a recurrence and may have drifted from ``B`` times
+    ``V``.
+    """
     if blockVectorBV is None:
         if B is None:
             blockVectorBV = blockVectorV
@@ -120,6 +125,13 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
                 )
 
     VBV = blockVectorV.T.conj() @ blockVectorBV
+    if checkHermitian and _is_skewed(VBV):
+        if verbosityLevel:
+            warnings.warn(
+                "B times the block vector drifted from its update.",
+                UserWarning, stacklevel=3
+            )
+        return None, None, None
     try:
         # VBV is a Cholesky factor from now on...
         VBV = cholesky(VBV, overwrite_a=True)
@@ -161,6 +173,21 @@ def _is_ill_conditioned(condestG, condestGmean, dtype):
     condScale = np.log10(np.finfo(dtype).eps) / np.log10(np.finfo(np.float64).eps)
     return ((condestG / condestGmean > 2 and condestG > 1 + condScale)
             or condestG > 1 + 7 * condScale)
+
+
+def _is_skewed(gram):
+    """Test if `gram`, a Gram matrix of a Hermitian operator, is not Hermitian.
+
+    True if the Frobenius norm of the skew-Hermitian part of `gram` exceeds
+    the square root of the machine epsilon of its dtype times that of its
+    Hermitian part, as in A. V. Knyazev's lobpcg.m. As
+    ``|gram + gram^H|^2 = 4 |gram|^2 - |gram - gram^H|^2``, this needs only
+    two squared norms and one temporary, the cheapest test for any size.
+    """
+    skew = gram - gram.T.conj()
+    eps = np.finfo(gram.dtype).eps
+    return (np.vdot(skew, skew).real * (1 + eps)
+            > 4 * eps * np.vdot(gram, gram).real)
 
 
 def _get_indx(_lambda, num, largest):
@@ -826,9 +853,12 @@ def lobpcg(
 
         if iterationNumber > 0:
             if B is not None:
+                # B P is updated by the recurrence, as A P is (see the test
+                # of P^H A P below): drop P also once P^H B P is not
+                # Hermitian, as in lobpcg.m, gh-27325.
                 aux = _b_orthonormalize(
                     B, activeBlockVectorP, activeBlockVectorBP,
-                    verbosityLevel=verbosityLevel
+                    verbosityLevel=verbosityLevel, checkHermitian=True
                 )
                 activeBlockVectorP, activeBlockVectorBP, invR = aux
             else:
@@ -900,6 +930,14 @@ def lobpcg(
             gramPAP = np.dot(activeBlockVectorP.T.conj(), activeBlockVectorAP)
             gramXBP = np.dot(blockVectorBX.T.conj(), activeBlockVectorP)
             gramRBP = np.dot(activeBlockVectorBR.T.conj(), activeBlockVectorP)
+            # A P is updated by the recurrence, not recomputed, so P^H A P is
+            # Hermitian only while A P stays consistent with A times P. After
+            # stagnation, P is rounding noise, its update nearly cancels, and
+            # the drift of A P can grow until the Rayleigh-Ritz step gives
+            # Ritz values below the exact ones. As in lobpcg.m, P is dropped
+            # once P^H A P is not Hermitian, gh-27325; P^H B P is tested in
+            # the B-orthonormalization of P above.
+            driftedP = _is_skewed(gramPAP)
             if explicitGramFlag:
                 gramPAP = (gramPAP + gramPAP.T.conj()) / 2
                 gramPBP = np.dot(activeBlockVectorP.T.conj(),
@@ -927,6 +965,9 @@ def lobpcg(
             try:
                 if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
                     raise LinAlgError("non-finite Gram matrices")
+                if driftedP:
+                    # Restart, dropping P from the Rayleigh-Ritz procedure.
+                    raise LinAlgError("A P drifted from A times P")
                 condestG = _log_cond(gramB)
                 if _is_ill_conditioned(condestG, condestGmean, gramB.dtype):
                     # Restart, dropping P from the Rayleigh-Ritz procedure, gh-27268.
