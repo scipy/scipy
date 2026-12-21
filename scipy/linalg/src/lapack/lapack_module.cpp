@@ -108,13 +108,9 @@ static PyObject *lapackfunc_get_doc(PyObject *self, void *Py_UNUSED(closure)) {
     LapackFunc *f = (LapackFunc *)self;
 
     PyObject *doc;
-#if PY_VERSION_HEX >= 0x030d00f0
     Py_BEGIN_CRITICAL_SECTION(self);
-#endif
     doc = Py_XNewRef(f->doc);
-#if PY_VERSION_HEX >= 0x030d00f0
     Py_END_CRITICAL_SECTION();
-#endif
     if (doc != nullptr) { return doc; }
 
     const char *name = PyUnicode_AsUTF8(f->name);
@@ -126,17 +122,13 @@ static PyObject *lapackfunc_get_doc(PyObject *self, void *Py_UNUSED(closure)) {
         Py_RETURN_NONE;   // no docstring registered for this routine
     }
 
-#if PY_VERSION_HEX >= 0x030d00f0
     Py_BEGIN_CRITICAL_SECTION(self);
-#endif
     if (f->doc == nullptr) {
         f->doc = built;
         built = nullptr;
     }
     doc = Py_NewRef(f->doc);
-#if PY_VERSION_HEX >= 0x030d00f0
     Py_END_CRITICAL_SECTION();
-#endif
     if (built != nullptr) { Py_DECREF(built); }   // lost the race; keep the winner
     return doc;
 }
@@ -233,9 +225,7 @@ static int lapack_module_exec(PyObject *module)
 static PyModuleDef_Slot lapack_module_slots[] = {
     {Py_mod_exec, reinterpret_cast<void *>(lapack_module_exec)},
     {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
-#if PY_VERSION_HEX >= 0x030d00f0  /* Python 3.13+ */
     {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-#endif
     {0, nullptr},
 };
 

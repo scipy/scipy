@@ -1,4 +1,8 @@
 paths:
+  .github/workflows/linux.yml:
+    ignore:
+      # actionlint 1.7.12 does not recognize this runner image.
+      - 'label "ubuntu-26.04" is unknown'
   .github/workflows/gpu-ci.yml:
     ignore:
       - 'label "ghcr.io/cirruslabs/ubuntu-runner-amd64-gpu:24.04" is unknown'
