@@ -337,8 +337,9 @@ def _arg_wlen_as_expected(value):
         value = -1
     elif 1 < value:
         # Round up to a positive integer
-        if isinstance(value, (float, np.floating)):
-            value = math.ceil(value)
+        n = int(value)
+        if n != value:
+            n += 1
         value = np.intp(value)
     else:
         raise ValueError(f'`wlen` must be larger than 1, was {value}')
