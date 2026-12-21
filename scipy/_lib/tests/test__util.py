@@ -21,7 +21,8 @@ from scipy._lib._util import (check_random_state, MapWrapper,
                               rng_integers, _validate_int, _rename_parameter,
                               _contains_nan, _workers_wrapper,
                               _item_for_scalar_function, _ScalarFunctionWrapper,
-                              get_pickle_state, set_pickle_state)
+                              get_pickle_state, set_pickle_state,
+                              _transition_to_rng)
 import scipy._external.array_api_extra as xpx
 from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy import cluster, interpolate, linalg, optimize, sparse, spatial, stats
@@ -703,6 +704,46 @@ class TestTransitionToRNG:
         assert_equal(res2, res1)
         assert_equal(res3, res1)
         assert_equal(res4, res1)
+
+    # SciPy's test configuration ignores this warning; make it an error here.
+    @pytest.mark.filterwarnings(
+        "error:The NumPy global RNG was seeded:FutureWarning")
+    def test_uses_rng(self):
+        # `uses_rng` gets the call's arguments as a dict, defaults included,
+        # and returns True if the resulting call will use the PRNG.
+        passed_argument_dicts = []
+
+        # Pretend that `f` uses the PRNG only when `n > 0`.
+        def uses_rng(arguments):
+            passed_argument_dicts.append(arguments)
+            return arguments['n'] > 0
+
+        @_transition_to_rng("seed", uses_rng=uses_rng, replace_doc=False)
+        def f(x, n=1, *, rng=None):
+            return x
+
+        # Seed the global RNG, so that the decorator consults `uses_rng`.
+        np.random.seed(1234)
+        with pytest.warns(FutureWarning, match="global RNG"):
+            f(0)  # default `n` uses the PRNG
+        assert passed_argument_dicts == [{'x': 0, 'n': 1, 'rng': None}]
+        f(0, 0)  # `n` by position: no PRNG, no warning
+        f(0, n=0)  # by keyword
+        assert [d['n'] for d in passed_argument_dicts[1:]] == [0, 0]
+
+        # Not consulted when a PRNG is passed.
+        f(0, n=0, rng=1)
+        # The old `seed` name still gives its DeprecationWarning.
+        with pytest.warns(DeprecationWarning, match="Use of keyword argument"):
+            f(0, n=0, seed=1)
+        # Neither call consulted `uses_rng`.
+        assert len(passed_argument_dicts) == 3
+
+        # Bad arguments still get the function's own error (after the warning,
+        # since the decorator can't tell whether the call would use the PRNG).
+        with pytest.warns(FutureWarning, match="global RNG"):
+            with pytest.raises(TypeError, match="missing 1 required positional"):
+                f()
 
 
 class _ArrayContainer:
