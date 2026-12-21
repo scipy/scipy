@@ -311,7 +311,8 @@ def differential_evolution(func, bounds, args=(), strategy='best1bin',
         requested evaluation, including those served from the cache. The
         result then also has a ``cache_hits`` attribute, the number of those
         evaluations served from the cache, so `func` was called
-        ``nfev - cache_hits`` times. Requires ``workers=1`` and
+        ``nfev - cache_hits`` times. Evaluations made while polishing with
+        the default method also use the cache. Requires ``workers=1`` and
         ``vectorized=False``.
 
         .. versionadded:: 2.1.0
