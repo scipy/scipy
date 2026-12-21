@@ -215,6 +215,7 @@ New features
 - Handling of negative real arguments of `scipy.special.spherical_jn`,
   `scipy.special.spherical_yn`, `scipy.special.spherical_in`, and
   `scipy.special.spherical_kn` has moved to compiled code, which improves performance.
+- `scipy.special.lambertw` is now substantially faster for real inputs.
 
 
 ``scipy.stats`` improvements
