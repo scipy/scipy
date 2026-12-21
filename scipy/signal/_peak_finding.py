@@ -340,7 +340,7 @@ def _arg_wlen_as_expected(value):
         n = int(value)
         if n != value:
             n += 1
-        value = np.intp(value)
+        value = np.intp(n)
     else:
         raise ValueError(f'`wlen` must be larger than 1, was {value}')
     return value
