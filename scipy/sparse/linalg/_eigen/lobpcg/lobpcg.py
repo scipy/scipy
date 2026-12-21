@@ -17,6 +17,7 @@ References
        https://github.com/lobpcg/blopex
 """
 
+import os
 import warnings
 import numpy as np
 from scipy.linalg import (inv, eigh, cho_factor, cho_solve,
@@ -129,7 +130,7 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
         if verbosityLevel:
             warnings.warn(
                 "B times the block vector drifted from its update.",
-                UserWarning, stacklevel=3
+                UserWarning, skip_file_prefixes=(os.path.dirname(__file__),)
             )
         return None, None, None
     try:
@@ -852,7 +853,7 @@ def lobpcg(
                 warnings.warn(
                     f"Residuals not of full rank at iteration "
                     f"{iterationNumber}; recomputing A X and B X.",
-                    UserWarning, stacklevel=2
+                    UserWarning, skip_file_prefixes=(os.path.dirname(__file__),)
                 )
             forcedRestart = True
             blockVectorAX = A(blockVectorX)
