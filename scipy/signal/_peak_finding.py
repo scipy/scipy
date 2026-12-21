@@ -1,7 +1,6 @@
 """
 Functions for identifying peaks in signals.
 """
-import math
 import numpy as np
 
 from scipy.signal._wavelets import _cwt, _ricker
