@@ -154,7 +154,7 @@ class TestCovariance:
         cov_object = cov_type(_to_xp(preprocessing(A), xp))
         xp_assert_close(cov_object.log_pdet, xp.asarray(psd.log_pdet), check_0d=False)
         xp_assert_equal(
-            cov_object.rank, xp.asarray(psd.rank), check_0d=False, check_dtype=False
+            cov_object.rank, xp.asarray(int(psd.rank)), check_0d=False
         )
         assert_equal(cov_object.shape, np.asarray(A).shape)
         # `CovViaPSD` keeps the dtype of its input
