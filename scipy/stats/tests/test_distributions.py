@@ -10597,6 +10597,18 @@ class TestTruncPareto:
         assert_allclose(X.logcdf(x[1:]), np.log(X.cdf(x[1:])))
         assert_allclose(X.logsf(x[:-1]), np.log(X.sf(x[:-1])))
 
+    def test_small_exponent(self):
+        # As b approaches zero, truncpareto converges to the log-uniform
+        # distribution on [1, c].
+        b, x, c = -1e-16, 2.0, 4.0
+        dist = stats.truncpareto(b, c)
+        ref_pdf = 1 / (x * np.log(c))
+        ref_cdf = np.log(x) / np.log(c)
+
+        assert_allclose(dist.pdf(x), ref_pdf, rtol=1e-14)
+        assert_allclose(dist.cdf(x), ref_cdf, rtol=1e-14)
+        assert_allclose(dist.logcdf(x), np.log(ref_cdf), rtol=1e-14)
+
     @pytest.mark.parametrize('fix_loc', [True, False])
     @pytest.mark.parametrize('fix_scale', [True, False])
     @pytest.mark.parametrize('fix_b', [True, False])
