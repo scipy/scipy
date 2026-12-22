@@ -133,10 +133,9 @@ class TestVq:
 
     def test_py_vq(self, xp):
         initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
-        # label1.dtype varies between int32 and int64 over platforms
         label1 = _py_vq(xp.asarray(X), xp.asarray(initc))[0]
-        xp_assert_equal(label1, xp.asarray(LABEL1, dtype=xp.int64),
-                        check_dtype=False)
+        dtype = xp.__array_namespace_info__().default_dtypes()["indexing"]
+        xp_assert_equal(label1, xp.asarray(LABEL1, dtype=dtype))
 
     @pytest.mark.parametrize("dtype", ["float64", "int64"])
     def test_vq(self, dtype, xp):
@@ -154,8 +153,8 @@ class TestVq:
         data = xp.asarray(data)
         initc = xp.asarray(initc)
         ta, tb = _py_vq(data[:, np.newaxis], initc[:, np.newaxis])
-        # ta.dtype varies between int32 and int64 over platforms
-        xp_assert_equal(ta, xp.asarray(a, dtype=xp.int64), check_dtype=False)
+        dtype = xp.__array_namespace_info__().default_dtypes()["indexing"]
+        xp_assert_equal(ta, xp.asarray(a, dtype=dtype))
         xp_assert_equal(tb, xp.asarray(b))
 
     def test__vq_sametype(self):
@@ -176,8 +175,8 @@ class TestVq:
             xp.asarray(X), xp.asarray(code_book)
         )
         xp_assert_close(dis1, xp.asarray(dis0), rtol=1e-5)
-        # codes1.dtype varies between int32 and int64 over platforms
-        xp_assert_equal(codes1, xp.asarray(codes0, dtype=xp.int64), check_dtype=False)
+        dtype = xp.__array_namespace_info__().default_dtypes()["indexing"]
+        xp_assert_equal(codes1, xp.asarray(codes0, dtype=dtype))
 
         X = X.astype(np.float32)
         code_book = code_book.astype(np.float32)
@@ -187,8 +186,7 @@ class TestVq:
             xp.asarray(X), xp.asarray(code_book)
         )
         xp_assert_close(dis1, xp.asarray(dis0, dtype=xp.float64), rtol=1e-5)
-        # codes1.dtype varies between int32 and int64 over platforms
-        xp_assert_equal(codes1, xp.asarray(codes0, dtype=xp.int64), check_dtype=False)
+        xp_assert_equal(codes1, xp.asarray(codes0, dtype=dtype))
 
     # _vq uses different code for nfeat < 5 and nfeat >= 5; test both.
     @pytest.mark.parametrize("nfeat", [2, 5])
@@ -226,8 +224,8 @@ class TestVq:
             xp.asarray(X), xp.asarray(code_book)
         )
         xp_assert_close(dis1, xp.asarray(dis0), rtol=1e-5)
-        # codes1.dtype varies between int32 and int64 over platforms
-        xp_assert_equal(codes1, xp.asarray(codes0, dtype=xp.int64), check_dtype=False)
+        dtype = xp.__array_namespace_info__().default_dtypes()["indexing"]
+        xp_assert_equal(codes1, xp.asarray(codes0, dtype=dtype))
 
 
 # Whole class skipped on GPU for now;
