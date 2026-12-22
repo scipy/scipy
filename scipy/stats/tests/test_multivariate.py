@@ -195,7 +195,7 @@ class TestCovariance:
             res = cov_object.colorize(xp.eye(len(A), dtype=xp.float64))
             xp_assert_close(res.T @ res, xp.asarray(A, dtype=xp.float64))
 
-    @pytest.mark.parametrize("size", [None, tuple(), 1, (2, 4, 3)])
+    @pytest.mark.parametrize("size", [None, tuple(), 0, 1, (2, 4, 3)])
     @pytest.mark.parametrize("matrix_type", list(_matrices))
     @pytest.mark.parametrize("cov_type_name", _all_covariance_types)
     def test_mvn_with_covariance(self, size, matrix_type, cov_type_name):
@@ -1005,12 +1005,6 @@ class TestMultivariateNormal:
         u = multivariate_normal(mean=0, cov=1)
         sample = u.rvs(N)
         assert_equal(sample.shape, (N, ))
-
-        # gh-27282: size=0 with a Covariance object returned one sample
-        for cov in (np.eye(3), Covariance.from_diagonal([1, 1, 1])):
-            sample = multivariate_normal.rvs(mean=np.zeros(3), cov=cov,
-                                             size=0, random_state=1234)
-            assert_equal(sample, np.empty((0, 3)))
 
     def test_large_sample(self):
         # Generate large sample and compare sample mean and sample covariance
