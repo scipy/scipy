@@ -700,6 +700,8 @@ def gaussian_kernel_estimate(points, values, xi, cho_cov, dtype,
     m = xi.shape[0]
     p = values.shape[1]
 
+    if values.shape[0] != n:
+        raise ValueError("points and values must have the same number of rows")
     if xi.shape[1] != d:
         raise ValueError("points and xi must have same trailing dim")
     if cho_cov.shape[0] != d or cho_cov.shape[1] != d:
@@ -768,6 +770,8 @@ def gaussian_kernel_estimate_log(points, values, xi, cho_cov, dtype, real _=0):
     m = xi.shape[0]
     p = values.shape[1]
 
+    if values.shape[0] != n:
+        raise ValueError("points and values must have the same number of rows")
     if xi.shape[1] != d:
         raise ValueError("points and xi must have same trailing dim")
     if cho_cov.shape[0] != d or cho_cov.shape[1] != d:
