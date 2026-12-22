@@ -1228,10 +1228,10 @@ class burr_gen(rv_continuous):
         return sc.log1p(x**(-c)) * (-d)
 
     def _sf(self, x, c, d):
-        return np.exp(self._logsf(x, c, d))
+        return -sc.expm1(self._logcdf(x, c, d))
 
     def _logsf(self, x, c, d):
-        return np.log1p(- (1 + x**(-c))**(-d))
+        return scu._log1mexp(self._logcdf(x, c, d))
 
     def _ppf(self, q, c, d):
         return (q**(-1.0/d) - 1)**(-1.0/c)
@@ -8323,7 +8323,7 @@ class pareto_gen(rv_continuous):
         return b * x**(-b-1)
 
     def _cdf(self, x, b):
-        return 1 - x**(-b)
+        return -sc.expm1(-b * np.log(x))
 
     def _ppf(self, q, b):
         return pow(1-q, -1.0/b)
