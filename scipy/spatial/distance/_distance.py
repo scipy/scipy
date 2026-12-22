@@ -248,7 +248,9 @@ def _validate_seuclidean_kwargs(X, m, n, **kwargs):
     return kwargs
 
 
-@_transition_to_rng('seed', position_num=2, replace_doc=False)
+# Default `rng` is a fixed seed, so this function never uses the global PRNG.
+@_transition_to_rng('seed', position_num=2, replace_doc=False,
+                    uses_global_rng=lambda args: False)
 def directed_hausdorff(u, v, rng=0):
     """
     Compute the directed Hausdorff distance between two 2-D arrays.

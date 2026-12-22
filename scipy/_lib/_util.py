@@ -169,15 +169,20 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
       interpretation of the argument.
     - If `rng` is provided as a keyword argument, the decorator validates `rng` using
       `numpy.random.default_rng` before passing it to the function.
-    - If `end_version` is specified and neither `random_state` nor `rng` is provided
-      by the user, the decorator checks whether `np.random.seed` has been used to set
-      the global seed. If so, and unless `uses_global_rng` (below) shows that this call
-      will not use the global PRNG, it emits a `FutureWarning`, noting that usage of
-      `numpy.random.seed` will eventually have no effect. Either way, the decorator
-      calls the function without explicitly passing the `rng` argument.
+    - The decorator emits a `FutureWarning` when the call may draw from NumPy's
+      global PRNG, because the function will no longer use the global PRNG after
+      the deprecation period. It emits the warning when all of these are true:
 
-    If `end_version` is specified, a user must pass `rng` as a keyword to avoid
-    warnings.
+      * `end_version` is specified;
+      * the user provides neither `random_state` nor `rng`;
+      * `numpy.random.seed` has been called in this process;
+      * `uses_global_rng` (below) is None, or returns True for this call.
+
+      If the user provides no PRNG, the decorator calls the function without
+      explicitly passing the `rng` argument, whether or not it warns.
+
+    If `end_version` is specified, a user can always avoid warnings by passing `rng`
+    as a keyword.
 
     After the deprecation period, the decorator can be removed, and the function
     can simply validate the `rng` argument by calling `np.random.default_rng(rng)`.
@@ -222,10 +227,10 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
         `random_state`/`seed` behavior does not match that described by `_rng_desc`.
     uses_global_rng : callable, optional
         Whether a call to the decorated function, with no PRNG passed, will use
-        NumPy's global PRNG. Some SciPy functions, such as `kmeans`, only use the
-        PRNG for some combinations of arguments. If a particular call will not
-        use it, its behavior will not change, so the decorator does not emit
-        the `FutureWarning` about `np.random.seed`. Called as
+        NumPy's global PRNG. Use this for functions that only use the global PRNG
+        for some combinations of arguments, such as `kmeans`, or that never use it.
+        `np.random.seed` has no effect on calls that do not use the global PRNG, so
+        the decorator does not emit the `FutureWarning` for them. Called as
         ``uses_global_rng(arguments)``, where `arguments` is a dict mapping
         each of the decorated function's parameter names to its value in the
         call, defaults included. Return True if the call will use the global
@@ -253,6 +258,7 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
 
         def call_uses_global_rng(args, kwargs):
             if uses_global_rng is None:
+                # No conditional check, assume can use global PRNG.
                 return True
             # Check passed arguments match `fun`.
             try:
@@ -332,7 +338,7 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
             elif (global_seed_set and emit_warning
                   and call_uses_global_rng(args, kwargs)):
                 # Emit FutureWarning if `np.random.seed` was used, no PRNG was passed,
-                # and this call uses the PRNG.
+                # and this call uses the global PRNG.
                 message = (
                     "The NumPy global RNG was seeded by calling "
                     f"`np.random.seed`. Beginning in {end_version}, this "

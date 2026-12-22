@@ -747,7 +747,9 @@ class BarycentricInterpolator(_Interpolator1DWithDerivatives):
 
     """ # numpy/numpydoc#87  # noqa: E501
 
-    @_transition_to_rng("random_state", replace_doc=False)
+    # The PRNG is only used to calculate the weights, when `wi` is not given.
+    @_transition_to_rng("random_state", replace_doc=False,
+                        uses_global_rng=lambda args: args['wi'] is None)
     def __init__(self, xi, yi=None, axis=0, *, wi=None, rng=None):
         super().__init__(xi, yi, axis)
 
