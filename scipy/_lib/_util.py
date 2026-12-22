@@ -8,7 +8,6 @@ from collections import namedtuple
 import inspect
 import math
 import sys
-import textwrap
 from types import ModuleType
 from typing import Literal
 
@@ -1399,11 +1398,6 @@ def _apply_over_batch(*argdefs, signature=None, zero_size_fill=math.nan,
 
         return wrapper
     return decorator
-
-
-def _dedent_for_py313(s):
-    """Apply textwrap.dedent to s for Python versions 3.13 or later."""
-    return s if sys.version_info < (3, 13) else textwrap.dedent(s)
 
 
 def broadcastable(*shapes: tuple[int, ...]) -> bool:

@@ -425,8 +425,6 @@ description = "Test SciPy with `fail-slow=1.0`"
 [feature.typecheck.dependencies]
 # type checkers
 pyrefly = "==1.1.1"
-# typing deps
-typing_extensions = "*"
 # stub deps
 types-cffi = "*"
 types-psutil = "*"
