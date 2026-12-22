@@ -708,21 +708,22 @@ class TestTransitionToRNG:
     # SciPy's test configuration ignores this warning; make it an error here.
     @pytest.mark.filterwarnings(
         "error:The NumPy global RNG was seeded:FutureWarning")
-    def test_uses_rng(self):
-        # `uses_rng` gets the call's arguments as a dict, defaults included,
-        # and returns True if the resulting call will use the PRNG.
+    def test_uses_global_rng(self):
+        # `uses_global_rng` gets the call's arguments as a dict, defaults
+        # included, and returns True if the call will use the global PRNG.
         passed_argument_dicts = []
 
-        # Pretend that `f` uses the PRNG only when `n > 0`.
-        def uses_rng(arguments):
+        # Pretend that `f` uses the global PRNG only when `n > 0`.
+        def uses_global_rng(arguments):
             passed_argument_dicts.append(arguments)
             return arguments['n'] > 0
 
-        @_transition_to_rng("seed", uses_rng=uses_rng, replace_doc=False)
+        @_transition_to_rng("seed", uses_global_rng=uses_global_rng,
+                            replace_doc=False)
         def f(x, n=1, *, rng=None):
             return x
 
-        # Seed the global RNG, so that the decorator consults `uses_rng`.
+        # Seed the global RNG, so that the decorator consults `uses_global_rng`.
         np.random.seed(1234)
         with pytest.warns(FutureWarning, match="global RNG"):
             f(0)  # default `n` uses the PRNG
@@ -736,7 +737,7 @@ class TestTransitionToRNG:
         # The old `seed` name still gives its DeprecationWarning.
         with pytest.warns(DeprecationWarning, match="Use of keyword argument"):
             f(0, n=0, seed=1)
-        # Neither call consulted `uses_rng`.
+        # Neither call consulted `uses_global_rng`.
         assert len(passed_argument_dicts) == 3
 
         # Bad arguments still get the function's own error (after the warning,
