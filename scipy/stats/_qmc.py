@@ -2167,12 +2167,11 @@ class PoissonDisk(QMCEngine):
     def _initialize_grid_pool(self):
         """Sampling pool and sample grid."""
         self.sample_pool = []
-        # Positions of cells, stored relative to `l_bounds` so that the
-        # float32 precision does not degrade for large bound offsets
+        # Positions of cells
         # n-dim value for each grid cell
         self.sample_grid = np.empty(
             np.append(self.grid_size, self.d),
-            dtype=np.float32
+            dtype=np.float64
         )
         # Initialise empty cells with NaNs
         self.sample_grid.fill(np.nan)
@@ -2210,8 +2209,7 @@ class PoissonDisk(QMCEngine):
             Check if there are samples closer than ``radius_squared`` to the
             `candidate` sample.
             """
-            candidate_rel = candidate - self.l_bounds
-            indices = (candidate_rel / self.cell_size).astype(int)
+            indices = ((candidate - self.l_bounds) / self.cell_size).astype(int)
             ind_min = np.maximum(indices - n, 0)
             ind_max = np.minimum(indices + n + 1, self.grid_size)
 
@@ -2226,7 +2224,7 @@ class PoissonDisk(QMCEngine):
             with np.errstate(invalid='ignore'):
                 if np.any(
                     np.sum(
-                        np.square(candidate_rel - self.sample_grid[tuple(a)]),
+                        np.square(candidate - self.sample_grid[tuple(a)]),
                         axis=self.d
                     ) < self.radius_squared
                 ):
@@ -2237,7 +2235,7 @@ class PoissonDisk(QMCEngine):
         def add_sample(candidate: np.ndarray) -> None:
             self.sample_pool.append(candidate)
             indices = ((candidate - self.l_bounds) / self.cell_size).astype(int)
-            self.sample_grid[tuple(indices)] = candidate - self.l_bounds
+            self.sample_grid[tuple(indices)] = candidate
             curr_sample.append(candidate)
 
         curr_sample: list[np.ndarray] = []
