@@ -889,10 +889,11 @@ def lobpcg(
         activeBlockVectorR, activeBlockVectorBR, _ = aux
 
         if (activeBlockVectorR is None and lastStepWithP is not None
-                and lastStepWithP["iteration"] == iterationNumber - 1):
-            # The residuals are not of full rank, so the previous
-            # Rayleigh-Ritz step, with P, is redone as SciPy computed it
-            # before gh-27325, and this iteration starts over from its new X.
+                and iterationNumber - lastStepWithP["iteration"] <= 3):
+            # The residuals are not of full rank, so the last Rayleigh-Ritz
+            # step that used P, at most 3 iterations back, is redone as SciPy
+            # computed it before gh-27325, and this iteration starts over
+            # from its new X.
             #
             # Why this works. The blocks (A X)^H P and (B X)^H P of the Gram
             # matrices, see "Common submatrices" below, keep the rows of X
@@ -918,21 +919,28 @@ def lobpcg(
             # in float32, in most runs on the Sakurai matrix. So they are
             # used only to redo the step that produced the dependent
             # residuals, and in the next step with P, see useOldBlockXP
-            # below. In test_small_sigma_sparse, this removed every early
-            # stop with all four OpenBLAS kernels tested, with eigenvalues as
-            # accurate as in the runs without a stop, and it kept the other
-            # results tested at the same accuracy. The redo needs no products
-            # by A, B or M: the inputs of the step are kept, see lastStepWithP
-            # below. If the residuals of the new X are not of full rank
-            # either, A X and B X are recomputed next, and only then do the
-            # iterations stop.
+            # below. P, built from the residuals, often loses rank first: its
+            # Cholesky factorization fails a step or two earlier, and those
+            # steps drop P. So the redo goes back to the last step that used
+            # P, discarding the steps without P after it, though not more
+            # than 3 iterations back, as these steps still count as
+            # iterations. Over 800 runs of the problem of
+            # test_small_sigma_sparse (50 starts, 4 dtypes, 4 OpenBLAS
+            # kernels), the early stops fell from 29 without a redo to 3 with
+            # a redo of the previous step only, and to none with this, with
+            # eigenvalues as accurate as in the runs without a stop; the other
+            # results tested kept the same accuracy. The redo needs no
+            # products by A, B or M: the inputs of the step are kept, see
+            # lastStepWithP below. If the residuals of the new X are not of
+            # full rank either, A X and B X are recomputed next, and only then
+            # do the iterations stop.
             redo = _redo_rayleigh_ritz(lastStepWithP, sizeX, largest)
             if redo is not None:
                 if verbosityLevel:
                     warnings.warn(
                         f"Residuals not of full rank at iteration "
                         f"{iterationNumber}; redoing iteration "
-                        f"{iterationNumber - 1} with X^H (A P).",
+                        f"{lastStepWithP['iteration']} with X^H (A P).",
                         UserWarning,
                         skip_file_prefixes=(os.path.dirname(__file__),)
                     )
@@ -1204,14 +1212,14 @@ def lobpcg(
             lambdaHistory[iterationNumber + 1, :] = _lambda
 
         # Keep the inputs of this Rayleigh-Ritz step if it used P, to redo
-        # it with X^H (A P) and X^H (B P) should the next residuals not be of
-        # full rank, see there, gh-27325. These are references, not copies:
-        # the code below and the next iteration assign new arrays to all
-        # these names instead of changing the arrays, so keeping them costs
-        # only the memory of the blocks of one more iteration.
-        if restart:
-            lastStepWithP = None
-        else:
+        # it with X^H (A P) and X^H (B P) should the residuals not be of full
+        # rank within the next 3 iterations, see there, gh-27325; a step
+        # without P keeps those of the last step with P. These are
+        # references, not copies: the code below and the next iterations
+        # assign new arrays to all these names instead of changing the
+        # arrays, so keeping them costs only the memory of the blocks of one
+        # more iteration.
+        if not restart:
             lastStepWithP = {
                 "iteration": iterationNumber, "activeMask": activeMask,
                 "sizeR": currentBlockSize, "hasB": B is not None,
