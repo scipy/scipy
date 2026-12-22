@@ -3496,3 +3496,28 @@ def test_rank_filter_1d_byte_order(dtype, swap_input, swap_output):
 
     # ... and the same without an explicit output array
     xp_assert_equal(ndimage.median_filter(data, size=3).astype(native), expected)
+
+
+@pytest.mark.parametrize('mode', ['reflect', 'grid-mirror'])
+@pytest.mark.parametrize('n', [2, 3, 5])
+@pytest.mark.parametrize('origin', [-1, 0, 1])
+def test_gh_27351(mode, n, origin):
+    # With a filter much longer than the input, an offset that is an exact
+    # multiple of 2 * n before the start must reflect to the first element
+    # instead of reading before the input.
+    rng = np.random.default_rng(27351)
+    x = np.arange(1.0, n + 1)
+    for size in (8 * n, 8 * n + 1, 16 * n + 3):
+        weights = rng.random(size)
+        result = ndimage.correlate(x, weights, mode=mode, origin=origin)
+
+        pad = size + abs(origin)
+        padded = np.pad(x, pad, mode='symmetric')
+        expected = ndimage.correlate(padded, weights, mode='constant',
+                                     origin=origin)[pad:pad + n]
+        assert_allclose(result, expected, rtol=1e-12)
+
+        result = ndimage.minimum_filter(x, size=size, mode=mode, origin=origin)
+        expected = ndimage.minimum_filter(padded, size=size, mode='constant',
+                                          cval=np.inf, origin=origin)[pad:pad + n]
+        assert_array_equal(result, expected)

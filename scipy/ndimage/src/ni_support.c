@@ -630,7 +630,7 @@ int NI_InitFilterOffsets(PyArrayObject *array, npy_bool *footprint,
                             } else {
                                 int sz2 = 2 * len;
                                 if (cc < -sz2)
-                                    cc = (npy_intp)sz2 * (int)(-cc / sz2) + cc;
+                                    cc = (npy_intp)sz2 * (int)((-cc - 1) / sz2) + cc;
                                 cc = cc < -len ? cc + sz2 : -cc - 1;
                             }
                         } else if (cc >= len) {
