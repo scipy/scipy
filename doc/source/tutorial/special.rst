@@ -158,7 +158,7 @@ equation:
 
 .. math::
 
-   \Delta_x G(x, y) + k^2G(x, y) = \delta(x - y),
+   \Delta_x G(x, y) + k^2G(x, y) = -\delta(x - y),
 
 where :math:`k` is the wavenumber and :math:`\delta` is the Dirac
 delta function. It is known that in two dimensions the unique
