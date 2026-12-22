@@ -451,3 +451,31 @@ class TestDualAnnealing:
         )
         assert np.isfinite(res.fun)
         assert_allclose(res.fun, g(res.x))
+
+    def test_reannealing_restart_callback_early_stop(self):
+        # Regression test for gh-27310 callback handling on restart
+        calls = []
+        events = []
+
+        def f(x):
+            calls.append(float(x[0] ** 2))
+            return calls[-1]
+
+        def callback(x, y, context):
+            stop = y < 0.01
+            events.append((len(calls), float(y), stop))
+            return stop
+
+        res = dual_annealing(
+            f,
+            [(-1, 1)],
+            rng=7,
+            maxiter=2,
+            restart_temp_ratio=0.9,
+            no_local_search=True,
+            callback=callback,
+        )
+        assert not res.success
+        assert res.nfev == 4
+        assert events[-1][2] is True
+        assert_allclose(res.fun, min(calls))

@@ -191,12 +191,11 @@ class EnergyState:
                 init_error = False
 
         # If first time reset, initialize ebest and xbest after a finite energy
-        # is found; on reannealing reset, update best if the restart improved it.
+        # is found; leave ebest/xbest unchanged on reannealing resets so the
+        # search trajectory is preserved.
         if self.ebest is None and self.xbest is None:
             self.ebest = self.current_energy
             self.xbest = np.copy(self.current_location)
-        elif self.current_energy < self.ebest:
-            self.update_best(self.current_energy, self.current_location, 0)
 
     def update_best(self, e, x, context):
         self.ebest = e
@@ -697,6 +696,8 @@ def dual_annealing(func, bounds, args=(), maxiter=1000,
     need_to_stop = False
     iteration = 0
     message = []
+    restart_best = np.inf
+    restart_x = None
     # OptimizeResult object to be returned
     optimize_res = OptimizeResult()
     optimize_res.success = True
@@ -717,6 +718,23 @@ def dual_annealing(func, bounds, args=(), maxiter=1000,
             # Need a re-annealing process?
             if temperature < temperature_restart:
                 energy_state.reset(func_wrapper, rng_gen)
+                best_so_far = min(energy_state.ebest, restart_best)
+                if energy_state.current_energy < best_so_far:
+                    restart_best = energy_state.current_energy
+                    restart_x = np.copy(energy_state.current_location)
+                    if callback is not None:
+                        val = callback(
+                            np.copy(energy_state.current_location),
+                            energy_state.current_energy,
+                            0,
+                        )
+                        if val:
+                            message.append(
+                                'Callback function requested to stop early '
+                                'by returning True'
+                            )
+                            need_to_stop = True
+                            optimize_res.success = False
                 break
             # starting strategy chain
             val = strategy_chain.run(i, temperature)
@@ -736,8 +754,12 @@ def dual_annealing(func, bounds, args=(), maxiter=1000,
             iteration += 1
 
     # Setting the OptimizeResult values
-    optimize_res.x = energy_state.xbest
-    optimize_res.fun = energy_state.ebest
+    if restart_best < energy_state.ebest:
+        optimize_res.x = restart_x
+        optimize_res.fun = restart_best
+    else:
+        optimize_res.x = energy_state.xbest
+        optimize_res.fun = energy_state.ebest
     optimize_res.nit = iteration
     optimize_res.nfev = func_wrapper.nfev
     optimize_res.njev = func_wrapper.ngev
