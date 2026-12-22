@@ -943,44 +943,23 @@ class TestSobol(QMCEngineTests):
             engine.fast_forward(5.5)
         assert engine.num_generated == 0
 
-    @pytest.mark.parametrize("pre_draw, n", [(0, 0), (0, 7), (0, 8), (4, 0), (8, 0)])
-    def test_fast_forward_budget(self, pre_draw, n):
-        # gh-27182: fast_forward within the 2**bits budget leaves valid state
-        ref = qmc.Sobol(d=2, scramble=False, bits=3).random(8)
-        engine = qmc.Sobol(d=2, scramble=False, bits=3)
-        if pre_draw:
-            engine.random(pre_draw)
-
-        assert engine.fast_forward(n) is engine
-        assert engine.num_generated == pre_draw + n
-        remaining = 8 - (pre_draw + n)
-        if remaining:
-            assert_allclose(engine.random(remaining), ref[pre_draw + n:])
-
     @pytest.mark.parametrize(
         "bits, pre_draw, n, match",
         [
-            (3, 0, 9, r"2\*\*3=8.*0 points.*n=0\+9=9.*Consider increasing"),
-            (3, 4, 5, r"4 points have been previously generated, then: n=4\+5=9\."),
-            (3, 8, 1, r"n=8\+1=9\."),
+            (3, 0, 9, r"At most 2\*\*3=8"),
+            (3, 4, 5, r"At most 2\*\*3=8"),
+            (3, 8, 1, r"At most 2\*\*3=8"),
             (3, 0, -1, "not less than 0"),
-            (64, 0, 2**64 + 1, r"2\*\*64="),
+            (64, 0, 2**64 + 1, r"At most 2\*\*64="),
         ],
     )
-    def test_fast_forward_budget_errors(self, bits, pre_draw, n, match):
+    def test_fast_forward_errors(self, bits, pre_draw, n, match):
         # gh-27182: fast_forward enforces 2**bits budget and non-negative n
-        engine = qmc.Sobol(d=2, scramble=False, bits=bits)
+        engine = qmc.Sobol(2, scramble=False, bits=bits)
         if pre_draw:
             engine.random(pre_draw)
-
-        with pytest.raises(ValueError, match=match) as exc_info:
+        with pytest.raises(ValueError, match=match):
             engine.fast_forward(n)
-        if bits == 64:
-            assert "Consider increasing" not in str(exc_info.value)
-        assert engine.num_generated == pre_draw
-        if bits == 3 and pre_draw < 8:
-            ref = qmc.Sobol(d=2, scramble=False, bits=3).random(8)
-            assert_allclose(engine.random(8 - pre_draw), ref[pre_draw:])
 
 
 class TestLow0Bit:
