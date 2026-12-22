@@ -3766,7 +3766,7 @@ class invwishart_gen(wishart_gen):
         psi_eval_points = [0.5 * (df - dim + i) for i in range(1, dim + 1)]
         psi_eval_points = np.asarray(psi_eval_points)
         return multigammaln(0.5 * df, dim) + 0.5 * dim * df + \
-            0.5 * (dim + 1) * (log_det_scale - _LOG_2) - \
+            0.5 * (dim + 1) * (log_det_scale - dim * _LOG_2) - \
             0.5 * (df + dim + 1) * \
             psi(psi_eval_points, out=psi_eval_points).sum()
 
