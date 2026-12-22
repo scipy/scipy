@@ -265,11 +265,13 @@ class TestSepfir2d:
             signal.sepfir2d(image, filt[1:], filt)
 
         # Filters must be 1-dimensional
-        with pytest.raises(ValueError, match="object too deep"):
+        message = "object too deep|must be 1 dimensional"
+        with pytest.raises(ValueError, match=message):
             signal.sepfir2d(image, xp.reshape(filt, (1, -1)), filt)
-        with pytest.raises(ValueError, match="object too deep"):
+        with pytest.raises(ValueError, match=message):
             signal.sepfir2d(image, filt, xp.reshape(filt, (1, -1)))
 
+    @xfail_xp_backends("cupy", reason="CuPy does not enforce rank-2 input")
     def test_sepfir2d_invalid_image(self, xp):
         filt = xp.asarray([1.0, 2.0, 4.0, 2.0, 1.0])
         image = np.random.rand(8, 8)
@@ -291,39 +293,46 @@ class TestSepfir2d:
                       [1, 2, 3, 3, 2, 1],
                       [1, 2, 3, 3, 2, 1],
                       [1, 2, 3, 3, 2, 1]], dtype=dtyp)
-        h1 = [0.5, 1, 0.5]
-        h2 = [1]
-        result = signal.sepfir2d(a, h1, h2)
+        a = xp.asarray(a)
         dt = sepfir_dtype_map[dtyp]
+        h1 = xp.asarray(np.array([0.5, 1, 0.5], dtype=dt))
+        h2 = xp.asarray(np.array([1], dtype=dt))
+
+        result = signal.sepfir2d(a, h1, h2)
         expected = np.asarray([[2.5, 4. , 5.5, 5.5, 4. , 2.5],
                                [2.5, 4. , 5.5, 5.5, 4. , 2.5],
                                [2.5, 4. , 5.5, 5.5, 4. , 2.5],
                                [2.5, 4. , 5.5, 5.5, 4. , 2.5]], dtype=dt)
-        xp_assert_close(result, expected, atol=1e-16)
+        xp_assert_close(result, xp.asarray(expected), atol=1e-16)
 
         result = signal.sepfir2d(a, h2, h1)
         expected = np.asarray([[2., 4., 6., 6., 4., 2.],
                                [2., 4., 6., 6., 4., 2.],
                                [2., 4., 6., 6., 4., 2.],
                                [2., 4., 6., 6., 4., 2.]], dtype=dt)
-        xp_assert_close(result, expected, atol=1e-16)
+        xp_assert_close(result, xp.asarray(expected), atol=1e-16)
 
-    @skip_xp_backends(np_only=True, reason="TODO: convert this test")
     @pytest.mark.parametrize('dtyp',
         [np.uint8, int, np.float32, float, np.complex64, complex]
     )
     def test_strided(self, dtyp, xp):
         a = np.array([[1, 2, 3, 3, 2, 1, 1, 2, 3],
-                     [1, 2, 3, 3, 2, 1, 1, 2, 3],
-                     [1, 2, 3, 3, 2, 1, 1, 2, 3],
-                     [1, 2, 3, 3, 2, 1, 1, 2, 3]])
-        h1, h2 = [0.5, 1, 0.5], [1]
+                      [1, 2, 3, 3, 2, 1, 1, 2, 3],
+                      [1, 2, 3, 3, 2, 1, 1, 2, 3],
+                      [1, 2, 3, 3, 2, 1, 1, 2, 3]], dtype=dtyp)
+        a = xp.asarray(a)
+        dt = sepfir_dtype_map[dtyp]
+        h1 = xp.asarray(np.array([0.5, 1, 0.5], dtype=dt))
+        h2 = xp.asarray(np.array([1], dtype=dt))
+
         result_strided = signal.sepfir2d(a[:, ::2], h1, h2)
-        result_contig = signal.sepfir2d(a[:, ::2].copy(), h1, h2)
+        result_contig = signal.sepfir2d(
+            xp.asarray(a[:, ::2], copy=True), h1, h2
+        )
         xp_assert_close(result_strided, result_contig, atol=1e-15)
         assert result_strided.dtype == result_contig.dtype
 
-    @skip_xp_backends(np_only=True, reason="TODO: convert this test")
+    @xfail_xp_backends("cupy", reason="CuPy supports longer filters")
     @pytest.mark.parametrize('shape, nrow, ncol', [
         ((4, 4), 7, 3),    # hrow longer than axis 1 allows
         ((5, 5), 7, 3),    # one sample short of the limit
@@ -339,18 +348,19 @@ class TestSepfir2d:
         with pytest.raises(ValueError, match="must not be longer"):
             signal.sepfir2d(image, xp.ones(nrow), xp.ones(ncol))
 
-    @skip_xp_backends(np_only=True, reason="TODO: convert this test")
     @pytest.mark.parametrize('n', [2, 4, 6, 8])
     def test_sepfir2d_longest_valid_filter(self, n, xp):
         # len(filt) == n + 1 is the longest filter the boundary handling
         # supports; mirroring a constant image is constant, so every output
         # sample must equal sum(hrow)*sum(hcol).
-        filt = xp.arange(1.0, n + 2.0)
-        result = signal.sepfir2d(xp.ones((n, n)), filt, filt)
-        expected = xp.full((n, n), float(xp.sum(filt))**2)
-        xp_assert_close(result, expected, atol=1e-13)
+        filt = np.arange(1.0, n + 2.0)
+        expected = np.full((n, n), np.sum(filt)**2)
+        filt = xp.asarray(filt)
+        image = xp.ones((n, n), dtype=filt.dtype)
 
-    @skip_xp_backends(np_only=True, reason="TODO: convert this test")
+        result = signal.sepfir2d(image, filt, filt)
+        xp_assert_close(result, xp.asarray(expected), atol=1e-13)
+
     @pytest.mark.parametrize('nrow, ncol', [(3, 3), (5, 7), (9, 7)])
     def test_sepfir2d_mirror_reference(self, nrow, ncol, xp):
         # Compare against a brute-force mirror-symmetric convolution built
@@ -370,7 +380,6 @@ class TestSepfir2d:
                                  xp.asarray(hcol))
         xp_assert_close(result, expected, atol=1e-13)
 
-    @skip_xp_backends(np_only=True, reason="TODO: convert this test")
     @pytest.mark.parametrize('dtyp',
         [np.uint8, int, np.float32, float, np.complex64, complex]
     )
@@ -391,17 +400,22 @@ class TestSepfir2d:
                                [33., 42., 49., 53., 59.],
                                [39., 44., 41., 36., 48.],
                                [67., 62., 47., 34., 46.]], dtype=dt)
+        filt = xp.asarray(filt)
+        image = xp.asarray(image)
+        expected = xp.asarray(expected)
+
         result = signal.sepfir2d(image, filt[::3], filt[::3])
         xp_assert_close(result, expected, atol=1e-15)
-        assert result.dtype == dt
+        assert result.dtype == expected.dtype
 
 
 @make_xp_test_case(signal.cspline2d)  # type:ignore[attr-defined]
-def test_cspline2d(xp):
+@pytest.mark.parametrize("lamb", [0.0, 8.0])
+def test_cspline2d(xp, lamb):
     rng = np.random.RandomState(181819142)
     image = rng.rand(71, 73)
     image = xp.asarray(image, dtype=xpx.default_dtype(xp))
-    result = signal.cspline2d(image, 8.0)
+    result = signal.cspline2d(image, lamb)
     assert array_namespace(result) == xp
 
 

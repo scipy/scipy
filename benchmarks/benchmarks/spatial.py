@@ -1,6 +1,8 @@
 import numpy as np
+from asv_runner.benchmarks.mark import SkipNotImplemented
 
-from .common import Benchmark, LimitedParamBenchmark, safe_import
+from .common import (Benchmark, LimitedParamBenchmark, XPBenchmark, is_xslow,
+                     safe_import)
 
 with safe_import():
     from scipy.spatial import cKDTree, KDTree
@@ -509,13 +511,13 @@ class Hausdorff(Benchmark):
     param_names = ['num_points']
 
     def setup(self, num_points):
-        rng = np.random.default_rng(123)
-        self.points1 = rng.random((num_points, 3))
-        self.points2 = rng.random((num_points, 3))
+        self.rng = np.random.default_rng(123)
+        self.points1 = self.rng.random((num_points, 3))
+        self.points2 = self.rng.random((num_points, 3))
 
     def time_directed_hausdorff(self, num_points):
         # time directed_hausdorff code in 3 D
-        distance.directed_hausdorff(self.points1, self.points2)
+        distance.directed_hausdorff(self.points1, self.points2, rng=self.rng)
 
 class GeometricSlerpBench(Benchmark):
     params = [10, 1000, 10000]
@@ -541,7 +543,7 @@ class RotationBench(Benchmark):
 
     def setup(self, num_rotations):
         rng = np.random.default_rng(1234)
-        self.rotations = Rotation.random(num_rotations, random_state=rng)
+        self.rotations = Rotation.random(num_rotations, rng=rng)
 
     def time_matrix_conversion(self, num_rotations):
         '''Time converting rotation from and to matrices'''
@@ -562,3 +564,32 @@ class RotationBench(Benchmark):
     def time_mul_inv(self, num_rotations):
         '''Time multiplication and inverse of rotations'''
         self.rotations * self.rotations.inv()
+
+
+class RotationFromQuat(XPBenchmark):
+    setup_scope = "sample"  # Input data is unaltered
+    timeout = 5*60  # Takes longer for xslow
+    num_rotations = [10**i for i in range(8 if is_xslow() else 5)]
+    param_names = (*XPBenchmark.param_names, "num_rotations", "dtype")
+    params = (*XPBenchmark.params, num_rotations, ["float32", "float64"])
+
+    def setup(self, backend, num_rotations, dtype):
+        if backend in ("dask.array", "mparray"):
+            raise SkipNotImplemented(f"{backend} skipped by @xp_capabilities")
+        super().setup(backend, Rotation.from_quat)
+        if backend.startswith("jax.numpy"):
+            import jax
+
+            # Rotation is no pytree, so the function returns the quat (no-op in jax)
+            super().setup(
+                backend, jax.jit(lambda quat: Rotation.from_quat(quat).as_quat())
+            )
+
+        rng = np.random.default_rng(0)
+        quat = self.xp.asarray(rng.standard_normal((num_rotations, 4), dtype=dtype))
+        self.quat = self.synchronize(quat)
+        if backend.startswith("jax.numpy"):
+            self.func(self.quat)  # warmup jax jit compilation
+
+    def time_from_quat(self, backend, num_rotations, dtype):
+        self.func(self.quat)

@@ -32,8 +32,8 @@ import scipy._external.array_api_extra as xpx
 from scipy._lib._array_api import (
     xp_assert_close, xp_assert_equal, is_numpy, is_torch, is_jax, is_cupy,
     assert_array_almost_equal, assert_almost_equal,
-    xp_copy, xp_size, array_namespace, make_xp_test_case,
-    make_xp_pytest_param, SCIPY_DEVICE, xp_copy_to_numpy, xp_device
+    xp_copy, xp_size, make_xp_test_case, make_xp_pytest_param,
+    SCIPY_DEVICE, xp_copy_to_numpy, xp_device
 )
 
 skip_xp_backends = pytest.mark.skip_xp_backends
@@ -246,6 +246,7 @@ class TestConvolve:
 
             if 'bool' in t1 and 'bool' in t2:
                 assert choose_conv_method(x1, x2) == 'direct'
+                np.testing.assert_array_equal(results['fft'], results['direct'])
                 continue
 
             # Found by experiment. Found approx smallest value for (rtol, atol)
@@ -288,6 +289,54 @@ class TestConvolve:
         assert_raises(ValueError, convolve, 1, [2], method='fft')
         assert_raises(ValueError, convolve, [1], [[2]])
         assert_raises(ValueError, convolve, [3], 2)
+
+
+class TestConvolveMethodOA:
+    @pytest.mark.parametrize("method", ["fft", "oa"])
+    def test_boolean_roundoff(self, method):
+        # Tiny FFT residuals at exact zeros must not become True.
+        a = np.zeros(20000, dtype=bool)
+        a[3] = True
+        b = np.ones(31, dtype=bool)
+        result = convolve(a, b, method=method)
+        np.testing.assert_array_equal(result, np.convolve(a, b), strict=True)
+
+    def test_oa_warns_for_nan_in_last_block(self):
+        a = np.ones(20000)
+        a[-1] = np.nan
+        with pytest.warns(RuntimeWarning, match="NAN or inf"):
+            convolve(a, np.ones(31), method="oa")
+
+    @pytest.mark.parametrize("mode", ["full", "same", "valid"])
+    @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+    def test_convolve_method_oa_matches_fft(self, mode, dtype):
+        rng = np.random.default_rng(0)
+        a = rng.standard_normal(5000).astype(dtype)
+        b = rng.standard_normal(65).astype(dtype)
+        got = convolve(a, b, mode=mode, method='oa')
+        ref = convolve(a, b, mode=mode, method='fft')
+        np.testing.assert_allclose(got, ref, rtol=1e-9, atol=1e-9)
+
+    @pytest.mark.parametrize("mode", ["full", "same", "valid"])
+    def test_correlate_method_oa_matches_fft(self, mode):
+        rng = np.random.default_rng(1)
+        a = rng.standard_normal(5000)
+        b = rng.standard_normal(65)
+        got = correlate(a, b, mode=mode, method='oa')
+        ref = correlate(a, b, mode=mode, method='fft')
+        np.testing.assert_allclose(got, ref, rtol=1e-9, atol=1e-9)
+
+    def test_convolve_invalid_method_mentions_oa(self):
+        a = np.arange(5.0)
+        b = np.arange(3.0)
+        with pytest.raises(ValueError, match="oa"):
+            convolve(a, b, method='nonsense')
+
+    def test_correlate_invalid_method_mentions_oa(self):
+        a = np.arange(5.0)
+        b = np.arange(3.0)
+        with pytest.raises(ValueError, match="oa"):
+            correlate(a, b, method='nonsense')
 
 
 @make_xp_test_case(convolve2d)
@@ -925,18 +974,20 @@ class TestFFTConvolve:
         xp_assert_close(out, expected, atol=1e-10)
 
     @skip_xp_backends(np_only=True)
-    def test_fft_nan(self, xp):
+    @pytest.mark.parametrize('method', ['fft', 'oa'])
+    def test_fft_nan(self, method, xp):
         n = 1000
         rng = np.random.default_rng(43876432987)
         sig_nan = xp.asarray(rng.standard_normal(n))
 
         for val in [np.nan, np.inf]:
-            sig_nan[100] = val
+            sig_nan_copy = sig_nan.copy()
+            sig_nan_copy[-1] = val
             coeffs = xp.asarray(signal.firwin(200, 0.2))
 
-            msg = "Use of fft convolution.*|invalid value encountered.*"
+            msg = "Use of FFT convolution.*|invalid value encountered.*"
             with pytest.warns(RuntimeWarning, match=msg):
-                signal.convolve(sig_nan, coeffs, mode='same', method='fft')
+                signal.convolve(sig_nan_copy, coeffs, mode='same', method=method)
 
 
 def fftconvolve_err(*args, **kwargs):
@@ -968,6 +1019,98 @@ def gen_oa_shapes_eq(sizes):
 
 @make_xp_test_case(oaconvolve)
 class TestOAConvolve:
+    @pytest.mark.parametrize("mode", ["full", "same", "valid"])
+    @pytest.mark.parametrize("dtype", [np.float64, np.float32])
+    @pytest.mark.parametrize("shapes", [(5000, 65), (100000, 512), (2000, 500)])
+    def test_cpp_path_matches_python_fallback(self, mode, dtype, shapes, xp):
+        # numpy-only fast path vs the reference fftconvolve
+        n, m = shapes
+        rng = np.random.default_rng(1)
+        a = xp.asarray(rng.standard_normal(n).astype(dtype))
+        b = xp.asarray(rng.standard_normal(m).astype(dtype))
+        got = oaconvolve(a, b, mode=mode)
+        ref = fftconvolve(a, b, mode=mode)
+        rtol = 1e-4 if dtype == np.float32 else 1e-9
+        xp_assert_close(got, ref, rtol=rtol, atol=rtol)
+
+    def test_cpp_path_noncontiguous_input(self, xp):
+        # Non-contiguous 1-D real input exercises the C++ copy path
+        # through the public API.
+        rng = np.random.default_rng(2)
+        a = xp.asarray(rng.standard_normal(10000)[::2])
+        b = xp.asarray(rng.standard_normal(37))
+        got = oaconvolve(a, b, mode="full")
+        ref = fftconvolve(a, b, mode="full")
+        xp_assert_close(got, ref, rtol=1e-9, atol=1e-9)
+
+    @pytest.mark.parametrize("mode", ["full", "same", "valid"])
+    @pytest.mark.parametrize("dtype", [np.complex128, np.complex64])
+    @pytest.mark.parametrize("shapes", [(5000, 65), (100000, 512), (2000, 500)])
+    def test_cpp_path_complex_matches_fftconvolve(self, mode, dtype, shapes, xp):
+        n, m = shapes
+        rng = np.random.default_rng(2)
+        a = xp.asarray(
+            (rng.standard_normal(n) + 1j*rng.standard_normal(n)).astype(dtype))
+        b = xp.asarray(
+            (rng.standard_normal(m) + 1j*rng.standard_normal(m)).astype(dtype))
+        got = oaconvolve(a, b, mode=mode)
+        ref = fftconvolve(a, b, mode=mode)
+        rtol = 1e-4 if dtype == np.complex64 else 1e-9
+        xp_assert_close(got, ref, rtol=rtol, atol=rtol)
+
+    def test_cpp_path_complex_noncontiguous(self, xp):
+        rng = np.random.default_rng(3)
+        a = xp.asarray(rng.standard_normal(10000)
+                       + 1j*rng.standard_normal(10000))[::2]
+        b = xp.asarray(rng.standard_normal(65) + 1j*rng.standard_normal(65))
+        xp_assert_close(oaconvolve(a, b, mode="full"),
+                        fftconvolve(a, b, mode="full"), rtol=1e-9, atol=1e-9)
+
+    @pytest.mark.parametrize("mode", ["full", "same", "valid"])
+    @pytest.mark.parametrize("dtype",
+                             [np.float64, np.complex128, np.float32, np.complex64])
+    @pytest.mark.parametrize("shape_axis",
+                             [((8, 2000), 1), ((2000, 8), 0), ((4, 2000, 3), 1)])
+    def test_cpp_path_nd_single_axis(self, mode, dtype, shape_axis, xp):
+        shape, axis = shape_axis
+        rng = np.random.default_rng(4)
+
+        def mk(shp):
+            r = rng.standard_normal(shp)
+            if np.issubdtype(dtype, np.complexfloating):
+                r = r + 1j*rng.standard_normal(shp)
+            return r.astype(dtype)
+
+        kshape = list(shape)
+        kshape[axis] = 65
+        a = xp.asarray(mk(shape))
+        b = xp.asarray(mk(tuple(kshape)))
+        got = oaconvolve(a, b, mode=mode, axes=(axis,))
+        ref = fftconvolve(a, b, mode=mode, axes=(axis,))
+        rtol = 1e-4 if dtype in (np.float32, np.complex64) else 1e-9
+        xp_assert_close(got, ref, rtol=rtol, atol=rtol)
+
+    def test_cpp_path_nd_noncontiguous(self, xp):
+        rng = np.random.default_rng(5)
+        a = xp.asarray(rng.standard_normal((8, 4000)))[:, ::2]   # non-contiguous
+        b = xp.asarray(rng.standard_normal((8, 65)))
+        xp_assert_close(oaconvolve(a, b, mode="full", axes=(1,)),
+                        fftconvolve(a, b, mode="full", axes=(1,)), rtol=1e-9, atol=1e-9)
+
+    def test_cpp_path_multiaxis_falls_back(self, xp):
+        # 2-D with both axes convolved (axes=None) must still be correct (Python path).
+        rng = np.random.default_rng(6)
+        a = xp.asarray(rng.standard_normal((200, 200)))
+        b = xp.asarray(rng.standard_normal((30, 30)))
+        xp_assert_close(oaconvolve(a, b, mode="full"),
+                        fftconvolve(a, b, mode="full"), rtol=1e-9, atol=1e-9)
+        if is_numpy(xp):
+            # Defense against future mis-routing: the C++ layer itself must
+            # decline multi-axis convolution directly (axes=None -> both axes).
+            from scipy.signal import _fftconv
+            res = _fftconv.oaconvolve(np.asarray(a), np.asarray(b), "full", None)
+            assert res is None
+
     @pytest.mark.slow()
     @pytest.mark.parametrize('shape_a_0, shape_b_0',
                              gen_oa_shapes_eq(list(range(1, 100, 1)) +
@@ -3118,9 +3261,9 @@ def test_choose_conv_method(xp):
             assert method == true_method
 
             method_try, times = choose_conv_method(x, h, mode=mode, measure=True)
-            assert method_try in {'fft', 'direct'}
+            assert method_try in {'fft', 'direct', 'oa'}
             assert isinstance(times, dict)
-            assert 'fft' in times.keys() and 'direct' in times.keys()
+            assert {'fft', 'direct', 'oa'} <= times.keys()
 
         n = 10
         for not_fft_conv_supp in ["complex256", "complex192"]:
@@ -3143,6 +3286,44 @@ def test_choose_conv_method_2(xp):
                 x = np.ones(n, dtype=not_fft_conv_supp)
                 h = x.copy()
                 assert choose_conv_method(x, h, mode=mode) == 'direct'
+
+
+class TestChooseConvMethodOA:
+    def test_1d_equal_size_not_oa(self):
+        a = np.random.default_rng(0).standard_normal(2000)
+        b = np.random.default_rng(1).standard_normal(2000)
+        assert choose_conv_method(a, b, mode='full') != 'oa'
+
+    def test_2d_never_oa(self):
+        a = np.random.default_rng(0).standard_normal((300, 300))
+        b = np.random.default_rng(1).standard_normal((8, 8))
+        assert choose_conv_method(a, b, mode='full') != 'oa'
+
+    def test_integer_input_direct_not_oa(self):
+        a = np.arange(100000, dtype=np.int64) % 7
+        b = np.arange(65, dtype=np.int64) % 3
+        assert choose_conv_method(a, b, mode='full') == 'direct'
+
+    def test_measure_includes_oa(self):
+        a = np.random.default_rng(0).standard_normal(100000)
+        b = np.random.default_rng(1).standard_normal(65)
+        method, times = choose_conv_method(a, b, mode='full', measure=True)
+        assert 'oa' in times
+        assert method in ('oa', 'fft', 'direct')
+        assert method == min(times, key=times.get)
+
+    def test_measure_selects_min_including_oa(self, monkeypatch):
+        # Deterministically verify the measure path times fft/direct/oa and
+        # returns the fastest, without depending on real hardware timing.
+        from scipy.signal import _signaltools
+        # choose_conv_method times methods in the order ['fft', 'direct', 'oa'].
+        fake = iter([0.3, 0.2, 0.1])
+        monkeypatch.setattr(_signaltools, '_timeit_fast', lambda f: next(fake))
+        a = np.random.default_rng(0).standard_normal(1000)
+        b = np.random.default_rng(1).standard_normal(65)
+        method, times = choose_conv_method(a, b, mode='full', measure=True)
+        assert times == {'fft': 0.3, 'direct': 0.2, 'oa': 0.1}
+        assert method == 'oa'
 
 
 @pytest.mark.fail_slow(10)
@@ -3869,17 +4050,21 @@ class TestEnvelope:
 
 class TestPartialFractionExpansion:
     @staticmethod
-    def assert_rp_almost_equal(r, p, r_true, p_true, decimal=7):
-        xp = array_namespace(r, p)
-        r_true = xp.asarray(r_true)
-        p_true = xp.asarray(p_true)
+    def assert_rp_almost_equal(r, p, r_true, p_true, decimal=7, *, xp):
+        r_np = xp_copy_to_numpy(r)
+        p_np = xp_copy_to_numpy(p)
+        r_true = np.asarray(r_true)
+        p_true = np.asarray(p_true)
 
-        distance = xp.hypot(abs(p[:, None] - p_true),
-                            abs(r[:, None] - r_true))
+        assert r_np.shape == r_true.shape
+        assert p_np.shape == p_true.shape
 
-        rows, cols = linear_sum_assignment(xp_copy_to_numpy(distance))
-        assert_almost_equal(p[rows], p_true[cols], decimal=decimal)
-        assert_almost_equal(r[rows], r_true[cols], decimal=decimal)
+        distance = np.hypot(abs(p_np[:, None] - p_true),
+                            abs(r_np[:, None] - r_true))
+
+        _, cols = linear_sum_assignment(distance)
+        assert_almost_equal(p, xp.asarray(p_true[cols]), decimal=decimal)
+        assert_almost_equal(r, xp.asarray(r_true[cols]), decimal=decimal)
 
     def test_compute_factors(self):
         factors, poly = _compute_factors([1, 2, 3], [3, 2, 1])
@@ -3911,58 +4096,64 @@ class TestPartialFractionExpansion:
         # Test are taken from issue #4464, note that poles in scipy are
         # in increasing by absolute value order, opposite to MATLAB.
         r, p, k = residue(xp.asarray([5, 3, -2, 7]), xp.asarray([-4, 0, 8, 3]))
-        assert_almost_equal(r, xp.asarray([1.3320, -0.6653, -1.4167]), decimal=4)
-        assert_almost_equal(p, xp.asarray([-0.4093, -1.1644, 1.5737]), decimal=4)
+        assert_almost_equal(
+            r, xp.asarray([1.3320, -0.6653, -1.4167], dtype=xp.float64), decimal=4
+        )
+        assert_almost_equal(
+            p, xp.asarray([-0.4093, -1.1644, 1.5737], dtype=xp.float64), decimal=4
+        )
         assert_almost_equal(k, xp.asarray([-1.2500]), decimal=4)
 
         r, p, k = residue(xp.asarray([-4, 8]), xp.asarray([1, 6, 8]))
         assert_almost_equal(r, xp.asarray([8, -12]))
         assert_almost_equal(p, xp.asarray([-2, -4]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([4, 1]), xp.asarray([1, -1, -2]))
         assert_almost_equal(r, xp.asarray([1, 3]))
         assert_almost_equal(p, xp.asarray([-1, 2]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([4, 3]),
-                          xp.asarray([2, -3.4, 1.98, -0.406]))
+                          xp.asarray([2, -3.4, 1.98, -0.406], dtype=xp.float64))
         self.assert_rp_almost_equal(
             r, p, [-18.125 - 13.125j, -18.125 + 13.125j, 36.25],
-            [0.5 - 0.2j, 0.5 + 0.2j, 0.7])
-        assert k.size == 0
+            [0.5 - 0.2j, 0.5 + 0.2j, 0.7], xp=xp)
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([2, 1]), xp.asarray([1, 5, 8, 4]))
         self.assert_rp_almost_equal(r, p, [-1, 1, 3],
-                                    [-1, -2, -2])
-        assert k.size == 0
+                                    [-1, -2, -2], xp=xp)
+        assert xp_size(k) == 0
 
-        r, p, k = residue(xp.asarray([3, -1.1, 0.88, -2.396, 1.348]),
-                          xp.asarray([1, -0.7, -0.14, 0.048]))
+        r, p, k = residue(
+            xp.asarray([3, -1.1, 0.88, -2.396, 1.348], dtype=xp.float64),
+            xp.asarray([1, -0.7, -0.14, 0.048], dtype=xp.float64),
+        )
         assert_almost_equal(r, xp.asarray([-3, 4, 1]))
-        assert_almost_equal(p, xp.asarray([0.2, -0.3, 0.8]))
+        assert_almost_equal(p, xp.asarray([0.2, -0.3, 0.8], dtype=xp.float64))
         assert_almost_equal(k, xp.asarray([3, 1]))
 
         r, p, k = residue(xp.asarray([1]), xp.asarray([1, 2, -3]))
         assert_almost_equal(r, xp.asarray([0.25, -0.25]))
         assert_almost_equal(p, xp.asarray([1, -3]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([1, 0, -5]), xp.asarray([1, 0, 0, 0, -1]))
         self.assert_rp_almost_equal(r, p,
                                     [1, 1.5j, -1.5j, -1],
-                                    [-1, -1j, 1j, 1])
-        assert k.size == 0
+                                    [-1, -1j, 1j, 1], xp=xp)
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([3, 8, 6]), xp.asarray([1, 3, 3, 1]))
         self.assert_rp_almost_equal(r, p, [1, 2, 3],
-                                    [-1, -1, -1])
-        assert k.size == 0
+                                    [-1, -1, -1], xp=xp)
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([3, -1]), xp.asarray([1, -3, 2]))
         assert_almost_equal(r, xp.asarray([-2, 5]))
         assert_almost_equal(p, xp.asarray([1, 2]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray([2, 3, -1]), xp.asarray([1, -3, 2]))
         assert_almost_equal(r, xp.asarray([-4, 13]))
@@ -3976,8 +4167,8 @@ class TestPartialFractionExpansion:
 
         r, p, k = residue(xp.asarray([2, 3, -1]), xp.asarray([1, -3, 4, -2]))
         self.assert_rp_almost_equal(r, p, [4, -1 + 3.5j, -1 - 3.5j],
-                                    [1, 1 - 1j, 1 + 1j])
-        assert k.size == 0
+                                    [1, 1 - 1j, 1 + 1j], xp=xp)
+        assert xp_size(k) == 0
 
     @make_xp_test_case(residue)
     def test_residue_leading_zeros(self, xp):
@@ -4003,12 +4194,12 @@ class TestPartialFractionExpansion:
         r, p, k = residue(xp.asarray([0, 0]), xp.asarray([1, 6, 8]))
         assert_almost_equal(r, xp.asarray([0, 0]))
         assert_almost_equal(p, xp.asarray([-2, -4]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residue(xp.asarray(0), xp.asarray(1))
-        assert r.size == 0
-        assert p.size == 0
-        assert k.size == 0
+        assert xp_size(r) == 0
+        assert xp_size(p) == 0
+        assert xp_size(k) == 0
 
         with pytest.raises(ValueError, match="Denominator `a` is zero."):
             residue(1, 0)
@@ -4018,24 +4209,25 @@ class TestPartialFractionExpansion:
         r, p, k = residuez(xp.asarray([1, 6, 6, 2]),
                            xp.asarray([1, -(2 + 1j), (1 + 2j), -1j]))
         self.assert_rp_almost_equal(r, p, [-2+2.5j, 7.5+7.5j, -4.5-12j],
-                                    [1j, 1, 1])
+                                    [1j, 1, 1], xp=xp)
         assert_almost_equal(k, xp.asarray([2j]))
 
-        r, p, k = residuez(xp.asarray([1, 2, 1]), xp.asarray([1, -1, 0.3561]))
+        r, p, k = residuez(xp.asarray([1, 2, 1]),
+                           xp.asarray([1, -1, 0.3561], dtype=xp.float64))
         self.assert_rp_almost_equal(r, p,
                                     [-0.9041 - 5.9928j, -0.9041 + 5.9928j],
                                     [0.5 + 0.3257j, 0.5 - 0.3257j],
-                                    decimal=4)
-        assert_almost_equal(k, xp.asarray([2.8082]), decimal=4)
+                                    decimal=4, xp=xp)
+        assert_almost_equal(k, xp.asarray([2.8082], dtype=xp.float64), decimal=4)
 
         r, p, k = residuez(xp.asarray([1, -1]), xp.asarray([1, -5, 6]))
         assert_almost_equal(r, xp.asarray([-1, 2]))
         assert_almost_equal(p, xp.asarray([2, 3]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([2, 3, 4]), xp.asarray([1, 3, 3, 1]))
-        self.assert_rp_almost_equal(r, p, [4, -5, 3], [-1, -1, -1])
-        assert k.size == 0
+        self.assert_rp_almost_equal(r, p, [4, -5, 3], [-1, -1, -1], xp=xp)
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([1, -10, -4, 4]), xp.asarray([2, -2, -4]))
         assert_almost_equal(r, xp.asarray([0.5, -1.5]))
@@ -4044,14 +4236,14 @@ class TestPartialFractionExpansion:
 
         r, p, k = residuez(xp.asarray([18]), xp.asarray([18, 3, -4, -1]))
         self.assert_rp_almost_equal(r, p,
-                                    [0.36, 0.24, 0.4], [0.5, -1/3, -1/3])
-        assert k.size == 0
+                                    [0.36, 0.24, 0.4], [0.5, -1/3, -1/3], xp=xp)
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([2, 3]),
                            xp.asarray(np.polymul([1, -1/2], [1, 1/4])))
-        assert_almost_equal(r, xp.asarray([-10/3, 16/3]))
+        assert_almost_equal(r, xp.asarray([-10/3, 16/3], dtype=xp.float64))
         assert_almost_equal(p, xp.asarray([-0.25, 0.5]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([1, -2, 1]), xp.asarray([1, -1]))
         assert_almost_equal(r, xp.asarray([0]))
@@ -4061,17 +4253,17 @@ class TestPartialFractionExpansion:
         r, p, k = residuez(xp.asarray(1), xp.asarray([1, -1j]))
         assert_almost_equal(r, xp.asarray([1]))
         assert_almost_equal(p, xp.asarray([1j]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray(1), xp.asarray([1, -1, 0.25]))
         assert_almost_equal(r, xp.asarray([0, 1]))
         assert_almost_equal(p, xp.asarray([0.5, 0.5]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray(1), xp.asarray([1, -0.75, .125]))
         assert_almost_equal(r, xp.asarray([-1, 2]))
         assert_almost_equal(p, xp.asarray([0.25, 0.5]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([1, 6, 2]), xp.asarray([1, -2, 1]))
         assert_almost_equal(r, xp.asarray([-10, 9]))
@@ -4081,7 +4273,7 @@ class TestPartialFractionExpansion:
         r, p, k = residuez(xp.asarray([6, 2]), xp.asarray([1, -2, 1]))
         assert_almost_equal(r, xp.asarray([-2, 8]))
         assert_almost_equal(p, xp.asarray([1, 1]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray([1, 6, 6, 2]), xp.asarray([1, -2, 1]))
         assert_almost_equal(r, xp.asarray([-24, 15]))
@@ -4094,8 +4286,8 @@ class TestPartialFractionExpansion:
                                      0.4, 0.0382 - 0.1176j, 0.0382 + 0.1176j],
                                     [-0.8090 + 0.5878j, -0.8090 - 0.5878j,
                                      1.0, 0.3090 + 0.9511j, 0.3090 - 0.9511j],
-                                    decimal=4)
-        assert k.size == 0
+                                    decimal=4, xp=xp)
+        assert xp_size(k) == 0
 
     @make_xp_test_case(residuez)
     def test_residuez_trailing_zeros(self, xp):
@@ -4124,12 +4316,12 @@ class TestPartialFractionExpansion:
         r, p, k = residuez(xp.asarray([0, 0]), xp.asarray([1, 6, 8]))
         assert_almost_equal(r, xp.asarray([0, 0]))
         assert_almost_equal(p, xp.asarray([-2, -4]))
-        assert k.size == 0
+        assert xp_size(k) == 0
 
         r, p, k = residuez(xp.asarray(0), xp.asarray(1))
-        assert r.size == 0
-        assert p.size == 0
-        assert k.size == 0
+        assert xp_size(r) == 0
+        assert xp_size(p) == 0
+        assert xp_size(k) == 0
 
         with pytest.raises(ValueError, match="Denominator `a` is zero."):
             residuez(xp.asarray(1), xp.asarray(0))
@@ -4142,11 +4334,11 @@ class TestPartialFractionExpansion:
     @make_xp_test_case(invres, invresz)
     def test_inverse_unique_roots_different_rtypes(self, xp):
         # This test was inspired by github issue 2496.
-        r = xp.asarray([3 / 10, -1 / 6, -2 / 15])
-        p = xp.asarray([0, -2, -5])
-        k = xp.asarray([])
-        b_expected = xp.asarray([0.0, 1, 3])
-        a_expected = xp.asarray([1, 7, 10, 0])
+        r = xp.asarray([3 / 10, -1 / 6, -2 / 15], dtype=xp.float64)
+        p = xp.asarray([0, -2, -5], dtype=xp.float64)
+        k = xp.asarray([], dtype=xp.float64)
+        b_expected = xp.asarray([0.0, 1, 3], dtype=xp.float64)
+        a_expected = xp.asarray([1, 7, 10, 0], dtype=xp.float64)
 
         # With the default tolerance, the rtype does not matter
         # for this example.
@@ -4161,12 +4353,12 @@ class TestPartialFractionExpansion:
 
     @make_xp_test_case(invres, invresz)
     def test_inverse_repeated_roots_different_rtypes(self, xp):
-        r = xp.asarray([3 / 20, -7 / 36, -1 / 6, 2 / 45])
-        p = xp.asarray([0, -2, -2, -5])
-        k = xp.asarray([])
-        b_expected = xp.asarray([0.0, 0, 1, 3])
-        b_expected_z = xp.asarray([-1/6, -2/3, 11/6, 3])
-        a_expected = xp.asarray([1, 9, 24, 20, 0])
+        r = xp.asarray([3 / 20, -7 / 36, -1 / 6, 2 / 45], dtype=xp.float64)
+        p = xp.asarray([0, -2, -2, -5], dtype=xp.float64)
+        k = xp.asarray([], dtype=xp.float64)
+        b_expected = xp.asarray([0.0, 0, 1, 3], dtype=xp.float64)
+        b_expected_z = xp.asarray([-1/6, -2/3, 11/6, 3], dtype=xp.float64)
+        a_expected = xp.asarray([1, 9, 24, 20, 0], dtype=xp.float64)
 
         for rtype in ('avg', 'mean', 'min', 'minimum', 'max', 'maximum'):
             b, a = invres(r, p, k, rtype=rtype)
@@ -4179,7 +4371,7 @@ class TestPartialFractionExpansion:
 
     @make_xp_test_case(invres, invresz)
     def test_inverse_bad_rtype(self, xp):
-        r = xp.asarray([3 / 20, -7 / 36, -1 / 6, 2 / 45])
+        r = xp.asarray([3 / 20, -7 / 36, -1 / 6, 2 / 45], dtype=xp.float64)
         p = xp.asarray([0, -2, -2, -5])
         k = xp.asarray([])
         with pytest.raises(ValueError, match="`rtype` must be one of"):
@@ -4195,7 +4387,7 @@ class TestPartialFractionExpansion:
         k = xp.asarray([0])
         b, a = invresz(r, p, k)
         xp_assert_close(b, xp.asarray([1]))
-        xp_assert_close(a, xp.asarray([1.0, -2.0]))
+        xp_assert_close(a, xp.asarray([1.0, -2.0], dtype=xp.float64))
 
     @make_xp_test_case(invres)
     def test_invres(self, xp):
@@ -4804,48 +4996,59 @@ class TestDetrend:
 @make_xp_test_case(unique_roots)
 class TestUniqueRoots:
     def test_real_no_repeat(self, xp):
-        p = xp.asarray([-1.0, -0.5, 0.3, 1.2, 10.0])
+        p = xp.asarray([-1.0, -0.5, 0.3, 1.2, 10.0], dtype=xp.float64)
         unique, multiplicity = unique_roots(p)
         assert_almost_equal(unique, p, decimal=15)
-        xp_assert_equal(multiplicity, xp.ones(len(p), dtype=int))
+        xp_assert_equal(multiplicity, xp.asarray(np.ones(p.shape[0], dtype=int)))
 
     def test_real_repeat(self, xp):
-        p = xp.asarray([-1.0, -0.95, -0.89, -0.8, 0.5, 1.0, 1.05])
+        p = xp.asarray([-1.0, -0.95, -0.89, -0.8, 0.5, 1.0, 1.05], dtype=xp.float64)
 
         unique, multiplicity = unique_roots(p, tol=1e-1, rtype='min')
-        assert_almost_equal(unique, xp.asarray([-1.0, -0.89, 0.5, 1.0]), decimal=15)
+        assert_almost_equal(
+            unique, xp.asarray([-1.0, -0.89, 0.5, 1.0], dtype=xp.float64), decimal=15
+        )
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 1, 2]))
 
         unique, multiplicity = unique_roots(p, tol=1e-1, rtype='max')
-        assert_almost_equal(unique, xp.asarray([-0.95, -0.8, 0.5, 1.05]), decimal=15)
+        assert_almost_equal(
+            unique, xp.asarray([-0.95, -0.8, 0.5, 1.05], dtype=xp.float64), decimal=15
+        )
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 1, 2]))
 
         unique, multiplicity = unique_roots(p, tol=1e-1, rtype='avg')
-        assert_almost_equal(unique, xp.asarray([-0.975, -0.845, 0.5, 1.025]),
-                            decimal=15)
+        assert_almost_equal(
+            unique,
+            xp.asarray([-0.975, -0.845, 0.5, 1.025], dtype=xp.float64),
+            decimal=15,
+        )
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 1, 2]))
 
     def test_complex_no_repeat(self, xp):
         p = xp.asarray([-1.0, 1.0j, 0.5 + 0.5j, -1.0 - 1.0j, 3.0 + 2.0j])
         unique, multiplicity = unique_roots(p)
         assert_almost_equal(unique, p, decimal=15)
-        xp_assert_equal(multiplicity, xp.ones(len(p), dtype=int))
+        xp_assert_equal(multiplicity, xp.asarray(np.ones(p.shape[0], dtype=int)))
 
     def test_complex_repeat(self, xp):
         p = xp.asarray([-1.0, -1.0 + 0.05j, -0.95 + 0.15j, -0.90 + 0.15j, 0.0,
-             0.5 + 0.5j, 0.45 + 0.55j])
+                        0.5 + 0.5j, 0.45 + 0.55j], dtype=xp.complex128)
 
         unique, multiplicity = unique_roots(p, tol=1e-1, rtype='min')
-        assert_almost_equal(unique,
-                            xp.asarray([-1.0, -0.95 + 0.15j, 0.0, 0.45 + 0.55j]),
-                            decimal=15)
+        assert_almost_equal(
+            unique,
+            xp.asarray(
+                [-1.0, -0.95 + 0.15j, 0.0, 0.45 + 0.55j], dtype=xp.complex128
+            ),
+            decimal=15
+        )
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 1, 2]))
 
         unique, multiplicity = unique_roots(p, tol=1e-1, rtype='max')
         assert_almost_equal(
             unique,
             xp.asarray(
-                [-1.0 + 0.05j, -0.90 + 0.15j, 0.0, 0.5 + 0.5j]
+                [-1.0 + 0.05j, -0.90 + 0.15j, 0.0, 0.5 + 0.5j], dtype=xp.complex128
             ),
             decimal=15,
         )
@@ -4854,21 +5057,26 @@ class TestUniqueRoots:
         unique, multiplicity = unique_roots(p, tol=1e-1, rtype='avg')
         assert_almost_equal(
             unique,
-            xp.asarray([-1.0 + 0.025j, -0.925 + 0.15j, 0.0, 0.475 + 0.525j]),
+            xp.asarray(
+                [-1.0 + 0.025j, -0.925 + 0.15j, 0.0, 0.475 + 0.525j],
+                dtype=xp.complex128
+            ),
             decimal=15,
         )
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 1, 2]))
 
     def test_gh_4915(self, xp):
-        p = xp.asarray(np.roots(np.convolve(np.ones(5), np.ones(5))))
-        true_roots = xp.asarray(
+        p = np.roots(np.convolve(np.ones(5), np.ones(5)))
+        true_roots = np.asarray(
             [-(-1)**(1/5), (-1)**(4/5), -(-1)**(3/5), (-1)**(2/5)]
         )
 
-        unique, multiplicity = unique_roots(p)
-        unique = xp.sort(unique)
+        unique, multiplicity = unique_roots(xp.asarray(p))
 
-        assert_almost_equal(xp.sort(unique), true_roots, decimal=7)
+        distance = abs(xp_copy_to_numpy(unique)[:, None] - true_roots)
+        _, cols = linear_sum_assignment(distance)
+
+        assert_almost_equal(unique, xp.asarray(true_roots[cols]), decimal=7)
         xp_assert_equal(multiplicity, xp.asarray([2, 2, 2, 2]))
 
     def test_complex_roots_extra(self, xp):
@@ -4877,15 +5085,18 @@ class TestUniqueRoots:
         xp_assert_equal(multiplicity, xp.asarray([2, 1]))
 
         unique, multiplicity = unique_roots(
-            xp.asarray([1, 1 + 2e-9, 1e-9 + 1j]), tol=0.1
+            xp.asarray([1, 1 + 2e-9, 1e-9 + 1j], dtype=xp.complex128), tol=0.1
         )
-        assert_almost_equal(unique, xp.asarray([1.0, 1e-9 + 1.0j]), decimal=15)
+        assert_almost_equal(unique, xp.asarray([1.0, 1e-9 + 1.0j], dtype=xp.complex128),
+                            decimal=15)
         xp_assert_equal(multiplicity, xp.asarray([2, 1]))
 
     def test_single_unique_root(self, xp):
-        p = xp.asarray(np.random.rand(100) + 1j * np.random.rand(100))
+        p_np = np.random.rand(100) + 1j * np.random.rand(100)
+        p = xp.asarray(p_np)
         unique, multiplicity = unique_roots(p, 2)
-        assert_almost_equal(unique, xp.asarray([np.min(p)]), decimal=15)
+        assert_almost_equal(unique, xp.asarray([np.min(p_np)], dtype=xp.complex128),
+                            decimal=15)
         xp_assert_equal(multiplicity, xp.asarray([100]))
 
 

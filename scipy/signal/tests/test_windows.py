@@ -8,6 +8,7 @@ from pytest import raises as assert_raises
 
 from scipy.fft import fft
 from scipy.signal import windows, get_window, resample
+from scipy.signal.windows import _windows
 from scipy.signal.windows._windows import _WIN_FUNC_DATA, _WIN_FUNCS
 from scipy._lib._array_api import (
     xp_assert_close, xp_assert_equal, array_namespace, is_torch, is_jax, is_cupy,
@@ -713,8 +714,13 @@ class TestDPSS:
         # Test against hardcoded data
         for k, v in dpss_data.items():
             win, ratios = windows.dpss(*k, return_ratios=True, xp=xp)
-            xp_assert_close(win, v[0], atol=1e-7, err_msg=k)
-            xp_assert_close(ratios, v[1], rtol=1e-5, atol=1e-7, err_msg=k)
+            xp_assert_close(
+                win, xp.asarray(v[0], dtype=xp.float64), atol=1e-7, err_msg=k
+            )
+            xp_assert_close(
+                ratios, xp.asarray(v[1], dtype=xp.float64),
+                rtol=1e-5, atol=1e-7, err_msg=k,
+            )
 
     def test_unity(self, xp):
         # Test unity value handling (gh-2221)
@@ -882,7 +888,11 @@ class TestGetWindow:
 
     @make_xp_test_case(windows.dpss)
     def test_dpss(self, xp):
-        win1 = windows.get_window(('dpss', 3), 64, fftbins=False, xp=xp)
+        # use _windows.get_window to avoid the get_window that was
+        # wrapped with lazy_xp_function. get_window does not
+        # support the lazy computation for 'dpss' since windows.dpss
+        # does not support it.
+        win1 = _windows.get_window(('dpss', 3), 64, fftbins=False, xp=xp)
         win2 = windows.dpss(64, 3, xp=xp)
         xp_assert_equal(win1, win2)
 

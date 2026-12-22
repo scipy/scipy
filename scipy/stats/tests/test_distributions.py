@@ -2072,8 +2072,7 @@ class TestTruncnorm:
 
     def test_rvs_Generator(self):
         # check that rvs can use a Generator
-        if hasattr(np.random, "default_rng"):
-            stats.truncnorm.rvs(-10, -5, size=5, random_state=self.rng)
+        stats.truncnorm.rvs(-10, -5, size=5, random_state=self.rng)
 
     def test_logcdf_gh17064(self):
         # regression test for gh-17064 - avoid roundoff error for logcdfs ~0
@@ -5125,17 +5124,7 @@ class TestBeta:
         # return a value.  We'll accept either behavior (and not care about
         # the value), because our goal here is to verify that the call does
         # not trigger a segmentation fault.
-        try:
-            method(p, a, b)
-        except OverflowError:
-            # The OverflowError exception occurs with Boost 1.80 or earlier
-            # when Boost's double promotion policy is false; see
-            #   https://github.com/boostorg/math/issues/882
-            # and
-            #   https://github.com/boostorg/math/pull/883
-            # Once we have vendored the fixed version of Boost, we can drop
-            # this try-except wrapper and just call the function.
-            pass
+        method(p, a, b)
 
     # Reference values computed with mpmath.
     @pytest.mark.parametrize('x, a, b, ref',

@@ -7,7 +7,9 @@ from numpy.testing import (assert_,
                            assert_array_almost_equal_nulp)
 import pytest
 from pytest import raises as assert_raises
-from scipy._lib._array_api import make_xp_test_case, xp_assert_close, is_jax
+from scipy._lib._array_api import (
+    make_xp_test_case, xp_assert_close, xp_assert_equal, is_cupy, is_jax,
+)
 import scipy._external.array_api_extra as xpx
 from scipy import signal
 from scipy.fft import fftfreq, rfftfreq, fft, irfft
@@ -21,225 +23,151 @@ from scipy.signal.tests._scipy_spectral_test_shim import stft_compare as stft
 from scipy.signal.tests._scipy_spectral_test_shim import istft_compare as istft
 
 
+@make_xp_test_case(periodogram)
 class TestPeriodogram:
-    def test_real_onesided_even(self):
-        x = np.zeros(16)
-        x[0] = 1
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int64"])
+    def test_real_onesided_even(self, xp, dtype):
+        x = xp.zeros((16,), dtype=getattr(xp, dtype))
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9)
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
+        p_dtype = xp.float32 if dtype == "float32" else xp.float64
+        f_dtype = p_dtype if is_jax(xp) else xp.float64
+        xp_assert_close(f, xp.linspace(0, 0.5, 9, dtype=f_dtype))
+        q = xp.asarray([0] + [1/8] * 7 + [1/16], dtype=p_dtype)
+        xp_assert_close(p, q)
 
-    def test_real_onesided_odd(self):
-        x = np.zeros(15)
-        x[0] = 1
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int64"])
+    def test_real_onesided_odd(self, xp, dtype):
+        x = xp.zeros((15,), dtype=getattr(xp, dtype))
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x)
-        assert_allclose(f, np.arange(8.0)/15.0)
-        q = np.ones(8)
-        q[0] = 0
-        q *= 2.0/15.0
-        assert_allclose(p, q, atol=1e-15)
+        p_dtype = xp.float32 if dtype == "float32" else xp.float64
+        f_dtype = p_dtype if is_jax(xp) else xp.float64
+        xp_assert_close(f, xp.arange(8.0, dtype=f_dtype) / 15.0)
+        q = xp.asarray([0] + [2/15] * 7, dtype=p_dtype)
+        xp_assert_close(p, q, atol=1e-7 if dtype == "float32" else 1e-15)
 
-    def test_real_twosided(self):
-        x = np.zeros(16)
-        x[0] = 1
+    @pytest.mark.parametrize("dtype", ["float32", "float64", "int64"])
+    def test_real_twosided(self, xp, dtype):
+        x = xp.zeros((16,), dtype=getattr(xp, dtype))
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 1/16.0)
-        q[0] = 0
-        assert_allclose(p, q)
+        p_dtype = xp.float32 if dtype == "float32" else xp.float64
+        f_dtype = p_dtype if is_jax(xp) else xp.float64
+        xp_assert_close(f, xp.asarray(fftfreq(16, 1.0), dtype=f_dtype))
+        q = xp.asarray([0] + [1/16] * 15, dtype=p_dtype)
+        xp_assert_close(p, q)
 
-    def test_real_spectrum(self):
-        x = np.zeros(16)
-        x[0] = 1
+    @pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+    def test_complex(self, xp, dtype):
+        x = xp.zeros((16,), dtype=getattr(xp, dtype))
+        x = xpx.at(x)[0].set(1.0 + 2.0j)
+        f, p = periodogram(x, return_onesided=False)
+        p_dtype = xp.float32 if dtype == "complex64" else xp.float64
+        f_dtype = p_dtype if is_jax(xp) else xp.float64
+        xp_assert_close(f, xp.asarray(fftfreq(16, 1.0), dtype=f_dtype))
+        q = xp.asarray([0] + [5/16] * 15, dtype=p_dtype)
+        xp_assert_close(p, q)
+
+    def test_real_spectrum(self, xp):
+        x = xp.zeros((16,), dtype=xp.float64)
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x, scaling='spectrum')
         g, q = periodogram(x, scaling='density')
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        assert_allclose(p, q/16.0)
+        xp_assert_close(f, g)
+        xp_assert_close(p, q / 16.0)
 
-    def test_integer_even(self):
-        x = np.zeros(16, dtype=int)
-        x[0] = 1
-        f, p = periodogram(x)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9)
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
-
-    def test_integer_odd(self):
-        x = np.zeros(15, dtype=int)
-        x[0] = 1
-        f, p = periodogram(x)
-        assert_allclose(f, np.arange(8.0)/15.0)
-        q = np.ones(8)
-        q[0] = 0
-        q *= 2.0/15.0
-        assert_allclose(p, q, atol=1e-15)
-
-    def test_integer_twosided(self):
-        x = np.zeros(16, dtype=int)
-        x[0] = 1
-        f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 1/16.0)
-        q[0] = 0
-        assert_allclose(p, q)
-
-    def test_complex(self):
-        x = np.zeros(16, np.complex128)
-        x[0] = 1.0 + 2.0j
-        f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 5.0/16.0)
-        q[0] = 0
-        assert_allclose(p, q)
-
-    def test_unk_scaling(self):
-        assert_raises(ValueError, periodogram, np.zeros(4, np.complex128),
-                scaling='foo')
+    def test_unk_scaling(self, xp):
+        with assert_raises(ValueError):
+            periodogram(xp.zeros((4,)), scaling='foo')
 
     @pytest.mark.skipif(
         sys.maxsize <= 2**32,
         reason="On some 32-bit tolerance issue"
     )
-    def test_nd_axis_m1(self):
-        x = np.zeros(20, dtype=np.float64)
-        x = x.reshape((2,1,10))
-        x[:,:,0] = 1.0
+    def test_nd_axis_m1(self, xp):
+        x = xp.zeros((2, 1, 10), dtype=xp.float64)
+        x = xpx.at(x)[:, :, 0].set(1)
         f, p = periodogram(x)
-        assert_array_equal(p.shape, (2, 1, 6))
-        assert_array_almost_equal_nulp(p[0,0,:], p[1,0,:], 60)
-        f0, p0 = periodogram(x[0,0,:])
-        assert_array_almost_equal_nulp(p0[np.newaxis,:], p[1,:], 60)
+        assert p.shape == (2, 1, 6)
+        xp_assert_close(p[0, 0, :], p[1, 0, :], atol=1e-15)
+        f0, p0 = periodogram(x[0, 0, :])
+        xp_assert_close(f, f0)
+        xp_assert_close(p0[None, :], p[1, ...], atol=1e-15)
 
     @pytest.mark.skipif(
         sys.maxsize <= 2**32,
         reason="On some 32-bit tolerance issue"
     )
-    def test_nd_axis_0(self):
-        x = np.zeros(20, dtype=np.float64)
-        x = x.reshape((10,2,1))
-        x[0,:,:] = 1.0
+    def test_nd_axis_0(self, xp):
+        x = xp.zeros((10, 2, 1), dtype=xp.float64)
+        x = xpx.at(x)[0, :, :].set(1)
         f, p = periodogram(x, axis=0)
-        assert_array_equal(p.shape, (6,2,1))
-        assert_array_almost_equal_nulp(p[:,0,0], p[:,1,0], 60)
-        f0, p0 = periodogram(x[:,0,0])
-        assert_array_almost_equal_nulp(p0, p[:,1,0])
+        assert p.shape == (6, 2, 1)
+        xp_assert_close(p[:, 0, 0], p[:, 1, 0], atol=1e-15)
+        f0, p0 = periodogram(x[:, 0, 0])
+        xp_assert_close(f, f0)
+        xp_assert_close(p0, p[:, 1, 0], atol=1e-15)
 
-    def test_window_external(self):
-        x = np.zeros(16)
-        x[0] = 1
-        f, p = periodogram(x, 10, 'hann')
-        win = signal.get_window('hann', 16)
-        fe, pe = periodogram(x, 10, win)
-        assert_array_almost_equal_nulp(p, pe)
-        assert_array_almost_equal_nulp(f, fe)
-        win_err = signal.get_window('hann', 32)
-        assert_raises(ValueError, periodogram, x,
-                      10, win_err)  # win longer than signal
+    @pytest.mark.parametrize("nfft", [None, 8, 32])
+    def test_window_external(self, xp, nfft):
+        x = xp.zeros((16,), dtype=xp.float64)
+        x = xpx.at(x)[3].set(1)
+        window = ('tukey', 0.5)
+        f, p = periodogram(x, 10, window, nfft=nfft)
+        win = xp.asarray(signal.get_window(window, min(nfft or 16, 16)))
+        fe, pe = periodogram(x, 10, win, nfft=nfft)
+        xp_assert_close(f, fe, atol=1e-15, rtol=1e-15)
+        xp_assert_close(p, pe, atol=1e-15, rtol=1e-15)
 
-    def test_padded_fft(self):
-        x = np.zeros(16)
-        x[0] = 1
+    def test_padded_fft(self, xp):
+        x = xp.zeros((16,), dtype=xp.float64)
+        x = xpx.at(x)[0].set(1)
         f, p = periodogram(x)
         fp, pp = periodogram(x, nfft=32)
-        assert_allclose(f, fp[::2])
-        assert_allclose(p, pp[::2])
-        assert_array_equal(pp.shape, (17,))
+        xp_assert_close(f, fp[::2])
+        xp_assert_close(p, pp[::2])
+        assert pp.shape == (17,)
 
-    def test_empty_input(self):
-        f, p = periodogram([])
-        assert_array_equal(f.shape, (0,))
-        assert_array_equal(p.shape, (0,))
-        for shape in [(0,), (3,0), (0,5,2)]:
-            f, p = periodogram(np.empty(shape))
-            assert_array_equal(f.shape, shape)
-            assert_array_equal(p.shape, shape)
+    @pytest.mark.parametrize(("shape", "axis"), [
+        ((0,), -1), ((3, 0), -1), ((0, 5, 2), -1), ((3, 0), 1), ((0, 5, 2), 1),
+    ])
+    def test_empty_input(self, xp, shape, axis):
+        empty = xp.empty(shape)
+        f, p = periodogram(empty, axis=axis)
+        xp_assert_equal(f, empty)
+        xp_assert_equal(p, empty)
 
-    def test_empty_input_other_axis(self):
-        for shape in [(3,0), (0,5,2)]:
-            f, p = periodogram(np.empty(shape), axis=1)
-            assert_array_equal(f.shape, shape)
-            assert_array_equal(p.shape, shape)
+    @pytest.mark.parametrize("axis", [-1, 0])
+    @pytest.mark.parametrize("length", [16, 18])
+    def test_nfft_up_to_length(self, xp, axis, length):
+        x = xp.zeros((2, length), dtype=xp.float64)
+        x = xpx.at(x)[:, 0].set(1)
+        x = xpx.at(x)[:, 16:].set(100)
+        x = xp.moveaxis(x, -1, axis)
+        f, p = periodogram(x, nfft=16, window=None, axis=axis)
+        xp_assert_close(f, xp.linspace(0, 0.5, 9, dtype=xp.float64))
+        q = xp.asarray([0] + [1/8] * 7 + [1/16], dtype=xp.float64)
+        q = xp.broadcast_to(q, (2, 9))
+        xp_assert_close(p, xp.moveaxis(q, -1, axis))
 
-    def test_short_nfft(self):
-        x = np.zeros(18)
-        x[0] = 1
-        f, p = periodogram(x, nfft=16)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9)
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
-
-    def test_nfft_is_xshape(self):
-        x = np.zeros(16)
-        x[0] = 1
-        f, p = periodogram(x, nfft=16)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9)
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
-
-    def test_real_onesided_even_32(self):
-        x = np.zeros(16, 'f')
-        x[0] = 1
-        f, p = periodogram(x)
-        assert_allclose(f, np.linspace(0, 0.5, 9))
-        q = np.ones(9, 'f')
-        q[0] = 0
-        q[-1] /= 2.0
-        q /= 8
-        assert_allclose(p, q)
-        assert_(p.dtype == q.dtype)
-
-    def test_real_onesided_odd_32(self):
-        x = np.zeros(15, 'f')
-        x[0] = 1
-        f, p = periodogram(x)
-        assert_allclose(f, np.arange(8.0)/15.0)
-        q = np.ones(8, 'f')
-        q[0] = 0
-        q *= 2.0/15.0
-        assert_allclose(p, q, atol=1e-7)
-        assert_(p.dtype == q.dtype)
-
-    def test_real_twosided_32(self):
-        x = np.zeros(16, 'f')
-        x[0] = 1
-        f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 1/16.0, 'f')
-        q[0] = 0
-        assert_allclose(p, q)
-        assert_(p.dtype == q.dtype)
-
-    def test_complex_32(self):
-        x = np.zeros(16, 'F')
-        x[0] = 1.0 + 2.0j
-        f, p = periodogram(x, return_onesided=False)
-        assert_allclose(f, fftfreq(16, 1.0))
-        q = np.full(16, 5.0/16.0, 'f')
-        q[0] = 0
-        assert_allclose(p, q)
-        assert_(p.dtype == q.dtype)
-
-    def test_shorter_window_error(self):
-        x = np.zeros(16)
-        x[0] = 1
-        win = signal.get_window('hann', 10)
+    @pytest.mark.skip_xp_backends("cupy", reason="different error message")
+    @pytest.mark.parametrize("win_length", [10, 32])
+    def test_window_length_error(self, xp, win_length):
+        x = xp.zeros((16,))
+        win = xp.ones((win_length,))
         expected_msg = ('the size of the window must be the same size '
                         'of the input on the specified axis')
         with assert_raises(ValueError, match=expected_msg):
             periodogram(x, window=win)
+
+    def test_array_like(self):
+        f, p = periodogram([])
+        xp_assert_equal(f, np.empty((0,)))
+        xp_assert_equal(p, np.empty((0,)))
+        f, p = periodogram([1., 0, 0, 0], window=[1., 1, 1, 1])
+        xp_assert_close(f, np.asarray([0., 0.25, 0.5]))
+        xp_assert_close(p, np.asarray([0., 0.5, 0.25]))
 
 
 @make_xp_test_case(welch)
@@ -1038,8 +966,17 @@ class TestSpectrogram:
         assert_allclose(f1, f3)
         assert_allclose(p1, p3)
 
+
+
+@make_xp_test_case(lombscargle)
 class TestLombscargle:
-    def test_frequency(self):
+    @pytest.mark.parametrize("weighted", [
+        False,
+        pytest.param(True, marks=pytest.mark.skip_xp_backends(
+            "cupy", reason="CuPy does not accept weights"
+        )),
+    ])
+    def test_frequency(self, xp, weighted):
         """Test if frequency location of peak corresponds to frequency of
         generated input signal.
         """
@@ -1064,22 +1001,16 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
-        P = lombscargle(t, y, f)
+        t, y, f = map(xp.asarray, (t, y, f))
+        kwargs = {"weights": xp.ones_like(t)} if weighted else {}
+        pgram = lombscargle(t, y, f, **kwargs)
 
         # Check if difference between found frequency maximum and input
         # frequency is less than accuracy
         delta = f[1] - f[0]
-        assert(w - f[np.argmax(P)] < (delta/2.))
+        assert xp.abs(w - f[int(xp.argmax(pgram))]) < delta / 2
 
-        # also, check that it works with weights
-        P = lombscargle(t, y, f, weights=np.ones_like(t, dtype=f.dtype))
-
-        # Check if difference between found frequency maximum and input
-        # frequency is less than accuracy
-        delta = f[1] - f[0]
-        assert(w - f[np.argmax(P)] < (delta/2.))
-
-    def test_amplitude(self):
+    def test_amplitude(self, xp):
         # Test if height of peak in unnormalized Lomb-Scargle periodogram
         # corresponds to amplitude of the generated input signal.
 
@@ -1101,18 +1032,21 @@ class TestLombscargle:
 
         # Define the array of frequencies for which to compute the periodogram
         f = np.linspace(0.01, 10., nout)
+        f_i = np.flatnonzero(f == w).item()
 
         # Calculate Lomb-Scargle periodogram
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram = lombscargle(t, y, f)
 
         # convert to the amplitude
-        pgram = np.sqrt(4.0 * pgram / t.shape[0])
+        pgram = xp.sqrt(4.0 * pgram / t.shape[0])
 
         # Check if amplitude is correct (this will not exactly match, due to
         # numerical differences when data is removed)
-        assert_allclose(pgram[f==w], ampl, rtol=5e-2)
+        xp_assert_close(pgram[f_i], xp.asarray(ampl, dtype=xp.float64),
+                        rtol=5e-2, check_0d=False)
 
-    def test_normalize(self):
+    def test_normalize(self, xp):
         # Test normalize option of Lomb-Scarge.
 
         # Input parameters
@@ -1135,79 +1069,66 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
-        pgram = lombscargle(t, y, f)
-        pgram2 = lombscargle(t, y, f, normalize=True)
+        args = tuple(map(xp.asarray, (t, y, f)))
+        pgram = lombscargle(*args)
+        pgram2 = lombscargle(*args, normalize=True)
 
         # Calculate the scale to convert from unnormalized to normalized
         weights = np.ones_like(t)/float(t.shape[0])
         YY_hat = (weights * y * y).sum()
         YY = YY_hat  # correct formula for floating_mean=False
-        scale_to_use = 2/(YY*t.shape[0])
+        scale_to_use = float(2/(YY*t.shape[0]))
 
         # check if normalization works as expected
-        assert_allclose(pgram * scale_to_use, pgram2)
-        assert_allclose(np.max(pgram2), 1.0)
+        xp_assert_close(pgram * scale_to_use, pgram2)
+        xp_assert_close(xp.max(pgram2), xp.asarray(1.0, dtype=xp.float64),
+                        check_0d=False)
 
-    def test_wrong_shape(self):
+    @pytest.mark.parametrize("shapes", [
+        ((1,), (2,), (3,)),
+        ((2, 2), (2,), (3,)),
+        ((2,), (2, 2), (3,)),
+        ((2,), (2,), (3, 2)),
+    ])
+    def test_wrong_shape(self, xp, shapes):
+        t, y, f = (xp.ones(shape) for shape in shapes)
+        wrong_ndim = any(a.ndim != 1 for a in (t, y, f))
+        error = AssertionError if is_cupy(xp) and wrong_ndim else ValueError
+        with pytest.raises(error):
+            lombscargle(t, y, f)
 
-        # different length t and y
-        t = np.linspace(0, 1, 1)
-        y = np.linspace(0, 1, 2)
-        f = np.linspace(0, 1, 3) + 0.1
-        assert_raises(ValueError, lombscargle, t, y, f)
-
-        # t is 2D, with both axes length > 1
-        t = np.repeat(np.expand_dims(np.linspace(0, 1, 2), 1), 2, axis=1)
-        y = np.linspace(0, 1, 2)
-        f = np.linspace(0, 1, 3) + 0.1
-        assert_raises(ValueError, lombscargle, t, y, f)
-
-        # y is 2D, with both axes length > 1
-        t = np.linspace(0, 1, 2)
-        y = np.repeat(np.expand_dims(np.linspace(0, 1, 2), 1), 2, axis=1)
-        f = np.linspace(0, 1, 3) + 0.1
-        assert_raises(ValueError, lombscargle, t, y, f)
-
-        # f is 2D, with both axes length > 1
-        t = np.linspace(0, 1, 2)
-        y = np.linspace(0, 1, 2)
-        f = np.repeat(np.expand_dims(np.linspace(0, 1, 3), 1) + 0.1, 2, axis=1)
-        assert_raises(ValueError, lombscargle, t, y, f)
-
-        # weights is 2D, with both axes length > 1
-        t = np.linspace(0, 1, 2)
-        y = np.linspace(0, 1, 2)
-        f = np.linspace(0, 1, 3) + 0.1
-        weights = np.repeat(np.expand_dims(np.linspace(0, 1, 2), 1), 2, axis=1)
-        assert_raises(ValueError, lombscargle, t, y, f, weights=weights)
-
-    def test_lombscargle_atan_vs_atan2(self):
+    def test_lombscargle_atan_vs_atan2(self, xp):
         # https://github.com/scipy/scipy/issues/3787
         # This raised a ZeroDivisionError.
         t = np.linspace(0, 10, 1000, endpoint=False)
         y = np.sin(4*t)
         f = np.linspace(0, 50, 500, endpoint=False) + 0.1
-        lombscargle(t, y, f*2*np.pi)
+        t, y, f = map(xp.asarray, (t, y, f*2*np.pi))
+        assert xp.all(xp.isfinite(lombscargle(t, y, f)))
 
-    def test_wrong_shape_weights(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept weights")
+    @pytest.mark.parametrize("shape", [(3,), (2, 2)])
+    def test_wrong_shape_weights(self, xp, shape):
         # Weights must be the same shape as t
 
-        t = np.linspace(0, 1, 1)
-        y = np.linspace(0, 1, 1)
-        f = np.linspace(0, 1, 3) + 0.1
-        weights = np.linspace(1, 2, 2)
+        t = xp.linspace(0.0, 1.0, 2)
+        y = xp.linspace(0.0, 1.0, 2)
+        f = xp.linspace(0.1, 1.1, 3)
+        weights = xp.ones(shape)
         assert_raises(ValueError, lombscargle, t, y, f, weights=weights)
 
-    def test_zero_division_weights(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept weights")
+    def test_zero_division_weights(self, xp):
         # Weights cannot sum to 0
 
-        t = np.zeros(1)
-        y = np.zeros(1)
-        f = np.ones(1)
-        weights = np.zeros(1)
+        t = xp.zeros(1)
+        y = xp.zeros(1)
+        f = xp.ones(1)
+        weights = xp.zeros(1)
         assert_raises(ValueError, lombscargle, t, y, f, weights=weights)
 
-    def test_normalize_parameter(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy only supports boolean normalize")
+    def test_normalize_parameter(self, xp):
         # Test the validity of the normalize parameter input
 
         # Input parameters
@@ -1228,8 +1149,10 @@ class TestLombscargle:
 
         # Define the array of frequencies for which to compute the periodogram
         f = np.linspace(0.01, 10., nout)
+        f_i = np.flatnonzero(f == w).item()
 
         # check each of the valid inputs
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram_false = lombscargle(t, y, f, normalize=False)
         pgram_true = lombscargle(t, y, f, normalize=True)
         pgram_power = lombscargle(t, y, f, normalize='power')
@@ -1237,18 +1160,18 @@ class TestLombscargle:
         pgram_amp = lombscargle(t, y, f, normalize='amplitude')
 
         # validate the results that should be the same
-        assert_allclose(pgram_false, pgram_power)
-        assert_allclose(pgram_true, pgram_norm)
+        xp_assert_close(pgram_false, pgram_power)
+        xp_assert_close(pgram_true, pgram_norm)
 
         # validate that the power and norm outputs are proper wrt each other
-        weights = np.ones_like(y)/float(y.shape[0])
-        YY_hat = (weights * y * y).sum()
+        weights = xp.ones_like(y)/float(y.shape[0])
+        YY_hat = xp.sum(weights * y * y)
         YY = YY_hat  # correct formula for floating_mean=False
-        assert_allclose(pgram_power * 2.0 / (float(t.shape[0]) * YY), pgram_norm)
+        xp_assert_close(pgram_power * 2.0 / (float(t.shape[0]) * YY), pgram_norm)
 
         # validate that the amp output is correct for the given input
-        f_i = np.where(f==w)[0][0]
-        assert_allclose(np.abs(pgram_amp[f_i]), ampl)
+        xp_assert_close(xp.abs(pgram_amp[f_i]), xp.asarray(ampl, dtype=xp.float64),
+                        check_0d=False)
 
         # check invalid inputs
         #  1) a string that is not allowed
@@ -1256,7 +1179,8 @@ class TestLombscargle:
         #  2) something besides a bool or str
         assert_raises(ValueError, lombscargle, t, y, f, normalize=2)
 
-    def test_offset_removal(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept floating_mean")
+    def test_offset_removal(self, xp):
         # Verify that the amplitude is the same, even with an offset
         # must use floating_mean=True, otherwise it will not remove an offset
 
@@ -1281,13 +1205,14 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram = lombscargle(t, y, f, floating_mean=True)
         pgram_offset = lombscargle(t, y + offset, f, floating_mean=True)
 
         # check if offset removal works as expected
-        assert_allclose(pgram, pgram_offset)
+        xp_assert_close(pgram, pgram_offset)
 
-    def test_floating_mean_false(self):
+    def test_floating_mean_false(self, xp):
         # Verify that when disabling the floating_mean, the calculations are correct
 
         # Input parameters
@@ -1311,9 +1236,9 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
-        pgram = lombscargle(t, y, f, normalize=True, floating_mean=False)
-        pgram_offset = lombscargle(t, y + offset, f, normalize=True,
-                                   floating_mean=False)
+        t, y, f = map(xp.asarray, (t, y, f))
+        pgram = lombscargle(t, y, f, normalize=True)
+        pgram_offset = lombscargle(t, y + offset, f, normalize=True)
 
         # check if disabling floating_mean works as expected
         # nearly-zero for no offset, exact value will change based on seed
@@ -1321,7 +1246,8 @@ class TestLombscargle:
         # significant value with offset, exact value will change based on seed
         assert(pgram_offset[0] > 0.5)
 
-    def test_amplitude_is_correct(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept floating_mean")
+    def test_amplitude_is_correct(self, xp):
         # Verify that the amplitude is correct (when normalize='amplitude')
 
         # Input parameters
@@ -1345,25 +1271,24 @@ class TestLombscargle:
         f = np.linspace(0.01, 10., nout)
 
         # Get the index of where the exact result should be
-        f_indx = np.where(f==w)[0][0]
+        f_indx = np.flatnonzero(f == w).item()
 
         # Calculate Lomb-Scargle periodogram (amplitude + phase)
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram = lombscargle(t, y, f, normalize='amplitude', floating_mean=True)
 
-        # Check if amplitude is correct
-        assert_allclose(np.abs(pgram[f_indx]), ampl)
+        # The phase angle is the negative of the phase offset.
+        expected = xp.asarray(ampl * np.exp(-1j * phi), dtype=xp.complex128)
+        xp_assert_close(pgram[f_indx], expected, check_0d=False)
 
-        # Check if phase is correct
-        # (phase angle is the negative of the phase offset)
-        assert_allclose(-np.angle(pgram[f_indx]), phi)
-
-    def test_negative_weight(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept weights")
+    def test_negative_weight(self, xp):
         # Test that a negative weight produces an error
 
-        t = np.zeros(1)
-        y = np.zeros(1)
-        f = np.ones(1)
-        weights = -np.ones(1)
+        t = xp.zeros(1)
+        y = xp.zeros(1)
+        f = xp.ones(1)
+        weights = -xp.ones(1)
         assert_raises(ValueError, lombscargle, t, y, f, weights=weights)
 
     def test_list_input(self):
@@ -1438,7 +1363,8 @@ class TestLombscargle:
 
         lombscargle(t, y, angular_freq, normalize=True)
 
-    def test_zero_freq(self):
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy does not accept floating_mean")
+    def test_zero_freq(self, xp):
         # Verify that function works when freqs includes 0
         # The value at f=0 will depend on the seed
 
@@ -1463,28 +1389,27 @@ class TestLombscargle:
         f = np.linspace(0, 10., nout)
 
         # Calculate Lomb-Scargle periodogram
+        t, y, f = map(xp.asarray, (t, y, f))
         pgram = lombscargle(t, y, f, normalize=True, floating_mean=True)
 
         # exact value will change based on seed
         # testing to make sure it is very small
         assert(pgram[0] < 1e-4)
 
-    def test_simple_div_zero(self):
+    def test_simple_div_zero(self, xp):
         # these are bare-minimum examples that would, without the eps adjustments,
         # cause division-by-zero errors
 
         # first, test with example that will cause first SS sum to be 0.0
-        t = [t + 1 for t in range(0, 32)]
-        y = np.ones(len(t))
-        freqs = [2.0*np.pi] * 2  # must have 2+ elements
-        lombscargle(t, y, freqs)
+        t = xp.arange(1, 33)
+        y = xp.ones_like(t)
+        freqs = xp.asarray([2.0*np.pi] * 2, dtype=xp.float64)
+        assert xp.all(xp.isfinite(lombscargle(t, y, freqs)))
 
         # second, test with example that will cause first CC sum to be 0.0
-        t = [t*4 + 1 for t in range(0, 32)]
-        y = np.ones(len(t))
-        freqs = [np.pi/2.0] * 2  # must have 2+ elements
-
-        lombscargle(t, y, freqs)
+        t = 4 * xp.arange(32) + 1
+        freqs = xp.asarray([np.pi/2.0] * 2, dtype=xp.float64)
+        assert xp.all(xp.isfinite(lombscargle(t, y, freqs)))
 
 
 class TestSTFT:
@@ -1506,18 +1431,6 @@ class TestSTFT:
             check_COLA(np.ones((2, 2)), 10, 0)
         with chk_VE('window must have length of nperseg'):
             check_COLA(np.ones(20), 10, 0)
-
-        # Checks for check_NOLA():
-        with chk_VE('nperseg must be a positive integer'):
-            check_NOLA('hann', -10, 0)
-        with chk_VE('noverlap must be less than nperseg'):
-            check_NOLA('hann', 10, 20)
-        with chk_VE('window must be 1-D'):
-            check_NOLA(np.ones((2, 2)), 10, 0)
-        with chk_VE('window must have length of nperseg'):
-            check_NOLA(np.ones(20), 10, 0)
-        with chk_VE('noverlap must be a nonnegative integer'):
-            check_NOLA('hann', 64, -32)
 
         x = np.zeros(1024)
         z = stft(x)[2]
@@ -1570,6 +1483,21 @@ class TestSTFT:
         with chk_VE(fr"Parameter {scaling=} not in \['spectrum', 'psd'\]!"):
             istft(z, scaling=scaling)
 
+    @make_xp_test_case(check_NOLA)
+    def test_check_NOLA_input_validation(self, xp):
+        with pytest.raises(ValueError, match='nperseg must be a positive integer'):
+            check_NOLA('hann', -10, 0)
+        with pytest.raises(ValueError, match='noverlap must be less than nperseg'):
+            check_NOLA('hann', 10, 20)
+        with pytest.raises(ValueError, match='window must be 1-D'):
+            check_NOLA(xp.ones((2, 2)), 10, 0)
+        with pytest.raises(ValueError, match='window must have length of nperseg'):
+            check_NOLA(xp.ones(20), 10, 0)
+        with pytest.raises(
+            ValueError, match='noverlap must be a nonnegative integer'
+        ):
+            check_NOLA('hann', 64, -32)
+
     def test_check_COLA(self):
         settings = [
                     ('boxcar', 10, 0),
@@ -1616,6 +1544,32 @@ class TestSTFT:
         for setting in settings_fail:
             msg = '{}, {}, {}'.format(*setting)
             assert_equal(False, check_NOLA(*setting), err_msg=msg)
+
+    @make_xp_test_case(check_NOLA)
+    @pytest.mark.parametrize("window, nperseg, noverlap, expected", [
+        ('boxcar', 10, 0, True),
+        ('boxcar', 10, 7, True),
+        ('bartlett', 51, 10, True),
+        ('hann', 256, 128, True),
+        ('hann', 256, 37, True),
+        ('blackman', 300, 123, True),
+        (('tukey', 0.5), 256, 38, True),
+        ('hann', 64, 0, False),
+    ])
+    def test_check_NOLA_array_window(self, window, nperseg, noverlap, expected, xp):
+        win = xp.asarray(signal.get_window(window, nperseg))
+        xp_assert_equal(
+            check_NOLA(win, nperseg, noverlap),
+            xp.asarray(expected),
+            check_0d=False,
+        )
+
+    @make_xp_test_case(check_NOLA)
+    @pytest.mark.parametrize('dtype', ['bool', 'int32', 'float32', 'float64'])
+    def test_check_NOLA_dtypes(self, dtype, xp):
+        window = xp.ones(4, dtype=getattr(xp, dtype))
+        result = check_NOLA(window, 4, 2)
+        xp_assert_equal(result, xp.asarray(True, dtype=xp.bool), check_0d=False)
 
     def test_average_all_segments(self):
         rng = np.random.RandomState(1234)

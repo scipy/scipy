@@ -737,7 +737,8 @@ odepack_odeint(PyObject *dummy, PyObject *args, PyObject *kwdict)
 
     /* If full output make some useful output arrays */
     if (full_output) {
-        out_sz = ntimes-1;
+        // One entry per step between output times; none if t is empty.
+        out_sz = (ntimes > 0) ? ntimes - 1 : 0;
         ap_hu = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
         ap_tcur = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
         ap_tolsf = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
@@ -1152,10 +1153,8 @@ static struct PyModuleDef_Slot odepacklib_module_slots[] = {
     {Py_mod_exec, odepacklib_module_exec},
     // signal that this module can be imported in isolated subinterpreters
     {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
-#if PY_VERSION_HEX >= 0x030d00f0  // Python 3.13+
     // signal that this module supports running without an active GIL
     {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-#endif
     {0, NULL},
 };
 

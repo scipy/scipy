@@ -1,7 +1,9 @@
 from multiprocessing import Pool
 from multiprocessing.pool import Pool as PWL
 import re
+import copy
 import math
+import pickle
 import functools
 from fractions import Fraction
 
@@ -10,13 +12,16 @@ from numpy.testing import assert_equal, assert_
 import pytest
 from pytest import raises as assert_raises
 
-from scipy._lib._array_api import xp_assert_equal, make_xp_test_case, xp_isscalar
+from scipy._lib._array_api import (
+    xp_assert_equal, make_xp_test_case, xp_isscalar, array_namespace, is_numpy
+)
 from scipy._lib._testutils import IS_WASM
 from scipy._lib._util import (check_random_state, MapWrapper,
                               getfullargspec_no_self, FullArgSpec,
                               rng_integers, _validate_int, _rename_parameter,
-                              _contains_nan, _rng_html_rewrite, _workers_wrapper,
-                              _item_for_scalar_function)
+                              _contains_nan, _workers_wrapper,
+                              _item_for_scalar_function, _ScalarFunctionWrapper,
+                              get_pickle_state, set_pickle_state)
 import scipy._external.array_api_extra as xpx
 from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy import cluster, interpolate, linalg, optimize, sparse, spatial, stats
@@ -147,29 +152,123 @@ def test__workers_wrapper():
 
 
 @make_xp_test_case(_item_for_scalar_function)
-def test__item_for_scalar_function(xp):
-    # check that item can extract a 0D array from an array-scalar or an array
-    # with 1 element, with the extracted type being unchanged.
-    dtypes = [xp.float64, xp.float32, xp.int64, xp.bool]
-    for dtype in dtypes:
-        x = xp.asarray(1, dtype=dtype)
-        y = _item_for_scalar_function(x)
-        assert xp_isscalar(y)
-        assert y.dtype == dtype
-
-        x = xp.asarray([1], dtype=dtype)
-        # ensure that we can pass the array namespace in as a parameter
+class TestItemForScalarFunction:
+    @pytest.mark.parametrize("dtype", ["float64", "float32", "int64", "bool"])
+    @pytest.mark.parametrize("shape", [(), (1,)])
+    def test_array(self, dtype, shape, xp):
+        # extract a scalar / 0-D array from a size-1 array, preserving dtype
+        dtype = getattr(xp, dtype)
+        x = xp.ones(shape, dtype=dtype)
         y = _item_for_scalar_function(x, xp=xp)
         assert xp_isscalar(y)
         assert y.dtype == dtype
+        if not is_numpy(xp):
+            assert type(y) is type(x)
 
-    x = [1.0]
-    y = _item_for_scalar_function(x)
-    assert xp_isscalar(y)
+    @pytest.mark.parametrize("shape", [(0,), (2,), (1, 2)])
+    def test_wrong_size(self, shape, xp):
+        with pytest.raises(ValueError, match="single value"):
+            _item_for_scalar_function(xp.ones(shape), xp=xp)
+
+    @pytest.mark.parametrize("shape", [(1, 1), (1, 1, 1)])
+    def test_multidimensional(self, shape, xp):
+        x = xp.ones(shape)
+        if is_numpy(xp):
+            with pytest.warns(DeprecationWarning, match="more than one dimension"):
+                y = _item_for_scalar_function(x, xp=xp)
+            assert y == 1.0
+        else:
+            with pytest.raises(ValueError, match="at most one dimension"):
+                _item_for_scalar_function(x, xp=xp)
+
+    def test_other_namespace(self, xp):
+        # an array of another non-NumPy namespace is rejected too
+        other = pytest.importorskip("array_api_strict")
+        if is_numpy(xp) or xp is other:
+            pytest.skip("needs a non-NumPy namespace other than array_api_strict")
+        with pytest.raises(TypeError, match="same type as its input"):
+            _item_for_scalar_function(other.asarray(1.0), xp=xp)
+
+    @pytest.mark.parametrize("x", [1.0, 1, True, 1.0 + 0j])
+    def test_python_scalar(self, x, xp):
+        # Python scalars are returned unchanged for every namespace, and the
+        # caller converts them with the problem's dtype and device
+        y = _item_for_scalar_function(x, xp=xp)
+        assert y == x
+        assert type(y) is type(x)
+
+    @pytest.mark.parametrize(
+        "x", [np.float32(1.0), [1.0], (1.0,), [np.array(1.0)], np.array(1.0)]
+    )
+    def test_not_an_array(self, x, xp):
+        # array-likes, NumPy scalars and NumPy arrays are accepted for NumPy only
+        if is_numpy(xp):
+            y = _item_for_scalar_function(x, xp=xp)
+            assert y == 1.0
+            assert np.isscalar(y)
+        else:
+            with pytest.raises(TypeError, match="same type as its input"):
+                _item_for_scalar_function(x, xp=xp)
+
+    @pytest.mark.parametrize("x", [[[1.0]], [[np.array(1.0)]]])
+    def test_nested_sequence_deprecated(self, x):
+        with pytest.warns(DeprecationWarning, match="more than one dimension"):
+            assert _item_for_scalar_function(x, xp=np) == 1.0
+
+    def test_legacy_numpy_return_types(self):
+        # behaviour from before gh-25606 is preserved for NumPy
+        f = functools.partial(_item_for_scalar_function, xp=np)
+        assert type(f(1.0)) is float
+        assert type(f(np.float32(1.0))) is np.float32
+        assert type(f(np.array(1.0, dtype=np.float32))) is np.float32
+        assert type(f(np.array([1], dtype=np.int64))) is np.int64
+        assert type(f([1])) is np.float64
+        assert type(f([np.float32(1.0)])) is np.float64
+        with pytest.raises(ValueError, match="single value"):
+            f([1.0, 2.0])
+        with pytest.raises(ValueError, match="single value"):
+            f([])
+
+
+def test__item_for_scalar_function_xp_required():
+    with pytest.raises(TypeError, match="xp"):
+        _item_for_scalar_function(1.0)
+
+
+@pytest.mark.uses_xp_capabilities(False)
+def test_scalar_function_wrapper_copies_x(xp):
+    # the objective gets a copy of `x` in the problem's namespace
+    seen = []
+
+    def f(x):
+        seen.append(x)
+        return x[0]
 
     x = xp.asarray([1.0, 2.0])
-    with assert_raises(ValueError):
-        _item_for_scalar_function(x)
+    wrapper = _ScalarFunctionWrapper(f, xp=xp)
+    fx = wrapper(x)
+    assert seen[0] is not x
+    assert array_namespace(seen[0]) == array_namespace(x)
+    xp_assert_equal(seen[0], x)
+    assert fx == 1.0
+    assert wrapper.nfev == 1
+
+
+@pytest.mark.uses_xp_capabilities(False)
+def test_scalar_function_wrapper_pickle(xp):
+    # Modules can't be pickled, so the namespace is recovered on unpickling
+    wrapper = _ScalarFunctionWrapper(math.fsum, xp=xp)
+    wrapper.nfev = 3
+    unpickled = pickle.loads(pickle.dumps(wrapper))
+    assert unpickled._xp == array_namespace(xp.empty(0))
+    assert unpickled.nfev == 3
+    assert unpickled.f is math.fsum
+
+
+def test_scalar_function_wrapper_pickle_default():
+    wrapper = pickle.loads(pickle.dumps(_ScalarFunctionWrapper(optimize.rosen)))
+    assert wrapper(np.ones(3)) == 0.0
+    assert wrapper.nfev == 1
 
 
 def test_rng_integers():
@@ -407,27 +506,6 @@ class TestContainsNaN:
             _contains_nan(x, "raise")
 
 
-def test__rng_html_rewrite():
-    def mock_str():
-        lines = [
-            'np.random.default_rng(8989843)',
-            'np.random.default_rng(seed)',
-            'np.random.default_rng(0x9a71b21474694f919882289dc1559ca)',
-            ' bob ',
-        ]
-        return lines
-
-    res = _rng_html_rewrite(mock_str)()
-    ref = [
-        'np.random.default_rng()',
-        'np.random.default_rng(seed)',
-        'np.random.default_rng()',
-        ' bob ',
-    ]
-
-    assert res == ref
-
-
 class TestTransitionToRNG:
     def kmeans(self, **kwargs):
         rng = np.random.default_rng(3458934594269824562)
@@ -546,6 +624,7 @@ class TestTransitionToRNG:
         method = stats.BootstrapMethod(**kwargs)
         return res.confidence_interval(method=method)
 
+    @pytest.mark.filterwarnings("always::FutureWarning")
     @pytest.mark.fail_slow(10)
     @pytest.mark.slow
     @pytest.mark.parametrize("method, arg_name", [
@@ -589,25 +668,143 @@ class TestTransitionToRNG:
 
         if method.__name__ in {"dunnett", "sobol_indices"}:
             # the two kwargs have essentially the same behavior for these functions
-            res3 = method(self, **{arg_name: seed})
+            with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+                res3 = method(self, **{arg_name: seed})
             assert_equal(res3, res1)
             return
 
         rng = np.random.RandomState(seed)
-        res1 = method(self, **{arg_name: rng})
-        res2 = method(self, **{arg_name: seed})
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            res1 = method(self, **{arg_name: rng})
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            res2 = method(self, **{arg_name: seed})
 
         if method.__name__ in {"halton", "sobol", "latin_hypercube", "poisson_disk",
                                "multivariate_normal_qmc", "multinomial_qmc"}:
             # For these, passing `random_state=RandomState(seed)` is not the same as
-            # passing integer `seed`.
-            res1b = method(self, **{arg_name: np.random.RandomState(seed)})
+            # passing integer `seed`. Turns out it's also not behaving as documented:
+            # there is a difference between passing `seed` and `default_rng(seed)`...
+            with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+                res1b = method(self, **{arg_name: np.random.RandomState(seed)})
             assert_equal(res1b, res1)
-            res2b = method(self, **{arg_name: seed})
+            with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+                res2b = method(self, **{arg_name: seed})
             assert_equal(res2b, res2)
             return
 
         np.random.seed(seed)
-        res3 = method(self, **{arg_name: None})
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            res3 = method(self, **{arg_name: None})
+
+        np.random.seed(seed)
+        with pytest.warns(FutureWarning):
+            res4 = method(self)
+
         assert_equal(res2, res1)
         assert_equal(res3, res1)
+        assert_equal(res4, res1)
+
+
+class _ArrayContainer:
+    def __init__(self, x):
+        self.x = x
+        self._xp = array_namespace(x)
+
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_xp",))
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self.x)
+
+
+class _SlottedArrayContainer(_ArrayContainer):
+    __slots__ = ("_xp", "slot", "unset")
+
+
+class _SlotsOnlyArrayContainer:
+    __slots__ = ("x", "_xp", "unset")
+
+    __init__ = _ArrayContainer.__init__
+    __getstate__ = _ArrayContainer.__getstate__
+    __setstate__ = _ArrayContainer.__setstate__
+
+
+class _SlotsOnlyCached:
+    """Slots-only class with __getstate__ and no __setstate__ (like FixedRule)."""
+    __slots__ = ("order", "_cache", "unset")
+
+    def __init__(self, order):
+        self.order = order
+        self._cache = {array_namespace(np.arange(1)): np.arange(order)}
+
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_cache",))
+
+
+@pytest.fixture(params=[
+    lambda obj: pickle.loads(pickle.dumps(obj)),
+    copy.deepcopy,
+], ids=["pickle", "deepcopy"])
+def state_roundtrip(request):
+    return request.param
+
+
+@pytest.mark.parametrize("cls", [_ArrayContainer, _SlottedArrayContainer])
+def test_pickle_state_roundtrip(cls, state_roundtrip):
+    obj = cls(np.arange(5))
+    obj.extra = [obj]
+    obj.alias = obj.extra
+    if cls is _SlottedArrayContainer:
+        obj.slot = obj.extra
+
+    restored = state_roundtrip(obj)
+    assert type(restored) is cls
+    xp_assert_equal(restored.x, obj.x)
+    assert restored._xp is array_namespace(restored.x)
+    assert restored.extra[0] is restored
+    assert restored.alias is restored.extra
+    assert obj._xp is array_namespace(obj.x)
+    assert obj.extra[0] is obj
+    if cls is _SlottedArrayContainer:
+        assert restored.slot is restored.extra
+        assert obj.slot is obj.extra
+        assert not hasattr(restored, "unset")
+
+
+def test_pickle_state_slots_only(state_roundtrip):
+    obj = _SlotsOnlyArrayContainer(np.arange(5))
+    restored = state_roundtrip(obj)
+
+    assert type(restored) is type(obj)
+    xp_assert_equal(restored.x, obj.x)
+    assert restored._xp is array_namespace(restored.x)
+    assert obj._xp is array_namespace(obj.x)
+    assert not hasattr(restored, "unset")
+
+
+def test_pickle_state_without_setstate(state_roundtrip):
+    # Exercise Python's default state restoration for slots-only classes.
+    obj = _SlotsOnlyCached(4)
+    restored = state_roundtrip(obj)
+
+    assert type(restored) is type(obj)
+    assert restored.order == obj.order
+    assert not hasattr(restored, "_cache")
+    assert not hasattr(restored, "unset")
+    assert len(obj._cache) == 1
+
+
+@pytest.mark.parametrize("with_cache", [False, True])
+def test_pickle_state_empty_slots(state_roundtrip, with_cache):
+    obj = _SlotsOnlyCached(4)
+    del obj.order
+    if not with_cache:
+        del obj._cache
+
+    restored = state_roundtrip(obj)
+
+    assert type(restored) is type(obj)
+    assert not hasattr(restored, "order")
+    assert not hasattr(restored, "_cache")
+    assert not hasattr(restored, "unset")

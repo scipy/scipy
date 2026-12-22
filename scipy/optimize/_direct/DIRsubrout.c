@@ -254,9 +254,6 @@ L12:
         goto L60;
         }
     } else {
-        if (logfile)
-/*         fprintf(logfile, "helpgreater > helplower: %g  %g  %g\n",         */
-/*             helpgreater, helplower, helpgreater - helplower);             */
         goto L60;
     }
     goto L40;

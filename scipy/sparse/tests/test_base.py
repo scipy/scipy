@@ -148,6 +148,7 @@ def with_64bit_maxval_limit(maxval_limit=None, random=False, fixed_dtype=None,
                    scipy.sparse._lil, scipy.sparse._sputils,
                    scipy.sparse._compressed, scipy.sparse._construct]
 
+        @pytest.mark.thread_unsafe
         @functools.wraps(func)
         def wrapper(*a, **kw):
             try:
@@ -167,6 +168,8 @@ def with_64bit_maxval_limit(maxval_limit=None, random=False, fixed_dtype=None,
                         ))
                         setattr(mod, 'downcast_intp_index', new_downcast_intp_index)
 
+                # set self.maxval_limit so tests can use that value
+                a[0].maxval_limit = maxval_limit
                 return func(*a, **kw)
             finally:
                 for mod, name, oldfunc in backup:
@@ -440,11 +443,10 @@ class _TestCommon:
             check(dtype)
 
     def test_eq_ne_different_shapes(self):
-        if self.datsp.format not in ['bsr', 'csc', 'csr']:
-            pytest.skip("Bool comparisons only implemented for BSR, CSC, and CSR.")
-        # Is this what we want? numpy raises when shape differs. we return False.
-        assert (self.datsp == self.datsp.T) is False
-        assert (self.datsp != self.datsp.T) is True
+        with pytest.raises(ValueError, match="inconsistent shape"):
+            self.datsp == self.datsp.T
+        with pytest.raises(ValueError, match="inconsistent shape"):
+            self.datsp != self.datsp.T
 
     def test_lt(self):
         def check(dtype):
@@ -794,6 +796,33 @@ class _TestCommon:
         A = array([[-1.35, 0.56], [17.25, -5.98]], 'd')
         assert_equal(np.around(A, decimals=decimal),
                      round(self.spcreator(A), ndigits=decimal).toarray())
+
+    def test_ufuncs_small_dtypes(self):
+        # gh-26858: ufuncs and round should not fail on int8, uint8, bool
+        # where numpy promotes to unsupported float16
+        ufuncs = [
+            "sin", "tan", "arcsin", "arctan", "sinh", "tanh",
+            "arcsinh", "arctanh", "rint", "expm1", "log1p",
+            "deg2rad", "rad2deg", "sqrt",
+        ]
+        for dtype in (np.int8, np.uint8, np.bool_):
+            arr = np.array([[0, 1], [1, 0]], dtype=dtype)
+            s = self.spcreator(arr)
+            if dtype == np.bool_:
+                res_round = round(s)
+                assert res_round.dtype == np.float32
+                assert_array_equal(
+                    res_round.toarray(), np.around(arr).astype(np.float32)
+                )
+            if not hasattr(s, "sqrt"):
+                continue
+            for f in ufuncs:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    res_f = getattr(s, f)()
+                    expected = getattr(np, f)(arr).astype(np.float32)
+                assert res_f.dtype == np.float32
+                assert_allclose(res_f.toarray(), expected, atol=1e-5)
 
     def test_elementwise_power(self):
         A = array([[-4, -3, -2], [-1, 0, 1], [2, 3, 4]], 'd')
@@ -1341,7 +1370,12 @@ class _TestCommon:
             )
             warnings.filterwarnings(
                 "ignore",
-                "spsolve requires A be CSC or CSR matrix format",
+                "spsolve requires A be CSC format",
+                SparseEfficiencyWarning,
+            )
+            warnings.filterwarnings(
+                "ignore",
+                r"Input.*not in CSC format",
                 SparseEfficiencyWarning,
             )
             sMexp = expm(sM).toarray()
@@ -1356,7 +1390,7 @@ class _TestCommon:
             with warnings.catch_warnings():
                 warnings.filterwarnings(
                     "ignore",
-                    "spsolve requires A be CSC or CSR matrix format",
+                    "spsolve requires A be CSC format",
                     SparseEfficiencyWarning,
                 )
                 warnings.filterwarnings(
@@ -1368,6 +1402,11 @@ class _TestCommon:
                 warnings.filterwarnings(
                     "ignore",
                     "splu converted its input to CSC format",
+                    SparseEfficiencyWarning,
+                )
+                warnings.filterwarnings(
+                    "ignore",
+                    r"Input.*not in CSC format",
                     SparseEfficiencyWarning,
                 )
                 sM = self.spcreator(M, shape=(3,3), dtype=dtype)
@@ -4483,6 +4522,60 @@ class _CompressedMixin:
         A.indices = A.indices.astype(np.int32)
         with pytest.raises(ValueError, match=r'must have the same dtype'):
             A.check_format()
+
+    @with_64bit_maxval_limit(300)
+    def test_large_assignments(self):
+        # Here maxval_limit is our proxy for switching int32 to int64
+        # The decorator sets self.maxval_limit for us to use here.
+
+        # When nnz grows bigger than int32 can hold, shift to int64 index arrays
+        def check(A, index, rhs):
+            # check that we start small
+            assert A.indices.dtype == np.int32
+            assert A.nnz < self.maxval_limit
+            # do the assignment
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", warn_msg,
+                                        sparse.SparseEfficiencyWarning)
+                A[index[:, None], index] = rhs
+            # check that we end large
+            assert A.indptr.dtype == np.int64
+            assert A.indices.dtype == np.int64
+            assert A.nnz > self.maxval_limit
+
+        # select N, NN with:
+        #   2*(N**2+1) < maxval_limit: so noncanonical A.nnz < maxval_limit preupdate
+        #   NN**2 < maxval_limit: so rhs.nnz < maxval_limit
+        #   maxval_limit <= (2*N)**2: so A.nnz > maxval_limit postupdate (case 1)
+        #   N**2 + NN**2 > maxval_limit: so A.nnz > maxval_limit postupdate (case 2-4)
+        N = 12
+        NN = 14
+        d = 38  # need d >= 2*N+NN
+        warn_msg = "Changing the sparsity structure"
+
+        big_data = np.ones((N, N), dtype=np.float32)
+        big_coords = tuple(co.astype(np.int32) for co in big_data.nonzero())
+        big_data = big_data.reshape(-1)
+        big_info = (big_data, big_coords)
+
+        # Use 2*N because noncanonical tests duplicate the entries
+        index_N = np.arange(2 * N, dtype=np.int32)
+        index_NN = np.arange(2 * N, 2 * N + NN, dtype=np.int32)
+
+        rhs_NN_dense = np.arange(NN * NN, dtype=np.float32).reshape((NN, NN))
+        rhs_NN_sparse = csr_array(rhs_NN_dense)
+
+        # 1: see gh-24915: From empty array, assign 1 to N2xN2 region
+        check(self.spcreator((d, d), dtype=np.int8), index_N, 1)
+
+        # 2: From NxN region filled, assign 1 to new NNxNN region
+        check(self.spcreator(big_info, shape=(d, d)), index_NN, 1)
+
+        # 3: From NxN region filled, assign np.array to new NNxNN region
+        check(self.spcreator(big_info, shape=(d, d)), index_NN, rhs_NN_dense)
+
+        # 4: From NxN region filled, assign sparse to new NNxNN region
+        check(self.spcreator(big_info, shape=(d, d)), index_NN, rhs_NN_sparse)
 
 
 class TestCSR(_CompressedMixin, sparse_test_class()):

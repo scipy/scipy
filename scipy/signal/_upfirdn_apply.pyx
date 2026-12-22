@@ -104,6 +104,15 @@ cpdef MODE mode_enum(mode):
         raise ValueError("Unknown mode: {}".format(mode))
 
 
+cdef inline MODE _single_sample_mode(MODE mode, np.intp_t len_x) noexcept nogil:
+    # With one sample there is nothing to reflect and no slope to extend,
+    # so these modes repeat the sample, like 'edge' (gh-26968).
+    if len_x == 1 and (mode == MODE_REFLECT or mode == MODE_ANTIREFLECT
+                       or mode == MODE_SMOOTH or mode == MODE_LINE):
+        return MODE_CONSTANT_EDGE
+    return mode
+
+
 @cython.cdivision(True)  # faster modulo
 @cython.boundscheck(False)  # designed to stay within bounds
 @cython.wraparound(False)  # we don't use negative indexing
@@ -247,7 +256,7 @@ cpdef _pad_test(np.ndarray[DTYPE_t] data, np.intp_t npre=0, np.intp_t npost=0,
     cdef DTYPE_t [::1] out
     cdef DTYPE_t* data_ptr
     cdef MODE _mode
-    _mode = mode_enum(mode)
+    _mode = _single_sample_mode(mode_enum(mode), len_x)
 
     if DTYPE_t is float:
         out = np.zeros((len_out,), dtype=np.float32)
@@ -418,8 +427,8 @@ cdef int _apply_axis_inner(DTYPE_t* data, ArrayInfo data_info,
 @cython.cdivision(True)  # faster modulo
 @cython.boundscheck(False)  # designed to stay within bounds
 @cython.wraparound(False)  # we don't use negative indexing
-cdef void _apply_impl(DTYPE_t *x, np.intp_t len_x, DTYPE_t *h_trans_flip,
-                      np.intp_t len_h, DTYPE_t *out,
+cdef void _apply_impl(DTYPE_t * restrict x, np.intp_t len_x, DTYPE_t * restrict h_trans_flip,
+                      np.intp_t len_h, DTYPE_t * restrict out,
                       np.intp_t up, np.intp_t down, MODE mode,
                       DTYPE_t cval, np.intp_t len_out) noexcept nogil:
     cdef np.intp_t h_per_phase = len_h // up
@@ -435,6 +444,7 @@ cdef void _apply_impl(DTYPE_t *x, np.intp_t len_x, DTYPE_t *h_trans_flip,
     zpad = (mode == MODE_CONSTANT and cval == 0)
     if len_out == 0:
         return
+    mode = _single_sample_mode(mode, len_x)
 
     while x_idx < len_x:
         h_idx = t * h_per_phase

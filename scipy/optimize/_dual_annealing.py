@@ -228,8 +228,7 @@ class StrategyChain:
         Instance of `ObjectiveFunWrapper` class.
     minimizer_wrapper: LocalSearchWrapper
         Instance of `LocalSearchWrapper` class.
-    rand_gen : {None, int, `numpy.random.Generator`,
-                `numpy.random.RandomState`}, optional
+    rand_gen : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         If `seed` is None (or `np.random`), the `numpy.random.RandomState`
         singleton is used.
@@ -240,7 +239,7 @@ class StrategyChain:
     energy_state: EnergyState
         Instance of `EnergyState` class.
 
-    """
+    """  # noqa: E501
 
     def __init__(self, acceptance_param, visit_dist, func_wrapper,
                  minimizer_wrapper, rand_gen, energy_state):
@@ -626,10 +625,11 @@ def dual_annealing(func, bounds, args=(), maxiter=1000,
 
     >>> import numpy as np
     >>> from scipy.optimize import dual_annealing
+    >>> rng = np.random.default_rng()
     >>> func = lambda x: np.sum(x*x - 10*np.cos(2*np.pi*x)) + 10*np.size(x)
     >>> lw = [-5.12] * 10
     >>> up = [5.12] * 10
-    >>> ret = dual_annealing(func, bounds=list(zip(lw, up)))
+    >>> ret = dual_annealing(func, bounds=list(zip(lw, up)), rng=rng)
     >>> ret.x
     array([-4.26437714e-09, -3.91699361e-09, -1.86149218e-09, -3.97165720e-09,
            -6.29151648e-09, -6.53145322e-09, -3.93616815e-09, -6.55623025e-09,

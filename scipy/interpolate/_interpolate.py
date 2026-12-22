@@ -17,7 +17,9 @@ from scipy._lib._array_api import (
 )
 
 from . import _fitpack_py
-from ._polyint import _Interpolator1D
+from ._polyint import (
+    _Interpolator1D, _get_delegate_pickle_state, _set_delegate_pickle_state,
+)
 from . import _ppoly
 from ._interpnd import _ndim_coords_from_arrays
 from ._bsplines import make_interp_spline, BSpline
@@ -1365,17 +1367,10 @@ class PPoly:
         self._device = device
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        state["_xp"] = state["_xp"].empty(0)
-        state.pop("_xp_internal")
-        return state
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        self._xp = array_namespace(state.pop("_xp"))
-        _, xp_internal = _get_xp_ppoly_cls(self._xp)
-        self._xp_internal = xp_internal
-        self.__dict__.update(state)
-        self.__dict__.setdefault("_device", None)
+        _set_delegate_pickle_state(self, state, "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_ppoly, *, xp_external, device=None):
@@ -1916,17 +1911,10 @@ class BPoly:
         self._device = device
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        state["_xp"] = state["_xp"].empty(0)
-        state.pop("_xp_internal")
-        return state
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        self._xp = array_namespace(state.pop("_xp"))
-        _, xp_internal = _get_xp_bpoly_cls(self._xp)
-        self._xp_internal = xp_internal
-        self.__dict__.update(state)
-        self.__dict__.setdefault("_device", None)
+        _set_delegate_pickle_state(self, state, "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_bpoly, *, xp_external, device=None):
@@ -2713,16 +2701,10 @@ class NdPPoly:
         self._device = device
 
     def __getstate__(self):
-        state = self.__dict__.copy()
-        state["_xp"] = state["_xp"].empty(0)
-        state.pop("_xp_internal")
-        return state
+        return _get_delegate_pickle_state(self)
 
     def __setstate__(self, state):
-        self._xp = array_namespace(state.pop("_xp"))
-        _, xp_internal = _get_xp_ndppoly_cls(self._xp)
-        self._xp_internal = xp_internal
-        self.__dict__.update(state)
+        _set_delegate_pickle_state(self, state, "c")
 
     @classmethod
     def _construct_from_xp(cls, xp_ndppoly, *, xp_external, device=None):

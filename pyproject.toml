@@ -18,19 +18,61 @@
 build-backend = 'mesonpy'
 # NOTE: when updating this table, also update `dependency-groups.build`
 requires = [
-    "meson-python>=0.15.0",
-    "Cython>=3.2.0",        # when updating version, also update check in meson.build
+    "meson-python>=0.18.0",
+    "Cython>=3.3.0",        # when updating version, also update check in meson.build
     "pybind11>=2.13.2",     # when updating version, also update check in scipy/meson.build
     "pythran>=0.18.1",      # when updating version, also update check in meson.build
-    "numpy>=2.0.0",
+    "numpy>=2.1.3",
 ]
 
 [project]
 name = "scipy"
-version = "2.0.0.dev0"
-# TODO: add `license-files` once PEP 639 is accepted (see meson-python#88)
-#       at that point, no longer include them in `py3.install_sources()`
-license = { file = "LICENSE.txt" }
+version = "2.1.0.dev0"
+# SciPy itself is BSD-3-Clause. This expression also covers the code included
+# in a wheel built from these sources. Release wheels may bundle additional
+# libraries; release tooling must add their notices and amend license metadata.
+# Keep this list explicit: Meson cannot reference licenses inside subprojects
+# from its top-level project(), and meson-python does not aggregate their lists.
+license = "BSD-3-Clause AND BSD-2-Clause AND BSL-1.0 AND MIT AND Qhull AND BSD-3-Clause-LBNL AND Apache-2.0 WITH LLVM-exception AND Zlib AND Minpack"
+license-files = [
+    "LICENSE.txt",
+    "LICENSES/LICENSE*",
+    "LICENSES/README.txt",
+    "scipy/_external/packaging_version/src/LICENSE.BSD",
+    "scipy/_lib/_uarray/LICENSE",
+    "scipy/fft/_duccfft/LICENSE.md",
+    "scipy/integrate/src/LICENSE_DOP",
+    "scipy/io/_fast_matrix_market/LICENSE.txt",
+    "scipy/io/_fast_matrix_market/fast_matrix_market/dependencies/fast_float/LICENSE-MIT",
+    "scipy/io/_fast_matrix_market/fast_matrix_market/dependencies/ryu/LICENSE-Boost",
+    "scipy/ndimage/LICENSE.txt",
+    "scipy/optimize/_direct/COPYING",
+    "scipy/optimize/tnc/LICENSE",
+    "scipy/sparse/linalg/_eigen/arpack/arnaud/ARPACK_LICENSE.txt",
+    "scipy/sparse/linalg/_eigen/arpack/arnaud/LICENSE",
+    "scipy/sparse/linalg/_propack/PROPACK/LICENSE",
+    "scipy/sparse/linalg/_propack/PROPACK/PROPACK_LICENSE.txt",
+    "scipy/spatial/COPYING_QHULL.txt",
+    "scipy/spatial/qhull_misc_README.txt",
+    "scipy/stats/biasedurn/license.txt",
+    "subprojects/array_api_compat/LICENSE",
+    "subprojects/array_api_extra/LICENSE",
+    "subprojects/biteopt/biteopt/LICENSE",
+    "subprojects/boost_math/math/LICENSE",
+    "subprojects/cobyqa/LICENSE",
+    "subprojects/duccfft/LICENSE.md",
+    "subprojects/highs/LICENSE.txt",
+    "subprojects/highs/extern/pdqsort/license.txt",
+    "subprojects/highs/highs/pdlp/cupdlp/LICENSE",
+    "subprojects/pyprima/pyprima/LICENCE.txt",
+    "subprojects/qhull_r/libqhull_r/COPYING.txt",
+    "subprojects/superlu/superlu/License.txt",
+    "subprojects/unuran/license.txt",
+    "subprojects/xsf/LICENSE",
+    "subprojects/xsf/LICENSES_bundled.txt",
+]
+# Build/doc-only notices stay in the sdist with their sources, rather than in
+# wheel metadata. See LICENSES/README.txt for those and the component mappings.
 description = "Fundamental algorithms for scientific computing in Python"
 maintainers = [
     { name = "SciPy Developers", email = "scipy@discuss.scientific-python.org" },
@@ -38,22 +80,21 @@ maintainers = [
 # Note: Python and NumPy upper version bounds should be set correctly in
 # release branches, see:
 #     https://scipy.github.io/devdocs/dev/core-dev/index.html#version-ranges-for-numpy-and-other-dependencies
-requires-python = ">=3.12"  # keep in sync with `min_python_version` in meson.build
+requires-python = ">=3.13"  # keep in sync with `min_python_version` in meson.build
 dependencies = [
-    "numpy>=2.0.0",
+    "numpy>=2.1.3",
 ] # keep in sync with `min_numpy_version` in meson.build
 readme = "README.rst"
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: BSD License",
     "Programming Language :: C",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Software Development :: Libraries",
     "Topic :: Scientific/Engineering",
     "Operating System :: Microsoft :: Windows",
@@ -80,8 +121,6 @@ all = [
     "pooch",  # datasets
     "threadpoolctl",  # io.mm{...}
     "matplotlib",  # cluster.hierarchy.dendrogram, stats.probplot
-    # circular dependency issues, https://github.com/scipy/scipy/issues/19783
-    # "scikit-umfpack",  # optimize, sparse.linalg
 ]
 
 [dependency-groups]
@@ -89,25 +128,33 @@ optional-runtime-deps = [
     "pooch",  # datasets
     "threadpoolctl",  # io.mm{...}
     "matplotlib",  # cluster.hierarchy.dendrogram, stats.probplot
-    # circular dependency issues, https://github.com/scipy/scipy/issues/19783
-    # "scikit-umfpack",  # optimize, sparse.linalg
+]
+
+# Optional sparse direct solvers (sparse.linalg, optimize). Kept separate from
+# `optional-runtime-deps` because it is only distributed as an sdist and needs
+# the SuiteSparse libraries and headers installed to build.
+scikit-sparse = [
+    "scikit-sparse>=0.5.0",
 ]
 
 build = [
-    "meson-python>=0.15.0",
-    "Cython>=3.2.0",
+    "meson-python>=0.18.0",
+    "Cython>=3.3.0",
     "pybind11>=2.13.2",
     "pythran>=0.18.1",
-    "numpy>=2.0.0",
+    "numpy>=2.1.3",
     "ninja>=1.8.2",
 ]
 
 test-core = [
     "pytest>=8.0.0",
-    "hypothesis>=6.30",
     "pooch",
     "pytest-xdist",  # not required, but used widely, belongs in -core
     "pytest-timeout",  # not required, but used widely, belongs in -core
+]
+test-hypothesis = [
+    # Optional: property-based tests are skipped without it (see gh-25837).
+    "hypothesis>=6.30",
 ]
 test-mp = [
     "mpmath",
@@ -138,6 +185,7 @@ test-array-types = [
 test = [
     { include-group = "optional-runtime-deps" },
     { include-group = "test-core" },
+    { include-group = "test-hypothesis" },
     { include-group = "test-mp" },
     { include-group = "test-extending-cython" },
     { include-group = "test-parallel" },
@@ -166,8 +214,7 @@ bench = [
     "asv==0.6.6",
     # 0.2.2-0.3.0 run a class's setup() before its setup_cache()
     "asv_runner>=0.3.1",
-    "pyfftw",
-    "cffi", 
+    "cffi",
 ]
 
 doc = [
@@ -194,8 +241,6 @@ dev-cli = [
 typecheck = [
     # type checkers
     "pyrefly==1.1.1",
-    # typing deps
-    "typing_extensions",
     # stub deps
     "types-cffi",
     "types-psutil",
@@ -206,8 +251,6 @@ typecheck = [
     "dask",
     "matplotlib",
     "pybind11",
-    # circular dependency issues, https://github.com/scipy/scipy/issues/19783
-    # "scikit-umfpack",
     "sphinx",
     "sympy",
     "uarray",
@@ -249,7 +292,8 @@ dependency-versions = "pinned"
 build-frontend = { name = "build", args = ["--no-isolation"] }
 before-build = "bash {project}/tools/wheels/cibw_before_build.sh {project}"
 before-test = "bash {project}/tools/wheels/cibw_before_test.sh {project}"
-test-command = "bash {project}/tools/wheels/cibw_test_command.sh {project}"
+# scipy-release provides its own test-command without --warnings-as-errors
+test-command = "bash {project}/tools/wheels/cibw_test_command.sh {project} --warnings-as-errors"
 
 [tool.cibuildwheel.config-settings]
 setup-args = ["-Dconfig-output=portable"]
@@ -278,7 +322,7 @@ build-frontend = { name = "pyodide-build" }
 before-build = "bash {project}/tools/wheels/cibw_before_build_pyodide.sh {project}"
 before-test = ""
 repair-wheel-command = "pyodide auditwheel repair --libdir {project}/.blis/lib --output-dir {dest_dir} {wheel}"
-test-requires = ["pytest", "hypothesis", "threadpoolctl", "pooch"]
+test-requires = ["pytest", "threadpoolctl", "pooch"]
 test-command = "python -m pytest -vra --pyargs scipy -m 'not slow'"
 [tool.cibuildwheel.pyodide.config-settings]
 setup-args = ["-Dblas=blis", "-Dlapack=semicolon-lapack", "-Dconfig-output=portable"]

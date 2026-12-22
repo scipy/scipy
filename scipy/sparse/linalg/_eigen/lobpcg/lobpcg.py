@@ -20,7 +20,7 @@ References
 import warnings
 import numpy as np
 from scipy.linalg import (inv, eigh, cho_factor, cho_solve,
-                          cholesky, LinAlgError)
+                          cholesky, svdvals, LinAlgError)
 from scipy.sparse.linalg._interface import LinearOperator
 from scipy.sparse import issparse
 
@@ -34,9 +34,11 @@ def _report_nonhermitian(M, name):
     from scipy.linalg import norm
 
     md = M - M.T.conj()
-    nmd = norm(md, 1)
+    # Skip the finiteness check: this diagnostic must not raise on non-finite
+    # values, which lobpcg itself reports, gh-27272.
+    nmd = norm(md, 1, check_finite=False)
     tol = 10 * np.finfo(M.dtype).eps
-    tol = max(tol, tol * norm(M, 1))
+    tol = max(tol, tol * norm(M, 1, check_finite=False))
     if nmd > tol:
         warnings.warn(
               f"Matrix {name} of the type {M.dtype} is not Hermitian: "
@@ -107,16 +109,8 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
         if B is None:
             blockVectorBV = blockVectorV
         else:
-            try:
-                blockVectorBV = B(blockVectorV)
-            except Exception as e:
-                if verbosityLevel:
-                    warnings.warn(
-                        f"Secondary MatMul call failed with error\n"
-                        f"{e}\n",
-                        UserWarning, stacklevel=3
-                    )
-                    return None, None, None
+            # Let an exception raised by B propagate, gh-27271.
+            blockVectorBV = B(blockVectorV)
             if blockVectorBV.shape != blockVectorV.shape:
                 raise ValueError(
                     f"The shape {blockVectorV.shape} "
@@ -147,6 +141,26 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
                 UserWarning, stacklevel=3
             )
         return None, None, None
+
+
+def _log_cond(gramB):
+    """Return 1 + log10 of the condition number of `gramB`, at most 1 - log10(eps)."""
+    s = svdvals(gramB, check_finite=False)
+    with np.errstate(divide='ignore'):
+        logcond = np.log10(s[0] / s[-1])
+    return min(logcond, -np.log10(np.finfo(gramB.dtype).eps)) + 1
+
+
+def _is_ill_conditioned(condestG, condestGmean, dtype):
+    """Test if `gramB` is ill-conditioned, as in A. V. Knyazev's lobpcg.m.
+
+    `condestG` is ``_log_cond(gramB)`` and `condestGmean` its mean in the recent
+    iterations. The thresholds 2 and 8 for double precision are scaled to the
+    precision of `dtype`.
+    """
+    condScale = np.log10(np.finfo(dtype).eps) / np.log10(np.finfo(np.float64).eps)
+    return ((condestG / condestGmean > 2 and condestG > 1 + condScale)
+            or condestG > 1 + 7 * condScale)
 
 
 def _get_indx(_lambda, num, largest):
@@ -207,8 +221,10 @@ def lobpcg(
     tol : scalar, optional
         The default is ``tol=n*sqrt(eps)``.
         Solver tolerance for the stopping criterion.
+        A ``tol <= 0`` is replaced by the default.
     maxiter : int, default: 20
-        Maximum number of iterations.
+        Maximum number of iterations, followed by a final iteration;
+        see Notes.
     largest : bool, default: True
         When True, solve for the largest eigenvalues, otherwise the smallest.
     verbosityLevel : int, optional
@@ -238,8 +254,9 @@ def lobpcg(
 
     Notes
     -----
-    The iterative loop runs ``maxit=maxiter`` (20 if ``maxit=None``)
-    iterations at most and finishes earlier if the tolerance is met.
+    The iterative loop runs at most ``maxiter + 1`` iterations (21 if
+    ``maxiter=None``), counting the final one, and finishes earlier if the
+    tolerance is met.
     Breaking backward compatibility with the previous version, LOBPCG
     now returns the block of iterative vectors with the best accuracy rather
     than the last one iterated, as a cure for possible divergence.
@@ -450,7 +467,6 @@ def lobpcg(
 
     """
     blockVectorX = X
-    bestblockVectorX = blockVectorX
     blockVectorY = Y
     residualTolerance = tol
     if maxiter is None:
@@ -487,6 +503,10 @@ def lobpcg(
             UserWarning, stacklevel=2
         )
         blockVectorX = np.asarray(blockVectorX, dtype=np.float32)
+    else:
+        # The iterations update blockVectorX in place: do not modify X, gh-27264.
+        blockVectorX = blockVectorX.copy()
+    bestblockVectorX = blockVectorX
 
     if retLambdaHistory:
         lambdaHistory = np.zeros((maxiter + 3, sizeX),
@@ -646,6 +666,12 @@ def lobpcg(
         )
 
     gramXAX = blockVectorX.T.conj() @ blockVectorAX
+    # Report non-finite values, gh-27272.
+    if not np.isfinite(gramXAX).all():
+        raise ValueError(
+            "Non-finite values after multiplying the initial approximations "
+            "by the primary matrix."
+        )
 
     _lambda, eigBlockVector = eigh(gramXAX, check_finite=False)
     ii = _get_indx(_lambda, sizeX, largest)
@@ -680,13 +706,17 @@ def lobpcg(
     blockVectorBP = None
 
     smallestResidualNorm = np.abs(np.finfo(blockVectorX.dtype).max)
+    # Logarithmic condition estimates of gramB in the past iterations,
+    # starting from a moderate value, as in lobpcg.m.
+    condestGhistory = [-np.log10(np.finfo(_lambda.dtype).eps) / 2]
 
     iterationNumber = -1
     restart = True
-    forcedRestart = False
     explicitGramFlag = False
     while iterationNumber < maxiter:
         iterationNumber += 1
+        # A residual-jump restart drops P for this iteration only, gh-27266.
+        forcedRestart = False
 
         if B is not None:
             aux = blockVectorBX * _lambda[np.newaxis, :]
@@ -694,6 +724,10 @@ def lobpcg(
             aux = blockVectorX * _lambda[np.newaxis, :]
 
         blockVectorR = blockVectorAX - aux
+        if blockVectorY is not None:
+            # Project the residuals onto the complement of span(B Y),
+            # by _applyConstraints with the roles of Y and B Y swapped, gh-27265.
+            _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY)
 
         aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
         residualNorms = np.sqrt(np.abs(aux))
@@ -725,7 +759,8 @@ def lobpcg(
                         f"after multiplying by the secondary matrix.\n"
                     )
 
-        ii = np.where(residualNorms > residualTolerance, True, False)
+        # NaN residual norms do not count as converged, gh-27272.
+        ii = ~(residualNorms <= residualTolerance)
         activeMask = activeMask & ii
         currentBlockSize = activeMask.sum()
 
@@ -808,6 +843,10 @@ def lobpcg(
             else:
                 restart = True
 
+        # Mean of the recent condition estimates of gramB, as in lobpcg.m.
+        recent = max(0, iterationNumber - 10 - int(np.log(currentBlockSize) + 0.5))
+        condestGmean = np.mean(condestGhistory[recent:])
+
         ##
         # Perform the Rayleigh Ritz Procedure:
         # Compute symmetric Gram matrices:
@@ -879,6 +918,12 @@ def lobpcg(
             _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel)
 
             try:
+                if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
+                    raise LinAlgError("non-finite Gram matrices")
+                condestG = _log_cond(gramB)
+                if _is_ill_conditioned(condestG, condestGmean, gramB.dtype):
+                    # Restart, dropping P from the Rayleigh-Ritz procedure, gh-27268.
+                    raise LinAlgError("ill-conditioned Gram matrix")
                 _lambda, eigBlockVector = eigh(gramA,
                                                gramB,
                                                check_finite=False)
@@ -900,6 +945,9 @@ def lobpcg(
             _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel)
 
             try:
+                if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
+                    raise LinAlgError("non-finite Gram matrices")
+                condestG = _log_cond(gramB)
                 _lambda, eigBlockVector = eigh(gramA,
                                                gramB,
                                                check_finite=False)
@@ -911,10 +959,18 @@ def lobpcg(
                     UserWarning, stacklevel=2
                 )
                 break
+            if verbosityLevel and _is_ill_conditioned(condestG, condestGmean,
+                                                      gramB.dtype):
+                warnings.warn(
+                    f"Gram matrix ill-conditioned at iteration {iterationNumber}: "
+                    f"results unpredictable.",
+                    UserWarning, stacklevel=2
+                )
 
         ii = _get_indx(_lambda, sizeX, largest)
         _lambda = _lambda[ii]
         eigBlockVector = eigBlockVector[:, ii]
+        condestGhistory.append(condestG)
         if retLambdaHistory:
             lambdaHistory[iterationNumber + 1, :] = _lambda
 
@@ -978,6 +1034,8 @@ def lobpcg(
         aux = blockVectorX * _lambda[np.newaxis, :]
 
     blockVectorR = blockVectorAX - aux
+    if blockVectorY is not None:
+        _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY)
 
     aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
     residualNorms = np.sqrt(np.abs(aux))
@@ -1040,6 +1098,11 @@ def lobpcg(
     _handle_gramA_gramB_verbosity(gramXAX, gramXBX, verbosityLevel)
     gramXAX = (gramXAX + gramXAX.T.conj()) / 2
     gramXBX = (gramXBX + gramXBX.T.conj()) / 2
+    if not (np.isfinite(gramXAX).all() and np.isfinite(gramXBX).all()):
+        raise ValueError(
+            "Non-finite values after multiplying the postprocessing iterate "
+            "by the primary or secondary matrix."
+        )
     try:
         _lambda, eigBlockVector = eigh(gramXAX,
                                        gramXBX,
@@ -1061,6 +1124,8 @@ def lobpcg(
         aux = blockVectorX * _lambda[np.newaxis, :]
 
     blockVectorR = blockVectorAX - aux
+    if blockVectorY is not None:
+        _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY)
 
     aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
     residualNorms = np.sqrt(np.abs(aux))

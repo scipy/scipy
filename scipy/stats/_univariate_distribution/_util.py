@@ -11,8 +11,8 @@ from math import inf
 from types import GenericAlias
 
 import numpy as np
-from scipy._lib._array_api import (xp_capabilities, xp_promote, xp_copy,  is_numpy,
-                                   xp_device, xp_result_device, xp_compat_namespace)
+from scipy._lib._array_api import (xp_capabilities, xp_promote, xp_copy,
+                                   xp_device, xp_result_device)
 from scipy._external import array_api_extra as xpx
 from scipy import special
 
@@ -280,8 +280,6 @@ class _Interval(_Domain):
         max_nn[i] = 1
 
         shape = (n,) + squeezed_base_shape
-        if is_numpy(xp) and np.__version__ < "2.1":
-            xp = xp_compat_namespace(xp)
 
         if type_ == 'in':
             z = uniform(min_nn, max_nn, size=shape)
@@ -439,6 +437,8 @@ class _Parameter(ABC):
     typical : 2-tuple of floats or strings (consider making a _Domain)
         Defines the endpoints of a typical range of values of the parameter.
         Used for sampling.
+    docstring: str
+        A string that describes the parameter.
 
     Methods
     -------
@@ -459,13 +459,14 @@ class _Parameter(ABC):
     # generic type compatibility with scipy-stubs
     __class_getitem__: classmethod = classmethod(GenericAlias)
 
-    def __init__(self, name, *, domain, symbol=None, typical=None):
+    def __init__(self, name, *, domain, symbol=None, typical=None, docstring=None):
         self.name = name
         self.symbol = symbol or name
         self.domain = domain
         if typical is not None and not isinstance(typical, _Domain):
             typical = domain.__class__(typical)
         self.typical = typical or domain
+        self.__doc__ = self.docstring = docstring
 
     def __str__(self):
         r""" String representation of the parameter for use in documentation."""
@@ -662,6 +663,9 @@ class _Parameterization:
 
     def copy(self):
         return _Parameterization(*self.parameters.values())
+
+    def get_param_doc(self, param):
+        return self.parameters[param].__doc__ if param in self.parameters else None
 
     def matches(self, parameters):
         r""" Checks whether the keyword arguments match the parameterization.

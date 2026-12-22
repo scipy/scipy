@@ -22,7 +22,7 @@ jobs:
     uses: ./.github/workflows/commit_message.yml
 
   fast_spin:
-    name: fast, py3.12/npAny, spin
+    name: fast, pyAny/npAny, spin
     needs: get_commit_message
     # Ensure (a) this doesn't run on forks by default, and
     #        (b) it does run with Act locally (`github` doesn't exist there)
@@ -39,7 +39,7 @@ jobs:
 
       - uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
         with:
-          pixi-version: v0.83.0
+          pixi-version: v0.87.0
           cache: false
           environments: >-
             build
@@ -56,7 +56,7 @@ jobs:
 
   #############################################################################
   full_spin_min_numpy:
-    name: full, py3.12/npMin, spin
+    name: full, py3.13/npMin, spin
     needs: get_commit_message
     if: >
       needs.get_commit_message.outputs.message == 1
@@ -72,7 +72,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Set rtools location (mingw-w64)
         run: |
@@ -80,8 +80,8 @@ jobs:
 
       - name: pip-packages
         run: |
-          # 2.0.0 is currently our oldest supported NumPy version
-          python -m pip install numpy==2.0.0 --group build --group dev-cli --group test-core --group openblas32
+          # 2.1.3 is currently our oldest supported NumPy version
+          python -m pip install numpy==2.1.3 --group build --group dev-cli --group test-core --group test-hypothesis --group openblas32
 
       - name: Build
         run: |
@@ -98,7 +98,7 @@ jobs:
 
   #############################################################################
   fast_spin_arm64:
-    name: fast, py3.12/npAny, spin (Win-ARM64), no pythran
+    name: fast, py3.13/npAny, spin (Win-ARM64), no pythran
     runs-on: windows-11-arm
     needs: get_commit_message
     if: >
@@ -114,7 +114,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           architecture: "arm64"
 
       - name: pip-packages

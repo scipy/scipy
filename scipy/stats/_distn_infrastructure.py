@@ -11,6 +11,7 @@ import types
 import warnings
 from itertools import zip_longest
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib import doccer
 from scipy._lib._docscrape import FunctionDoc
 from ._distr_params import distcont, distdiscrete
@@ -676,6 +677,7 @@ def _parse_args_stats(self, %(shape_arg_str)s %(locscale_in)s, moments='mv'):
 """
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_generic:
     """Class which encapsulates common functionality between rv_discrete
     and rv_continuous.
@@ -1089,8 +1091,7 @@ class rv_generic:
             Scale parameter (default=1).
         size : int or tuple of ints, optional
             Defining number of random variates (default is 1).
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `random_state` is None (or `np.random`), the
             `numpy.random.RandomState` singleton is used.
@@ -1104,7 +1105,7 @@ class rv_generic:
         rvs : ndarray or scalar
             Random variates of given `size`.
 
-        """
+        """  # noqa: E501
         discrete = kwds.pop('discrete', None)
         rndm = kwds.pop('random_state', None)
         args, loc, scale, size = self._parse_args_rvs(*args, **kwds)
@@ -1664,6 +1665,7 @@ def _get_fixed_fit_value(kwds, names):
 #                Also, the derivative of the percent-point function.
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_continuous(rv_generic):
     """A generic continuous random variable class meant for subclassing.
 
@@ -3170,6 +3172,7 @@ def _drv2_ppfsingle(self, q, *args):  # Use basic bisection algorithm
 #  x_k, p(x_k) lists in initialization
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_discrete(rv_generic):
     """A generic discrete random variable class meant for subclassing.
 
@@ -3482,8 +3485,7 @@ class rv_discrete(rv_generic):
         size : int or tuple of ints, optional
             Defining number of random variates (Default is 1). Note that `size`
             has to be given as keyword, not as positional argument.
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             If `random_state` is None (or `np.random`), the
             `numpy.random.RandomState` singleton is used.
@@ -3497,7 +3499,7 @@ class rv_discrete(rv_generic):
         rvs : ndarray or scalar
             Random variates of given `size`.
 
-        """
+        """  # noqa: E501
         kwargs['discrete'] = True
         return super().rvs(*args, **kwargs)
 
@@ -4074,6 +4076,7 @@ def _iter_chunked(x0, x1, chunksize=4, inc=1):
         yield supp
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_sample(rv_discrete):
     """A 'sample' discrete distribution defined by the support and values.
 

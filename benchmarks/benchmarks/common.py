@@ -124,7 +124,7 @@ class XPBenchmark(Benchmark):
             else:  # scipy >= 1.17
                 backends = {p.id: p.values[0] for p in xp_available_backends}
         if array_api_imports.error:
-            # On older scipy versions, disregard SCIPY_ARRAY_API
+            # On older scipy versions, disregard SCIPY_TESTED_BACKENDS
             import numpy as np
             def array_namespace(*args, **kwargs):
                 return np
@@ -139,7 +139,7 @@ class XPBenchmark(Benchmark):
             xp = backends[backend]
         except KeyError:
             raise SkipNotImplemented(
-                f"{backend} not available or skipped by SCIPY_ARRAY_API")
+                f"{backend} not available or skipped by SCIPY_TESTED_BACKENDS")
 
         if func and func in xp_capabilities_table:
             capabilities = xp_capabilities_table[func]
@@ -169,7 +169,8 @@ class XPBenchmark(Benchmark):
                 torch.empty(0, device=device)
             except (RuntimeError, AssertionError):
                 raise SkipNotImplemented(f"{device=} not available")
-            torch.set_default_device(device)
+            # scipy.conftest sets a default device, which slows down every torch call
+            torch.set_default_device(None)
 
             if device == "cuda":
                 def wrapper(*args, **kwargs):
@@ -243,6 +244,7 @@ class XPBenchmark(Benchmark):
         elif self.backend == "torch:cuda":
             import torch
 
+            arrays = tuple(array.to("cuda") for array in arrays)
             torch.cuda.synchronize()
         elif self.backend == "cupy":
             import cupy

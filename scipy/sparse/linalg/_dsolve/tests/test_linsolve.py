@@ -1,10 +1,12 @@
+from functools import partial
+import gc
+import queue
 import sys
 import threading
 import warnings
 
 import numpy as np
 from numpy import array, finfo, arange, eye, all, unique, ones, dot
-from numpy.exceptions import ComplexWarning
 from numpy.testing import (
         assert_array_almost_equal, assert_almost_equal,
         assert_equal, assert_array_equal, assert_, assert_allclose)
@@ -13,26 +15,30 @@ from pytest import raises as assert_raises, warns as assert_warns
 
 import scipy.linalg
 from scipy.linalg import norm, inv
-from scipy.sparse import (issparse, SparseEfficiencyWarning,
-                          csc_array, csr_array, coo_array, dia_array,
-                          dok_array, lil_array, bsr_array,
-                          eye_array, random_array, tril, triu, kron)
+from scipy.sparse import (dia_array, diags_array, SparseEfficiencyWarning, csc_array,
+        csr_array, eye_array, issparse, dok_array, lil_array, bsr_array,
+        coo_array, random_array, tril, triu, kron)
 from scipy.sparse.linalg import SuperLU
-from scipy.sparse.linalg._dsolve import (spsolve, use_solver, splu, spilu,
-        MatrixRankWarning, _superlu, spsolve_triangular, factorized,
+from scipy.sparse.linalg._dsolve import (spsolve, splu, spilu,
+        _superlu, spsolve_triangular, factorized,
         is_sptriangular, spbandwidth)
 import scipy.sparse
 
 from scipy._lib._testutils import check_free_memory, IS_WASM
 
 
-# scikits.umfpack is not a SciPy dependency but it is optionally used in
+# sksparse.umfpack is not a SciPy dependency but it is optionally used in
 # dsolve, so check whether it's available
 try:
-    import scikits.umfpack as umfpack
+    from sksparse.umfpack import (
+        UMFPACKOutOfMemoryError,
+        UMFPACKSingularMatrixError,
+        UMFPACKSingularMatrixWarning,
+    )
     has_umfpack = True
 except ImportError:
     has_umfpack = False
+
 
 def toarray(a):
     if issparse(a):
@@ -44,7 +50,7 @@ def toarray(a):
 def setup_bug_8278():
     N = 2 ** 6
     h = 1/N
-    Ah1D = dia_array(([-1, 2, -1], [-1, 0, 1]), shape=(N-1, N-1))/(h**2)
+    Ah1D = diags_array([-1, 2, -1], offsets=[-1, 0, 1], shape=(N-1, N-1))/(h**2)
     eyeN = eye_array(N - 1)
     A = (kron(eyeN, kron(eyeN, Ah1D))
          + kron(eyeN, kron(Ah1D, eyeN))
@@ -60,12 +66,12 @@ class TestFactorized:
         self.n = n
         self.A = dia_array(((d, 2*d, d[::-1]), (-3, 0, 5)), shape=(n,n)).tocsc()
 
-    def _check_singular(self):
+    def _check_singular(self, use_umfpack=False):
         A = csc_array((5,5), dtype='d')
         b = ones(5)
-        assert_array_almost_equal(0. * b, factorized(A)(b))
+        assert_array_almost_equal(0. * b, factorized(A, use_umfpack)(b))
 
-    def _check_non_singular(self):
+    def _check_non_singular(self, use_umfpack=False):
         # Make a diagonal dominant, to make sure it is not singular
         n = 5
         rng = np.random.default_rng(14332)
@@ -73,45 +79,49 @@ class TestFactorized:
         b = ones(n)
 
         expected = splu(a).solve(b)
-        assert_array_almost_equal(factorized(a)(b), expected)
+        assert_array_almost_equal(factorized(a, use_umfpack)(b), expected)
 
     def test_singular_without_umfpack(self):
-        use_solver(useUmfpack=False)
         with assert_raises(RuntimeError, match="Factor is exactly singular"):
-            self._check_singular()
+            self._check_singular(use_umfpack=False)
 
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_singular_with_umfpack(self):
-        use_solver(useUmfpack=True)
-        with warnings.catch_warnings():
-            msg = "divide by zero encountered in double_scalars"
-            warnings.filterwarnings("ignore", msg, RuntimeWarning)
-            assert_warns(umfpack.UmfpackWarning, self._check_singular)
+        # NOTE umf_factor (called by factorized) will warn with
+        # UMFPACKSingularMatrixWarning, but then the solve will raise
+        # UMFPACKSingularMatrixError for an exactly singular matrix.
+        #   * SuperLU raises a RuntimeError on factorization.
+        #   * scipy.linalg.lu(A) does not raise or warn
+        #   * scipy.linalg.solve(A, b) raises a LinAlgError on solve.
+        # Returning the factors is helpful for debugging, so keep the current
+        # behavior for now... but might want to filter within dsolve so only
+        # one of these is raised?
+        with assert_warns(UMFPACKSingularMatrixWarning, match="Matrix is singular"):
+            with assert_raises(
+                UMFPACKSingularMatrixError,
+                match="indefinite or singular to working precision"
+            ):
+                self._check_singular(use_umfpack=True)
 
     def test_non_singular_without_umfpack(self):
-        use_solver(useUmfpack=False)
-        self._check_non_singular()
+        self._check_non_singular(use_umfpack=False)
 
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_non_singular_with_umfpack(self):
-        use_solver(useUmfpack=True)
-        self._check_non_singular()
+        self._check_non_singular(use_umfpack=True)
 
     def test_cannot_factorize_nonsquare_matrix_without_umfpack(self):
-        use_solver(useUmfpack=False)
         msg = "can only factor square matrices"
         with assert_raises(ValueError, match=msg):
-            factorized(self.A[:, :4])
+            factorized(self.A[:, :4], use_umfpack=False)
 
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_factorizes_nonsquare_matrix_with_umfpack(self):
-        use_solver(useUmfpack=True)
         # does not raise
-        factorized(self.A[:,:4])
+        factorized(self.A[:,:4], use_umfpack=True)
 
     def test_call_with_incorrectly_sized_matrix_without_umfpack(self):
-        use_solver(useUmfpack=False)
-        solve = factorized(self.A)
+        solve = factorized(self.A, use_umfpack=False)
 
         rng = np.random.default_rng(230498)
         b = rng.random(4)
@@ -128,86 +138,161 @@ class TestFactorized:
 
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_call_with_incorrectly_sized_matrix_with_umfpack(self):
-        use_solver(useUmfpack=True)
-        solve = factorized(self.A)
+        solve = factorized(self.A, use_umfpack=True)
 
         rng = np.random.default_rng(643095823)
         b = rng.random(4)
         B = rng.random((4, 3))
         BB = rng.random((self.n, 3, 9))
 
-        # does not raise
-        solve(b)
-        msg = "object too deep for desired array"
+        msg = "Right-hand side b must have the same number of rows as A"
+        with assert_raises(ValueError, match=msg):
+            solve(b)
         with assert_raises(ValueError, match=msg):
             solve(B)
-        with assert_raises(ValueError, match=msg):
+        with assert_raises(ValueError, match="b must be a 1D or 2D array"):
             solve(BB)
 
     def test_call_with_cast_to_complex_without_umfpack(self):
-        use_solver(useUmfpack=False)
-        solve = factorized(self.A)
+        solve = factorized(self.A, use_umfpack=False)
         rng = np.random.default_rng(23454)
-        b = rng.random(4)
+        b = rng.random(5)
         for t in [np.complex64, np.complex128]:
             with assert_raises(TypeError, match="Cannot cast array data"):
                 solve(b.astype(t))
 
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_call_with_cast_to_complex_with_umfpack(self):
-        use_solver(useUmfpack=True)
-        solve = factorized(self.A)
+        solve = factorized(self.A, use_umfpack=True)
         rng = np.random.default_rng(23454)
-        b = rng.random(4)
+        b = rng.random(5)
         for t in [np.complex64, np.complex128]:
-            assert_warns(ComplexWarning, solve, b.astype(t))
+            with assert_raises(TypeError, match="Cannot safely cast"):
+                solve(b.astype(t))
 
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
-    def test_assume_sorted_indices_flag(self):
-        # a sparse matrix with unsorted indices
+    @pytest.mark.parametrize("func", ["factorized", "spsolve"])
+    def test_unsorted_indices(self, func):
+        # UMFPACK requires sorted indices; unsorted input must still work
         unsorted_inds = np.array([2, 0, 1, 0])
         data = np.array([10, 16, 5, 0.4])
         indptr = np.array([0, 1, 2, 4])
         A = csc_array((data, unsorted_inds, indptr), (3, 3))
         b = ones(3)
-
-        # should raise when incorrectly assuming indices are sorted
-        use_solver(useUmfpack=True, assumeSortedIndices=True)
-        with assert_raises(RuntimeError,
-                           match="UMFPACK_ERROR_invalid_matrix"):
-            factorized(A)
-
-        # should sort indices and succeed when not assuming indices are sorted
-        use_solver(useUmfpack=True, assumeSortedIndices=False)
         expected = splu(A.copy()).solve(b)
 
-        assert_equal(A.has_sorted_indices, 0)
-        assert_array_almost_equal(factorized(A)(b), expected)
+        assert not A.has_sorted_indices
+        if func == "factorized":
+            x = factorized(A, use_umfpack=True)(b)
+        else:
+            x = spsolve(A, b, use_umfpack=True)
+        assert_array_almost_equal(x, expected)
 
     @pytest.mark.slow
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_bug_8278(self):
-        check_free_memory(8000)
-        use_solver(useUmfpack=True)
         A, b = setup_bug_8278()
         A = A.tocsc()
-        f = factorized(A)
-        x = f(b)
+        assert A.indices.dtype == np.int32
+        with pytest.raises(UMFPACKOutOfMemoryError):
+            factorized(A, use_umfpack=True)
+
+        # The documented workaround: int64 indices make UMFPACK succeed.
+        check_free_memory(8000)
+        A.indptr = A.indptr.astype(np.int64)
+        A.indices = A.indices.astype(np.int64)
+        x = factorized(A, use_umfpack=True)(b)
         assert_array_almost_equal(A @ x, b)
+
+
+def test_public_names():
+    # deprecated, but still public until they are removed
+    import scipy.sparse.linalg as sla
+    for name in ("use_solver", "MatrixRankWarning"):
+        assert name in sla.__all__
+        assert hasattr(sla, name)
+
+
+@pytest.mark.thread_unsafe(reason="monkeypatches sksparse.umfpack")
+@pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
+def test_use_solver_disables_umfpack(monkeypatch):
+    # `use_solver` is deprecated but must keep working until it is removed
+    from sksparse import umfpack
+    from scipy.sparse.linalg import use_solver
+    calls = []
+    for name in ("umf_solve", "umf_factor"):
+        orig = getattr(umfpack, name)
+        def spy(*args, _orig=orig, _name=name, **kwargs):
+            calls.append(_name)
+            return _orig(*args, **kwargs)
+        monkeypatch.setattr(umfpack, name, spy)
+
+    A = csc_array([[4.0, 1.0], [2.0, 3.0]])
+    b = np.array([1.0, 2.0])
+    try:
+        with pytest.deprecated_call():
+            use_solver(useUmfpack=False)
+        assert_allclose(A @ spsolve(A, b), b)
+        assert_allclose(A @ factorized(A)(b), b)
+        assert calls == []
+    finally:
+        with pytest.deprecated_call():
+            use_solver(useUmfpack=True)
+    assert_allclose(A @ spsolve(A, b), b)
+    assert_allclose(A @ factorized(A)(b), b)
+    assert calls == ["umf_solve", "umf_factor"]
 
 
 class TestLinsolve:
     def setup_method(self):
-        use_solver(useUmfpack=False)
+        self.spsolve = partial(spsolve, use_umfpack=False)
+
+    @pytest.mark.filterwarnings(
+        "ignore:.*_matrix is being replaced:DeprecationWarning"
+    )
+    @pytest.mark.parametrize("use_umfpack", [False, True])
+    @pytest.mark.parametrize("A_matrix", [False, True])
+    @pytest.mark.parametrize("b_matrix", [False, True])
+    def test_sparse_result_container(self, use_umfpack, A_matrix, b_matrix):
+        # A sparse result follows A: a sparse matrix if A is a sparse matrix,
+        # since `*` means matrix multiplication for those.
+        from scipy.sparse import csc_matrix
+        A = [[2.0, 0.0], [1.0, 3.0]]
+        b = [[1.0, 0.0], [0.0, 1.0]]
+        A = csc_matrix(A) if A_matrix else csc_array(A)
+        b = csc_matrix(b) if b_matrix else csc_array(b)
+        x = spsolve(A, b, use_umfpack=use_umfpack)
+        assert isinstance(x, csc_matrix if A_matrix else csc_array)
+        assert_allclose((A @ x).toarray(), np.eye(2), atol=1e-14)
+
+    @pytest.mark.filterwarnings(
+        "ignore:.*_matrix is being replaced:DeprecationWarning"
+    )
+    def test_inv_matrix_stays_matrix(self):
+        from scipy.sparse import csc_matrix
+        from scipy.sparse.linalg import inv
+        A = csc_matrix([[2.0, 0.0], [1.0, 3.0]])
+        Ainv = inv(A)
+        assert isinstance(Ainv, csc_matrix)
+        # `*` is matrix multiplication for sparse matrices
+        assert_allclose((A * Ainv).toarray(), np.eye(2), atol=1e-14)
+
+    @pytest.mark.parametrize("use_umfpack", [False, True])
+    def test_positional_args(self, use_umfpack):
+        # `permc_spec` and `use_umfpack` keep their positions; the newer
+        # `trans` and `rhs_block_size` are keyword-only.
+        A = csc_array([[4.0, 1.0], [2.0, 3.0]])
+        b = np.array([1.0, 2.0])
+        x = spsolve(A, b, None, use_umfpack)
+        assert_allclose(A @ x, b)
+        with assert_raises(TypeError):
+            spsolve(A, b, None, use_umfpack, 'T')
 
     def test_singular(self):
         A = csc_array((5,5), dtype='d')
         b = array([1, 2, 3, 4, 5],dtype='d')
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore", "Matrix is exactly singular", MatrixRankWarning)
-            x = spsolve(A, b)
-        assert_(not np.isfinite(x).any())
+        with assert_raises(scipy.linalg.LinAlgError, match="A is singular"):
+            self.spsolve(A, b)
 
     def test_singular_gh_3312(self):
         # "Bad" test case that leads SuperLU to call LAPACK with invalid
@@ -220,19 +305,15 @@ class TestLinsolve:
         try:
             # should either raise a runtime error or return value
             # appropriate for singular input (which yields the warning)
-            with warnings.catch_warnings():
-                warnings.filterwarnings(
-                    "ignore", "Matrix is exactly singular", MatrixRankWarning)
-                x = spsolve(A, b)
-            assert not np.isfinite(x).any()
+            with assert_raises(scipy.linalg.LinAlgError, match="A is singular"):
+                self.spsolve(A, b)
         except RuntimeError:
             pass
 
-    @pytest.mark.parametrize('format', ['csc', 'csr'])
     @pytest.mark.parametrize('idx_dtype', [np.int32, np.int64])
-    def test_twodiags(self, format: str, idx_dtype: np.dtype):
+    def test_twodiags(self, idx_dtype: np.dtype):
         A = dia_array(([[1, 2, 3, 4, 5], [6, 5, 8, 9, 10]], [0, 1]),
-                        shape=(5, 5)).asformat(format)
+                        shape=(5, 5)).tocsc()
         b = array([1, 2, 3, 4, 5])
 
         # condition number of A
@@ -245,7 +326,7 @@ class TestLinsolve:
             Asp.indices = Asp.indices.astype(idx_dtype, copy=False)
             Asp.indptr = Asp.indptr.astype(idx_dtype, copy=False)
 
-            x = spsolve(Asp, b)
+            x = self.spsolve(Asp, b)
             assert_(norm(b - Asp@x) < 10 * cond_A * eps)
 
     def test_bvector_smoketest(self):
@@ -256,7 +337,7 @@ class TestLinsolve:
         rng = np.random.default_rng(1234)
         x = rng.standard_normal(3)
         b = As@x
-        x2 = spsolve(As, b)
+        x2 = self.spsolve(As, b)
 
         assert_array_almost_equal(x, x2)
 
@@ -269,7 +350,7 @@ class TestLinsolve:
         x = rng.standard_normal((3, 4))
         Bdense = As.dot(x)
         Bs = csc_array(Bdense)
-        x2 = spsolve(As, Bs)
+        x2 = self.spsolve(As, Bs)
         assert_array_almost_equal(x, x2.toarray())
 
     def test_non_square(self):
@@ -278,11 +359,11 @@ class TestLinsolve:
             # A is not square.
             A = ones((3, 4))
             b = ones((4, 1))
-            assert_raises(ValueError, spsolve, A, b)
+            assert_raises(ValueError, self.spsolve, A, b)
             # A2 and b2 have incompatible shapes.
             A2 = csc_array(eye(3))
             b2 = array([1.0, 2.0])
-            assert_raises(ValueError, spsolve, A2, b2)
+            assert_raises(ValueError, self.spsolve, A2, b2)
 
     def test_example_comparison(self):
         with warnings.catch_warnings():
@@ -299,7 +380,7 @@ class TestLinsolve:
             sN = csr_array((data, (row,col)), shape=(3,3), dtype=float)
             N = sN.toarray()
 
-            sX = spsolve(sM, sN)
+            sX = self.spsolve(sM, sN)
             X = scipy.linalg.solve(M, N)
 
             assert_array_almost_equal(X, sX.toarray())
@@ -308,11 +389,11 @@ class TestLinsolve:
     def test_shape_compatibility(self):
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', SparseEfficiencyWarning)
-            use_solver(useUmfpack=True)
             A = csc_array([[1., 0], [0, 2]])
             bs = [
                 [1, 6],
                 array([1, 6]),
+                dok_array([1, 6]),
                 [[1], [6]],
                 array([[1], [6]]),
                 csc_array([[1], [6]]),
@@ -329,21 +410,18 @@ class TestLinsolve:
         for b in bs:
             x = np.linalg.solve(A.toarray(), toarray(b))
             for spmattype in [csc_array, csr_array, dok_array, lil_array]:
-                x1 = spsolve(spmattype(A), b, use_umfpack=True)
-                x2 = spsolve(spmattype(A), b, use_umfpack=False)
-
-                # check solution
-                if x.ndim == 2 and x.shape[1] == 1:
-                    # interprets also these as "vectors"
-                    x = x.ravel()
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore', SparseEfficiencyWarning)
+                    x1 = self.spsolve(spmattype(A), b, use_umfpack=True)
+                    x2 = self.spsolve(spmattype(A), b, use_umfpack=False)
 
                 assert_array_almost_equal(toarray(x1), x,
                                           err_msg=repr((b, spmattype, 1)))
                 assert_array_almost_equal(toarray(x2), x,
                                           err_msg=repr((b, spmattype, 2)))
 
-                # dense vs. sparse output  ("vectors" are always dense)
-                if issparse(b) and x.ndim > 1:
+                # dense vs. sparse output
+                if issparse(b):
                     assert_(issparse(x1), repr((b, spmattype, 1)))
                     assert_(issparse(x2), repr((b, spmattype, 2)))
                 else:
@@ -351,18 +429,12 @@ class TestLinsolve:
                     assert_(isinstance(x2, np.ndarray), repr((b, spmattype, 2)))
 
                 # check output shape
-                if x.ndim == 1:
-                    # "vector"
-                    assert_equal(x1.shape, (A.shape[1],))
-                    assert_equal(x2.shape, (A.shape[1],))
-                else:
-                    # "matrix"
-                    assert_equal(x1.shape, x.shape)
-                    assert_equal(x2.shape, x.shape)
+                assert_equal(x1.shape, x.shape)
+                assert_equal(x2.shape, x.shape)
 
         A = csc_array((3, 3))
         b = csc_array((1, 3))
-        assert_raises(ValueError, spsolve, A, b)
+        assert_raises(ValueError, self.spsolve, A, b)
 
     def test_ndarray_support(self):
         with warnings.catch_warnings():
@@ -371,7 +443,7 @@ class TestLinsolve:
             x = array([[1., 1.], [0.5, -0.5]])
             b = array([[2., 0.], [2., 2.]])
 
-            assert_array_almost_equal(x, spsolve(A, b))
+            assert_array_almost_equal(x, self.spsolve(A, b))
 
     def test_gssv_badinput(self):
         N = 10
@@ -418,28 +490,28 @@ class TestLinsolve:
             [0, 1],
             [1, 0],
             [0, 0]])
-        x = spsolve(ident, b)
+        x = self.spsolve(ident, b)
         assert_equal(ident.nnz, 3)
         assert_equal(b.nnz, 2)
         assert_equal(x.nnz, 2)
         assert_allclose(x.toarray(), b.toarray(), atol=1e-12, rtol=1e-12)
 
     def test_dtype_cast(self):
-        A_real = csr_array([[1, 2, 0],
-                            [0, 0, 3],
-                            [4, 0, 5]])
-        A_complex = csr_array([[1, 2, 0],
-                               [0, 0, 3],
-                               [4, 0, 5 + 1j]])
+        A_real = scipy.sparse.csc_array([[1, 2, 0],
+                                          [0, 0, 3],
+                                          [4, 0, 5]])
+        A_complex = scipy.sparse.csc_array([[1, 2, 0],
+                                             [0, 0, 3],
+                                             [4, 0, 5 + 1j]])
         b_real = np.array([1,1,1])
         b_complex = np.array([1,1,1]) + 1j*np.array([1,1,1])
-        x = spsolve(A_real, b_real)
+        x = self.spsolve(A_real, b_real)
         assert_(np.issubdtype(x.dtype, np.floating))
-        x = spsolve(A_real, b_complex)
+        x = self.spsolve(A_real, b_complex)
         assert_(np.issubdtype(x.dtype, np.complexfloating))
-        x = spsolve(A_complex, b_real)
+        x = self.spsolve(A_complex, b_real)
         assert_(np.issubdtype(x.dtype, np.complexfloating))
-        x = spsolve(A_complex, b_complex)
+        x = self.spsolve(A_complex, b_complex)
         assert_(np.issubdtype(x.dtype, np.complexfloating))
 
     @pytest.mark.parametrize("fmt", ["csc", "csr"])
@@ -471,19 +543,28 @@ class TestLinsolve:
             b = csc_array(rng.standard_normal((N, 1)).astype(dtype))
 
         A_before = A.copy()
-        x = spsolve(A, b)
+        x = self.spsolve(A, b)
         # Ensure input A was not modified
         assert_equal(A.toarray(), A_before.toarray())
 
-        expected_shape = (N,) if b_kind in ("1d", "col", "sparse_col") else (N, 3)
+        expected_shape = (
+            (N,) if b_kind == "1d"
+            else ((N, 1) if b_kind in ("col", "sparse_col") else (N, 3))
+        )
         assert x.shape == expected_shape
         assert x.dtype == np.dtype(dtype)
-        b_dense = b.toarray().ravel() if b_kind == "sparse_col" else (
-            b.ravel() if b_kind == "col" else b
-        )
+        if b_kind == "sparse_col":
+            assert issparse(x)
+            x_dense = x.toarray()
+            b_dense = b.toarray()
+        else:
+            assert isinstance(x, np.ndarray)
+            x_dense = x
+            b_dense = b
         tol = 1e-4 if dtype == np.float32 else 1e-10
-        assert_allclose(A @ x, b_dense, rtol=tol, atol=tol)
+        assert_allclose(A @ x_dense, b_dense, rtol=tol, atol=tol)
 
+    @pytest.mark.thread_unsafe(reason="monkeypatches linsolve.spsolve_triangular")
     def test_triangular_dispatch_spy(self, monkeypatch):
         from scipy.sparse.linalg._dsolve import linsolve as linsolve_mod
 
@@ -504,17 +585,22 @@ class TestLinsolve:
         b = np.ones(N)
 
         # Large triangular -> dispatches to spsolve_triangular
-        x_lower = spsolve(dense_tri, b)
+        x_lower = self.spsolve(dense_tri, b)
         assert calls == [True]
         assert_allclose(dense_tri @ x_lower, b, rtol=1e-10)
 
-        x_upper = spsolve(dense_tri.T.tocsr(), b)
+        x_upper = self.spsolve(dense_tri.T.tocsr(), b)
         assert calls == [True, False]
         assert_allclose(dense_tri.T @ x_upper, b, rtol=1e-10)
 
+        # Non-default trans -> does not dispatch
+        x_trans = self.spsolve(dense_tri, b, trans="T")
+        assert calls == [True, False]
+        assert_allclose(dense_tri.T @ x_trans, b, rtol=1e-10)
+
         # Large non-triangular -> does not dispatch
         non_tri = dense_tri + dense_tri.T
-        x_gen = spsolve(non_tri, b)
+        x_gen = self.spsolve(non_tri, b)
         assert calls == [True, False]
         assert_allclose(non_tri @ x_gen, b, rtol=1e-10)
 
@@ -522,10 +608,11 @@ class TestLinsolve:
         small_tri = tril(random_array((10, 10), density=0.5, format="csc", rng=rng))
         small_tri = (small_tri + 5.0 * eye_array(10, format="csc")).tocsc()
         assert small_tri.nnz < 1500
-        x_small = spsolve(small_tri, np.ones(10))
+        x_small = self.spsolve(small_tri, np.ones(10))
         assert calls == [True, False]
         assert_allclose(small_tri @ x_small, np.ones(10), rtol=1e-10)
 
+    @pytest.mark.thread_unsafe(reason="monkeypatches linsolve module attributes")
     def test_triangular_dispatch_respects_umfpack(self, monkeypatch):
         import types
         from scipy.sparse.linalg._dsolve import linsolve as linsolve_mod
@@ -537,18 +624,19 @@ class TestLinsolve:
             tri_calls.append(kwargs.get("lower"))
             return np.zeros_like(args[1], dtype=np.float64)
 
-        class DummyUmfpackContext:
-            def __init__(self, family):
-                umf_calls.append(family)
+        class DummySingularError(Exception):
+            pass
 
-            def linsolve(self, sys_op, A, b, autoTranspose=True):
-                return np.ones(A.shape[0], dtype=np.float64)
+        def spy_umf_solve(A, b, trans="N", rhs_batch_size=10):
+            umf_calls.append((trans, rhs_batch_size))
+            return np.ones(A.shape[0], dtype=np.float64)
 
         dummy_umf = types.SimpleNamespace(
-            UMFPACK_A=0, UmfpackContext=DummyUmfpackContext
+            UMFPACKSingularMatrixError=DummySingularError,
+            umf_solve=spy_umf_solve,
         )
         monkeypatch.setattr(linsolve_mod, "spsolve_triangular", spy_tri)
-        monkeypatch.setattr(linsolve_mod, "noScikit", False)
+        monkeypatch.setattr(linsolve_mod, "has_umfpack", True)
         monkeypatch.setattr(linsolve_mod, "umfpack", dummy_umf, raising=False)
         monkeypatch.setattr(linsolve_mod.useUmfpack, "u", True, raising=False)
 
@@ -578,10 +666,8 @@ class TestLinsolve:
         # Ensure nnz >= 1500 (including stored structural entries)
         assert A.nnz >= 1500
         b = np.ones(N)
-        with pytest.warns(MatrixRankWarning, match="Matrix is exactly singular"):
-            x = spsolve(A, b)
-        assert x.shape == (N,)
-        assert np.isnan(x).all()
+        with assert_raises(scipy.linalg.LinAlgError, match="A is singular"):
+            self.spsolve(A, b)
 
     def test_is_sptriangular_empty(self):
         for fmt in ("csc", "csr", "coo", "dok", "lil"):
@@ -591,20 +677,61 @@ class TestLinsolve:
     @pytest.mark.slow
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_bug_8278(self):
-        check_free_memory(8000)
-        use_solver(useUmfpack=True)
         A, b = setup_bug_8278()
-        x = spsolve(A, b)
+        A = A.tocsc()
+        assert A.indices.dtype == np.int32
+        with pytest.raises(UMFPACKOutOfMemoryError):
+            self.spsolve(A, b, use_umfpack=True)
+
+        # The documented workaround: int64 indices make UMFPACK succeed.
+        check_free_memory(8000)
+        A.indptr = A.indptr.astype(np.int64)
+        A.indices = A.indices.astype(np.int64)
+        x = self.spsolve(A, b, use_umfpack=True)
         assert_array_almost_equal(A @ x, b)
+
+    @pytest.mark.parametrize("trans", ["N", "T", "H"])
+    @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+    @pytest.mark.parametrize("is_sparse", [False, True], ids=["dense", "sparse"])
+    @pytest.mark.parametrize(
+        "use_umfpack", [False, True], ids=["no_umfpack", "with_umfpack"]
+    )
+    def test_solve_trans(self, trans, dtype, is_sparse, use_umfpack):
+        N = 10
+        A = random_array((N, N), density=0.6, dtype=dtype)
+        A.setdiag(A.diagonal() + N)  # make A well-conditioned
+        A = A.tocsc()
+
+        expect_x = np.arange(1, N + 1, dtype=dtype)
+
+        if is_sparse:
+            expect_x = coo_array(expect_x)
+
+        # Solve the system
+        if trans == "N":
+            b = A @ expect_x
+        elif trans == "T":
+            b = A.T @ expect_x
+        else:  # trans == "H"
+            b = A.conj().T @ expect_x
+
+        x = spsolve(A, b, trans=trans, use_umfpack=use_umfpack)
+
+        # Compare
+        atol = 1e-10
+        if is_sparse:
+            assert_allclose(x.toarray(), expect_x.toarray(), atol=atol)
+        else:
+            assert_allclose(x, expect_x, atol=atol)
 
 
 class TestSplu:
     def setup_method(self):
-        use_solver(useUmfpack=False)
         n = 40
         d = arange(n) + 1
         self.n = n
         self.A = dia_array(((d, 2*d, d[::-1]), (-3, 0, 5)), shape=(n, n)).tocsc()
+        self.spsolve = partial(spsolve, use_umfpack=False)
 
     def _smoketest(self, spxlu, check, dtype, idx_dtype):
         if np.issubdtype(dtype, np.complexfloating):
@@ -888,15 +1015,114 @@ class TestSplu:
 
             assert_equal(len(oks), 20)
 
+    @pytest.mark.parametrize("solver", [splu, spilu])
+    @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
+    def test_factor_outlives_worker_thread(self, solver):
+        # A factor built in a worker thread must stay usable after that thread
+        # exits.  The allocation tracker used to belong to the creating thread,
+        # so thread teardown freed memory the factor was still pointing at, and
+        # solving with it segfaulted.  See gh-25404.
+        size = 64
+        matrices = [
+            scipy.sparse.diags_array(
+                (-np.ones(size - 1), scale * np.ones(size),
+                 -np.ones(size - 1)),
+                offsets=(-1, 0, 1), format="csc",
+            )
+            for scale in (2, 4, 6, 8)
+        ]
+        singular = scipy.sparse.csc_array((size, size))
+        rhs = np.ones(size)
+        factors = []
+
+        def worker(batch):
+            # A failed factorization first, so the thread also has to survive
+            # the error path reclaiming a partially built factor.
+            with pytest.raises(RuntimeError):
+                solver(singular)
+            factors.extend(solver(matrix) for matrix in batch)
+
+        for batch in (matrices[:2], matrices[2:]):
+            thread = threading.Thread(target=worker, args=(batch,))
+            thread.start()
+            thread.join()
+
+        assert len(factors) == len(matrices)
+        for index, matrix in enumerate(matrices):
+            assert_allclose(
+                matrix @ factors[index].solve(rhs), rhs, rtol=1e-5
+            )
+
+        # Dropping a factor from a thread that did not create it must free that
+        # factor and nothing else, so the one held back stays usable.
+        survivor = factors.pop()
+        thread = threading.Thread(target=factors.clear)
+        thread.start()
+        thread.join()
+        assert_allclose(matrices[-1] @ survivor.solve(rhs), rhs, rtol=1e-5)
+
+    @pytest.mark.slow
+    @pytest.mark.skipif(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
+    def test_factor_freed_on_other_thread_is_not_leaked(self):
+        # Freeing a factor releases its memory even when the thread that built
+        # it is still running.  SUPERLU_FREE only frees a pointer it finds in
+        # the calling thread's allocation tracker, so before the factor owned
+        # its allocations outright this leaked the whole L/U factor every time.
+        resource = pytest.importorskip("resource")
+        check_free_memory(500)
+
+        size, iterations = 1000, 12
+        A = (random_array((size, size), density=0.01, format="csc", rng=0)
+             + eye_array(size, format="csc") * 10)
+
+        work = queue.Queue()
+        done = queue.Queue()
+
+        def worker():
+            # Stays alive for the whole test, so nothing is reclaimed as a side
+            # effect of the thread exiting.
+            while True:
+                matrix = work.get()
+                if matrix is None:
+                    return
+                done.put(splu(matrix))
+
+        def maxrss_mb():
+            # ru_maxrss is bytes on macOS, KiB on other supported platforms.
+            divisor = 1024**2 if sys.platform == "darwin" else 1024
+            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // divisor
+
+        def factor_and_drop():
+            work.put(A)
+            factor = done.get()
+            del factor  # dropped here, on the main thread
+            gc.collect()
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        try:
+            for _ in range(3):  # warm up allocator high-water mark
+                factor_and_drop()
+            before = maxrss_mb()
+            for _ in range(iterations):
+                factor_and_drop()
+            growth = maxrss_mb() - before
+        finally:
+            work.put(None)
+            thread.join()
+
+        # Each leaked factor is ~6 MB here, so the pre-fix growth was ~60 MB
+        # over these iterations.  Allow generous headroom for allocator noise.
+        assert growth < 25, f"leaked {growth} MB over {iterations} factorizations"
+
     def test_singular_matrix(self):
         # Test that SuperLU does not print to stdout when a singular matrix is
         # passed. See gh-20993.
-        A = eye_array(10, format='csr')
+        A = eye_array(10, format='csc')
         A[-1, -1] = 0
         b = np.zeros(10)
-        with pytest.warns(MatrixRankWarning):
-            res = spsolve(A, b)
-            assert np.isnan(res).all()
+        with assert_raises(scipy.linalg.LinAlgError, match="A is singular"):
+            self.spsolve(A, b)
 
 
 class TestGstrsErrors:
@@ -949,8 +1175,7 @@ class TestIndexValidation:
     used to give an out-of-bounds read/write rather than an exception.
     """
     def setup_method(self):
-        use_solver(useUmfpack=False)
-
+        self.spsolve = partial(spsolve, use_umfpack=False)
     @staticmethod
     def _matrix():
         data = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float64)
@@ -974,7 +1199,7 @@ class TestIndexValidation:
         A = self._matrix()
         A.indices[1] = bad
         with assert_raises(ValueError, match="row indices must be"):
-            spsolve(A, np.ones(2))
+            self.spsolve(A, np.ones(2))
 
     @pytest.mark.parametrize("bad", [100000, -100])
     def test_splu_indptr_out_of_bounds(self, bad):
@@ -1024,9 +1249,6 @@ class TestIndexValidation:
 
 
 class TestSpsolveTriangular:
-    def setup_method(self):
-        use_solver(useUmfpack=False)
-
     @pytest.mark.parametrize("fmt",["csr","csc"])
     def test_zero_diagonal(self,fmt):
         n = 5

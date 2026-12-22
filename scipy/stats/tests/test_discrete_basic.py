@@ -1,7 +1,7 @@
 import warnings
 
 import numpy.testing as npt
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_equal
 
 import numpy as np
 import pytest
@@ -202,6 +202,25 @@ def test_isf_with_loc(dist, args):
         expected = _b + loc, _a - 1 + loc
         res = distfn.isf(0., *args, loc=loc), distfn.isf(1., *args, loc=loc)
         npt.assert_array_equal(expected, res)
+
+
+@pytest.mark.parametrize('method', ['cdf', 'logcdf', 'sf', 'logsf'])
+@pytest.mark.parametrize('loc', [0, -3, 2.5])
+@pytest.mark.parametrize('dist, args', distdiscrete)
+def test_cdf_sf_noninteger_x(dist, args, loc, method):
+    # The cdf and sf of a discrete distribution are step functions, so for
+    # x between two support points they must equal the value at the lower
+    # one: P(X <= x) == P(X <= floor(x)). The values of loc and the offsets
+    # are exact in binary, so x - loc is computed without rounding error.
+    try:
+        distfn = getattr(stats, dist)
+    except TypeError:
+        distfn = dist
+    k = distfn.ppf([0.25, 0.5, 0.75], *args)
+    x = k + np.array([0.25, 0.5, 0.75])
+    method = getattr(distfn, method)
+    assert_equal(method(x + loc, *args, loc=loc),
+                 method(k + loc, *args, loc=loc))
 
 
 def check_cdf_ppf(distfn, arg, supp, msg):

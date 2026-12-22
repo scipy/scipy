@@ -31,7 +31,7 @@ jobs:
 
       - uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
         with:
-          pixi-version: v0.83.0
+          pixi-version: v0.87.0
           cache: false
           environments: lint
 
@@ -39,6 +39,9 @@ jobs:
         run: |
           set -euo pipefail
           pixi run lint --diff-against origin/$GITHUB_BASE_REF
+
+      - name: Test lint tools
+        run: pixi run test-lint-tools
 
       - name: Check that Python.h is first in any file including it.
         shell: bash

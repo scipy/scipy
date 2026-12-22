@@ -1,0 +1,33 @@
+diff --git a/highs/HConfig.h.meson.in b/highs/HConfig.h.meson.in
+index 752628bce1..d8a4dee5f3 100644
+--- a/highs/HConfig.h.meson.in
++++ b/highs/HConfig.h.meson.in
+@@ -10,7 +10,7 @@
+ #mesondefine HIGHS_HAVE_BITSCAN_REVERSE
+ 
+ #define HIGHS_SHARED_EXTRAS_LIBRARY
+-#define HIGHS_GITHASH "_HIGHS_GITHASH_"
++#define HIGHS_GITHASH "unknown"
+ #define HIGHS_VERSION_MAJOR @HIGHS_VERSION_MAJOR@
+ #define HIGHS_VERSION_MINOR @HIGHS_VERSION_MINOR@
+ #define HIGHS_VERSION_PATCH @HIGHS_VERSION_PATCH@
+diff --git a/highs/meson.build b/highs/meson.build
+index 4ed6ef5d73..88fad5f01f 100644
+--- a/highs/meson.build
++++ b/highs/meson.build
+@@ -105,12 +105,9 @@ interim_conf = configure_file(
+   configuration: conf_data
+ )
+ 
+-highs_conf_file = vcs_tag(
+-  input: interim_conf,
+-  output: 'HConfig.h',
+-  fallback: 'unknown',
+-  replace_string: '_HIGHS_GITHASH_', # Remember to quote manually
+-)
++# Keep a build target for existing build directories, without tracking Git state.
++fs = import('fs')
++highs_conf_file = fs.copyfile(interim_conf, 'HConfig.h')
+ 
+ _incdirs += include_directories('.')
+ 

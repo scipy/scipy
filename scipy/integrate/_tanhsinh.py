@@ -962,8 +962,7 @@ def _nsum_iv(f, a, b, step, args, kwargs, log, maxterms, tolerances):
     return f, a, b, step, valid_abstep, args, kwargs, log, maxterms_int, atol, rtol, xp
 
 
-@xp_capabilities(skip_backends=[('torch', 'data-apis/array-api-compat#271'),
-                                ('array_api_strict', 'No fancy indexing.'),
+@xp_capabilities(skip_backends=[('array_api_strict', 'No fancy indexing.'),
                                 ('jax.numpy', 'No mutation.'),
                                 ('dask.array',
                                  'Data-dependent shapes in boolean index assignment')])
