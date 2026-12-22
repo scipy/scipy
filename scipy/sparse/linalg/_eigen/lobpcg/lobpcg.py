@@ -202,47 +202,6 @@ def _get_indx(_lambda, num, largest):
     return ii
 
 
-def _redo_rayleigh_ritz(step, sizeX, largest):
-    """Redo a Rayleigh-Ritz step that used P, with ``X^H (A P)`` and
-    ``X^H (B P)`` as the blocks of X and P in its Gram matrices.
-
-    `step` holds the inputs of the step, as `lobpcg` keeps them: the blocks
-    X, A X, B X, R, A R, B R, P, A P and B P, the Gram matrices and the size
-    of R. Return the eigenvalues and the blocks X, A X, B X, P, A P and B P
-    that the Ritz vector update in `lobpcg` computes from them, or None if
-    the Gram matrix of B is not positive definite, gh-27325.
-    """
-    k, r = sizeX, step["sizeR"]
-    gramA = step["gramA"].copy()
-    gramB = step["gramB"].copy()
-    gramXAP = step["X"].T.conj() @ step["AP"]
-    gramXBP = step["X"].T.conj() @ step["BP"]
-    gramA[:k, k + r:] = gramXAP
-    gramA[k + r:, :k] = gramXAP.T.conj()
-    gramB[:k, k + r:] = gramXBP
-    gramB[k + r:, :k] = gramXBP.T.conj()
-    try:
-        _lambda, eigBlockVector = eigh(gramA, gramB, lower=False,
-                                       check_finite=False)
-    except LinAlgError:
-        return None
-    ii = _get_indx(_lambda, sizeX, largest)
-    _lambda = _lambda[ii]
-    eigBlockVector = eigBlockVector[:, ii]
-    eigX, eigR, eigP = (eigBlockVector[:k], eigBlockVector[k:k + r],
-                        eigBlockVector[k + r:])
-    pp = step["R"] @ eigR + step["P"] @ eigP
-    app = step["AR"] @ eigR + step["AP"] @ eigP
-    blockVectorX = step["X"] @ eigX + pp
-    blockVectorAX = step["AX"] @ eigX + app
-    if step["hasB"]:
-        bpp = step["BR"] @ eigR + step["BP"] @ eigP
-        blockVectorBX = step["BX"] @ eigX + bpp
-    else:
-        bpp, blockVectorBX = pp, blockVectorX
-    return _lambda, blockVectorX, blockVectorAX, blockVectorBX, pp, app, bpp
-
-
 def _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel):
     if verbosityLevel:
         _report_nonhermitian(gramA, "gramA")
@@ -784,11 +743,6 @@ def lobpcg(
     iterationNumber = -1
     restart = True
     explicitGramFlag = False
-    # The inputs of the last Rayleigh-Ritz step that used P, kept to redo it,
-    # and whether the next step with P uses X^H (A P) and X^H (B P) instead
-    # of (A X)^H P and (B X)^H P: see where the residuals lose rank, gh-27325.
-    lastStepWithP = None
-    useOldBlockXP = False
     while iterationNumber < maxiter:
         iterationNumber += 1
         # A residual-jump restart drops P for this iteration only, gh-27266.
@@ -888,83 +842,13 @@ def lobpcg(
             B, activeBlockVectorR, verbosityLevel=verbosityLevel)
         activeBlockVectorR, activeBlockVectorBR, _ = aux
 
-        if (activeBlockVectorR is None and lastStepWithP is not None
-                and iterationNumber - lastStepWithP["iteration"] <= 3):
-            # The residuals are not of full rank, so the last Rayleigh-Ritz
-            # step that used P, at most 3 iterations back, is redone as SciPy
-            # computed it before gh-27325, and this iteration starts over
-            # from its new X.
-            #
-            # Why this works. The blocks (A X)^H P and (B X)^H P of the Gram
-            # matrices, see "Common submatrices" below, keep the rows of X
-            # consistent with the residuals, which in float32 prevents Ritz
-            # values far below the smallest eigenvalue, gh-27325. But in
-            # ill-conditioned problems without a good preconditioner, such as
-            # svds of a sparse matrix with singular values from 1e-6 to 5,
-            # i.e., lobpcg for A = S^H S, of condition number 3e13, in
-            # test_small_sigma_sparse, the residuals of the columns can turn
-            # nearly parallel long before the attainable accuracy, all
-            # dominated by the same eigenvectors at the top of the spectrum,
-            # so that their Gram matrix is singular in double precision too.
-            # Nor does it come from the drift of A X or A P, updated by the
-            # recurrence: computing both exactly in every iteration does not
-            # prevent it. What prevents it are the blocks X^H (A P) and
-            # X^H (B P), as SciPy had them, precisely because A P and B P are
-            # updated by the recurrence: they then differ from (A X)^H P and
-            # (B X)^H P by the drift of A P and B P, and this small
-            # perturbation moves the iterations off the path on which the
-            # residuals align; with A P computed exactly, the two forms agree
-            # and the residuals align too. Used in every step, however, these
-            # blocks bring back the Ritz values below the smallest eigenvalue
-            # in float32, in most runs on the Sakurai matrix. So they are
-            # used only to redo the step that produced the dependent
-            # residuals, and in the next step with P, see useOldBlockXP
-            # below. P, built from the residuals, often loses rank first: its
-            # Cholesky factorization fails a step or two earlier, and those
-            # steps drop P. So the redo goes back to the last step that used
-            # P, discarding the steps without P after it, though not more
-            # than 3 iterations back, as these steps still count as
-            # iterations. Over 800 runs of the problem of
-            # test_small_sigma_sparse (50 starts, 4 dtypes, 4 OpenBLAS
-            # kernels), the early stops fell from 29 without a redo to 3 with
-            # a redo of the previous step only, and to none with this, with
-            # eigenvalues as accurate as in the runs without a stop; the other
-            # results tested kept the same accuracy. The redo needs no
-            # products by A, B or M: the inputs of the step are kept, see
-            # lastStepWithP below. If the residuals of the new X are not of
-            # full rank either, A X and B X are recomputed next, and only then
-            # do the iterations stop.
-            redo = _redo_rayleigh_ritz(lastStepWithP, sizeX, largest)
-            if redo is not None:
-                if verbosityLevel:
-                    warnings.warn(
-                        f"Residuals not of full rank at iteration "
-                        f"{iterationNumber}; redoing iteration "
-                        f"{lastStepWithP['iteration']} with X^H (A P).",
-                        UserWarning,
-                        skip_file_prefixes=(os.path.dirname(__file__),)
-                    )
-                (_lambda, blockVectorX, blockVectorAX, blockVectorBX,
-                 blockVectorP, blockVectorAP, blockVectorBP) = redo
-                if retLambdaHistory:
-                    lambdaHistory[iterationNumber, :] = _lambda
-                # The columns that the residuals of the discarded X marked
-                # as converged are checked again for the new X.
-                activeMask = lastStepWithP["activeMask"]
-                lastStepWithP = None
-                useOldBlockXP = True
-                iterationNumber -= 1
-                continue
-
         if activeBlockVectorR is None:
             # The residuals, computed from A X and B X updated by the
             # recurrence, can be nearly dependent near attainable accuracy,
             # more so in float32, while those of A and B times X are not.
-            # If the previous step could not be redone, or the residuals of
-            # its new X are not of full rank either, then, as in lobpcg.m,
-            # recompute A X and B X, the residuals and their norms, drop P in
-            # this iteration, and stop only if the residuals are still not of
-            # full rank, gh-27325.
+            # As in lobpcg.m, recompute A X and B X, the residuals and their
+            # norms, drop P in this iteration, and stop only if the residuals
+            # are still not of full rank, gh-27325.
             if verbosityLevel:
                 warnings.warn(
                     f"Residuals not of full rank at iteration "
@@ -972,8 +856,6 @@ def lobpcg(
                     UserWarning, skip_file_prefixes=(os.path.dirname(__file__),)
                 )
             forcedRestart = True
-            # As after a redo, the next step with P uses X^H (A P).
-            useOldBlockXP = True
             blockVectorAX = A(blockVectorX)
             if B is not None:
                 blockVectorBX = B(blockVectorX)
@@ -1092,22 +974,10 @@ def lobpcg(
             gramXBR = np.zeros((sizeX, currentBlockSize), dtype=gramDtype)
 
         if not restart:
-            if useOldBlockXP:
-                # Right after a redo of the previous step, or a recomputation
-                # of A X and B X, because the residuals lost rank: use
-                # X^H (A P) and X^H (B P) once more, as in the redo, to keep
-                # the iterations off the path on which the residuals turned
-                # nearly parallel, gh-27325. Using them for more steps let the
-                # Ritz values fall further below the smallest eigenvalue in
-                # float32 on the Sakurai matrix, without fewer early stops.
-                gramXAP = np.dot(blockVectorX.T.conj(), activeBlockVectorAP)
-                gramXBP = np.dot(blockVectorX.T.conj(), activeBlockVectorBP)
-                useOldBlockXP = False
-            else:
-                gramXAP = np.dot(blockVectorAX.T.conj(), activeBlockVectorP)
-                gramXBP = np.dot(blockVectorBX.T.conj(), activeBlockVectorP)
+            gramXAP = np.dot(blockVectorAX.T.conj(), activeBlockVectorP)
             gramRAP = np.dot(activeBlockVectorAR.T.conj(), activeBlockVectorP)
             gramPAP = np.dot(activeBlockVectorP.T.conj(), activeBlockVectorAP)
+            gramXBP = np.dot(blockVectorBX.T.conj(), activeBlockVectorP)
             gramRBP = np.dot(activeBlockVectorBR.T.conj(), activeBlockVectorP)
             # A P is updated by the recurrence, not recomputed, so P^H A P is
             # Hermitian only while A P stays consistent with A times P. After
@@ -1210,25 +1080,6 @@ def lobpcg(
         condestGhistory.append(condestG)
         if retLambdaHistory:
             lambdaHistory[iterationNumber + 1, :] = _lambda
-
-        # Keep the inputs of this Rayleigh-Ritz step if it used P, to redo
-        # it with X^H (A P) and X^H (B P) should the residuals not be of full
-        # rank within the next 3 iterations, see there, gh-27325; a step
-        # without P keeps those of the last step with P. These are
-        # references, not copies: the code below and the next iterations
-        # assign new arrays to all these names instead of changing the
-        # arrays, so keeping them costs only the memory of the blocks of one
-        # more iteration.
-        if not restart:
-            lastStepWithP = {
-                "iteration": iterationNumber, "activeMask": activeMask,
-                "sizeR": currentBlockSize, "hasB": B is not None,
-                "gramA": gramA, "gramB": gramB,
-                "X": blockVectorX, "AX": blockVectorAX, "BX": blockVectorBX,
-                "R": activeBlockVectorR, "AR": activeBlockVectorAR,
-                "BR": activeBlockVectorBR, "P": activeBlockVectorP,
-                "AP": activeBlockVectorAP, "BP": activeBlockVectorBP,
-            }
 
         # Compute Ritz vectors.
         if B is not None:

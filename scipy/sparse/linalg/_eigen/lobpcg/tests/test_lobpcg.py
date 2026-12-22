@@ -807,12 +807,9 @@ def test_ritz_values_past_convergence(seed, monkeypatch):
 @pytest.mark.parametrize("seed", [52, 81])
 def test_ritz_values_float32(seed):
     """Check that in float32 the Ritz values up to the returned iterate stay
-    positive for a positive definite matrix, that the iterations do not stop
-    early, and that the returned eigenvalues are accurate, gh-27325.
-
-    The smallest eigenvalue, 1.44e-5, is near the rounding level of float32
-    for this matrix, eps * ||A|| = 1.9e-6, so Ritz values may fall somewhat
-    below it, and its relative error may reach about 1e-2.
+    near or above the smallest eigenvalue of a positive definite matrix,
+    that the iterations do not stop early, and that the returned eigenvalues
+    are accurate, gh-27325.
     """
     n, m = 50, 3
     sakurai = Sakurai(n)
@@ -823,8 +820,8 @@ def test_ritz_values_float32(seed):
         eigvals, _, history = lobpcg(A, X, tol=1e-9, maxiter=1999,
                                      largest=False, retLambdaHistory=True)
     assert not any("Failed" in str(w.message) for w in record)
-    assert np.min(history) > 0
-    assert_allclose(np.sort(eigvals), exact, rtol=2e-2)
+    assert np.min(history) > exact[0] / 2
+    assert_allclose(np.sort(eigvals), exact, rtol=1e-2)
 
 
 @pytest.mark.parametrize("verbosityLevel", [0, 1])
