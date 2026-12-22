@@ -517,6 +517,26 @@ class TestNdimageFilters:
         with assert_raises(RuntimeError):
             ndimage.convolve(array, kernel, mode=['nearest', 'reflect'])
 
+    def test_correlate_reflect_large_weights(self):
+        # gh-27351: with mode='reflect' and len(weights) >= 8 * len(input),
+        # the offset mapping read the element before the input array
+        array = np.array([100.0, 0.0, 0.0])[1:]
+        for size in [16, 17, 24, 32]:
+            weights = np.ones(size)
+            assert_array_equal(ndimage.correlate(array, weights), [0.0, 0.0])
+            assert_array_equal(ndimage.convolve(array, weights), [0.0, 0.0])
+        footprint = np.ones(16, dtype=bool)
+        footprint[-1] = False
+        assert_array_equal(
+            ndimage.minimum_filter(
+                np.array([-100.0, 0.0, 0.0])[1:], footprint=footprint
+            ),
+            [0.0, 0.0],
+        )
+        assert_array_equal(
+            ndimage.correlate(np.array([1.0, 2.0]), np.ones(16)), [24.0, 24.0]
+        )
+
     @uses_output_dtype
     @pytest.mark.parametrize('dtype_array', types)
     @make_xp_test_case(ndimage.correlate, ndimage.convolve)
