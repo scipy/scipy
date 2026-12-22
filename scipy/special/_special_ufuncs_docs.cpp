@@ -2288,7 +2288,7 @@ const char *eval_chebyt_doc = R"(
     --------
     roots_chebyt : roots and quadrature weights of Chebyshev
                    polynomials of the first kind
-    chebyu : Chebyshev polynomial object
+    chebyt : Chebyshev polynomial object
     eval_chebyu : evaluate Chebyshev polynomials of the second kind
     hyp2f1 : Gauss hypergeometric function
     :class:`numpy.polynomial.chebyshev.Chebyshev` : Chebyshev series
