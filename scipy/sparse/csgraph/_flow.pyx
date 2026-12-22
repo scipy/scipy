@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from scipy.sparse import csr_array, issparse, csr_matrix
+from scipy.sparse import csr_array, issparse, csr_matrix, triu
 from scipy.sparse._sputils import (convert_pydata_sparse_to_scipy, is_pydata_spmatrix,
                                    safely_cast_index_arrays)
 
@@ -74,8 +74,9 @@ def maximum_flow(csgraph, source, sink, *, method='dinic'):
         if the input graph is not in CSR format.
 
     ValueError:
-        if the capacity values are not integers, or the source or sink are out
-        of bounds.
+        if the capacity values are not integers, are negative or don't fit in a
+        32-bit integer, the capacities of two opposite edges together don't fit
+        in a 32-bit integer, or the source or sink are out of bounds.
 
     Notes
     -----
@@ -235,7 +236,17 @@ def maximum_flow(csgraph, source, sink, *, method='dinic'):
         raise TypeError("graph must be in CSR format")
     if not issubclass(csgraph.dtype.type, np.integer):
         raise ValueError("graph capacities must be integers")
-    elif csgraph.dtype != ITYPE:
+    if csgraph.nnz > 0 and csgraph.data.min() < 0:
+        raise ValueError("graph capacities must be non-negative")
+    if csgraph.nnz > 0 and csgraph.data.max() > np.iinfo(ITYPE).max:
+        raise ValueError("graph capacities must fit in a 32-bit integer")
+    capacities = csgraph.astype(np.int64)
+    pair_sums = triu(capacities + capacities.T, k=1)
+    if pair_sums.nnz > 0 and pair_sums.max() > np.iinfo(ITYPE).max:
+        raise ValueError("graph capacities of two opposite edges "
+                         "added together must fit in a 32-bit integer")
+
+    if csgraph.dtype != ITYPE:
         csgraph = csgraph.astype(ITYPE)
     if source == sink:
         raise ValueError("source and sink vertices must differ")
