@@ -1056,14 +1056,22 @@ class TestPoisson(QMCEngineTests):
     @pytest.mark.parametrize("offset", [[500_000, 4_500_000],
                                         [-500_000, -4_500_000]])
     def test_fill_space_large_offset(self, offset):
-        # gh-27297: the sample grid stored absolute positions in float32,
-        # so at large offsets neighbouring points could be much closer
+        # gh-27297: the sample grid stored positions in float32, so at
+        # large offsets neighbouring points could be much closer
         # than `radius`
         radius = 0.25
         l_bounds = np.asarray(offset, dtype=float)
         engine = self.qmce(d=2, radius=radius, rng=0,
                            l_bounds=l_bounds, u_bounds=l_bounds + 2.5)
         sample = engine.fill_space()
+        assert l2_norm(sample) >= radius * (1 - 1e-6)
+
+    def test_random_small_radius(self):
+        # gh-27297: with a float32 sample grid, points could also be
+        # closer than `radius` when the domain is large compared to it
+        radius = 1e-6
+        engine = self.qmce(d=1, radius=radius, rng=0)
+        sample = engine.random(1500)
         assert l2_norm(sample) >= radius * (1 - 1e-6)
 
     def test_bounds_shift_scale(self):
