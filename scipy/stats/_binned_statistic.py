@@ -639,10 +639,16 @@ def binned_statistic_dd(sample, values, statistic='mean',
             i = np.lexsort((values[vv], binnumbers))
             _, j, counts = np.unique(binnumbers[i],
                                      return_index=True, return_counts=True)
-            mid = j + (counts - 1) / 2
-            mid_a = values[vv, i][np.floor(mid).astype(int)].astype(result.dtype)
-            mid_b = values[vv, i][np.ceil(mid).astype(int)].astype(result.dtype)
-            medians = (mid_a + mid_b) / 2
+            mid_a = values[vv, i[j + (counts - 1) // 2]]
+            mid_b = values[vv, i[j + counts // 2]]
+            if values.dtype.kind in 'iu' and values.itemsize == 8:
+                # Split 64-bit integers into 32-bit halves so the sum does not
+                # overflow or lose low-order bits before averaging.
+                hi = (mid_a >> 32) + (mid_b >> 32)
+                lo = (mid_a & 0xffffffff) + (mid_b & 0xffffffff)
+                medians = hi * 2.0**31 + lo * 0.5
+            else:
+                medians = np.add(mid_a, mid_b, dtype=result.dtype) / 2
             result[vv, binnumbers[i][j]] = medians
     elif statistic in {'min', np.min}:
         result.fill(np.nan)
