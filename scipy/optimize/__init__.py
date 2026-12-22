@@ -418,6 +418,14 @@ Simple iteration solvers:
    linearmixing
    diagbroyden
 
+Polynomial root finding
+-----------------------
+
+.. autosummary::
+   :toctree: generated/
+
+   aberth - Find all roots of a polynomial using the Aberth-Ehrlich method.
+
 """  # noqa: E501
 
 from ._optimize import *
@@ -448,6 +456,7 @@ from ._qap import quadratic_assignment
 from ._direct_py import direct
 from ._biteopt_py import biteopt
 from ._milp import milp
+from ._aberth import aberth
 
 __all__ = [s for s in dir() if not s.startswith('_')]
 
