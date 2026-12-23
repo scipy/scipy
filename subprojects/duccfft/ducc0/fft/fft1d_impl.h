@@ -60,11 +60,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef DUCC0_FFT1D_IMPL_H
 #define DUCC0_FFT1D_IMPL_H
 
+#include <cmath>
 #include <memory>
 #include <array>
 #include <cstddef>
 #include <algorithm>
-#include <functional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -77,6 +77,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "ducc0/infra/aligned_array.h"
 #include "ducc0/infra/simd.h"
 #include "ducc0/infra/threading.h"
+#include "ducc0/infra/system.h"
 #include "ducc0/math/unity_roots.h"
 #include "ducc0/fft/fft.h"
 
@@ -104,6 +105,36 @@ template<typename T> constexpr inline size_t fft1d_max_simdlen
   = native_simd<T>::size();
 #endif
 
+// s with prefix in front of each of its lines
+inline string prefix_lines(const string &s, const string &prefix)
+  {
+  string res = prefix;
+  for (char c: s) { res += c; if (c=='\n') res += prefix; }
+  return res;
+  }
+/* describe() text of a plan with sub-plans: "head{8 8 dft11}" if all sub-plans
+   are single passes (no blank, brace or line break), otherwise head and
+   below it each sub-plan as a block of lines, indented by two blanks */
+inline string describe_tree(const string &head, const vector<string> &subs)
+  {
+  if (all_of(subs.begin(), subs.end(), [](const string &s)
+    { return s.find_first_of(" {\n")==string::npos; }))
+    {
+    string res = head+"{";
+    for (size_t i=0; i<subs.size(); ++i) res += (i ? " " : "")+subs[i];
+    return res+"}";
+    }
+  string res = head;
+  for (const auto &s: subs) res += "\n"+prefix_lines(s, "  ");
+  return res;
+  }
+template<typename P> string describe_passes(const string &head, const vector<P> &passes)
+  {
+  vector<string> subs;
+  for (const auto &p: passes) subs.push_back(p->describe());
+  return describe_tree(head, subs);
+  }
+
 template <typename Tfs> class cfftp1: public cfftpass<Tfs>
   {
   private:
@@ -116,6 +147,7 @@ template <typename Tfs> class cfftp1: public cfftpass<Tfs>
     virtual size_t bufsize() const { return 0; }
     virtual bool needs_copy() const { return false; }
     virtual size_t footprint() const { return 0; }
+    virtual string describe() const { return "1"; }
   };
 
 // ---------------------------------------------------------------------------
@@ -603,6 +635,7 @@ template <size_t R0, typename Tfs> class cfftpR: public cfftpass_impl<cfftpR<R0,
     virtual size_t bufsize() const { return 0; }
     virtual bool needs_copy() const { return true; }
     virtual size_t footprint() const { return w.size()*sizeof(Tfs)+cs.size()*sizeof(Tcs); }
+    virtual string describe() const { return R0 ? to_string(R0) : "dft"+to_string(ip); }
     virtual bool planar() const { return true; }
     virtual bool exec_oop(const Tcs *in, Tcs *out, Tcs * /*buf*/, Tfs fct, bool fwd, size_t /*nthreads*/) const
       {
@@ -777,8 +810,16 @@ template <size_t vlen, typename Tfs> class cfftp_soa: public cfftpass<Tfs>
          Under the same L2 rule, the first pass (radix 2, 4 or 8) of a single
          transform (src!=dst) reads src itself (first_). */
       auto factors = cfftpass<Tfs>::factorize(M);
-      size_t r = factors.back(), r0 = factors[0];
       bool l2 = 4*N*sizeof(Tcs)<=cache_info().l2;
+      /* factorize sorts a radix 9 after an 8: move a radix 8 or 4 last instead,
+         so that it can be fused (but keep a power of two first). With a
+         factor 11 or more last, the last pass is not fused. */
+      if (l2 && (factors.back()==9))
+        for (size_t rr: {size_t(8), size_t(4)})
+          if (auto it=find(factors.begin(), factors.end(), rr); (it!=factors.end())
+            && ((M/rr)%vlen==0) && ((it!=factors.begin()) || ((factors[1]&(factors[1]-1))==0)))
+            { rotate(it, it+1, factors.end()); break; }
+      size_t r = factors.back(), r0 = factors[0];
       if (l2 && ((r==4) || (r==8)) && ((M/r)%vlen==0)) rlast = r;
       if (l2 && (factors.size()>1) && ((r0==2) || (r0==4) || (r0==8))) rfirst = r0;
       if (rlast || rfirst)
@@ -806,6 +847,14 @@ template <size_t vlen, typename Tfs> class cfftp_soa: public cfftpass<Tfs>
       size_t pbuf = 0;
       for (const auto &p: passes) pbuf = max(pbuf, p->bufsize());
       bufsz = (2*M+pbuf)*vlen + 2*vlen + 2*4096/sizeof(Tcs);
+      }
+    virtual string describe() const
+      {
+      vector<string> subs;  // the M-point plan: passes, and the fused last pass if there is one
+      for (const auto &p: passes) subs.push_back(p->describe());
+      if (rlast) subs.push_back(to_string(rlast));
+      return describe_tree("cfftp_soa<"+to_string(vlen)+">("+to_string(N)+"="+to_string(vlen)+"x"
+        +to_string(M)+(rfirst ? ", first pass reads src" : "")+(rlast ? ", last pass fused" : "")+")", subs);
       }
     virtual size_t bufsize() const { return bufsz; }
     virtual bool needs_copy() const { return false; }
@@ -908,11 +957,11 @@ template <typename Tfs> class cfftpblue: public cfftpass_impl<cfftpblue<Tfs>,Tfs
 
   public:
     cfftpblue(size_t l1_, size_t ido_, size_t ip_, const Troots<Tfs> &roots,
-      bool vectorize=false)
+      bool vectorize=false, size_t nthreads=1)
       : l1(l1_), ido(ido_), ip(ip_),
         // a vectorized sub-transform wants a length divisible by 16 (cfftp_soa)
         ip2(vectorize ? util1d::good_size_cmplx(ip*2-1, 16) : util1d::good_size_cmplx(ip*2-1)),
-        subplan(cfftpass<Tfs>::make_pass(ip2, vectorize)), wa((ip-1)*(ido-1)),
+        subplan(cfftpass<Tfs>::make_pass(ip2, vectorize, nthreads)), wa((ip-1)*(ido-1)),
         bk(ip), bkf(ip2/2+1)
       {
       size_t N=ip*l1*ido;
@@ -952,6 +1001,8 @@ template <typename Tfs> class cfftpblue: public cfftpass_impl<cfftpblue<Tfs>,Tfs
       bufsz = ip2*(1+subplan->needs_copy()) + subplan->bufsize();
       }
 
+    virtual string describe() const
+      { return describe_passes("cfftpblue("+to_string(ip)+" via "+to_string(ip2)+")", vector{subplan}); }
     virtual size_t bufsize() const { return bufsz; }
     virtual bool needs_copy() const { return need_cpy; }
     virtual size_t footprint() const
@@ -1017,9 +1068,9 @@ template <typename Tfs> class cfftprader: public cfftpass_impl<cfftprader<Tfs>,T
 
   public:
     cfftprader(size_t l1_, size_t ido_, size_t ip_, const Troots<Tfs> &roots,
-      bool vectorize=false)
+      bool vectorize=false, size_t nthreads=1)
       : l1(l1_), ido(ido_), ip(ip_),
-        subplan(cfftpass<Tfs>::make_pass(ip-1, vectorize)), wa((ip-1)*(ido-1)),
+        subplan(cfftpass<Tfs>::make_pass(ip-1, vectorize, nthreads)), wa((ip-1)*(ido-1)),
         cf(ip-1), gin(ip-1), gout(ip-1)
       {
       const size_t N=ip*l1*ido, n=ip-1;
@@ -1054,6 +1105,8 @@ template <typename Tfs> class cfftprader: public cfftpass_impl<cfftprader<Tfs>,T
       bufsz = n*(1+subplan->needs_copy()) + subplan->bufsize();
       }
 
+    virtual string describe() const
+      { return describe_passes("cfftprader("+to_string(ip)+")", vector{subplan}); }
     virtual size_t bufsize() const { return bufsz; }
     virtual bool needs_copy() const { return l1>1; }
     virtual size_t footprint() const
@@ -1253,6 +1306,8 @@ template <typename Tfs> class cfft_multipass: public cfftpass_impl<cfft_multipas
         need_cpy=true;
       }
 
+    virtual string describe() const
+      { return describe_passes("cfft_multipass("+to_string(ip)+")", passes); }
     virtual size_t bufsize() const { return bufsz; }
     virtual bool needs_copy() const { return need_cpy; }
     virtual size_t footprint() const
@@ -1283,6 +1338,19 @@ template <typename Tfs> class cfft_multipass: public cfftpass_impl<cfft_multipas
     friend cfftpass_impl<cfft_multipass<Tfs>,Tfs>;
   };
 
+/* A long single transform in four steps (make_pass). It runs its steps
+   through general_axis, so it is defined in fftnd_impl.h, which includes this
+   file: this file is only usable together with it. */
+template<typename Tfs> class cfftp_fourstep;
+
+/* n1 for a split n=n1*n2 into a four-step transform: the most balanced one
+   with 16<=n1<=n2; 0 if there is none */
+size_t fourstep_split(size_t n)
+  {
+  for (size_t d=size_t(std::sqrt(double(n))); d>=16; --d)
+    if (n%d==0) return d;
+  return 0;
+  }
 
 } // unnamed namespace
 
@@ -1298,12 +1366,22 @@ template<size_t vl, typename Tfs> Tcpass<Tfs> make_soa(size_t ip, const Troots<T
 #endif
 
 template<typename Tfs> Tcpass<Tfs> cfftpass<Tfs>::make_pass(size_t l1,
-  size_t ido, size_t ip, const Troots<Tfs> &roots, bool vectorize)
+  size_t ido, size_t ip, const Troots<Tfs> &roots, bool vectorize, size_t nthreads)
   {
   MR_assert(ip>=1, "no zero-sized FFTs");
-  // do we have an 1D vectorizable FFT?
-  if (vectorize && (l1==1) && (ido==1))
+  if (vectorize && (l1==1) && (ido==1))  // a single transform of scalar data
     {
+    /* On t>2 threads four steps cost about 2.3 single-thread transforms spread
+       over t threads plus three parallel regions; a single-thread transform
+       costs ~0.0135 ns per byte and log2(ip). */
+    constexpr size_t fourstep_min_1thread=131072;
+    const size_t bytes = ip*sizeof(Cmplx<Tfs>);
+    double t1 = 0.0135*double(bytes)*std::log2(double(ip)), nt=double(nthreads);
+    bool threaded = (nthreads==2) ? (bytes>2*cache_info().l2)
+      : (nthreads>2) && (t1*(1.-2.3/nt) > 3.*parallel_region_cost_ns(nthreads));
+    if (((ip>=fourstep_min_1thread) && (ip%16!=0)) || threaded)
+      if (size_t n1=fourstep_split(ip))
+        return make_shared<cfftp_fourstep<Tfs>>(n1, ip/n1, roots);
 #if DUCC0_GCC142_ICE  // the lambda below crashes GCC 14.2
     constexpr size_t vl = fft1d_max_simdlen<Tfs>;  // try the full SIMD width first
     if (auto res = make_soa<vl,Tfs>(ip, roots)) return res;
@@ -1323,36 +1401,32 @@ template<typename Tfs> Tcpass<Tfs> cfftpass<Tfs>::make_pass(size_t l1,
     }
 
   if (ip==1) return make_shared<cfftp1<Tfs>>();
-  auto factors=cfftpass<Tfs>::factorize(ip);
-  if (factors.size()==1)
-    {
-    switch(ip)
-      {
-      case  2: return make_shared<cfftpR< 2,Tfs>>(l1, ido, roots);
-      case  3: return make_shared<cfftpR< 3,Tfs>>(l1, ido, roots);
-      case  4: return make_shared<cfftpR< 4,Tfs>>(l1, ido, roots);
-      case  5: return make_shared<cfftpR< 5,Tfs>>(l1, ido, roots);
-      case  7: return make_shared<cfftpR< 7,Tfs>>(l1, ido, roots);
-      case  8: return make_shared<cfftpR< 8,Tfs>>(l1, ido, roots);
-      case  9: return make_shared<cfftpR< 9,Tfs>>(l1, ido, roots);
-      case 11: return make_shared<cfftpR<11,Tfs>>(l1, ido, roots);
-      case 13: return make_shared<cfftpR<13,Tfs>>(l1, ido, roots);
-      default:
-        /* Primes up to about 100 inside a composite length: the generic
-           O(ip^2) pass is fastest (it vectorizes along ido). A prime as the
-           whole transform, or a larger prime factor: convolution algorithms.
-           Rader needs FFTs of length ip-1; it wins when these need only
-           codelet passes and can use SIMD lanes (ip-1 divisible by 4),
-           otherwise Bluestein's padded power-of-two-like length is faster. */
-        if ((ip<110) && (l1*ido>1))
-          return make_shared<cfftpR<0,Tfs>>(l1, ido, roots, ip);
-        if (((ip-1)%4==0) && (util1d::prime_factors(ip-1).back()<=13))
-          return make_shared<cfftprader<Tfs>>(l1, ido, ip, roots, vectorize);
-        return make_shared<cfftpblue<Tfs>>(l1, ido, ip, roots, vectorize);
-      }
-    }
-  else // more than one factor, need a multipass
+  if (cfftpass<Tfs>::factorize(ip).size()>1)  // several factors: one pass each
     return make_shared<cfft_multipass<Tfs>>(l1, ido, ip, roots, vectorize);
+  switch(ip)  // a prime or a codelet radix
+    {
+    case  2: return make_shared<cfftpR< 2,Tfs>>(l1, ido, roots);
+    case  3: return make_shared<cfftpR< 3,Tfs>>(l1, ido, roots);
+    case  4: return make_shared<cfftpR< 4,Tfs>>(l1, ido, roots);
+    case  5: return make_shared<cfftpR< 5,Tfs>>(l1, ido, roots);
+    case  7: return make_shared<cfftpR< 7,Tfs>>(l1, ido, roots);
+    case  8: return make_shared<cfftpR< 8,Tfs>>(l1, ido, roots);
+    case  9: return make_shared<cfftpR< 9,Tfs>>(l1, ido, roots);
+    case 11: return make_shared<cfftpR<11,Tfs>>(l1, ido, roots);
+    case 13: return make_shared<cfftpR<13,Tfs>>(l1, ido, roots);
+    }
+  /* Primes up to about 100 inside a composite length: the generic O(ip^2)
+     pass is fastest (it vectorizes along ido). A prime as the whole
+     transform, or a larger prime factor: convolution algorithms, which plan
+     their sub-transforms with make_pass. Rader needs FFTs of length ip-1; it
+     wins when these need only codelet passes and can use SIMD lanes (ip-1
+     divisible by 4), otherwise Bluestein's padded power-of-two-like length
+     is faster. */
+  if ((ip<110) && (l1*ido>1))
+    return make_shared<cfftpR<0,Tfs>>(l1, ido, roots, ip);
+  if (((ip-1)%4==0) && (util1d::prime_factors(ip-1).back()<=13))
+    return make_shared<cfftprader<Tfs>>(l1, ido, ip, roots, vectorize, nthreads);
+  return make_shared<cfftpblue<Tfs>>(l1, ido, ip, roots, vectorize, nthreads);
   }
 
 namespace {
@@ -1374,6 +1448,7 @@ template <typename Tfs> class rfftp1: public rfftpass<Tfs>
     virtual size_t bufsize() const { return 0; }
     virtual bool needs_copy() const { return false; }
     virtual size_t footprint() const { return 0; }
+    virtual string describe() const { return "1"; }
   };
 
 /* Real radix-R pass (FFTPACK halfcomplex layout) on top of the complex DFT
@@ -1613,6 +1688,7 @@ template <size_t R0, typename Tfs> class rfftpR: public rfftpass_impl<rfftpR<R0,
     virtual size_t bufsize() const { return 0; }
     virtual bool needs_copy() const { return true; }
     virtual size_t footprint() const { return wa.size()*sizeof(Tfs)+cs.size()*sizeof(Tcs); }
+    virtual string describe() const { return R0 ? to_string(R0) : "dft"+to_string(ip); }
 
     friend rfftpass_impl<rfftpR<R0,Tfs>,Tfs>;
   };
@@ -1728,9 +1804,10 @@ template <typename Tfs> class rfftpblue: public rfftpass_impl<rfftpblue<Tfs>,Tfs
       }
 
   public:
-    rfftpblue(size_t l1_, size_t ido_, size_t ip_, const Troots<Tfs> &roots, bool vectorize=false)
+    rfftpblue(size_t l1_, size_t ido_, size_t ip_, const Troots<Tfs> &roots,
+      bool vectorize=false, size_t nthreads=1)
       : l1(l1_), ido(ido_), ip(ip_), wa((ip-1)*(ido-1)),
-        cplan(cfftpass<Tfs>::make_pass(1,1,ip,roots,vectorize))
+        cplan(cfftpass<Tfs>::make_pass(1,1,ip,roots,vectorize,nthreads))
       {
       MR_assert(ip&1, "Bluestein length must be odd");
       MR_assert(ido&1, "ido must be odd");
@@ -1746,6 +1823,8 @@ template <typename Tfs> class rfftpblue: public rfftpass_impl<rfftpblue<Tfs>,Tfs
           }
       }
 
+    virtual string describe() const
+      { return describe_passes("rfftpblue("+to_string(ip)+")", vector{cplan}); }
     virtual size_t bufsize() const { return 4*ip + 2*cplan->bufsize(); }
     virtual bool needs_copy() const { return true; }
     virtual size_t footprint() const
@@ -1828,6 +1907,8 @@ template <typename Tfs> class rfft_multipass: public rfftpass_impl<rfft_multipas
         }
       }
 
+    virtual string describe() const
+      { return describe_passes("rfft_multipass("+to_string(ip)+")", passes); }
     virtual size_t bufsize() const { return bufsz; }
     virtual bool needs_copy() const { return need_cpy; }
     virtual size_t footprint() const
@@ -1941,6 +2022,17 @@ template <typename Tfs> class rfftp_complexify: public rfftpass_impl<rfftp_compl
       if (res!=b) copy_n(res, M, b);
       }
     size_t numpy_bufsize() const { return N+pass->bufsize()+2*4096/sizeof(Tcs); }
+    /* f(lo, hi) on the pairs (i, N/2-i), lo<=i<hi, for all 1<=i<=N/4. If the
+       sub-transform runs on several threads, so do these loops: otherwise the
+       threads read their input from the cache of one core (Zen 4, c2r of
+       length 2^18 on 8 threads: 1.8x as long). */
+    template<typename F> void for_pairs(size_t nthreads, F &&f) const
+      {
+      const size_t end = N/4+1, nblk = (end-1+vl-1)/vl;  // in blocks of vl pairs
+      if ((nthreads==1) || (!pass->threaded())) return f(size_t(1), end);
+      execParallel(nblk, nthreads, [&](size_t lo, size_t hi)
+        { f(1+lo*vl, min(end, 1+hi*vl)); });
+      }
 
   public:
     /* r2c in numpy layout: the N real inputs are read as N/2 complex numbers,
@@ -1955,27 +2047,29 @@ template <typename Tfs> class rfftp_complexify: public rfftpass_impl<rfftp_compl
       auto r0 = out[0];
       out[0] = Tcs((r0.r+r0.i)*fct, 0);
       out[M] = Tcs((r0.r-r0.i)*fct, 0);
-      size_t i=1, xi=M-1;
-      if constexpr (havesimd)  // vl pairs (i, M-i) at a time; both loaded before either is stored
+      for_pairs(nthreads, [&](size_t i, size_t hi)
         {
-        using V = typename simd_select<Tfs,vl>::type;
-        for (; i+2*vl<=xi+2; i+=vl, xi-=vl)
+        if constexpr (havesimd)  // vl pairs at a time; both loaded before either is stored
           {
-          auto a=ldv<V>(out+i, false), b=ldv<V>(out+xi+1-vl, true), t=ldv<V>(tw.data()+i, false);
-          V er=a.r+b.r, ei=a.i-b.i, dr=a.i+b.i, di=b.r-a.r;
-          V xr=dr*t.r-di*t.i, xi_=dr*t.i+di*t.r;
-          stv(Cmplx<V>(f*(er+xr), fs*(ei+xi_)), out+i, false);
-          stv(Cmplx<V>(f*(er-xr), fs*(xi_-ei)), out+xi+1-vl, true);
+          using V = typename simd_select<Tfs,vl>::type;
+          for (size_t xi=M-i; (i+vl<=hi) && (i+2*vl<=xi+2); i+=vl, xi-=vl)
+            {
+            auto a=ldv<V>(out+i, false), b=ldv<V>(out+xi+1-vl, true), t=ldv<V>(tw.data()+i, false);
+            V er=a.r+b.r, ei=a.i-b.i, dr=a.i+b.i, di=b.r-a.r;
+            V xr=dr*t.r-di*t.i, xi_=dr*t.i+di*t.r;
+            stv(Cmplx<V>(f*(er+xr), fs*(ei+xi_)), out+i, false);
+            stv(Cmplx<V>(f*(er-xr), fs*(xi_-ei)), out+xi+1-vl, true);
+            }
           }
-        }
-      for (; i<=xi; ++i, --xi)
-        {
-        auto a=out[i], b=out[xi];
-        Tfs er=a.r+b.r, ei=a.i-b.i, dr=a.i+b.i, di=b.r-a.r;
-        Tfs xr=dr*tw[i].r-di*tw[i].i, xi_=dr*tw[i].i+di*tw[i].r;
-        out[i] = Tcs(f*(er+xr), fs*(ei+xi_));
-        out[xi] = Tcs(f*(er-xr), fs*(xi_-ei));
-        }
+        for (size_t xi=M-i; (i<hi) && (i<=xi); ++i, --xi)
+          {
+          auto a=out[i], b=out[xi];
+          Tfs er=a.r+b.r, ei=a.i-b.i, dr=a.i+b.i, di=b.r-a.r;
+          Tfs xr=dr*tw[i].r-di*tw[i].i, xi_=dr*tw[i].i+di*tw[i].r;
+          out[i] = Tcs(f*(er+xr), fs*(ei+xi_));
+          out[xi] = Tcs(f*(er-xr), fs*(xi_-ei));
+          }
+        });
       return true;
       }
     /* c2r in numpy layout (N/2+1 complex inputs, of which the imaginary parts
@@ -1988,34 +2082,37 @@ template <typename Tfs> class rfftp_complexify: public rfftpass_impl<rfftp_compl
       Tcs *c = sbuf.data(), *rest = c+M;
       const Tfs s = conj ? Tfs(-1) : Tfs(1);
       c[0] = Tcs(fct*(in[0].r+in[M].r), fct*(in[0].r-in[M].r));
-      size_t i=1, xi=M-1;
-      if constexpr (havesimd)
+      for_pairs(nthreads, [&](size_t i, size_t hi)
         {
-        using V = typename simd_select<Tfs,vl>::type;
-        for (; i+2*vl<=xi+2; i+=vl, xi-=vl)
+        if constexpr (havesimd)
           {
-          auto t1=ldv<V>(in+i, false), t2=ldv<V>(in+xi+1-vl, true), t=ldv<V>(tw.data()+i, false);
-          t1.i*=s; t2.i*=s;
-          V er=t1.r+t2.r, ei=t1.i-t2.i, dr=t1.r-t2.r, di=t1.i+t2.i;
-          V xr=dr*t.r+di*t.i, xi_=di*t.r-dr*t.i;
-          stv(Cmplx<V>(fct*(er-xi_), fct*(ei+xr)), c+i, false);
-          stv(Cmplx<V>(fct*(er+xi_), fct*(xr-ei)), c+xi+1-vl, true);
+          using V = typename simd_select<Tfs,vl>::type;
+          for (size_t xi=M-i; (i+vl<=hi) && (i+2*vl<=xi+2); i+=vl, xi-=vl)
+            {
+            auto t1=ldv<V>(in+i, false), t2=ldv<V>(in+xi+1-vl, true), t=ldv<V>(tw.data()+i, false);
+            t1.i*=s; t2.i*=s;
+            V er=t1.r+t2.r, ei=t1.i-t2.i, dr=t1.r-t2.r, di=t1.i+t2.i;
+            V xr=dr*t.r+di*t.i, xi_=di*t.r-dr*t.i;
+            stv(Cmplx<V>(fct*(er-xi_), fct*(ei+xr)), c+i, false);
+            stv(Cmplx<V>(fct*(er+xi_), fct*(xr-ei)), c+xi+1-vl, true);
+            }
           }
-        }
-      for (; i<=xi; ++i, --xi)
-        {
-        Tfs t1r=in[i].r, t1i=s*in[i].i, t2r=in[xi].r, t2i=-s*in[xi].i;
-        Tfs er=t1r+t2r, ei=t1i+t2i, dr=t1r-t2r, di=t1i-t2i;
-        Tfs xr=dr*tw[i].r+di*tw[i].i, xi_=di*tw[i].r-dr*tw[i].i;  // (t1-t2)*conj(tw)
-        c[i] = Tcs(fct*(er-xi_), fct*(ei+xr));
-        c[xi] = Tcs(fct*(er+xi_), fct*(xr-ei));
-        }
+        for (size_t xi=M-i; (i<hi) && (i<=xi); ++i, --xi)
+          {
+          Tfs t1r=in[i].r, t1i=s*in[i].i, t2r=in[xi].r, t2i=-s*in[xi].i;
+          Tfs er=t1r+t2r, ei=t1i+t2i, dr=t1r-t2r, di=t1i-t2i;
+          Tfs xr=dr*tw[i].r+di*tw[i].i, xi_=di*tw[i].r-dr*tw[i].i;  // (t1-t2)*conj(tw)
+          c[i] = Tcs(fct*(er-xi_), fct*(ei+xr));
+          c[xi] = Tcs(fct*(er+xi_), fct*(xr-ei));
+          }
+        });
       c2c(c, reinterpret_cast<Tcs *>(out), rest, false, nthreads);
       return true;
       }
 
-    rfftp_complexify(size_t N_, const Troots<Tfs> &roots, bool vectorize=false)
-      : N(N_), pass(cfftpass<Tfs>::make_pass(N/2, vectorize)), tw(N/4+1)
+    rfftp_complexify(size_t N_, const Troots<Tfs> &roots, bool vectorize=false,
+      size_t nthreads=1)
+      : N(N_), pass(cfftpass<Tfs>::make_pass(N/2, vectorize, nthreads)), tw(N/4+1)
       {
       size_t rfct = roots->size()/N;
       MR_assert(roots->size()==N*rfct, "mismatch");
@@ -2024,6 +2121,9 @@ template <typename Tfs> class rfftp_complexify: public rfftpass_impl<rfftp_compl
         tw[i] = (*roots)[rfct*i].conj();
       }
 
+    virtual bool rowwise() const { return pass->rowwise(); }
+    virtual string describe() const
+      { return describe_passes("rfftp_complexify("+to_string(N)+")", vector{pass}); }
     virtual size_t bufsize() const { return 2*pass->bufsize(); }
     virtual bool needs_copy() const { return true; }
     virtual size_t footprint() const
@@ -2035,50 +2135,39 @@ template <typename Tfs> class rfftp_complexify: public rfftpass_impl<rfftp_compl
 } // unnamed namespace
 
 template<typename Tfs> Trpass<Tfs> rfftpass<Tfs>::make_pass(size_t l1,
-  size_t ido, size_t ip, const Troots<Tfs> &roots, bool vectorize)
+  size_t ido, size_t ip, const Troots<Tfs> &roots, bool vectorize, size_t nthreads)
   {
   MR_assert(ip>=1, "no zero-sized FFTs");
-  if (ip==1) return make_shared<rfftp1<Tfs>>();
-  // a single transform of even length is fastest via the SIMD complex plan of
-  // half the length (measured: from 4 SIMD widths on; slower below)
-  if (vectorize && (l1==1) && (ido==1) && (ip>=4*fft1d_max_simdlen<Tfs>) && ((ip&1)==0))
-    return make_shared<rfftp_complexify<Tfs>>(ip, roots, vectorize);
-  if ((ip>1000) && ((ip&1)==0))  // use complex transform
-    {
-    bool doit = vectorize&&((ip&7)==0);  // vecpass might be beneficial
-    doit |= ip>10000;  // complex multipass might be beneficial
-    if (!doit)
-      {
-      auto factors = rfftpass<Tfs>::factorize(ip);
-      for (auto factor: factors)
-        // complex Bluestein or larger prime factor functions might be beneficial
-        if (factor>5) { doit=true; break; }
-      }
-    if (doit)
-      return make_shared<rfftp_complexify<Tfs>>(ip, roots, vectorize);
-    }
   auto factors=rfftpass<Tfs>::factorize(ip);
-  if (factors.size()==1)
+  if ((l1==1) && (ido==1) && ((ip&1)==0))  // a single transform of even length
     {
-    switch(ip)
-      {
-      case  2: return make_shared<rfftpR< 2,Tfs>>(l1, ido, roots);
-      case  3: return make_shared<rfftpR< 3,Tfs>>(l1, ido, roots);
-      case  4: return make_shared<rfftpR< 4,Tfs>>(l1, ido, roots);
-      case  5: return make_shared<rfftpR< 5,Tfs>>(l1, ido, roots);
-      case  7: return make_shared<rfftpR< 7,Tfs>>(l1, ido, roots);
-      case  9: return make_shared<rfftpR< 9,Tfs>>(l1, ido, roots);
-      case 11: return make_shared<rfftpR<11,Tfs>>(l1, ido, roots);
-      case 13: return make_shared<rfftpR<13,Tfs>>(l1, ido, roots);
-      default:
-        if (ip<135)
-          return make_shared<rfftpR<0,Tfs>>(l1, ido, roots, ip);
-        else
-          return make_shared<rfftpblue<Tfs>>(l1, ido, ip, roots, vectorize);
-      }
+    /* via the complex transform of half the length (rfftp_complexify), which
+       gets the complex plans (SoA, four steps, threads): with vectorize from
+       4 SIMD widths on (measured: slower below), otherwise if it is long or
+       has factors above 5 */
+    if (vectorize ? (ip>=4*fft1d_max_simdlen<Tfs>)
+                  : ((ip>1000) && ((ip>10000) || (*max_element(factors.begin(), factors.end())>5))))
+      return make_shared<rfftp_complexify<Tfs>>(ip, roots, vectorize, nthreads);
     }
-  else // more than one factor, need a multipass
+
+  if (ip==1) return make_shared<rfftp1<Tfs>>();
+  if (factors.size()>1)  // several factors: one pass each
     return make_shared<rfft_multipass<Tfs>>(l1, ido, ip, roots, vectorize);
+  switch(ip)  // a prime or a codelet radix
+    {
+    case  2: return make_shared<rfftpR< 2,Tfs>>(l1, ido, roots);
+    case  3: return make_shared<rfftpR< 3,Tfs>>(l1, ido, roots);
+    case  4: return make_shared<rfftpR< 4,Tfs>>(l1, ido, roots);
+    case  5: return make_shared<rfftpR< 5,Tfs>>(l1, ido, roots);
+    case  7: return make_shared<rfftpR< 7,Tfs>>(l1, ido, roots);
+    case  9: return make_shared<rfftpR< 9,Tfs>>(l1, ido, roots);
+    case 11: return make_shared<rfftpR<11,Tfs>>(l1, ido, roots);
+    case 13: return make_shared<rfftpR<13,Tfs>>(l1, ido, roots);
+    }
+  // other primes: the generic pass, from 135 on Bluestein (via a complex plan)
+  if (ip<135)
+    return make_shared<rfftpR<0,Tfs>>(l1, ido, roots, ip);
+  return make_shared<rfftpblue<Tfs>>(l1, ido, ip, roots, vectorize, nthreads);
   }
 
 }}

@@ -85,6 +85,7 @@ template<typename T, size_t alignment=alignof(T)> class array_base
       }
     static void dealloc(T *ptr)
       {
+      if (!ptr) return;  // lets the compiler drop the call for known-null ptr (micro optimization)
       if constexpr(alignment<=alignof(max_align_t))
         ::operator delete(ptr);
       else
@@ -149,4 +150,3 @@ using detail_aligned_array::quick_array;
 }
 
 #endif
-

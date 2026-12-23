@@ -57,11 +57,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 // NOTE: this header is only there to potentially #define __GLIBCXX__
 // Do not delete this #include or move it farther below!
-#include <cstdint>
 #include "ducc0/infra/useful_macros.h"
 #include "ducc0/infra/misc_utils.h"
 #include "ducc0/infra/cpp17_compat.h"
-#include "ducc0/infra/type_concepts.h"
 #include <cstddef>
 #include <utility>
 

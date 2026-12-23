@@ -111,6 +111,11 @@ class thread_pool
       { MR_fail("Resizing is not supported by this thread pool"); }
     virtual size_t adjust_nthreads(size_t nthreads_in) const = 0;
     virtual void submit(std::function<void()> work) = 0;
+    /** Estimated cost in ns of a parallel region on nthreads threads beyond
+        its work (waking the workers, waiting for the last one); 0 for one
+        thread. Callers weigh it against their work to choose a thread count. */
+    virtual double region_cost_ns(size_t nthreads) const
+      { return (nthreads<=1) ? 0. : 7500.+1000.*double(nthreads); }
     // NB: "work" needs to be "noexcept", but std::function doesn't allow to specify this
     virtual void parallel_for(size_t nthreads,
                               std::function<void(size_t)> work);
@@ -211,6 +216,8 @@ size_t available_hardware_threads();
 size_t thread_pool_size();
 void resize_thread_pool(size_t nthreads_new);
 size_t adjust_nthreads(size_t nthreads);
+/// The active pool's thread_pool::region_cost_ns().
+double parallel_region_cost_ns(size_t nthreads);
 
 /// Execute \a func over \a nwork work items, on a single thread.
 void execSingle(size_t nwork,
@@ -331,6 +338,7 @@ using detail_threading::available_hardware_threads;
 using detail_threading::thread_pool_size;
 using detail_threading::resize_thread_pool;
 using detail_threading::adjust_nthreads;
+using detail_threading::parallel_region_cost_ns;
 using detail_threading::Scheduler;
 using detail_threading::execSingle;
 using detail_threading::execStatic;

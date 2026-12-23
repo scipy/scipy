@@ -65,9 +65,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <thread>
 #include <queue>
 #include <vector>
-#include <errno.h>
 #include <string>
-#include <string.h>
 #if __has_include(<pthread.h>)
 #include <pthread.h>
 #if __has_include(<pthread.h>) && defined(__linux__) && defined(_GNU_SOURCE)
@@ -387,7 +385,8 @@ inline ducc_thread_pool *get_master_pool()
   return master_pool;
   }
 
-thread_local thread_pool *active_pool = get_master_pool();
+// thread_local initialization is different from static initialization
+thread_local thread_pool *active_pool = nullptr;
 
 thread_pool *set_active_pool(thread_pool *new_pool)
   { return std::exchange(active_pool, new_pool); }
@@ -450,6 +449,8 @@ void resize_thread_pool(size_t nthreads_new)
   }
 size_t adjust_nthreads(size_t nthreads_in)
   { return get_active_pool()->adjust_nthreads(nthreads_in); }
+double parallel_region_cost_ns(size_t nthreads)
+  { return get_active_pool()->region_cost_ns(nthreads); }
 
 class Distribution
   {

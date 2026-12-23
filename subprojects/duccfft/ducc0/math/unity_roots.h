@@ -50,7 +50,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define DUCC0_UNITY_ROOTS_H
 
 #include <cmath>
-#include <memory>
 #include <cstddef>
 #include <type_traits>
 #include <vector>

@@ -49,8 +49,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef DUCC0_MISC_UTILS_H
 #define DUCC0_MISC_UTILS_H
 
-#include <numeric>
-#include <functional>
 #include <cstddef>
 #include <tuple>
 

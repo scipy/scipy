@@ -59,8 +59,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <iostream>
+#include <string>
 #include <stdexcept>
 #include <memory>
+#include <tuple>
 #include <vector>
 #include <complex>
 #include <algorithm>
@@ -164,15 +167,60 @@ struct util // hack to avoid duplicate symbols
       MR_assert(ar.shape(ax)>0, "no zero-sized FFTs");
     }
 
+  // the threads a single transform gets (nthreads==1 skips the lookup of
+  // the thread pool)
+  static size_t nthreads_1d(size_t nthreads)
+    { return (nthreads==1) ? 1 : adjust_nthreads(nthreads); }
+
+  /* A pass over data of the given size in cache costs about 0.1 ns per byte
+     on one thread (any dtype and kind). */
+  static double pass_time_ns(size_t bytes) { return 0.1*double(bytes); }
+  /* Of 1..tmax threads, the number t that minimises work/t plus the pool's
+     cost of a parallel region on t threads (convex in t). */
+  static size_t best_threads(double work_ns, size_t tmax)
+    {
+    size_t t=1;
+    for (double cur=work_ns; t<tmax; ++t)
+      {
+      double next = work_ns/double(t+1)+parallel_region_cost_ns(t+1);
+      if (next>=cur) break;
+      cur = next;
+      }
+    return t;
+    }
+  /* Threads for the transforms along axis: at most one per vlen lines. Each
+     line adds about 7 ns of walking (copies, plan call; lines of 4: half the
+     time). */
   static size_t thread_count (size_t nthreads, const fmav_info &info,
-    size_t axis, size_t vlen)
+    size_t axis, size_t vlen, size_t elbytes)
     {
     if (nthreads==1) return 1;
-    size_t size = info.size();
-    if (size<=32768) return 1;  // not worth opening a parallel region
-    size_t max_parallel = size / (info.shape(axis)*vlen);
-    size_t max_threads = adjust_nthreads(nthreads);
-    return std::max(size_t(1), std::min(max_parallel, max_threads));
+    size_t nlines = info.size()/info.shape(axis);
+    size_t tmax = std::min(nlines/vlen, adjust_nthreads(nthreads));
+    return best_threads(pass_time_ns(info.size()*elbytes)+7.*double(nlines), tmax);
+    }
+
+  /* DUCC0_FFT_TRACE set and not "0": the drivers print what they decide
+     (plans, four-step splits, how lines are walked) to stderr, one line per
+     decision; drivers nested in a plan (four-step) print, too. */
+  static bool trace()
+    {
+    static const bool on = []{ auto e=getenv("DUCC0_FFT_TRACE"); return e && (string(e)!="0"); }();
+    return on;
+    }
+  static void trace_line(const string &msg)
+    { cerr << (prefix_lines(msg, "ducc0.fft: ")+"\n"); }
+  // "axis 1 of (8,4096) str (4096,1)->(1,8)"
+  static string axis_info(const fmav_info &in, const fmav_info &out, size_t axis)
+    {
+    auto tup = [](const auto &v)
+      {
+      string res="(";
+      for (size_t i=0; i<v.size(); ++i) res += (i ? "," : "")+to_string(v[i]);
+      return res+")";
+      };
+    return "axis "+to_string(axis)+" of "+tup(in.shape())+" str "+tup(in.stride())
+      +"->"+tup(out.stride());
     }
   };
 
@@ -180,14 +228,15 @@ struct util // hack to avoid duplicate symbols
 // multi-D infrastructure
 //
 
-template<typename T> shared_ptr<T> get_plan(size_t length, bool vectorize=false)
+template<typename T> shared_ptr<T> get_plan(size_t length, bool vectorize=false,
+  size_t nthreads=1)
   {
 #ifdef DUCC0_NO_FFT_CACHE
-  return make_shared<T>(length, vectorize);
+  return make_shared<T>(length, vectorize, nthreads);
 #else
   constexpr size_t nmax=10;
-  struct entry { size_t n; bool vectorize; shared_ptr<T> ptr; };
-  static array<entry, nmax> cache{{{0,0,nullptr}}};
+  struct entry { size_t n; bool vectorize; size_t nthreads; shared_ptr<T> ptr; };
+  static array<entry, nmax> cache{{{0,false,1,nullptr}}};
   static array<size_t, nmax> last_access{{0}};
   static size_t access_counter = 0;
   // CAUTION: we have to use "real" mutexes/lock_guards here to safeguard
@@ -199,7 +248,8 @@ template<typename T> shared_ptr<T> get_plan(size_t length, bool vectorize=false)
   auto find_in_cache = [&]() -> shared_ptr<T>
     {
     for (size_t i=0; i<nmax; ++i)
-      if (cache[i].ptr && (cache[i].n==length) && (cache[i].vectorize==vectorize))
+      if (cache[i].ptr && (cache[i].n==length) && (cache[i].vectorize==vectorize)
+          && (cache[i].nthreads==nthreads))
         {
         // no need to update if this is already the most recent entry
         if (last_access[i]!=access_counter)
@@ -221,7 +271,7 @@ template<typename T> shared_ptr<T> get_plan(size_t length, bool vectorize=false)
   auto p = find_in_cache();
   if (p) return p;
   }
-  auto plan = make_shared<T>(length, vectorize);
+  auto plan = make_shared<T>(length, vectorize, nthreads);
   // building a plan costs up to half a transform at every length (SIMD
   // driver), so cache plans up to a total size
   constexpr size_t budget = size_t(1)<<28;
@@ -244,25 +294,30 @@ template<typename T> shared_ptr<T> get_plan(size_t length, bool vectorize=false)
       if (cache[i].ptr && ((lru==nmax) || (last_access[i]<last_access[lru])))
         lru = i;
     total -= cache[lru].ptr->footprint(); --nused;
-    cache[lru] = {0, 0, nullptr};
+    cache[lru] = {0, false, 1, nullptr};
     }
   size_t slot = 0;
   while (cache[slot].ptr) ++slot;
-  cache[slot] = {length, vectorize, plan};
+  cache[slot] = {length, vectorize, nthreads, plan};
   last_access[slot] = ++access_counter;
   }
   return plan;
 #endif
   }
 
-/* Lines at a critical stride (a multiple of 4 KB apart) are gathered in tiles,
-   so that the input is read in long contiguous pieces. Returns the tile size
-   in bytes for lines of linebytes bytes. An array larger than the last-level
-   cache is read from memory: then as many lines as possible (the caller's
-   maximum), i.e. the longest pieces (7840U, 16384^2 f32 axis 0: 2.5-4x faster
-   than 16 lines). Otherwise the L2 size (per core); with several threads a
-   quarter of that, so that the tiles do not push the array out. With a large
-   L1 (Apple M: 128 KB) half of it, if that still holds 16 lines: the gathered
+/* Whether a stride of bytes is a multiple of align (a power of two). At a
+   multiple of 4 KB, all elements of a line fall into the same set of a 32 KB
+   L1 (the sets repeat every 4 KB); at a multiple of 1 KB into at most 4. */
+inline bool critical_stride(ptrdiff_t bytes, ptrdiff_t align)
+  { return (bytes&(align-1))==0; }
+
+/* Lines at a critical stride are gathered in tiles, so that the input is read
+   in long contiguous pieces. Returns the tile size in bytes for lines of
+   linebytes bytes. An array larger than the last-level cache is read from
+   memory: then as many lines as possible (the caller's maximum), i.e. the
+   longest pieces.  Otherwise the L2 size (per core); with several threads a
+   quarter of that, so that the tiles do not push the array out. With a large L1
+   (Apple M: 128 KB) half of it, if that still holds 16 lines: the gathered
    lines then stay in L1. */
 bool large_l1() { return cache_info().l1>=(size_t(128)<<10); }
 size_t critstride_tile(size_t linebytes, bool multithreaded, size_t arraybytes)
@@ -392,17 +447,6 @@ template<size_t N> class multi_iter
     ptrdiff_t stride_in() const { return cstr_i; }
     ptrdiff_t stride_out() const { return cstr_o; }
     size_t remaining() const { return rem; }
-    bool critical_stride_trans(size_t tsz) const
-      {
-      return ((abs<ptrdiff_t>(stride_in() *tsz)&4095)==0)
-          || ((abs<ptrdiff_t>(stride_out()*tsz)&4095)==0);
-      }
-    bool critical_stride_other(size_t tsz) const
-      {
-      if (unistride_i()==0) return false;  // it's just one transform
-      return ((abs<ptrdiff_t>(unistride_i()*tsz)&4095)==0)
-          || ((abs<ptrdiff_t>(unistride_o()*tsz)&4095)==0);
-      }
   };
 
 template<typename T, typename T0> class TmpStorage
@@ -624,28 +668,41 @@ template <typename T, size_t vlen> struct add_vec<Cmplx<T>, vlen>
 template <typename T, size_t vlen> using add_vec_t = typename add_vec<T, vlen>::type;
 
 template<typename Tin, typename Tout> bool critical_stride(const cfmav<Tin> &in,
-  const vfmav<Tout> &out, size_t axis)
+  const vfmav<Tout> &out, size_t axis, ptrdiff_t align)
   {
-  return (((in.stride(axis)*sizeof(Tin))&4095)==0)
-      || (((out.stride(axis)*sizeof(Tout))&4095)==0);
+  return critical_stride(in.stride(axis)*ptrdiff_t(sizeof(Tin)), align)
+      || critical_stride(out.stride(axis)*ptrdiff_t(sizeof(Tout)), align);
   }
 
 /* How many lines (of len elements of elbytes bytes) along axis to gather at
    once: a multiple of the SIMD width n_simul, for lines that fit into L2.
-   Lines at a critical stride: as many as fill a tile (at least 16); other
-   strided lines with 16-byte vectors and a large L1 (Apple M): at least a
-   cache line per row (else a group reads only a quarter of it, and the next
-   group reads it again). Larger bunches were slower otherwise (Ryzen 7840U,
-   f64 axis-0 FHT: up to 1.3x with AVX2, 1.2x with SSE2). */
+   Lines at a critical stride: as many as fill a tile (at least 16). Critical
+   are multiples of 4 KB, and multiples of 1 KB in an array larger than 3/4
+   of the last-level cache (with several threads 3/2): Ryzen 7840U, c2c,
+   (128,128,65) axis 0 0.64-0.69 of the time (f64), 0.75-0.82 (f32); 128^3
+   axis 1 0.70/0.78; (256,64,64) axis 1 0.66 on 1 and 8 threads; but 1.1x
+   slower in arrays of up to 8 MB (64^3 f64 axis 1), on 8 threads also at
+   16-17 MB. Also bunched so on one thread: lines whose rows lie in different
+   pages (>= 4 KB apart) of an array larger than the last-level cache, which
+   come from memory in pieces too short for the prefetchers (2000^2 axis 0:
+   0.84-0.86; on 8 threads 1.3-1.6x slower). Other strided lines with 16-byte
+   vectors and a large L1 (Apple M): at least a cache line per row (else a
+   group reads only a quarter of it, and the next group reads it again).
+   Larger bunches were slower otherwise (Ryzen 7840U, f64 axis-0 FHT: up to
+   1.3x with AVX2, 1.2x with SSE2). */
 template<typename T0, typename Tin, typename Tout> size_t lines_per_bunch(const cfmav<Tin> &in,
   const vfmav<Tout> &out, size_t axis, size_t len, size_t elbytes, size_t n_simul,
   bool multithreaded)
   {
   constexpr size_t nmax=64, cacheline=64;
-  if (critical_stride(in, out, axis))
+  bool same = static_cast<const void *>(in.data())==static_cast<const void *>(out.data());
+  size_t arraybytes = sizeof(Tin)*in.size() + (same ? 0 : sizeof(Tout)*out.size());
+  const size_t llc = cache_info().llc;
+  bool far = max(size_t(abs(in.stride(axis)))*sizeof(Tin), size_t(abs(out.stride(axis)))*sizeof(Tout))>=4096;
+  if (critical_stride(in, out, axis, 4096)
+   || (critical_stride(in, out, axis, 1024) && (4*arraybytes>(multithreaded ? 6 : 3)*llc))
+   || (far && (!multithreaded) && (arraybytes>llc)))
     {
-    bool same = static_cast<const void *>(in.data())==static_cast<const void *>(out.data());
-    size_t arraybytes = sizeof(Tin)*in.size() + (same ? 0 : sizeof(Tout)*out.size());
     size_t tile = critstride_tile(elbytes*len, multithreaded, arraybytes);
     return max<size_t>(16, min(nmax, tile/(elbytes*len)))/n_simul*n_simul;
     }
@@ -665,7 +722,6 @@ template<typename T, typename T0, typename Titer, typename Fgroup>
 void walk_lines(Titer &it, TmpStorage<T,T0> &storage, size_t n_simul, size_t n_bunch,
   Fgroup &&group)
   {
-  constexpr auto vlen = fft1d_max_simdlen<T0>;
   auto lines = [&](auto lvc)
     {
     constexpr size_t lv = decltype(lvc)::value;
@@ -682,6 +738,7 @@ void walk_lines(Titer &it, TmpStorage<T,T0> &storage, size_t n_simul, size_t n_b
       }
     };
 #ifndef DUCC0_NO_SIMD
+  constexpr auto vlen = fft1d_max_simdlen<T0>;
   lines(integral_constant<size_t,vlen>());
   lines(integral_constant<size_t,vlen/2>());
   lines(integral_constant<size_t,vlen/4>());
@@ -696,7 +753,7 @@ void walk_lines(Titer &it, TmpStorage<T,T0> &storage, size_t n_simul, size_t n_b
 template<typename Titer, typename T, typename T2, typename T0, typename Tplan, typename Exec,
   typename Tn> DUCC0_NOINLINE void exec_lines(const Titer &it, const cfmav<T> &in,
   const vfmav<T> &out, TmpStorage2<T2,T,T0> &st, const Tplan &plan, const Exec &exec, T0 fct,
-  Tn nvec, bool inplace, size_t nthreads)
+  Tn nvec, bool inplace)
   {
   constexpr bool single = is_same_v<Tn,one_t>;
   if constexpr (single && is_same_v<T2,T>)
@@ -704,334 +761,79 @@ template<typename Titer, typename T, typename T2, typename T0, typename Tplan, t
       {
       T *buf = &out.raw(it.oofs(0));
       if (in.data()!=out.data()) copy_input(it, in, buf, nvec, 0);
-      exec(plan, buf, st.transformBuf(), fct, true, nthreads);
+      exec(plan, buf, st.transformBuf(), fct, true);
       return;
       }
   T2 *buf = st.dataBuf(), *res = buf;
   size_t dstr = st.data_stride();
   copy_input(it, in, buf, nvec, dstr);
   for (size_t k=0; k<nvec; ++k)
-    res = exec(plan, buf+k*dstr, st.transformBuf(), fct, !single, nthreads);
+    res = exec(plan, buf+k*dstr, st.transformBuf(), fct, !single);
   copy_output(it, single ? res : buf, out, nvec, dstr);
   }
 
 
+/* How to walk the lines along axis, each of len elements of elbytes bytes,
+   with linebytes of buffer per line and bufbytes for the plan: SIMD over
+   n_simul lines, n_bunch of them gathered at once (a multiple of n_simul).
+   Contiguous lines: SIMD over only as many as fit into L2 (a line too long
+   for L2 alone: one at a time, on the vectorised plan). Strided lines: always
+   SIMD over lines, also long ones (one at a time, they were up to 1.8x
+   slower, at a critical stride up to 6.5x). rowwise: contiguous lines one at
+   a time in any case. */
+template<typename T0, typename Tin, typename Tout> pair<size_t,size_t> line_groups(
+  const cfmav<Tin> &in, const vfmav<Tout> &out, size_t axis, size_t len,
+  size_t elbytes, size_t linebytes, size_t bufbytes, bool rowwise, bool multithreaded)
+  {
+  bool nostride = (in.stride(axis)==1) && (out.stride(axis)==1);
+  if (nostride && rowwise) return {1, 1};
+  size_t n_simul = fft1d_max_simdlen<T0>;
+  if (nostride)
+    while ((n_simul>1) && (n_simul*linebytes+bufbytes>cache_info().l2)) n_simul /= 2;
+  return {n_simul, lines_per_bunch<T0>(in, out, axis, len, elbytes, n_simul, multithreaded)};
+  }
+
+/* The transforms along axis of in, written to out: SIMD groups of lines on
+   plan, single lines on vplan. A 1-D array (one transform) runs on the
+   threads of its plan; otherwise the lines are spread over the threads. */
 template<typename Tplan, typename T, typename T0, typename Exec>
-DUCC0_NOINLINE void general_nd(const cfmav<T> &in, const vfmav<T> &out,
-  const shape_t &axes, T0 fct, size_t nthreads, const Exec &exec,
-  const bool /*allow_inplace*/=true)
+DUCC0_NOINLINE void general_axis(const cfmav<T> &in, const vfmav<T> &out,
+  size_t axis, const Tplan &plan, const Tplan &vplan, T0 fct, size_t nthreads,
+  const Exec &exec)
   {
-  if ((in.ndim()==1)&&(in.stride(0)==1)&&(out.stride(0)==1))
+  const size_t len = in.shape(axis);
+  auto work = [&](Scheduler &sched)
     {
-    auto plan = get_plan<Tplan>(in.shape(0), true);
-    exec.exec_simple(in.data(), out.data(), *plan, fct, nthreads);
-    return;
-    }
-  shared_ptr<Tplan> plan, vplan;
-  size_t nth1d = (in.ndim()==1) ? nthreads : 1;
+    constexpr auto vlen = fft1d_max_simdlen<T0>;
+    constexpr size_t nmax = 64;
+    multi_iter<64> it(in, out, axis, sched.num_threads(), sched.thread_num());  // not nmax: MSVC C++17 bug
 
-  for (size_t iax=0; iax<axes.size(); ++iax)
-    {
-    size_t len=in.shape(axes[iax]);
-    if ((!plan) || (len!=plan->length()))
-      {
-      plan = get_plan<Tplan>(len, in.ndim()==1);
-      vplan = (in.ndim()==1) ? plan : get_plan<Tplan>(len, true);
-      }
+    // Contiguous complex lines whose plan prefers it (cfftpass::rowwise) are
+    // transformed one at a time: faster than SIMD over lines, which needs
+    // register transposes here. Single contiguous lines: in place.
+    bool rowwise = false;
+    if constexpr (is_same_v<T,Cmplx<T0>>) rowwise = vplan.rowwise();
+    size_t n_simul, n_bunch;  // (no structured binding: C++17 lambdas cannot capture it)
+    tie(n_simul, n_bunch) = line_groups<T0>(in, out, axis, len, sizeof(T),
+      2*len*sizeof(T), plan.bufsize()*sizeof(T), rowwise, sched.num_threads()>1);
+    bool inplace = (in.stride(axis)==1) && (out.stride(axis)==1) && (n_bunch==1);
+    MR_assert(n_bunch<=nmax, "must not happen");
+    if (util::trace() && (sched.thread_num()==0))
+      util::trace_line("  lines along "+util::axis_info(in, out, axis)+": "
+        +((n_simul==1) ? string("one at a time") : "SIMD over "+to_string(n_simul))
+        +", "+to_string(n_bunch)+" per bunch"+(inplace ? ", in place" : "")
+        +", "+to_string(sched.num_threads())+" threads");
+    TmpStorage<T,T0> storage(in.size()/len, len, max(plan.bufsize(),vplan.bufsize()), (n_bunch+vlen-1)/vlen, inplace);
 
-    auto work = [&](Scheduler &sched)
-      {
-      constexpr auto vlen = fft1d_max_simdlen<T0>;
-      constexpr size_t nmax = 64;
-      const auto &tin(iax==0? in : out);
-      multi_iter<64> it(tin, out, axes[iax], sched.num_threads(), sched.thread_num());  // not nmax: MSVC C++17 bug
-
-      // decided by the array that is read: from the second axis on, that is out
-      bool nostride = (tin.stride(axes[iax])==1) && (out.stride(axes[iax])==1);
-      const size_t l2cache=cache_info().l2;
-
-      // n_simul: SIMD width, n_bunch: lines gathered at once (a multiple of it).
-      // Contiguous lines: SIMD over only as many as fit into L2 (a line too
-      // long for L2 alone: one at a time, in place, on the vectorised plan).
-      // Strided lines: always SIMD over lines, also long ones (one at a time,
-      // they were up to 1.8x slower, at a critical stride up to 6.5x).
-      auto wss = [&](size_t vl) { return sizeof(T)*(2*len*vl + plan->bufsize()); };
-      size_t n_simul = vlen;
-      if (nostride)
-        while ((n_simul>1) && (wss(n_simul)>l2cache)) n_simul /= 2;
-      size_t n_bunch = lines_per_bunch<T0>(tin, out, axes[iax], len, sizeof(T), n_simul, sched.num_threads()>1);
-
-      // Contiguous complex lines whose plan prefers it (cfftpass::rowwise) are
-      // transformed in place one at a time: faster than SIMD over lines, which
-      // needs register transposes here.
-      if constexpr (is_same_v<T,Cmplx<T0>>)
-        if (nostride && vplan->rowwise())
-          n_simul = n_bunch = 1;
-      bool inplace = nostride && (n_bunch==1);
-      MR_assert(n_bunch<=nmax, "must not happen");
-      TmpStorage<T,T0> storage(in.size()/len, len, max(plan->bufsize(),vplan->bufsize()), (n_bunch+vlen-1)/vlen, inplace);
-
-      walk_lines(it, storage, n_simul, n_bunch, [&](auto &st, auto nvec)
-        {
-        constexpr bool simd = !is_same_v<typename decay_t<decltype(st)>::datatype, T>;
-        exec_lines(it, tin, out, st, simd ? *plan : *vplan, exec, fct, nvec, inplace, nth1d);
-        });
-      };
-    // passed by reference: the closure is too big for std::function's inline storage
-    execParallel(util::thread_count(nthreads, in, axes[iax], fft1d_max_simdlen<T0>), std::ref(work));
-    fct = T0(1); // factor has been applied, use 1 for remaining axes
-    }
-  }
-
-/* Transforms one line, or one SIMD group of lines, at buf (scratch space tmp)
-   with the plan's own arguments args: plan.exec, the result is at the
-   returned pointer (buf or in tmp), or, if copyback, plan.exec_copyback, the
-   result is at buf. */
-template<typename Tplan, typename T, typename T0, typename... Args> DUCC0_ALWAYS_INLINE T *exec_line(
-  const Tplan &plan, T *buf, T *tmp, T0 fct, bool copyback, size_t nthreads, Args... args)
-  {
-  if (!copyback) return plan.exec(buf, tmp, fct, args..., nthreads);
-  plan.exec_copyback(buf, tmp, fct, args..., nthreads);
-  return buf;
-  }
-
-/* The transforms of general_nd: operator() transforms a line (see exec_line),
-   exec_simple a single contiguous 1-D array. */
-struct ExecC2C
-  {
-  bool forward;
-
-  template <typename T0, typename T> T *operator()(const pocketfft_c<T0> &plan, T *buf, T *tmp,
-    T0 fct, bool copyback, size_t nthreads) const
-    { return exec_line(plan, buf, tmp, fct, copyback, nthreads, forward); }
-  template <typename T0> DUCC0_NOINLINE void exec_simple (
-    const Cmplx<T0> *in, Cmplx<T0> *out, const pocketfft_c<T0> &plan, T0 fct,
-    size_t nthreads) const
-    { plan.exec_oop(in, out, fct, forward, nthreads); }
-  };
-
-/* ExecC2C, with output k of every line multiplied by tw[k] afterwards (the
-   twiddles of the first step of c2c_fourstep) */
-template<typename T0> struct ExecC2CTw
-  {
-  bool forward;
-  const vector<Cmplx<T0>> &w;
-
-  template <typename T> DUCC0_ALWAYS_INLINE void twiddle(T *p, size_t n) const
-    {
-    if (forward)
-      for (size_t k=0; k<n; ++k) p[k] = p[k].template special_mul<true>(w[k]);
-    else
-      for (size_t k=0; k<n; ++k) p[k] = p[k].template special_mul<false>(w[k]);
-    }
-  template <typename T> T *operator()(const pocketfft_c<T0> &plan, T *buf, T *tmp,
-    T0 fct, bool copyback, size_t nthreads) const
-    {
-    auto res = exec_line(plan, buf, tmp, fct, copyback, nthreads, forward);
-    twiddle(res, plan.length());
-    return res;
-    }
-  DUCC0_NOINLINE void exec_simple (
-    const Cmplx<T0> *in, Cmplx<T0> *out, const pocketfft_c<T0> &plan, T0 fct,
-    size_t nthreads) const
-    {
-    if (in!=out) copy_n(in, plan.length(), out);
-    plan.exec(out, fct, forward, nthreads);
-    twiddle(out, plan.length());
-    }
-  };
-
-struct [[maybe_unused]] ExecHartley
-  {
-  template <typename T0, typename T> T *operator()(const pocketfft_hartley<T0> &plan, T *buf,
-    T *tmp, T0 fct, bool copyback, size_t nthreads) const
-    { return exec_line(plan, buf, tmp, fct, copyback, nthreads); }
-  template <typename T0> DUCC0_NOINLINE void exec_simple (
-    const T0 *in, T0 *out, const pocketfft_hartley<T0> &plan, T0 fct,
-    size_t nthreads) const
-    {
-    if (in!=out) copy_n(in, plan.length(), out);
-    plan.exec(out, fct, nthreads);
-    }
-  };
-
-struct [[maybe_unused]] ExecFHT
-  {
-  template <typename T0, typename T> T *operator()(const pocketfft_fht<T0> &plan, T *buf,
-    T *tmp, T0 fct, bool copyback, size_t nthreads) const
-    { return exec_line(plan, buf, tmp, fct, copyback, nthreads); }
-  template <typename T0> DUCC0_NOINLINE void exec_simple (
-    const T0 *in, T0 *out, const pocketfft_fht<T0> &plan, T0 fct,
-    size_t nthreads) const
-    {
-    if (in!=out) copy_n(in, plan.length(), out);
-    plan.exec(out, fct, nthreads);
-    }
-  };
-
-struct [[maybe_unused]] ExecFFTW
-  {
-  bool forward;
-
-  template <typename T0, typename T> T *operator()(const pocketfft_fftw<T0> &plan, T *buf,
-    T *tmp, T0 fct, bool copyback, size_t nthreads) const
-    { return exec_line(plan, buf, tmp, fct, copyback, nthreads, forward); }
-  template <typename T0> DUCC0_NOINLINE void exec_simple (
-    const T0 *in, T0 *out, const pocketfft_fftw<T0> &plan, T0 fct,
-    size_t nthreads) const
-    {
-    if (in!=out) copy_n(in, plan.length(), out);
-    plan.exec(out, fct, forward, nthreads);
-    }
-  };
-
-struct ExecDcst
-  {
-  bool ortho;
-  int type;
-  bool cosine;
-
-  template <typename T0, typename T, typename Tplan> T *operator()(const Tplan &plan, T *buf,
-    T *tmp, T0 fct, bool copyback, size_t nthreads) const
-    { return exec_line(plan, buf, tmp, fct, copyback, nthreads, ortho, type, cosine); }
-  template <typename T0, typename Tplan> DUCC0_NOINLINE void exec_simple (
-    const T0 *in, T0 *out, const Tplan &plan, T0 fct,
-    size_t nthreads) const
-    {
-    if (in!=out) copy_n(in, plan.length(), out);
-    plan.exec(out, fct, ortho, type, cosine, nthreads);
-    }
-  };
-
-/* r2c and c2r along one axis. Lines are gathered into buffers as in
-   general_nd (SIMD over lv lines, at a critical stride in L2-sized tiles),
-   and the halfcomplex <-> complex repacking happens in the buffers, so that
-   the copies use the fast paths of copy_input/copy_output. The data buffer of
-   a group holds the real line (len) followed by the complex line (lenc). */
-template<bool r2c, typename T, typename Tin, typename Tout> DUCC0_NOINLINE void general_r2c_c2r(
-  const cfmav<Tin> &in, const vfmav<Tout> &out, size_t axis, bool forward, T fct,
-  size_t nthreads)
-  {
-  size_t nth1d = (in.ndim()==1) ? nthreads : 1;
-  size_t len = r2c ? in.shape(axis) : out.shape(axis), lenc=len/2+1;
-  auto plan = get_plan<pocketfft_r<T>>(len, in.ndim()==1);
-  if ((in.ndim()==1) && (in.stride(0)==1) && (out.stride(0)==1))  // directly in numpy layout?
-    {
-    if constexpr (r2c) plan->exec_r2c(in.data(), out.data(), fct, forward, nthreads);
-    else plan->exec_c2r(in.data(), out.data(), fct, forward, nthreads);
-    return;
-    }
-  size_t blen = len+(len&1)+2*lenc;  // even, so that the complex part has an integral stride
-  // contiguous lines whose SIMD group does not fit into L2: one at a time on
-  // the vectorised plan, splan (strided lines that long are still faster SIMD
-  // over lines, unlike in general_nd)
-  bool single = (in.stride(axis)==1) && (out.stride(axis)==1)
-    && (sizeof(T)*(fft1d_max_simdlen<T>*blen + plan->bufsize()) > cache_info().l2);
-  auto splan = single ? get_plan<pocketfft_r<T>>(len, true) : plan;
-  auto work = [&](Scheduler &sched) {
-    constexpr auto vlen = fft1d_max_simdlen<T>;
-    size_t n_simul = single ? 1 : vlen;
-    size_t n_bunch = single ? 1 : lines_per_bunch<T>(in, out, axis, len, sizeof(T), vlen, sched.num_threads()>1);
-    TmpStorage<T,T> storage(in.size()/in.shape(axis), blen, splan->bufsize(), (n_bunch+vlen-1)/vlen, false);
-    multi_iter<64> it(in, out, axis, sched.num_threads(), sched.thread_num());
     walk_lines(it, storage, n_simul, n_bunch, [&](auto &st, auto nvec)
       {
-      using T2 = typename decay_t<decltype(st)>::datatype;
-      T2 *dbuf=st.dataBuf(), *tbuf=st.transformBuf();
-      size_t dstr=st.data_stride();
-      auto cbuf = reinterpret_cast<Cmplx<T2> *>(dbuf+len+(len&1));
-      const auto &lplan = is_same_v<T2,T> ? *splan : *plan;
-      if constexpr (r2c)
-        {
-        if constexpr (is_same_v<T2,T>)  // a single contiguous line: repack straight into the array
-          if ((nvec==1) && (it.stride_out()==1)) cbuf = &out.raw(it.oofs(0));
-        copy_input(it, in, dbuf, nvec, dstr);
-        for (size_t k=0; k<nvec; ++k)
-          {
-          auto res = lplan.exec(dbuf+k*dstr, tbuf, T(1), true, nth1d);
-          auto cb = cbuf+k*(dstr/2);
-          cb[0].Set(res[0]*fct, T2(0));
-          size_t i=1, ii=1;
-          const T fi = forward ? fct : -fct;  // fct applied while repacking
-          for (; i<len-1; i+=2, ++ii) cb[ii].Set(res[i]*fct, res[i+1]*fi);
-          if (i<len) cb[ii].Set(res[i]*fct, T2(0));
-          }
-        copy_output(it, cbuf, out, nvec, dstr/2);
-        }
-      else
-        {
-        const Cmplx<T2> *cin = cbuf;  // a single contiguous line: repack straight from the array
-        if constexpr (is_same_v<T2,T>)
-          if ((nvec==1) && (it.stride_in()==1)) cin = &in.raw(it.iofs(0));
-        if (cin==cbuf) copy_input(it, in, cbuf, nvec, dstr/2);
-        for (size_t k=0; k<nvec; ++k)
-          {
-          auto cb = cin+k*(dstr/2);
-          auto db = dbuf+k*dstr;
-          db[0] = cb[0].r*fct;
-          size_t i=1, ii=1;
-          const T fi = forward ? -fct : fct;  // fct applied while repacking
-          for (; i<len-1; i+=2, ++ii) { db[i]=cb[ii].r*fct; db[i+1]=cb[ii].i*fi; }
-          if (i<len) db[i] = cb[ii].r*fct;
-          if (nvec==1)  // copy the result out from wherever the plan left it
-            dbuf = lplan.exec(db, tbuf, T(1), false, nth1d);
-          else
-            lplan.exec_copyback(db, tbuf, T(1), false, nth1d);
-          }
-        copy_output(it, dbuf, out, nvec, dstr);
-        }
+      constexpr bool simd = !is_same_v<typename decay_t<decltype(st)>::datatype, T>;
+      exec_lines(it, in, out, st, simd ? plan : vplan, exec, fct, nvec, inplace);
       });
     };
-  execParallel(util::thread_count(nthreads, in, axis, fft1d_max_simdlen<T>), std::ref(work));
+  // passed by reference: the closure is too big for std::function's inline storage
+  execParallel(util::thread_count(nthreads, in, axis, fft1d_max_simdlen<T0>, sizeof(T)), std::ref(work));
   }
-template<typename T> DUCC0_NOINLINE void general_r2c(
-  const cfmav<T> &in, const vfmav<Cmplx<T>> &out, size_t axis, bool forward, T fct,
-  size_t nthreads)
-  { general_r2c_c2r<true,T>(in, out, axis, forward, fct, nthreads); }
-template<typename T> DUCC0_NOINLINE void general_c2r(
-  const cfmav<Cmplx<T>> &in, const vfmav<T> &out, size_t axis, bool forward, T fct,
-  size_t nthreads)
-  { general_r2c_c2r<false,T>(in, out, axis, forward, fct, nthreads); }
-
-struct ExecR2R
-  {
-  bool r2c, forward;
-
-  template <typename T0, typename T> T *operator()(const pocketfft_r<T0> &plan, T *buf, T *tmp,
-    T0 fct, bool copyback, size_t nthreads) const
-    {
-    if ((!r2c) && forward)
-      for (size_t i=2; i<plan.length(); i+=2)
-        buf[i] = -buf[i];
-    auto res = exec_line(plan, buf, tmp, fct, copyback, nthreads, r2c);
-    if (r2c && (!forward))
-      for (size_t i=2; i<plan.length(); i+=2)
-        res[i] = -res[i];
-    return res;
-    }
-  template <typename T0> DUCC0_NOINLINE void exec_simple (
-    const T0 *in, T0 *out, const pocketfft_r<T0> &plan, T0 fct,
-    size_t nthreads) const
-    {
-    if (in!=out) copy_n(in, plan.length(), out);
-    if ((!r2c) && forward)
-      for (size_t i=2; i<plan.length(); i+=2)
-        out[i] = -out[i];
-    plan.exec(out, fct, r2c, nthreads);
-    if (r2c && (!forward))
-      for (size_t i=2; i<plan.length(); i+=2)
-        out[i] = -out[i];
-    }
-  };
-
-} // unnamed namespace
-
-template<typename T> class Long1dPlan: public UnityRoots<T,complex<T>>
-  {
-  public:
-    Long1dPlan(size_t length, bool)
-      : UnityRoots<T,complex<T>>(length) {}
-  };
 
 /* c2c along a strided axis as a four-step transform. Along an axis whose
    elements are a multiple of 4 KB apart, each line is read in pieces of a few
@@ -1051,13 +853,139 @@ template<typename T> size_t fourstep_n1(const fmav_info &in, const fmav_info &ou
   {
   size_t n = in.shape(axis);
   if ((in.ndim()<2) || (n<4096)) return 0;
-  if (util::thread_count(nthreads, in, axis, fft1d_max_simdlen<T>)<2) return 0;
-  auto crit = [](ptrdiff_t str) { return ((str*ptrdiff_t(sizeof(Cmplx<T>)))&4095)==0; };
-  if (!(crit(in.stride(axis)) || crit(out.stride(axis)))) return 0;
-  for (size_t d=size_t(std::sqrt(double(n))); d>=16; --d)  // the most balanced split
-    if (n%d==0) return (n/d>=16) ? d : 0;
-  return 0;
+  if (util::thread_count(nthreads, in, axis, fft1d_max_simdlen<T>, sizeof(Cmplx<T>))<2) return 0;
+  // only at multiples of 4 KB: at 1-2 KB the bunched lines were 1.4-7x faster
+  // (4096x64 ... 16384x256 axis 0, 8 threads)
+  constexpr ptrdiff_t sz = sizeof(Cmplx<T>);
+  if (!(critical_stride(in.stride(axis)*sz, 4096) || critical_stride(out.stride(axis)*sz, 4096)))
+    return 0;
+  return fourstep_split(n);
   }
+// (defined after the transforms of general_nd, which it uses)
+struct ExecC2C;
+template<typename T> void c2c_fourstep(const cfmav<Cmplx<T>> &in,
+  const vfmav<Cmplx<T>> &out, size_t axis, size_t n1, bool forward, T fct,
+  size_t nthreads);
+
+/* The transforms along axes, one axis after the other: the first reads in,
+   the others work on out in place. c2c along a strided axis may run as a
+   four-step transform (fourstep_n1). */
+template<typename Tplan, typename T, typename T0, typename Exec>
+DUCC0_NOINLINE void general_nd_axes(const cfmav<T> &in, const vfmav<T> &out,
+  const shape_t &axes, T0 fct, size_t nthreads, const Exec &exec)
+  {
+  // a 1-D array: one transform, which gets all threads (its plan knows how many)
+  size_t nth1d = (in.ndim()==1) ? util::nthreads_1d(nthreads) : 1;
+  // Out of place, an axis that is contiguous in out but not in in goes last
+  // (it then reads out), else one that is contiguous in in goes first.
+  shape_t ax(axes);
+  if ((ax.size()>1) && (in.data()!=out.data()))
+    {
+    if ((in.stride(ax[0])!=1) && (out.stride(ax[0])==1))
+      swap(ax[0], ax.back());
+    else
+      for (size_t i=1; i<ax.size(); ++i)
+        if (in.stride(ax[i])==1)
+          { swap(ax[0], ax[i]); break; }
+    }
+  shared_ptr<Tplan> plan, vplan;
+  for (size_t iax=0; iax<ax.size(); ++iax)
+    {
+    const auto &tin((iax==0) ? in : out);
+    if constexpr (is_same_v<Exec,ExecC2C>)  // c2c along a strided axis: see fourstep_n1
+      if (size_t n1=fourstep_n1<T0>(tin, out, ax[iax], nthreads))
+        {
+        if (util::trace())
+          util::trace_line(util::axis_info(tin, out, ax[iax])+": c2c_fourstep "
+            +to_string(n1)+"x"+to_string(tin.shape(ax[iax])/n1));
+        c2c_fourstep<T0>(tin, out, ax[iax], n1, exec.forward, fct, nthreads);
+        fct = T0(1);
+        continue;
+        }
+    size_t len=in.shape(ax[iax]);
+    if ((!plan) || (len!=plan->length()))
+      {
+      plan = get_plan<Tplan>(len, in.ndim()==1, nth1d);
+      vplan = (in.ndim()==1) ? plan : get_plan<Tplan>(len, true);
+      }
+    if (util::trace())
+      util::trace_line((vplan==plan) ? util::axis_info(tin, out, ax[iax])+": "+plan->describe()
+        : describe_tree(util::axis_info(tin, out, ax[iax])+":",
+          {"SIMD over lines: "+plan->describe(), "single lines: "+vplan->describe()}));
+    general_axis(tin, out, ax[iax], *plan, *vplan, fct, nthreads, exec);
+    fct = T0(1); // factor has been applied, use 1 for remaining axes
+    }
+  }
+/* Calls for contiguous 1-D arrays are inlined into callers. */
+template<typename Tplan, typename T, typename T0, typename Exec>
+void general_nd(const cfmav<T> &in, const vfmav<T> &out,
+  const shape_t &axes, T0 fct, size_t nthreads, const Exec &exec)
+  {
+  if ((in.ndim()!=1)||(in.stride(0)!=1)||(out.stride(0)!=1))
+    return general_nd_axes<Tplan>(in, out, axes, fct, nthreads, exec);
+  auto plan = get_plan<Tplan>(in.shape(0), true, util::nthreads_1d(nthreads));
+  if (util::trace())
+    util::trace_line("1-D contiguous, length "+to_string(in.shape(0))+", "
+      +to_string(nthreads)+" threads: "+plan->describe());
+  exec.exec_simple(in.data(), out.data(), *plan, fct);
+  }
+
+/* Transforms one line, or one SIMD group of lines, at buf (scratch space tmp)
+   with the plan's own arguments args: plan.exec, the result is at the
+   returned pointer (buf or in tmp), or, if copyback, plan.exec_copyback, the
+   result is at buf. */
+template<typename Tplan, typename T, typename T0, typename... Args> DUCC0_ALWAYS_INLINE T *exec_line(
+  const Tplan &plan, T *buf, T *tmp, T0 fct, bool copyback, Args... args)
+  {
+  if (!copyback) return plan.exec(buf, tmp, fct, args...);
+  plan.exec_copyback(buf, tmp, fct, args...);
+  return buf;
+  }
+
+/* The transforms of general_nd: operator() transforms a line (see exec_line),
+   exec_simple a single contiguous 1-D array. */
+struct ExecC2C
+  {
+  bool forward;
+
+  template <typename T0, typename T> T *operator()(const pocketfft_c<T0> &plan, T *buf, T *tmp,
+    T0 fct, bool copyback) const
+    { return exec_line(plan, buf, tmp, fct, copyback, forward); }
+  template <typename T0> DUCC0_NOINLINE void exec_simple (
+    const Cmplx<T0> *in, Cmplx<T0> *out, const pocketfft_c<T0> &plan, T0 fct) const
+    { plan.exec_oop(in, out, fct, forward); }
+  };
+
+/* ExecC2C, with output k of every line multiplied by tw[k] afterwards (the
+   twiddles of the first step of c2c_fourstep) */
+template<typename T0> struct ExecC2CTw
+  {
+  bool forward;
+  const vector<Cmplx<T0>> &w;
+
+  template <typename T> DUCC0_ALWAYS_INLINE void twiddle(T *p, size_t n) const
+    {
+    if (forward)
+      for (size_t k=0; k<n; ++k) p[k] = p[k].template special_mul<true>(w[k]);
+    else
+      for (size_t k=0; k<n; ++k) p[k] = p[k].template special_mul<false>(w[k]);
+    }
+  template <typename T> T *operator()(const pocketfft_c<T0> &plan, T *buf, T *tmp,
+    T0 fct, bool copyback) const
+    {
+    auto res = exec_line(plan, buf, tmp, fct, copyback, forward);
+    twiddle(res, plan.length());
+    return res;
+    }
+  DUCC0_NOINLINE void exec_simple (
+    const Cmplx<T0> *in, Cmplx<T0> *out, const pocketfft_c<T0> &plan, T0 fct) const
+    {
+    if (in!=out) copy_n(in, plan.length(), out);
+    plan.exec(out, fct, forward);
+    twiddle(out, plan.length());
+    }
+  };
+
 template<typename T> void c2c_fourstep(const cfmav<Cmplx<T>> &in,
   const vfmav<Cmplx<T>> &out, size_t axis, size_t n1, bool forward, T fct,
   size_t nthreads)
@@ -1123,99 +1051,272 @@ template<typename T> void c2c_fourstep(const cfmav<Cmplx<T>> &in,
     });
   }
 
+struct [[maybe_unused]] ExecHartley
+  {
+  template <typename T0, typename T> T *operator()(const pocketfft_hartley<T0> &plan, T *buf,
+    T *tmp, T0 fct, bool copyback) const
+    { return exec_line(plan, buf, tmp, fct, copyback); }
+  template <typename T0> DUCC0_NOINLINE void exec_simple (
+    const T0 *in, T0 *out, const pocketfft_hartley<T0> &plan, T0 fct) const
+    {
+    if (in!=out) copy_n(in, plan.length(), out);
+    plan.exec(out, fct);
+    }
+  };
+
+struct [[maybe_unused]] ExecFHT
+  {
+  template <typename T0, typename T> T *operator()(const pocketfft_fht<T0> &plan, T *buf,
+    T *tmp, T0 fct, bool copyback) const
+    { return exec_line(plan, buf, tmp, fct, copyback); }
+  template <typename T0> DUCC0_NOINLINE void exec_simple (
+    const T0 *in, T0 *out, const pocketfft_fht<T0> &plan, T0 fct) const
+    {
+    if (in!=out) copy_n(in, plan.length(), out);
+    plan.exec(out, fct);
+    }
+  };
+
+struct [[maybe_unused]] ExecFFTW
+  {
+  bool forward;
+
+  template <typename T0, typename T> T *operator()(const pocketfft_fftw<T0> &plan, T *buf,
+    T *tmp, T0 fct, bool copyback) const
+    { return exec_line(plan, buf, tmp, fct, copyback, forward); }
+  template <typename T0> DUCC0_NOINLINE void exec_simple (
+    const T0 *in, T0 *out, const pocketfft_fftw<T0> &plan, T0 fct) const
+    {
+    if (in!=out) copy_n(in, plan.length(), out);
+    plan.exec(out, fct, forward);
+    }
+  };
+
+struct ExecDcst
+  {
+  bool ortho;
+  int type;
+  bool cosine;
+
+  template <typename T0, typename T, typename Tplan> T *operator()(const Tplan &plan, T *buf,
+    T *tmp, T0 fct, bool copyback) const
+    { return exec_line(plan, buf, tmp, fct, copyback, ortho, type, cosine); }
+  template <typename T0, typename Tplan> DUCC0_NOINLINE void exec_simple (
+    const T0 *in, T0 *out, const Tplan &plan, T0 fct) const
+    {
+    if (in!=out) copy_n(in, plan.length(), out);
+    plan.exec(out, fct, ortho, type, cosine);
+    }
+  };
+
+/* r2c and c2r along one axis. Lines are gathered into buffers as in
+   general_nd (SIMD over lv lines, at a critical stride in L2-sized tiles),
+   and the halfcomplex <-> complex repacking happens in the buffers, so that
+   the copies use the fast paths of copy_input/copy_output. The data buffer of
+   a group holds the real line (len) followed by the complex line (lenc). */
+template<bool r2c, typename T, typename Tin, typename Tout> DUCC0_NOINLINE void general_r2c_c2r(
+  const cfmav<Tin> &in, const vfmav<Tout> &out, size_t axis, bool forward, T fct,
+  size_t nthreads)
+  {
+  size_t len = r2c ? in.shape(axis) : out.shape(axis), lenc=len/2+1;
+  auto plan = get_plan<pocketfft_r<T>>(len, in.ndim()==1, (in.ndim()==1) ? util::nthreads_1d(nthreads) : 1);
+  if ((in.ndim()==1) && (in.stride(0)==1) && (out.stride(0)==1))  // directly in numpy layout?
+    {
+    if (util::trace())
+      util::trace_line(string(r2c ? "r2c" : "c2r")+" 1-D contiguous, length "+to_string(len)
+        +", "+to_string(nthreads)+" threads: "+plan->describe());
+    if constexpr (r2c) plan->exec_r2c(in.data(), out.data(), fct, forward);
+    else plan->exec_c2r(in.data(), out.data(), fct, forward);
+    return;
+    }
+  size_t blen = len+(len&1)+2*lenc;  // even, so that the complex part has an integral stride
+  // the lines are walked as in general_axis: single lines on the vectorised plan
+  auto splan = (in.ndim()==1) ? plan : get_plan<pocketfft_r<T>>(len, true);
+  if (util::trace())
+    {
+    string head = string(r2c ? "r2c " : "c2r ")+util::axis_info(in, out, axis)+":";
+    util::trace_line((splan==plan) ? head+" "+plan->describe() : describe_tree(head,
+      {"SIMD over lines: "+plan->describe(), "single lines: "+splan->describe()}));
+    }
+  auto work = [&](Scheduler &sched) {
+    constexpr auto vlen = fft1d_max_simdlen<T>;
+    size_t n_simul, n_bunch;
+    tie(n_simul, n_bunch) = line_groups<T>(in, out, axis, len, sizeof(T), blen*sizeof(T),
+      plan->bufsize()*sizeof(T), splan->rowwise(), sched.num_threads()>1);
+    if (util::trace() && (sched.thread_num()==0))
+      util::trace_line("  lines: "+((n_simul==1) ? string("one at a time") : "SIMD over "
+        +to_string(n_simul))+", "+to_string(n_bunch)+" per bunch, "
+        +to_string(sched.num_threads())+" threads");
+    TmpStorage<T,T> storage(in.size()/in.shape(axis), blen, max(plan->bufsize(), splan->bufsize()),
+      (n_bunch+vlen-1)/vlen, false);
+    multi_iter<64> it(in, out, axis, sched.num_threads(), sched.thread_num());
+    walk_lines(it, storage, n_simul, n_bunch, [&](auto &st, auto nvec)
+      {
+      using T2 = typename decay_t<decltype(st)>::datatype;
+      T2 *dbuf=st.dataBuf(), *tbuf=st.transformBuf();
+      size_t dstr=st.data_stride();
+      auto cbuf = reinterpret_cast<Cmplx<T2> *>(dbuf+len+(len&1));
+      const auto &lplan = is_same_v<T2,T> ? *splan : *plan;
+      if constexpr (r2c)
+        {
+        if constexpr (is_same_v<T2,T>)  // a single contiguous line: repack straight into the array
+          if ((nvec==1) && (it.stride_out()==1)) cbuf = &out.raw(it.oofs(0));
+        copy_input(it, in, dbuf, nvec, dstr);
+        for (size_t k=0; k<nvec; ++k)
+          {
+          auto res = lplan.exec(dbuf+k*dstr, tbuf, T(1), true);
+          auto cb = cbuf+k*(dstr/2);
+          cb[0].Set(res[0]*fct, T2(0));
+          size_t i=1, ii=1;
+          const T fi = forward ? fct : -fct;  // fct applied while repacking
+          for (; i<len-1; i+=2, ++ii) cb[ii].Set(res[i]*fct, res[i+1]*fi);
+          if (i<len) cb[ii].Set(res[i]*fct, T2(0));
+          }
+        copy_output(it, cbuf, out, nvec, dstr/2);
+        }
+      else
+        {
+        const Cmplx<T2> *cin = cbuf;  // a single contiguous line: repack straight from the array
+        if constexpr (is_same_v<T2,T>)
+          if ((nvec==1) && (it.stride_in()==1)) cin = &in.raw(it.iofs(0));
+        if (cin==cbuf) copy_input(it, in, cbuf, nvec, dstr/2);
+        for (size_t k=0; k<nvec; ++k)
+          {
+          auto cb = cin+k*(dstr/2);
+          auto db = dbuf+k*dstr;
+          db[0] = cb[0].r*fct;
+          size_t i=1, ii=1;
+          const T fi = forward ? -fct : fct;  // fct applied while repacking
+          for (; i<len-1; i+=2, ++ii) { db[i]=cb[ii].r*fct; db[i+1]=cb[ii].i*fi; }
+          if (i<len) db[i] = cb[ii].r*fct;
+          if (nvec==1)  // copy the result out from wherever the plan left it
+            dbuf = lplan.exec(db, tbuf, T(1), false);
+          else
+            lplan.exec_copyback(db, tbuf, T(1), false);
+          }
+        copy_output(it, dbuf, out, nvec, dstr);
+        }
+      });
+    };
+  execParallel(util::thread_count(nthreads, in, axis, fft1d_max_simdlen<T>, sizeof(Tin)), std::ref(work));
+  }
+template<typename T> DUCC0_NOINLINE void general_r2c(
+  const cfmav<T> &in, const vfmav<Cmplx<T>> &out, size_t axis, bool forward, T fct,
+  size_t nthreads)
+  { general_r2c_c2r<true,T>(in, out, axis, forward, fct, nthreads); }
+template<typename T> DUCC0_NOINLINE void general_c2r(
+  const cfmav<Cmplx<T>> &in, const vfmav<T> &out, size_t axis, bool forward, T fct,
+  size_t nthreads)
+  { general_r2c_c2r<false,T>(in, out, axis, forward, fct, nthreads); }
+
+struct ExecR2R
+  {
+  bool r2c, forward;
+
+  template <typename T0, typename T> T *operator()(const pocketfft_r<T0> &plan, T *buf, T *tmp,
+    T0 fct, bool copyback) const
+    {
+    if ((!r2c) && forward)
+      for (size_t i=2; i<plan.length(); i+=2)
+        buf[i] = -buf[i];
+    auto res = exec_line(plan, buf, tmp, fct, copyback, r2c);
+    if (r2c && (!forward))
+      for (size_t i=2; i<plan.length(); i+=2)
+        res[i] = -res[i];
+    return res;
+    }
+  template <typename T0> DUCC0_NOINLINE void exec_simple (
+    const T0 *in, T0 *out, const pocketfft_r<T0> &plan, T0 fct) const
+    {
+    if (in!=out) copy_n(in, plan.length(), out);
+    if ((!r2c) && forward)
+      for (size_t i=2; i<plan.length(); i+=2)
+        out[i] = -out[i];
+    plan.exec(out, fct, r2c);
+    if (r2c && (!forward))
+      for (size_t i=2; i<plan.length(); i+=2)
+        out[i] = -out[i];
+    }
+  };
+
+/* A single transform of length n=n1*n2 in four steps (Bailey). With the
+   input viewed as an n1 x n2 array (j1*n2+j2 at (j1,j2)):
+     1. transforms of length n1 along the columns,
+     2. element (k1,j2) multiplied by w_n^(k1*j2),
+     3. transforms of length n2 along the rows, written transposed: output
+        k1+n1*k2 is element (k1,k2).
+   Steps 1 and 3 run through general_axis (SIMD over lines, in tiles at a
+   critical stride, on all threads); their plans come from make_pass, too.
+   Scalar data only (make_pass uses it only with vectorize). */
+template<typename Tfs> class cfftp_fourstep: public cfftpass<Tfs>
+  {
+  private:
+    using typename cfftpass<Tfs>::Tcs;
+    size_t n1, n2;
+    shared_ptr<pocketfft_c<Tfs>> plan1, plan2, vplan2;  // columns, rows, single rows
+    Troots<Tfs> roots;
+    size_t rfct;
+
+    // in to out (in==out is allowed) via tmp (n values), scaled by fct
+    template<bool fwd> void run(const Tcs *in, Tcs *out, Tcs *tmp, Tfs fct, size_t nthreads) const
+      {
+      vfmav<Tcs> mid(tmp, {n1, n2});
+      general_axis(cfmav<Tcs>(in, {n1, n2}), mid, 0, *plan1, *plan1, fct, nthreads, ExecC2C{fwd});
+      execStatic(n1, nthreads, 0, [&](Scheduler &sched)
+        {
+        while (auto rng=sched.getNext())
+          for (auto k1=rng.lo; k1<rng.hi; ++k1)
+            for (size_t j2=1; j2<n2; ++j2)
+              tmp[k1*n2+j2] = tmp[k1*n2+j2].template special_mul<fwd>((*roots)[rfct*k1*j2]);
+        });
+      general_axis(cfmav<Tcs>(mid), vfmav<Tcs>(out, {n1, n2}, {1, ptrdiff_t(n1)}), 1,
+        *plan2, *vplan2, Tfs(1), nthreads, ExecC2C{fwd});
+      }
+    virtual void *vexec(const type_index &ti, void *in, void *copy, void * /*buf*/,
+      bool fwd, size_t nthreads) const
+      {
+      static const auto tics = tidx<Tcs *>();
+      MR_assert(ti==tics, "cfftp_fourstep: scalar data only");
+      auto in1 = static_cast<Tcs *>(in), tmp = static_cast<Tcs *>(copy);
+      fwd ? run<true>(in1, in1, tmp, Tfs(1), nthreads) : run<false>(in1, in1, tmp, Tfs(1), nthreads);
+      return in1;
+      }
+
+  public:
+    cfftp_fourstep(size_t n1_, size_t n2_, const Troots<Tfs> &roots_)
+      : n1(n1_), n2(n2_), plan1(make_shared<pocketfft_c<Tfs>>(n1)),
+        plan2(make_shared<pocketfft_c<Tfs>>(n2)),
+        vplan2(make_shared<pocketfft_c<Tfs>>(n2, true)), roots(roots_),
+        rfct(roots->size()/(n1*n2))
+      { MR_assert(roots->size()==n1*n2*rfct, "mismatch"); }
+
+    virtual size_t bufsize() const { return 0; }
+    virtual bool needs_copy() const { return true; }
+    virtual bool threaded() const { return true; }
+    virtual size_t footprint() const
+      { return plan1->footprint() + plan2->footprint() + vplan2->footprint(); }
+    virtual string describe() const
+      {
+      return describe_tree("cfftp_fourstep("+to_string(n1)+"x"+to_string(n2)+")", {"columns: "
+        +plan1->describe(), "rows: "+plan2->describe(), "single rows: "+vplan2->describe()});
+      }
+    virtual bool exec_oop(const Tcs *in, Tcs *out, Tcs *buf, Tfs fct, bool fwd, size_t nthreads) const
+      {
+      fwd ? run<true>(in, out, buf, fct, nthreads) : run<false>(in, out, buf, fct, nthreads);
+      return true;
+      }
+  };
+
+} // unnamed namespace
+
 template<typename T> DUCC0_NOINLINE void c2c(const cfmav<complex<T>> &in,
   const vfmav<complex<T>> &out, const shape_t &axes, bool forward,
   T fct, size_t nthreads)
   {
   util::sanity_check_onetype(in, out, in.data()==out.data(), axes);
   if (in.size()==0) return;
-
-  // strided axes of length >= 4096 at a critical stride: four-step (see
-  // c2c_fourstep); then all axes one by one, in the given order
-  for (auto ax: axes)
-    if (fourstep_n1<T>(in, out, ax, nthreads))
-      {
-      const auto &in2(reinterpret_cast<const cfmav<Cmplx<T> >&>(in));
-      const auto &out2(reinterpret_cast<const vfmav<Cmplx<T> >&>(out));
-      bool first = true;
-      for (auto a: axes)
-        {
-        const auto &src(first ? in2 : cfmav<Cmplx<T>>(out2));
-        if (size_t n1=fourstep_n1<T>(src, out2, a, nthreads))
-          c2c_fourstep<T>(src, out2, a, n1, forward, first ? fct : T(1), nthreads);
-        else
-          general_nd<pocketfft_c<T>>(src, out2, {a}, first ? fct : T(1), nthreads, ExecC2C{forward});
-        first = false;
-        }
-      return;
-      }
-
-  // special treatment for long 1D transforms (Bailey's algorithm)
-  // TODO:
-  //  - if not in-place and out has no critical stride, the "tmp" array can be avoided
-  // (the SIMD single-transform plan is faster for lengths divisible by 16,
-  //  but it runs on one thread, so the 2-D route keeps multithreading)
-  if ((in.ndim()==1) && (in.shape(0)>=65536*2) && (((in.shape(0)&15)!=0) || (nthreads>1)))
-    {
-    size_t ip = in.shape(0);
-    auto factors = util1d::prime_factors(ip);
-    sort(factors.begin(), factors.end(), std::greater<size_t>());
-    size_t f1=1, f2=1;
-    for (auto fct: factors)
-      (f2>f1) ? f1*=fct : f2*=fct;
-    if (f1>f2) swap(f1,f2);
-    if (f1>=16) // 2D algorithm makes sense
-      {
-      auto istr=in.stride(0);
-      auto ostr=out.stride(0);
-      cmav<complex<T>,2> in2 (in.data(), {f1,f2}, {ptrdiff_t(f2)*istr, istr});
-      auto tmp (vmav<complex<T>,2>::build_noncritical({f1,f2}));
-      vmav<complex<T>,2> out2 (out.data(), {f1,f2}, {ostr, ptrdiff_t(f1)*ostr});
-      auto fin2(in2.to_fmav());
-      auto ftmp(tmp.to_fmav());
-      auto fout2(out2.to_fmav());
-      c2c(fin2, ftmp, {0}, forward, T(1), nthreads);
-      auto roots_p = get_plan<Long1dPlan<T>>(ip);
-      const auto &roots(*roots_p);
-      if (forward)
-        execStatic(f1, nthreads, 0, [&](Scheduler &sched) {
-          while (auto rng=sched.getNext())
-            for (auto i=rng.lo; i<rng.hi; ++i)
-              for (size_t j=0; j<f2; ++j)
-                tmp(i,j) *= conj(roots[i*j]);
-          });
-      else
-        execStatic(f1, nthreads, 0, [&](Scheduler &sched) {
-          while (auto rng=sched.getNext())
-            for (auto i=rng.lo; i<rng.hi; ++i)
-              for (size_t j=0; j<f2; ++j)
-                tmp(i,j) *= roots[i*j];
-          });
-      c2c(ftmp, fout2, {1}, forward, fct, nthreads);
-      return;
-      }
-    }
-
   const auto &in2(reinterpret_cast<const cfmav<Cmplx<T> >&>(in));
   const auto &out2(reinterpret_cast<const vfmav<Cmplx<T> >&>(out));
-  if ((axes.size()>1) && (in.data()!=out.data())) // optimize axis order
-    {
-    if ((in.stride(axes[0])!=1)&&(out.stride(axes[0])==1))
-      {
-      shape_t axes2(axes);
-      swap(axes2[0],axes2.back());
-      general_nd<pocketfft_c<T>>(in2, out2, axes2, fct, nthreads, ExecC2C{forward});
-      return;
-      }
-    for (size_t i=1; i<axes.size(); ++i)
-      if (in.stride(axes[i])==1)
-        {
-        shape_t axes2(axes);
-        swap(axes2[0],axes2[i]);
-        general_nd<pocketfft_c<T>>(in2, out2, axes2, fct, nthreads, ExecC2C{forward});
-        return;
-        }
-    }
   general_nd<pocketfft_c<T>>(in2, out2, axes, fct, nthreads, ExecC2C{forward});
   }
 
@@ -1264,11 +1365,12 @@ template<typename T> DUCC0_NOINLINE void r2c(const cfmav<T> &in,
   const vfmav<complex<T>> &out, const shape_t &axes,
   bool forward, T fct, size_t nthreads)
   {
+  if (axes.size()==1)  // (checks once)
+    return r2c(in, out, axes[0], forward, fct, nthreads);
   bool inplace = in.data() == reinterpret_cast<const T*>(out.data());
   util::sanity_check_cr(out, in, inplace, axes);
   if (in.size()==0) return;
   r2c(in, out, axes.back(), forward, fct, nthreads);
-  if (axes.size()==1) return;
 
   auto newaxes = shape_t{axes.begin(), --axes.end()};
   c2c(out, out, newaxes, forward, T(1), nthreads);
@@ -1344,7 +1446,7 @@ template<typename T> DUCC0_NOINLINE void r2r_separable_hartley(const cfmav<T> &i
   util::sanity_check_onetype(in, out, in.data()==out.data(), axes);
   if (in.size()==0) return;
   general_nd<pocketfft_hartley<T>>(in, out, axes, fct, nthreads,
-    ExecHartley{}, false);
+    ExecHartley{});
   }
 
 template<typename T> DUCC0_NOINLINE void r2r_separable_fht(const cfmav<T> &in,
@@ -1353,7 +1455,7 @@ template<typename T> DUCC0_NOINLINE void r2r_separable_fht(const cfmav<T> &in,
   util::sanity_check_onetype(in, out, in.data()==out.data(), axes);
   if (in.size()==0) return;
   general_nd<pocketfft_fht<T>>(in, out, axes, fct, nthreads,
-    ExecFHT{}, false);
+    ExecFHT{});
   }
 
 namespace {
@@ -1452,7 +1554,7 @@ template<typename Tplan, typename T0, typename T, typename Exec>
   vmav<T,1> fkernel({kernel.shape(0)}, UNINITIALIZED);
   for (size_t i=0; i<kernel.shape(0); ++i)
     fkernel(i) = kernel(i);
-  plan1->exec(fkernel.data(), T0(1)/T0(l_in), true, nthreads);
+  plan1->exec(fkernel.data(), T0(1)/T0(l_in), true);
 
   auto work = [&](Scheduler &sched) {
       constexpr auto vlen = fft1d_max_simdlen<T0>;
@@ -1462,7 +1564,7 @@ template<typename Tplan, typename T0, typename T, typename Exec>
       walk_lines(it, storage, vlen, vlen, [&](auto &st, auto)
         { exec(it, in, out, st, *plan1, *plan2, fkernel); });
     };
-  execParallel(util::thread_count(nthreads, in, axis, fft1d_max_simdlen<T0>), std::ref(work));
+  execParallel(util::thread_count(nthreads, in, axis, fft1d_max_simdlen<T0>, sizeof(T)), std::ref(work));
   }
 
 struct [[maybe_unused]] ExecConv1R

@@ -62,7 +62,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <numeric>
 #include <cstddef>
 #include <functional>
-#include <iterator>
 #include <limits>
 #include <tuple>
 #include <type_traits>
