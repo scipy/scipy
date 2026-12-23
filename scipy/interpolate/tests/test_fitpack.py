@@ -303,36 +303,14 @@ class TestSplder:
                 y2 = splev(x2, spl2) - splev(x1, spl2)
                 xp_assert_close(np.asarray(y1), np.asarray(y2))
 
-    @pytest.mark.parametrize('n', [1, 2, 3])
-    def test_unpadded_coefficients(self, n):
-        # `(t, c, k)` with ``len(c) == len(t) - k - 1``, as in `BSpline.tck`,
-        # used to give wrong results or errors in `splder` and `splantider`
-        t, c, k = self.spl
-        tck = (t, c[:len(t) - k - 1], k)
-        xx = np.linspace(0, 1, 50)
-        xp_assert_close(splev(xx, splder(tck, n)),
-                        splev(xx, splder(self.spl, n)))
-        xp_assert_close(splev(xx, splantider(tck, n)),
-                        splev(xx, splantider(self.spl, n)))
-
-    @pytest.mark.parametrize('npts', [5, 6, 7])
-    def test_unpadded_coefficients_small(self, npts):
-        # with ``len(c) == k + 2`` (`splantider`) or ``k + 3`` (`splder`),
-        # unpadded coefficients used to give silently wrong results
+    @pytest.mark.parametrize('func', [splder, splantider])
+    @pytest.mark.parametrize('npts', [5, 6, 7, 20])
+    def test_missing_trailing_zeros(self, func, npts):
+        # gh-27374: used to give wrong results for some `npts`
         x = np.arange(npts, dtype=float)
-        b = make_interp_spline(x, x**3 + 1)
-        xx = np.linspace(0, npts - 1, 20)
-        xp_assert_close(splev(xx, splder(b.tck)), b.derivative()(xx))
-        xp_assert_close(splev(xx, splantider(b.tck)),
-                        b.antiderivative()(xx))
-
-    def test_too_few_coefficients(self):
-        t, c, k = self.spl
-        tck = (t, c[:len(t) - k - 2], k)
-        with assert_raises(ValueError, match="length of c"):
-            splder(tck)
-        with assert_raises(ValueError, match="length of c"):
-            splantider(tck)
+        b = make_interp_spline(x, x**2)
+        with assert_raises(ValueError, match="trailing zeros"):
+            func(b.tck)
 
     def test_order0_diff(self):
         assert_raises(ValueError, splder, self.spl, 4)
