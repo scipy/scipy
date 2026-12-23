@@ -6,7 +6,8 @@ SciPy 2.0.0 Release Notes
 
 .. contents::
 
-SciPy 2.0.0 is the culmination of 6 months of hard work. It contains
+SciPy 2.0.0 is the culmination of 6 months of hard work, and is the first
+major SciPy release since version 1.0.0 in 2017. It contains
 many new features, numerous bug-fixes, improved test coverage and better
 documentation. There have been a number of deprecations and API changes
 in this release, which are documented below. All users are encouraged to
@@ -28,11 +29,12 @@ Highlights of this release
   substantially, and input array devices are now propagated throughout SciPy.
   Nearly all of `scipy.linalg` and `scipy.spatial.distance`, and all public
   `scipy.special` ufuncs, now support alternative array backends.
+  See :ref:`array-api` for details.
 - As a consequence, functions with array API support are now stricter about their
   inputs, which is the main compatibility break motivating a major release.
   See `Backwards incompatible changes`_.
 - The `scipy.sparse` ``*_matrix`` classes are now deprecated in favor of sparse arrays.
-  `scipy.stats.mstats` and ``uarray`` backend support in `scipy.fft` are also deprecated.
+  The `scipy.stats.mstats` module and ``uarray`` backend support in `scipy.fft` are also deprecated.
 - Long-deprecated functionality has been removed, including the ``scipy.misc`` and
   ``scipy.odr`` namespaces (use the ``odrpack`` package instead), and many public
   modules that were intended to be private are no longer accessible.
@@ -51,23 +53,17 @@ Highlights of this release
 New features
 ************
 
-``scipy.io`` improvements
-=========================
-- `scipy.io.loadmat` now has better performance when reading in data structures
-  with a large number of fields.
+``scipy.differentiate`` improvements
+====================================
+- The `scipy.differentiate.derivative` ``preserve_shape`` option now behaves more
+  consistently. The user callable is now always passed arguments with the same number
+  of dimensions.
 
 
 ``scipy.integrate`` improvements
 ================================
 - The `scipy.integrate.tanhsinh` ``preserve_shape`` option now behaves more consistently.
   The user callable is now always passed arguments with the same number of dimensions.
-
-
-``scipy.differentiate`` improvements
-====================================
-- The `scipy.differentiate.derivative` ``preserve_shape`` option now behaves more
-  consistently. The user callable is now always passed arguments with the same number
-  of dimensions.
 
 
 ``scipy.interpolate`` improvements
@@ -112,6 +108,12 @@ New features
   uses the same approach for gridded data.
 
 
+``scipy.io`` improvements
+=========================
+- `scipy.io.loadmat` now has better performance when reading in data structures
+  with a large number of fields.
+
+
 ``scipy.linalg`` improvements
 =============================
 - The BLAS and LAPACK functions of `scipy.linalg.blas` and `scipy.linalg.lapack`
@@ -153,10 +155,14 @@ New features
 
 ``scipy.sparse`` improvements
 =============================
-- The performance of `scipy.sparse.linalg.LaplacianNd.eigenvectors` has been improved
-  by vectorization.
 - Assignment of sparse containers into LIL format sparse arrays and matrices
   has been overhauled and is now substantially faster.
+
+
+``scipy.sparse.linalg`` improvements
+====================================
+- The performance of `scipy.sparse.linalg.LaplacianNd.eigenvectors` has been improved
+  by vectorization.
 - `scipy.sparse.linalg.LinearOperator` can now be initialized with only a ``matmat``
   function (no ``matvec``), and `scipy.sparse.linalg.aslinearoperator` now accepts
   objects that define only a ``matmat`` method.
@@ -228,7 +234,7 @@ Array API standard support improvements
   environment variable is no longer used.
 - The devices associated with input arrays are now properly propagated throughout
   SciPy.
-- SciPy now has preliminary support for arbitrary precision arrays via ``mparray``.
+- SciPy now has preliminary support for arbitrary precision arrays via the ``mparray`` package.
 - Roughly 350 public functions and classes gained support for at least one
   alternative array backend, most notably in `scipy.special` (~170, now covering
   all public ufuncs), `scipy.linalg` (~90), `scipy.spatial` (~25), `scipy.signal`
@@ -249,18 +255,19 @@ Deprecated features
 *******************
 
 - The usage of `scipy.sparse` ``*_matrix`` functionality has been deprecated and will be
-  removed in a future version of SciPy. Please use sparse arrays instead.
+  removed in a future version of SciPy. Please use sparse arrays instead; see
+  :ref:`migration_to_sparray`.
 - The usage of ``uarray`` has been deprecated. To leverage another array backend with
   `scipy.fft` please use the Python array API standard moving forward.
 - The ``plan`` argument of the `scipy.fft` functions is deprecated and will be
   removed along with ``uarray`` support. No new warning is emitted: ``plan`` is
   only usable with ``uarray`` backends, which already emit deprecation warnings.
-- The usage of `scipy.stats.mstats` has been deprecated and will be removed in
+- `scipy.stats.mstats` has been deprecated and will be removed in
   SciPy 2.4.0. Support for NumPy masked arrays in other `scipy.stats` functions is
   also deprecated and will be removed in SciPy 2.4.0. Viable workarounds include
   using `scipy.stats` functions with ``nan`` and ``nan_policy="omit"``, or passing
   ``MArray`` arrays (from the ``marray`` package) to `scipy.stats` functions that
-  support them.
+  support them. See :ref:`missing_data` for more information.
 - The value ``spmatrix=True`` for the ``spmatrix`` argument of the `scipy.io`
   sparse readers (`scipy.io.loadmat`, `scipy.io.mmread`, `scipy.io.hb_read`) is
   deprecated and will no longer be supported in SciPy 2.2.0, when the return value
@@ -389,8 +396,9 @@ Backwards incompatible changes
 *************
 Other changes
 *************
-- It is once again possible to initialize ``LinearOperator`` without specifying
-  its ``shape``.
+- It is once again possible to initialize ``LinearOperator`` without passing a
+  ``shape`` argument, which can be useful in subclasses which define
+  ``shape`` as a ``property``.
 - Memory allocation in SciPy code used with Python 3.15 onward should have less
   overhead and less contention in multi-threaded workflows.
 - The version of ``boost`` we depend on has been increased to ``1.92.0``.
@@ -414,7 +422,7 @@ Other changes
   method. Other ufunc attributes and methods, such as ``identity`` and ``reduce``,
   are no longer available.
 - The vendored HiGHS library is now the upstream 1.16.1 release, used directly
-  instead of a SciPy fork.
+  instead of via a SciPy fork.
 - Improper optional dependencies are now declared as ``dependency-groups`` in
   ``pyproject.toml``, instead of ``project.optional-dependencies``.
 - ``hypothesis`` is now an optional test dependency: property-based tests are
@@ -422,8 +430,9 @@ Other changes
   for running the test suite on platforms without prebuilt ``hypothesis`` wheels.
 - SciPy is now built and tested for WebAssembly (Pyodide/Emscripten) in CI.
 - Building SciPy no longer requires a Fortran compiler; the last Fortran code and
-  the ``f2py`` dependency have been removed. BLAS and LAPACK are still Fortran
-  libraries, so their Fortran ABI and runtime library still matter.
+  the ``f2py`` dependency have been removed. SciPy still calls BLAS and LAPACK
+  through their Fortran interface, and some implementations still depend on a
+  Fortran runtime library.
 - The minimum supported LAPACK version is now 3.9.1 (previously 3.7.1).
 - Builds can now emit a portable ``scipy/__config__.py`` that omits build paths and
   host-specific details, enabling reproducible wheels. This is the default when
