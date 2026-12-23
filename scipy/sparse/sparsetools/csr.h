@@ -1,6 +1,8 @@
 #ifndef __CSR_H__
 #define __CSR_H__
 
+#include "util.h"
+
 #include <set>
 #include <vector>
 #include <algorithm>
@@ -8,7 +10,6 @@
 #include <numeric>
 #include <type_traits>
 
-#include "util.h"
 #include "dense.h"
 
 template <class I, class T>

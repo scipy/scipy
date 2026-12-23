@@ -195,7 +195,7 @@ class TestCovariance:
             res = cov_object.colorize(xp.eye(len(A), dtype=xp.float64))
             xp_assert_close(res.T @ res, xp.asarray(A, dtype=xp.float64))
 
-    @pytest.mark.parametrize("size", [None, tuple(), 1, (2, 4, 3)])
+    @pytest.mark.parametrize("size", [None, tuple(), 0, 1, (2, 4, 3)])
     @pytest.mark.parametrize("matrix_type", list(_matrices))
     @pytest.mark.parametrize("cov_type_name", _all_covariance_types)
     def test_mvn_with_covariance(self, size, matrix_type, cov_type_name):

@@ -2128,7 +2128,7 @@ const char *eval_chebyc_doc = R"(
                    polynomials of the first kind on [-2, 2]
     chebyc : Chebyshev polynomial object
     :class:`numpy.polynomial.chebyshev.Chebyshev` : Chebyshev series
-    eval_chebyt : evaluate Chebycshev polynomials of the first kind
+    eval_chebyt : evaluate Chebyshev polynomials of the first kind
 
     References
     ----------
@@ -2288,7 +2288,7 @@ const char *eval_chebyt_doc = R"(
     --------
     roots_chebyt : roots and quadrature weights of Chebyshev
                    polynomials of the first kind
-    chebyu : Chebychev polynomial object
+    chebyt : Chebyshev polynomial object
     eval_chebyu : evaluate Chebyshev polynomials of the second kind
     hyp2f1 : Gauss hypergeometric function
     :class:`numpy.polynomial.chebyshev.Chebyshev` : Chebyshev series
@@ -3040,7 +3040,7 @@ const char *eval_sh_chebyu_doc = R"(
 
         U_n^*(x) = U_n(2x - 1)
 
-    where :math:`U_n` is a Chebyshev polynomial of the first kind. See
+    where :math:`U_n` is a Chebyshev polynomial of the second kind. See
     22.5.15 in [AS]_ (or equivalently [DLMF]_) for details.
 
     Parameters
@@ -3061,7 +3061,7 @@ const char *eval_sh_chebyu_doc = R"(
     See Also
     --------
     roots_sh_chebyu : roots and quadrature weights of shifted
-                      Chebychev polynomials of the second kind
+                      Chebyshev polynomials of the second kind
     sh_chebyu : shifted Chebyshev polynomial object
     eval_chebyu : evaluate Chebyshev polynomials of the second kind
 
@@ -4298,7 +4298,7 @@ const char *gdtria_doc = R"(
     Returns
     -------
     a : scalar or ndarray
-        Values of the `a` parameter such that ``p = gdtr(a, b, x)`.  ``1/a``
+        Values of the `a` parameter such that ``p = gdtr(a, b, x)``.  ``1/a``
         is the "scale" parameter of the gamma distribution.
 
     See Also
@@ -4340,7 +4340,7 @@ const char *gdtrib_doc = R"(
     Parameters
     ----------
     a : array_like
-        `a` parameter values of ``gdtr(a, b, x)`. ``1/a`` is the "scale"
+        `a` parameter values of ``gdtr(a, b, x)``. ``1/a`` is the "scale"
         parameter of the gamma distribution.
     p : array_like
         Probability values.
@@ -6957,7 +6957,7 @@ const char *ellipe_doc = R"(
     where :math:`P` and :math:`Q` are tenth-order polynomials.  For
     ``m < 0``, the relation
 
-    .. math:: E(m) = E(m/(m - 1)) \sqrt(1-m)
+    .. math:: E(m) = E(m/(m - 1)) \sqrt{1-m}
 
     is used.
 
@@ -7057,7 +7057,8 @@ const char *ellipeinc_doc = R"(
 
     The Legendre E incomplete integral can be related to combinations
     of Carlson's symmetric integrals R_D, R_F, and R_G in multiple
-    ways [3]_. For example, with :math:`c = \csc^2\phi`,
+    ways [3]_. For example, for :math:`0 < \phi \leq \pi/2` and
+    :math:`m < 1`, setting :math:`c = \csc^2\phi` gives
 
     .. math::
       E(\phi, m) = R_F(c-1, c-k^2, c)
@@ -7173,7 +7174,10 @@ const char *ellipkm1_doc = R"(
 
     This function is defined as
 
-    .. math:: K(p) = \int_0^{\pi/2} [1 - m \sin(t)^2]^{-1/2} dt
+    .. math::
+
+        \operatorname{ellipkm1}(p) = K(1-p)
+        = \int_0^{\pi/2} [1 - m \sin(t)^2]^{-1/2} dt
 
     where `m = 1 - p`.
 
@@ -7201,16 +7205,16 @@ const char *ellipkm1_doc = R"(
     -----
     Wrapper for the Cephes [1]_ routine `ellpk`.
 
-    For ``p <= 1``, computation uses the approximation,
+    For :math:`0 < p \leq 1`, computation uses the approximation
 
-    .. math:: K(p) \approx P(p) - \log(p) Q(p)
+    .. math:: K(1-p) \approx P(p) - \log(p) Q(p)
 
     where :math:`P` and :math:`Q` are tenth-order polynomials.  The
     argument `p` is used internally rather than `m` so that the logarithmic
     singularity at ``m = 1`` will be shifted to the origin; this preserves
     maximum accuracy.  For ``p > 1``, the identity
 
-    .. math:: K(p) = K(1/p)/\sqrt{p}
+    .. math:: K(1-p) = K(1-1/p)/\sqrt{p}
 
     is used.
 
@@ -7372,7 +7376,8 @@ const char *ellipkinc_doc = R"(
 
     The Legendre K incomplete integral (or F integral) is related to
     Carlson's symmetric R_F function [3]_.
-    Setting :math:`c = \csc^2\phi`,
+    For :math:`0 < \phi \leq \pi/2` and :math:`m < 1`, setting
+    :math:`c = \csc^2\phi` gives
 
     .. math:: F(\phi, m) = R_F(c-1, c-k^2, c) .
 
@@ -9233,12 +9238,19 @@ const char *hankel1_doc = R"(
     Examples
     --------
     For the inhomogeneous Helmholtz equation in :math:`\mathbb{R}^2` subject to radiation
-    boundary conditions, the Green's function is given by
+    boundary conditions, the Green's function satisfying
+
+    .. math::
+
+        (\nabla^2 + k^2) G(\mathbf{x}, \mathbf{x}^\prime) =
+        -\delta(\mathbf{x} - \mathbf{x}^\prime)
+
+    is given by
 
     .. math::
 
         G(\mathbf{x}, \mathbf{x}^\prime) =
-        \frac{1}{4i} H^{(1)}_0(k|\mathbf{x} - \mathbf{x^\prime}|)
+        \frac{i}{4} H^{(1)}_0(k|\mathbf{x} - \mathbf{x}^\prime|)
 
     where :math:`k` is the wavenumber and :math:`H^{(1)}_0` is the Hankel function
     of the first kind and of order zero. In the following example, we will solve the
@@ -12004,7 +12016,8 @@ const char *log_gammainc_doc = R"(
 
     .. math::
 
-        \log P(a, x) = \log \frac{1}{\Gamma(a)} \int_0^x t^{a-1} e^{-t} dt
+        \log P(a, x) = \log\left(\frac{1}{\Gamma(a)}
+        \int_0^x t^{a-1} e^{-t}\,dt\right)
 
     for :math:`a > 0` and :math:`x \geq 0`. This function is more accurate
     than computing ``log(gammainc(a, x))`` directly.
@@ -12064,7 +12077,8 @@ const char *log_gammaincc_doc = R"(
 
     .. math::
 
-        \log Q(a, x) = \log \frac{1}{\Gamma(a)} \int_x^{\infty} t^{a-1} e^{-t} dt
+        \log Q(a, x) = \log\left(\frac{1}{\Gamma(a)}
+        \int_x^{\infty} t^{a-1} e^{-t}\,dt\right)
 
     for :math:`a > 0` and :math:`x \geq 0`. This function is more accurate
     than computing ``log(gammaincc(a, x))`` directly when the survival
@@ -12731,14 +12745,12 @@ const char *nbdtrin_doc = R"(
     -----
     This function wraps routines from the Boost Math C++ library [1]_.
 
-    Formula 26.5.26 of [2]_ or [3]_,
+    The cumulative distribution function can be expressed in terms of
+    the regularized incomplete beta function :math:`I`, which follows from
+    formula 26.5.26 of [2]_ (or [3]_):
 
     .. math::
-        \sum_{j=k + 1}^\infty {{n + j - 1}
-        \choose{j}} p^n (1 - p)^j = I_{1 - p}(k + 1, n),
-
-    is used to reduce calculation of the cumulative distribution function to
-    that of a regularized incomplete beta :math:`I`.
+        \sum_{j=0}^k \binom{n + j - 1}{j} p^n (1 - p)^j = I_p(n, k + 1).
 
     Computation of `n` involves a search for a value that produces the desired
     value of `y`.  The search relies on the monotonicity of `y` with `n`.
@@ -13582,8 +13594,8 @@ const char *pbwa_doc = R"(
 
     References
     ----------
-    .. [1] Digital Library of Mathematical Functions, 14.30.
-           https://dlmf.nist.gov/14.30
+    .. [1] Digital Library of Mathematical Functions, 12.14.
+           https://dlmf.nist.gov/12.14
     .. [2] Zhang, Shanjie and Jin, Jianming. "Computation of Special
            Functions", John Wiley and Sons, 1996.
            https://people.sc.fsu.edu/~jburkardt/f_src/special_functions/special_functions.html

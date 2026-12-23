@@ -2532,6 +2532,18 @@ class TestNdimageMorphology:
                                               [9, 9, 9, 8, 8]]),
         )
 
+    @pytest.mark.parametrize('func', [
+        make_xp_pytest_param(ndimage.grey_erosion),
+        make_xp_pytest_param(ndimage.grey_dilation),
+    ])
+    def test_grey_footprint_all_zeros(self, func, xp):
+        # gh-27252: segfault for an all-zero footprint when structure is given
+        array = xp.ones((4, 4))
+        footprint = xp.zeros((3, 3), dtype=xp.bool)
+        structure = xp.zeros((3, 3))
+        with assert_raises(ValueError, match="(?i)all-zero footprint"):
+            func(array, footprint=footprint, structure=structure)
+
     @make_xp_test_case(ndimage.grey_opening)
     def test_grey_opening01(self, xp):
         array = xp.asarray([[3, 2, 5, 1, 4],

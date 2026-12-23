@@ -830,7 +830,7 @@ class multivariate_normal_gen(multi_rv_generic):
             out = random_state.multivariate_normal(mean, cov, size)
             out = _squeeze_output(out)
         else:
-            size = size or tuple()
+            size = tuple() if size is None else size
             if not np.iterable(size):
                 size = (size,)
             shape = tuple(size) + (cov_object.shape[-1],)

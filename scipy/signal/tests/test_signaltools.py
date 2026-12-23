@@ -1107,7 +1107,7 @@ class TestOAConvolve:
         if is_numpy(xp):
             # Defense against future mis-routing: the C++ layer itself must
             # decline multi-axis convolution directly (axes=None -> both axes).
-            from scipy.signal import _fftconv
+            from scipy.fft._duccfft.pyduccfft import _fftconv
             res = _fftconv.oaconvolve(np.asarray(a), np.asarray(b), "full", None)
             assert res is None
 

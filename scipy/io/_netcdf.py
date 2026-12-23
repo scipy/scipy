@@ -112,7 +112,10 @@ class netcdf_file:
     Parameters
     ----------
     filename : str or file-like
-        string -> filename
+        If the filename argument is a string, it is interpreted as a filename
+        and opened. If the filename is a file-like object, it is used
+        directly. When passing a file-like object, the caller is responsible
+        for both opening and closing the file.
     mode : {'r', 'w', 'a'}, optional
         read-write-append mode, default is 'r'
     mmap : None or bool, optional
@@ -238,7 +241,9 @@ class netcdf_file:
         if mode not in 'rwa':
             raise ValueError("Mode must be either 'r', 'w' or 'a'.")
 
-        if hasattr(filename, 'seek'):  # file-like
+        # a file object of the caller is used directly and never closed here
+        self._is_file_like = hasattr(filename, 'seek')
+        if self._is_file_like:
             self.fp = filename
             self.filename = 'None'
             if mmap is None:
@@ -287,7 +292,7 @@ class netcdf_file:
             self._mm_buf = None
             self._mm = None
             # Close only a file we opened, and keep close() from touching it later
-            if not hasattr(filename, 'seek'):
+            if not self._is_file_like:
                 self.fp.close()
             del self.fp
             raise
@@ -313,7 +318,14 @@ class netcdf_file:
                     self._mm_buf = None
                     if ref() is None:
                         # self._mm_buf is gc'd, and we can close the mmap
-                        self._mm.close()
+                        try:
+                            self._mm.close()
+                        except BufferError:
+                            # Without the GIL, the thread that dropped the last
+                            # reference may still be releasing the buffer of
+                            # self._mm. The mmap is then unmapped when that
+                            # thread drops its reference to it.
+                            pass
                     else:
                         # we cannot close self._mm, since self._mm_buf is
                         # alive and there may still be arrays referring to it
@@ -327,7 +339,11 @@ class netcdf_file:
                             category=RuntimeWarning, stacklevel=2,
                         )
                 self._mm = None
-                self.fp.close()
+                if not self._is_file_like:
+                    self.fp.close()
+                else:
+                    # leave a file object of the caller open
+                    del self.fp
     __del__ = close
 
     def __enter__(self):
