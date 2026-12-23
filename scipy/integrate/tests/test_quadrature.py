@@ -211,6 +211,25 @@ class TestSimpson:
         expected = simpson(xp.asarray(y, dtype=xpx.default_dtype(xp)), axis=-1)
         xp_assert_equal(result, expected)
 
+    @pytest.mark.parametrize(
+        "shape, axis, expected_shape",
+        [
+            ((1,), -1, ()),
+            ((1, 1), -1, (1,)),
+            ((1, 1), 0, (1,)),
+            ((2, 1), -1, (2,)),
+            ((1, 1, 1), -1, (1, 1)),
+            ((1, 1, 1), 1, (1, 1)),
+        ],
+    )
+    @pytest.mark.parametrize("use_x", [False, True])
+    def test_simpson_single_point_nd(self, shape, axis, expected_shape, use_x, xp):
+        # Regression test for gh-27373
+        y = xp.ones(shape)
+        x = xp.ones((1,)) if use_x else None
+        res = simpson(y, x=x, axis=axis)
+        xp_assert_equal(res, xp.zeros(expected_shape))
+
 
 @make_xp_test_case(cumulative_trapezoid)
 class TestCumulative_trapezoid:
