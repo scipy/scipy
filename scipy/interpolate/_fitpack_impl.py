@@ -758,7 +758,7 @@ def insert(x, tck, m=1, per=0):
 def splder(tck, n=1, xp=None):
     # see the docstring of `_fitpack_py/splder`
     if n < 0:
-        return splantider(tck, -n)
+        return splantider(tck, -n, xp=xp)
 
     t, c, k = tck
 
@@ -768,6 +768,12 @@ def splder(tck, n=1, xp=None):
     if n > k:
         raise ValueError(f"Order of derivative (n = {n!r}) must be <= "
                          f"order of spline (k = {tck[2]!r})")
+
+    if c.shape[0] < t.shape[0] - k - 1:
+        raise ValueError(
+            f"Expected at least {t.shape[0] - k - 1} coefficients for knot "
+            f"vector of length {t.shape[0]} and degree {k}, got {c.shape[0]}."
+        )
 
     # Extra axes for the trailing dims of the `c` array:
     sh = (slice(None),) + ((None,)*len(c.shape[1:]))
@@ -781,8 +787,10 @@ def splder(tck, n=1, xp=None):
                 # (and append trailing dims, if necessary)
                 dt = t[k+1:-1] - t[1:-k-1]
                 dt = dt[sh]
-                # Compute the new coefficients
-                c = (c[1:-1-k, ...] - c[:-2-k, ...]) * k / dt
+                # Compute the new coefficients (only the first len(t) - k - 1
+                # coefficients are active; c may be unpadded or FITPACK-padded)
+                m = t.shape[0] - k - 1
+                c = (c[1:m, ...] - c[:m-1, ...]) * k / dt
                 # Pad coefficient array to same size as knots (FITPACK
                 # convention)
                 c = concat_1d(xp, c, xp.zeros((k,) + c.shape[1:], device=xp_device(c)))
@@ -799,12 +807,18 @@ def splder(tck, n=1, xp=None):
 def splantider(tck, n=1, *, xp=None):
     # see the docstring of `_fitpack_py/splantider`
     if n < 0:
-        return splder(tck, -n)
+        return splder(tck, -n, xp=xp)
 
     t, c, k = tck
 
     if xp is None:
         xp = array_namespace(t, c)
+
+    if c.shape[0] < t.shape[0] - k - 1:
+        raise ValueError(
+            f"Expected at least {t.shape[0] - k - 1} coefficients for knot "
+            f"vector of length {t.shape[0]} and degree {k}, got {c.shape[0]}."
+        )
 
     # Extra axes for the trailing dims of the `c` array:
     sh = (slice(None),) + (None,)*len(c.shape[1:])
@@ -815,8 +829,10 @@ def splantider(tck, n=1, *, xp=None):
         # Compute the multiplier in the antiderivative formula.
         dt = t[k+1:] - t[:-k-1]
         dt = dt[sh]
-        # Compute the new coefficients
-        c = xp.cumulative_sum(c[:-k-1, ...] * dt, axis=0) / (k + 1)
+        # Compute the new coefficients (only the first len(t) - k - 1
+        # coefficients are active; c may be unpadded or FITPACK-padded)
+        m = t.shape[0] - k - 1
+        c = xp.cumulative_sum(c[:m, ...] * dt, axis=0) / (k + 1)
         c = concat_1d(
             xp,
             xp.zeros((1,) + c.shape[1:], device=xp_device(c)),

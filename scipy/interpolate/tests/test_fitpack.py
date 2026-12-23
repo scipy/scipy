@@ -9,8 +9,9 @@ from pytest import raises as assert_raises
 import pytest
 from scipy._lib._testutils import check_free_memory, IS_WASM
 
-from scipy.interpolate import RectBivariateSpline
-from scipy.interpolate import make_splrep
+from scipy.interpolate import (
+    BSpline, RectBivariateSpline, make_interp_spline, make_splrep
+)
 
 from scipy.interpolate._fitpack_py import (splrep, splev, bisplrep, bisplev,
      sproot, splprep, splint, spalde, splder, splantider, insert, dblint)
@@ -334,6 +335,56 @@ class TestSplder:
             xp_assert_close(t, spl3[0])
             xp_assert_close(c2, spl3[1])
             assert k == spl3[2]
+
+    @pytest.mark.parametrize("n_pts", [6, 10])
+    def test_unpadded_tck(self, n_pts):
+        # Regression test for gh-27374: tck from make_interp_spline has
+        # len(c) == len(t) - k - 1 (no trailing k + 1 zero padding).
+        x = np.arange(float(n_pts))
+        b = make_interp_spline(x, x**2)
+        xx = np.linspace(0, n_pts - 1, 25)
+
+        for order in (1, 2, 3):
+            xp_assert_close(
+                splev(xx, splder(b.tck, order)),
+                splev(xx, splder(b, order)),
+            )
+
+        for order in (1, 2):
+            xp_assert_close(
+                splev(xx, splantider(b.tck, order)),
+                splev(xx, splantider(b, order)),
+            )
+            xp_assert_close(
+                splev(xx, splder(splantider(b.tck, order), order)),
+                b(xx),
+            )
+
+    def test_tck_coeff_length_variants(self):
+        # Coefficients past len(t) - k - 1 must be ignored (matching BSpline
+        # and splint), while fewer than len(t) - k - 1 coefficients must raise.
+        x = np.arange(10.0)
+        b = make_interp_spline(x, np.column_stack([x**2, x**3]))
+        t, c, k = b.tck
+        xx = np.linspace(0, 9, 20)
+
+        # Unpadded multidimensional coefficients
+        xp_assert_close(b.derivative()(xx), BSpline(*splder(b.tck))(xx))
+        xp_assert_close(b.antiderivative()(xx), BSpline(*splantider(b.tck))(xx))
+
+        # Over-padded coefficients with NaN sentinel values past len(t) - k - 1
+        c_over = np.vstack([c, np.full((k + 3, c.shape[1]), np.nan)])
+        xp_assert_close(
+            b.derivative()(xx), BSpline(*splder((t, c_over, k)))(xx)
+        )
+        xp_assert_close(
+            b.antiderivative()(xx), BSpline(*splantider((t, c_over, k)))(xx)
+        )
+
+        # Too few coefficients must raise ValueError
+        c_short = c[:-1]
+        assert_raises(ValueError, splder, (t, c_short, k))
+        assert_raises(ValueError, splantider, (t, c_short, k))
 
 
 class TestSplint:
