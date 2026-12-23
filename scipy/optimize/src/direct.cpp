@@ -1,3 +1,42 @@
+/*
+ * This C++ rewrite is based on NLopt's original DIRECT implementation:
+ * https://github.com/stevengj/nlopt/tree/master/src/algs/direct
+ * That implementation derives from DIRECT 2.0.4 by Gablonsky et al., and its
+ * original MIT notice is retained in scipy/optimize/_direct/COPYING.
+ *
+ * This rewrite also adopts algorithmic improvements from NLopt's separate,
+ * from-scratch C-DIRECT implementation by Steven G. Johnson:
+ * https://github.com/stevengj/nlopt/tree/master/src/algs/cdirect
+ * Its MIT notice is included below and in
+ * LICENSES/LICENSE_NLopt_C-DIRECT.txt. For MCS-related improvements, only the
+ * paper cited below was consulted; the MATLAB code was not inspected.
+ *
+ * Copyright (c) 2007-2014 Massachusetts Institute of Technology
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * W. Huyer and A. Neumaier, "Global Optimization by Multilevel Coordinate
+ * Search," Journal of Global Optimization, 14(4), 331-355 (1999).
+ * https://doi.org/10.1023/A:1008382309369
+ */
+
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 

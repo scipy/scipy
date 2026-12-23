@@ -1,5 +1,5 @@
 py3.extension_module('_direct',
-  ['_direct.cpp'],
+  ['src/direct.cpp'],
   dependencies: [np_dep, pybind11_dep],
   link_args: version_link_args,
   install: true,
