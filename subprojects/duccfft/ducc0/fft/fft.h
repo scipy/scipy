@@ -138,6 +138,9 @@ struct util1d // hack to avoid duplicate symbols
     return good_size_cmplx((n+required_factor-1)/required_factor) * required_factor;
     }
 
+// TEMPORARY: revert to the original way of determining a good size,
+// until the new approach has completely stabilized.
+#if 0
   // Returns the smallest even composite of 2, 3, 5 which is >= n. Even
   // lengths run as complex transforms of half the length; single transforms
   // of odd length were up to 1.7x slower.
@@ -151,6 +154,18 @@ struct util1d // hack to avoid duplicate symbols
       if ((bestfac=iter23(n, f5, bestfac))==n) break;
     return 2*bestfac;
     }
+#else
+  // Returns the smallest composite of 2, 3, 5 which is >= n.
+  DUCC0_NOINLINE static size_t good_size_real(size_t n)
+    {
+    if (n<=6) return n;
+
+    size_t bestfac=2*n;  // guaranteed upper limit to the solution
+    for (size_t f5=1; f5<bestfac; f5*=5)
+      if ((bestfac=iter23(n, f5, bestfac))==n) return n;
+    return bestfac;
+    }
+#endif
   // Returns the smallest even p*required_factor >= n, with p a composite of
   // 2, 3, 5 (p need not be even if required_factor is).
   DUCC0_NOINLINE static size_t good_size_real(size_t n,

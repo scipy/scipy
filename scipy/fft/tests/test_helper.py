@@ -74,8 +74,8 @@ class TestNextFastLen:
             x = ityp(12345)
             testN = next_fast_len(x)
             assert_equal(testN, next_fast_len(int(x)))
-#mreineck: temporarily disable the next_fast_len tests until they have been synchronized with ducc
-    def DISABLED_testnext_fast_len_small(self):
+
+    def testnext_fast_len_small(self):
         hams = {
             1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 8, 8: 8, 14: 15, 15: 15,
             16: 16, 17: 18, 1021: 1024, 1536: 1536, 51200000: 51200000
@@ -86,7 +86,7 @@ class TestNextFastLen:
     @pytest.mark.xfail(sys.maxsize < 2**32,
                        reason="Hamming Numbers too large for 32-bit",
                        raises=ValueError, strict=True)
-    def DISABLED_testnext_fast_len_big(self):
+    def testnext_fast_len_big(self):
         hams = {
             510183360: 510183360, 510183360 + 1: 512000000,
             511000000: 512000000,
