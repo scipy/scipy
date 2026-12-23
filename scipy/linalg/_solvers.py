@@ -391,10 +391,10 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
 
     The limitations for a solution to exist are :
 
-    * All eigenvalues of :math:`A` on the right half plane, should be
+    * All eigenvalues of :math:`A` on the right half plane should be
       controllable.
 
-    * The associated hamiltonian pencil (See Notes), should have
+    * The associated Hamiltonian pencil (see Notes) should have
       eigenvalues sufficiently away from the imaginary axis.
 
     Moreover, if ``e`` or ``s`` is not precisely ``None``, then the
@@ -448,7 +448,7 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
 
     Notes
     -----
-    The equation is solved by forming the extended hamiltonian matrix pencil,
+    The equation is solved by forming the extended Hamiltonian matrix pencil,
     as described in [1]_, :math:`H - \lambda J` given by the block matrices ::
 
         [ A    0    B ]             [ E   0    0 ]
@@ -460,7 +460,7 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
     In this algorithm, the fail conditions are linked to the symmetry
     of the product :math:`U_2 U_1^{-1}` and condition number of
     :math:`U_1`. Here, :math:`U` is the 2m-by-m matrix that holds the
-    eigenvectors spanning the stable subspace with 2-m rows and partitioned
+    eigenvectors spanning the stable subspace with 2m rows and partitioned
     into two m-row matrices. See [1]_ and [2]_ for more details.
 
     In order to improve the QZ decomposition accuracy, the pencil goes
@@ -472,7 +472,7 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
 
     References
     ----------
-    .. [1]  P. van Dooren , "A Generalized Eigenvalue Approach For Solving
+    .. [1]  P. van Dooren, "A Generalized Eigenvalue Approach For Solving
        Riccati Equations.", SIAM Journal on Scientific and Statistical
        Computing, Vol.2(2), :doi:`10.1137/0902010`
 
@@ -613,10 +613,10 @@ def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
 
     The limitations for a solution to exist are :
 
-    * All eigenvalues of :math:`A` outside the unit disc, should be
+    * All eigenvalues of :math:`A` outside the unit disc should be
       controllable.
 
-    * The associated symplectic pencil (See Notes), should have
+    * The associated symplectic pencil (see Notes) should have
       eigenvalues sufficiently away from the unit circle.
 
     Moreover, if ``e`` and ``s`` are not both precisely ``None``, then the
@@ -681,21 +681,21 @@ def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
     In this algorithm, the fail conditions are linked to the symmetry
     of the product :math:`U_2 U_1^{-1}` and condition number of
     :math:`U_1`. Here, :math:`U` is the 2m-by-m matrix that holds the
-    eigenvectors spanning the stable subspace with 2-m rows and partitioned
+    eigenvectors spanning the stable subspace with 2m rows and partitioned
     into two m-row matrices. See [1]_ and [2]_ for more details.
 
     In order to improve the QZ decomposition accuracy, the pencil goes
     through a balancing step where the sum of absolute values of
     :math:`H` and :math:`J` rows/cols (after removing the diagonal entries)
     is balanced following the recipe given in [3]_. If the data has small
-    numerical noise, balancing may amplify their effects and some clean up
+    numerical noise, balancing may amplify its effects and some clean up
     is required.
 
     .. versionadded:: 0.11.0
 
     References
     ----------
-    .. [1]  P. van Dooren , "A Generalized Eigenvalue Approach For Solving
+    .. [1]  P. van Dooren, "A Generalized Eigenvalue Approach For Solving
        Riccati Equations.", SIAM Journal on Scientific and Statistical
        Computing, Vol.2(2), :doi:`10.1137/0902010`
 
@@ -834,7 +834,7 @@ def _are_validate_args(a, b, q, r, e, s, eq_type='care'):
 
     Essentially, it performs:
 
-        - a check whether the input is free of NaN and Infs
+        - a check whether the input is free of NaNs and Infs
         - a pass for the data through ``numpy.atleast_2d()``
         - squareness check of the relevant arrays
         - shape consistency check of the arrays
