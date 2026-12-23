@@ -95,7 +95,8 @@ def cholesky(a, lower=False, overwrite_a=False, check_finite=True):
 
     Raises
     ------
-    LinAlgError : if decomposition fails.
+    LinAlgError
+        If decomposition fails.
 
     See Also
     --------
@@ -182,7 +183,7 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
     --------
     cholesky : Compute the Cholesky decomposition and explicitly put the
                 other triangle to 0.
-    cho_solve : Solve a linear set equations using the Cholesky factorization
+    cho_solve : Solve a linear set of equations using the Cholesky factorization
                 of a matrix.
 
     Notes
@@ -365,8 +366,8 @@ def cholesky_banded(ab, overwrite_ab=False, lower=False, check_finite=True):
     See Also
     --------
     cho_solve_banded :
-        Solve a linear set equations, given the Cholesky factorization
-        of a banded Hermitian.
+        Solve a linear set of equations, given the Cholesky factorization
+        of a banded Hermitian matrix.
 
     Examples
     --------
@@ -405,7 +406,7 @@ def cholesky_banded(ab, overwrite_ab=False, lower=False, check_finite=True):
 def cho_solve_banded(cb_and_lower, b, overwrite_b=False, check_finite=True):
     """
     Solve the linear equations ``A x = b``, given the Cholesky factorization of
-    the banded Hermitian ``A``.
+    the banded Hermitian matrix ``A``.
 
     The documentation is written assuming array arguments are of specified
     "core" shapes. However, array argument(s) of this function may have additional

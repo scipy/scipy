@@ -8,7 +8,7 @@ This module contains low-level functions from the LAPACK library.
 
 .. note::
 
-    The common ``overwrite_<>`` option in many routines, allows the
+    The common ``overwrite_<>`` option in many routines allows the
     input arrays to be overwritten to avoid extra memory allocation.
     However this requires the array to satisfy two conditions
     which are memory order and the data type to match exactly the
@@ -996,7 +996,7 @@ def get_lapack_funcs(names, arrays=(), dtype=None, ilp64="preferred"):
 
     Examples
     --------
-    Suppose we would like to use '?lange' routine which computes the selected
+    Suppose we would like to use the '?lange' routine which computes the selected
     norm of an array. We pass our array in order to get the correct 'lange'
     flavor.
 
@@ -1026,7 +1026,7 @@ def get_lapack_funcs(names, arrays=(), dtype=None, ilp64="preferred"):
 
     **Work size computations**
 
-    Several LAPACK routines work best when its internal WORK array has
+    Several LAPACK routines work best when their internal WORK array has
     the optimal size (big enough for fast computation and small enough to
     avoid waste of memory). This size is determined also by a dedicated query
     to the function which is often wrapped as a standalone function and

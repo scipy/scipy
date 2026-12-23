@@ -179,7 +179,7 @@ def logm(A):
            "Functions of Matrices: Theory and Computation"
            ISBN 978-0-898716-46-7
 
-    .. [3] Nicholas J. Higham and Lijing lin (2011)
+    .. [3] Nicholas J. Higham and Lijing Lin (2011)
            "A Schur-Pade Algorithm for Fractional Powers of a Matrix."
            SIAM Journal on Matrix Analysis and Applications,
            32 (3). pp. 1056-1078. ISSN 0895-4798
@@ -224,12 +224,12 @@ def expm(A):
     Parameters
     ----------
     A : ndarray
-        Input with last two dimensions are square ``(..., n, n)``.
+        Input whose last two dimensions are square ``(..., n, n)``.
 
     Returns
     -------
     eA : ndarray
-        The resulting matrix exponential with the same shape of ``A``
+        The resulting matrix exponential with the same shape as ``A``
 
     Notes
     -----
@@ -237,11 +237,11 @@ def expm(A):
     approximation with a variable order that is decided based on the array
     data.
 
-    For input with size ``n``, the memory usage is in the worst case in the
+    For input with size ``n``, the memory usage is in the worst case on the
     order of ``8*(n**2)``. If the input data is not of single and double
     precision of real and complex dtypes, it is copied to a new array.
 
-    For cases ``n >= 400``, the exact 1-norm computation cost, breaks even with
+    For cases ``n >= 400``, the exact 1-norm computation cost breaks even with
     1-norm estimation and from that point on the estimation scheme given in
     [2]_ is used to decide on the approximation order.
 
@@ -336,10 +336,10 @@ def expm(A):
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def sqrtm(A):
     """
-    Compute, if exists, the matrix square root.
+    Compute, if it exists, the matrix square root.
 
     The matrix square root of ``A`` is a matrix ``X`` such that ``X @ X = A``.
-    Every square matrix is not guaranteed to have a matrix square root, for
+    Not every square matrix is guaranteed to have a matrix square root, for
     example, the array ``[[0, 1], [0, 0]]`` does not have a square root.
 
     Moreover, not every real matrix has a real square root. Hence, for
@@ -353,18 +353,18 @@ def sqrtm(A):
     Parameters
     ----------
     A : ndarray
-        Input with last two dimensions are square ``(..., n, n)``.
+        Input whose last two dimensions are square ``(..., n, n)``.
 
     Returns
     -------
     sqrtm : ndarray
-        Computed matrix squareroot of `A` with same size ``(..., n, n)``.
+        Computed matrix square root of `A` with same size ``(..., n, n)``.
 
     Notes
     -----
     This function uses the Schur decomposition method to compute the matrix
     square root following [1]_ and for real matrices [2]_. Moreover, note
-    that, there exist matrices that have square roots that are not polynomials
+    that there exist matrices that have square roots that are not polynomials
     in ``A``. For a classical example from [2]_, the matrix satisfies::
 
             [ a, a**2 + 1]**2     [-1,  0]
@@ -376,9 +376,9 @@ def sqrtm(A):
     References
     ----------
     .. [1] Edvin Deadman, Nicholas J. Higham, Rui Ralha (2013)
-           "Blocked Schur Algorithms for Computing the Matrix Square Root,
+           "Blocked Schur Algorithms for Computing the Matrix Square Root",
            Lecture Notes in Computer Science, 7782. pp. 171-182.
-           :doi:`10.1016/0024-3795(87)90118-2`
+           :doi:`10.1007/978-3-642-36803-5_12`
     .. [2] Nicholas J. Higham (1987) "Computing real square roots of a real
            matrix", Linear Algebra and its Applications, 88/89:405-430.
            :doi:`10.1016/0024-3795(87)90118-2`
@@ -707,7 +707,7 @@ def funm(A, func, disp=True):
         Matrix at which to evaluate the function
     func : callable
         Callable object that evaluates a scalar function f.
-        Must be vectorized (eg. using vectorize).
+        Must be vectorized (e.g., using vectorize).
     disp : bool, optional
         Print warning if error in the result is estimated large
         instead of returning estimated error. (Default: True)
@@ -876,8 +876,8 @@ def khatri_rao(a, b):
 
     Returns
     -------
-    c:  (n*m, k) ndarray
-        Khatri-rao product of `a` and `b`.
+    c : (n*m, k) ndarray
+        Khatri-Rao product of `a` and `b`.
 
     Notes
     -----

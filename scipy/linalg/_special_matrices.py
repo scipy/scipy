@@ -252,7 +252,7 @@ def hadamard(n, dtype=int, *, xp=None, device=None):
         array-api-compat. Default: ``numpy``
     device : any
         optional device specification for output. Should match one of the
-        supported device specification in ``xp``.
+        supported device specifications in ``xp``.
 
     Returns
     -------
@@ -406,7 +406,7 @@ def block_diag(*arrs):
     block diagonal matrix.
 
     Empty sequences (i.e., array-likes of zero size) will not be ignored.
-    Noteworthy, both ``[]`` and ``[[]]`` are treated as matrices with shape
+    Note that both ``[]`` and ``[[]]`` are treated as matrices with shape
     ``(1,0)``.
 
     Examples
@@ -572,7 +572,7 @@ def helmert(n, full=False, *, xp=None, device=None):
         array-api-compat. Default: ``numpy``
     device : any
         optional device specification for output. Should match one of the
-        supported device specification in ``xp``.
+        supported device specifications in ``xp``.
 
     Returns
     -------
@@ -623,7 +623,7 @@ def hilbert(n, *, xp=None, device=None):
         array-api-compat. Default: ``numpy``
     device : any
         optional device specification for output. Should match one of the
-        supported device specification in ``xp``.
+        supported device specifications in ``xp``.
 
     Returns
     -------
@@ -838,7 +838,7 @@ def invpascal(n, kind='symmetric', exact=True):
         Default is 'symmetric'.
     exact : bool, optional
         If `exact` is True, the result is either an array of type
-        ``numpy.int64`` (if `n` <= 35) or an object array of Python integers.
+        ``numpy.int64`` (if `n` < 35) or an object array of Python integers.
         If `exact` is False, the coefficients in the matrix are computed using
         `scipy.special.comb` with `exact=False`. The result will be a floating
         point array, and for large `n`, the values in the array will not be the
@@ -918,7 +918,7 @@ def invpascal(n, kind='symmetric', exact=True):
                 if i != j:
                     invp[j, i] = invp[i, j]
     else:
-        # For the 'lower' and 'upper' cases, we computer the inverse by
+        # For the 'lower' and 'upper' cases, we compute the inverse by
         # changing the sign of every other diagonal of the pascal matrix.
         invp = pascal(n, kind=kind, exact=exact)
         if invp.dtype == np.uint64:
@@ -1021,7 +1021,7 @@ def dft(n, scale=None, *, xp=None, device=None):
 def fiedler(a):
     """Returns a symmetric Fiedler matrix.
 
-    Given an sequence of numbers `a`, Fiedler matrices have the structure
+    Given a sequence of numbers `a`, Fiedler matrices have the structure
     ``F[i, j] = np.abs(a[i] - a[j])``, and hence zero diagonals and nonnegative
     entries. A Fiedler matrix has a dominant positive eigenvalue and other
     eigenvalues are negative. Although not valid generally, for certain inputs,
@@ -1102,7 +1102,7 @@ def fiedler_companion(a):
     """Returns a Fiedler companion matrix.
 
     Given a polynomial coefficient array ``a``, this function forms a
-    pentadiagonal matrix with a special structure whose eigenvalues coincides
+    pentadiagonal matrix with a special structure whose eigenvalues coincide
     with the roots of ``a``.
 
     Array argument(s) of this function may have additional
@@ -1140,7 +1140,7 @@ def fiedler_companion(a):
 
     References
     ----------
-    .. [1] M. Fiedler, " A note on companion matrices", Linear Algebra and its
+    .. [1] M. Fiedler, "A note on companion matrices", Linear Algebra and its
         Applications, 2003, :doi:`10.1016/S0024-3795(03)00548-2`
 
     Examples

@@ -8,7 +8,7 @@ This module contains low-level functions from the BLAS library.
 
 .. note::
 
-   The common ``overwrite_<>`` option in many routines, allows the
+   The common ``overwrite_<>`` option in many routines allows the
    input arrays to be overwritten to avoid extra memory allocation.
    However this requires the array to satisfy two conditions
    which are memory order and the data type to match exactly the

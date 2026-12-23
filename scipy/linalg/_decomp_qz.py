@@ -184,7 +184,7 @@ def qz(A, B, output='real', lwork=_NoValue, sort=None, overwrite_a=False,
 
     and the pair of corresponding 2x2 blocks in AA and BB will have a complex
     conjugate pair of generalized eigenvalues. If (``output='complex'``) or
-    A and B are complex matrices, Z' denotes the conjugate-transpose of Z.
+    A and B are complex matrices, Z* denotes the conjugate-transpose of Z.
     Q and Z are unitary matrices.
 
     Parameters

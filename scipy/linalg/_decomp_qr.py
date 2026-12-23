@@ -70,7 +70,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
         qr decomposition. If pivoting, compute the decomposition
         ``A[..., :, P] = Q @ R`` as above, but where P is chosen such that the
         diagonal of R is non-increasing. Equivalently, albeit less efficiently,
-        an explicit P matrix may be formed explicitly by permuting the rows or columns
+        an explicit P matrix may be formed by permuting the rows or columns
         (depending on the side of the equation on which it is to be used) of
         an identity matrix. See Examples.
     check_finite : bool, optional

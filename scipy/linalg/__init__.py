@@ -44,7 +44,7 @@ Basics
    norm - Matrix and vector norm
    lstsq - Solve a linear least-squares problem
    pinv - Pseudo-inverse (Moore-Penrose) using lstsq
-   pinvh - Pseudo-inverse of hermitian matrix
+   pinvh - Pseudo-inverse of a Hermitian matrix
    khatri_rao - Khatri-Rao product of two arrays
    orthogonal_procrustes - Solve an orthogonal Procrustes problem
    matrix_balance - Balance matrix entries with a similarity transformation
@@ -151,7 +151,7 @@ Sketches and Random Projections
 .. autosummary::
    :toctree: generated/
 
-   clarkson_woodruff_transform - Applies the Clarkson Woodruff Sketch (a.k.a CountMin Sketch)
+   clarkson_woodruff_transform - Applies the Clarkson Woodruff Sketch (a.k.a. CountSketch)
 
 Special Matrices
 ================

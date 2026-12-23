@@ -19,8 +19,8 @@ def levinson(const dz[::1] a, const dz[::1] b):
     Parameters
     ----------
     a : array, dtype=double or complex128, shape=(2n-1,)
-        The first column of the matrix in reverse order (without the diagonal)
-        followed by the first (see below)
+        The first row of the matrix in reverse order (without the diagonal)
+        followed by the first column (see below)
     b : array, dtype=double  or complex128, shape=(n,)
         The right hand side vector. Both a and b must have the same type
         (double or complex128).
@@ -30,11 +30,11 @@ def levinson(const dz[::1] a, const dz[::1] b):
     For example, the 5x5 toeplitz matrix below should be represented as
     the linear array ``a`` on the right ::
 
-        [ a0    a1   a2  a3  a4 ]
-        [ a-1   a0   a1  a2  a3 ]
-        [ a-2  a-1   a0  a1  a2 ] -> [a-4  a-3  a-2  a-1  a0  a1  a2  a3  a4]
-        [ a-3  a-2  a-1  a0  a1 ]
-        [ a-4  a-3  a-2  a-1 a0 ]
+        [ a0  a-1  a-2  a-3  a-4 ]
+        [ a1   a0  a-1  a-2  a-3 ]
+        [ a2   a1   a0  a-1  a-2 ] -> [a-4  a-3  a-2  a-1  a0  a1  a2  a3  a4]
+        [ a3   a2   a1   a0  a-1 ]
+        [ a4   a3   a2   a1   a0 ]
 
     Returns
     -------
@@ -43,7 +43,7 @@ def levinson(const dz[::1] a, const dz[::1] b):
     reflection_coeff : array, shape=(n+1,)
         Toeplitz reflection coefficients. When a is symmetric Toeplitz and
         ``b`` is ``a[n:]``, as in the solution of autoregressive systems,
-        then ``reflection_coeff`` also correspond to the partial
+        then ``reflection_coeff`` also corresponds to the partial
         autocorrelation function.
     """
     # Adapted from toeplitz.f90 by Alan Miller, accessed at

@@ -36,7 +36,7 @@ def cossin(X, p=None, q=None, separate=False,
     respectively, and ``C`` and ``S`` are ``(r, r)`` nonnegative diagonal
     matrices satisfying ``C^2 + S^2 = I`` where ``r = min(p, m-p, q, m-q)``.
 
-    Moreover, the rank of the identity matrices are ``min(p, q) - r``,
+    Moreover, the ranks of the identity matrices are ``min(p, q) - r``,
     ``min(p, m - q) - r``, ``min(m - p, q) - r``, and ``min(m - p, m - q) - r``
     respectively.
 
@@ -66,7 +66,7 @@ def cossin(X, p=None, q=None, separate=False,
         matrix factors, i.e. ``(u1,u2)``, ``theta``, ``(v1h,v2h)`` instead of
         ``u``, ``cs``, ``vh``.
     swap_sign : bool, optional
-        if ``True``, the ``-S``, ``-I`` block will be the bottom left,
+        if ``True``, the ``-S``, ``-I`` blocks will be in the bottom left,
         otherwise (by default) they will be in the upper right block.
     compute_u : bool, optional
         if ``False``, ``u`` won't be computed and an empty array is returned.
@@ -85,7 +85,7 @@ def cossin(X, p=None, q=None, separate=False,
          If ``separate=True``, this contains the ``theta`` array containing the
          angles in radians.
     vh : ndarray
-        When ``compute_vh=True`, contains the block diagonal orthogonal/unitary
+        When ``compute_vh=True``, contains the block diagonal orthogonal/unitary
         matrix consisting of the blocks ``V1H`` (``q`` x ``q``) and ``V2H``
         (``m-q`` x ``m-q``) orthogonal/unitary matrices. If ``separate=True``,
         this contains the tuple of ``(V1H, V2H)``.
@@ -105,7 +105,7 @@ def cossin(X, p=None, q=None, separate=False,
     >>> np.allclose(x, u @ cs @ vdh)
     True
 
-    Same can be entered via subblocks without the need of ``p`` and ``q``. Also
+    The same can be entered via subblocks without the need of ``p`` and ``q``. Also
     let's skip the computation of ``u``
 
     >>> ue, cs, vdh = cossin((x[:2, :2], x[:2, 2:], x[2:, :2], x[2:, 2:]),
