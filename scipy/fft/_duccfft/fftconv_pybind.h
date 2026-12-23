@@ -3,6 +3,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
+#include <cstdint>
 #include <string_view>
 #include "fftconv.h"
 
@@ -38,6 +39,11 @@ template<typename T>
 static py::object run_nd(py::array_t<T, py::array::c_style | py::array::forcecast> a,
                          py::array_t<T, py::array::c_style | py::array::forcecast> b,
                          long axis, fftconv::ConvMode mode) {
+    // C-contiguous inputs can still be unaligned. The core copies through
+    // typed pointers; decline these inputs so the Python FFT path aligns them.
+    if (reinterpret_cast<std::uintptr_t>(a.data()) % alignof(T) != 0
+            || reinterpret_cast<std::uintptr_t>(b.data()) % alignof(T) != 0)
+        return py::none();
     const py::ssize_t ndim = a.ndim();
     size_t outer = 1, inner = 1;
     for (py::ssize_t d = 0; d < axis; ++d)        outer *= static_cast<size_t>(a.shape(d));
