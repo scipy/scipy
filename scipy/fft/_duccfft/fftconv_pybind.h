@@ -1,8 +1,12 @@
+#pragma once
+
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 #include <string_view>
-#include "_fftconv.h"
+#include "fftconv.h"
+
+namespace fftconv::bindings {
 
 namespace py = pybind11;
 
@@ -101,11 +105,14 @@ static py::tuple calc_oa_lens(size_t s1, size_t s2) {
     return py::make_tuple(r.block_size, overlap, r.in1_step, r.in2_step);
 }
 
-PYBIND11_MODULE(_fftconv, m, py::mod_gil_not_used()) {
-    m.doc() = "C++ overlap-add convolution (duccfft backend)";
+static void init(py::module_ &parent) {
+    auto m = parent.def_submodule("_fftconv",
+                                 "C++ overlap-add convolution (duccfft backend)");
     m.def("oaconvolve", &oaconvolve,
           py::arg("in1"), py::arg("in2"), py::arg("mode"), py::arg("axes"));
     // Internal helpers exposed for testing only.
     m.def("_lambertw_wm1", &fftconv::lambertw_wm1, py::arg("x"));
     m.def("_calc_oa_lens", &calc_oa_lens, py::arg("s1"), py::arg("s2"));
 }
+
+} // namespace fftconv::bindings
