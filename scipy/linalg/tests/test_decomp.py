@@ -1604,6 +1604,154 @@ class TestEigh:
         assert np.all(b == b_ref) != b_inplace
 
 
+    @pytest.mark.parametrize("n", [1, 2, 3, 4])
+    @pytest.mark.parametrize("dtype", [
+        np.float32, np.float64, np.complex64, np.complex128
+    ])
+    @pytest.mark.parametrize("lower", [True, False])
+    def test_small_fastpath_batch_and_strides(self, n, dtype, lower):
+        rng = np.random.default_rng(23295 + n)
+        eps = np.finfo(dtype).eps
+
+        # Batch of 17 matrices exercises SIMD vector chunks and scalar tail
+        raw = rng.standard_normal((17, n, n))
+        if np.issubdtype(dtype, np.complexfloating):
+            raw = raw + 1j * rng.standard_normal((17, n, n))
+        a = (0.5 * (raw + np.swapaxes(raw.conj(), -1, -2))).astype(dtype)
+
+        # Poison the unused triangle and complex diagonal imaginary parts
+        a_poison = a.copy()
+        if lower:
+            iu = np.triu_indices(n, k=1)
+            a_poison[:, iu[0], iu[1]] = 1e6
+        else:
+            il = np.tril_indices(n, k=-1)
+            a_poison[:, il[0], il[1]] = 1e6
+        if np.issubdtype(dtype, np.complexfloating):
+            idx = np.arange(n)
+            a_poison[:, idx, idx] += 1j * 123.45
+
+        w, v = eigh(a_poison, lower=lower)
+        w_ref, _ = eigh(a_poison, lower=lower, driver="evr")
+        w_only = eigvalsh(a_poison, lower=lower)
+
+        assert_allclose(w, w_ref, atol=50 * eps, rtol=50 * eps)
+        assert_allclose(w_only, w_ref, atol=50 * eps, rtol=50 * eps)
+
+        # Residual and orthonormality against true Hermitian matrix
+        eye = np.eye(n, dtype=dtype)
+        for k in range(a.shape[0]):
+            norm_a = np.linalg.norm(a[k]) + eps
+            res = np.linalg.norm(a[k] @ v[k] - v[k] * w[k]) / norm_a
+            orth = np.linalg.norm(v[k].conj().T @ v[k] - eye)
+            assert res < 30 * eps
+            assert orth < 30 * eps
+
+        # Non-contiguous 4-D slice, 0-stride broadcast, and non-itemsize field view
+        a_4d = np.broadcast_to(a[:6], (2, 6, n, n))[:, ::2, :, :]
+        w_4d, v_4d = eigh(a_4d, lower=lower)
+        w_4d_ref, _ = eigh(a_4d, lower=lower, driver="evr")
+        assert_allclose(w_4d, w_4d_ref, atol=50 * eps, rtol=50 * eps)
+        assert v_4d.shape == a_4d.shape
+
+        rec_dt = np.dtype([("val", dtype), ("pad", np.float32)], align=True)
+        rec = np.zeros((5, n, n), dtype=rec_dt)
+        rec["val"] = a[:5]
+        view = rec["val"]
+        w_fv, v_fv = eigh(view, lower=lower)
+        w_fv_ref, _ = eigh(a[:5], lower=lower, driver="evr")
+        assert_allclose(w_fv, w_fv_ref, atol=50 * eps, rtol=50 * eps)
+        assert v_fv.shape == view.shape
+
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test_small_fastpath_repeated_and_scaling(self, dtype):
+        eps = np.finfo(dtype).eps
+
+        # Repeated eigenvalues that trigger half-precision loss in closed-form cubic
+        a_rep = np.array([[1, 2, 0], [2, 1, 0], [0, 0, -1]], dtype=dtype)
+        w, v = eigh(a_rep)
+        assert_allclose(w, np.array([-1.0, -1.0, 3.0], dtype=dtype),
+                        atol=10 * eps, rtol=10 * eps)
+        assert_allclose(a_rep @ v, v * w, atol=20 * eps, rtol=20 * eps)
+        assert_allclose(v.T @ v, np.eye(3, dtype=dtype), atol=20 * eps)
+
+        # Zero, extreme large, extreme small, and subnormal scales
+        scales = ([0.0, 1e35, 1e-35, 1e-40] if dtype == np.float32
+                  else [0.0, 1e305, 1e-305, 1e-320])
+        base = np.array([[4.0, 1.0, -2.0, 0.5],
+                         [1.0, 3.0, 0.25, -1.0],
+                         [-2.0, 0.25, 2.0, 1.5],
+                         [0.5, -1.0, 1.5, 5.0]], dtype=dtype)
+        w_unit = eigvalsh(base, driver="evr")
+        for n in (2, 3, 4):
+            b_n = base[:n, :n]
+            w_u = eigvalsh(b_n, driver="evr")
+            for s in scales:
+                a_s = (b_n * dtype(s)).astype(dtype)
+                w_s, v_s = eigh(a_s)
+                expected = (w_u * dtype(s)).astype(dtype)
+                scale_tol = 40 * eps * (abs(s) if s != 0 else 1.0)
+                assert_allclose(w_s, expected, atol=scale_tol, rtol=40 * eps)
+                assert_allclose(v_s.T @ v_s, np.eye(n, dtype=dtype), atol=30 * eps)
+        assert w_unit.shape == (4,)
+
+    @pytest.mark.parametrize("n", [1, 2, 3, 4])
+    @pytest.mark.parametrize("dtype", [
+        np.float32, np.float64, np.complex64, np.complex128
+    ])
+    def test_small_fastpath_subsets_and_overwrite(self, n, dtype):
+        rng = np.random.default_rng(999 + n)
+        eps = np.finfo(dtype).eps
+        raw = rng.standard_normal((9, n, n))
+        if np.issubdtype(dtype, np.complexfloating):
+            raw = raw + 1j * rng.standard_normal((9, n, n))
+        a = (0.5 * (raw + np.swapaxes(raw.conj(), -1, -2))).astype(dtype)
+
+        # subset_by_index on batch
+        for il in range(n):
+            for iu in range(il, n):
+                w, v = eigh(a, subset_by_index=[il, iu])
+                w_ref, _ = eigh(a, subset_by_index=[il, iu], driver="evr")
+                assert w.shape == w_ref.shape
+                assert v.shape == (9, n, iu - il + 1)
+                assert_allclose(w, w_ref, atol=50 * eps, rtol=50 * eps)
+                eye_m = np.eye(iu - il + 1, dtype=dtype)
+                for k in range(9):
+                    norm_a = np.linalg.norm(a[k]) + eps
+                    assert np.linalg.norm(a[k] @ v[k] - v[k] * w[k]) / norm_a < 40 * eps
+                    assert np.linalg.norm(v[k].conj().T @ v[k] - eye_m) < 40 * eps
+
+        # subset_by_value on 2-D
+        a2 = a[0]
+        w_all = eigvalsh(a2, driver="evr")
+        mid = float(w_all[0] + 0.5) if n == 1 else float(0.5 * (w_all[0] + w_all[-1]))
+        for vl, vu in [(-1e6, -1e5), (float(w_all[0]) - 0.1, mid), (-1e6, 1e6)]:
+            w, v = eigh(a2, subset_by_value=[vl, vu])
+            w_ref, _ = eigh(a2, subset_by_value=[vl, vu], driver="evr")
+            assert w.shape == w_ref.shape
+            assert v.shape == (n, w.shape[0])
+            if w.size > 0:
+                assert_allclose(w, w_ref, atol=50 * eps, rtol=50 * eps)
+                assert_allclose(a2 @ v, v * w, atol=50 * eps * (np.linalg.norm(a2) + 1))
+
+        # overwrite_a=True on F-contiguous 2-D (full and subset_by_index)
+        a_f = np.asfortranarray(a2.copy())
+        w_ow, v_ow = eigh(a_f, overwrite_a=True)
+        assert np.shares_memory(a_f, v_ow)
+        assert_allclose(w_ow, w_all, atol=50 * eps, rtol=50 * eps)
+        assert_allclose(a2 @ v_ow, v_ow * w_ow,
+                        atol=50 * eps * (np.linalg.norm(a2) + 1))
+
+        if n >= 2:
+            a_f2 = np.asfortranarray(a2.copy())
+            w_ow2, v_ow2 = eigh(a_f2, overwrite_a=True, subset_by_index=[0, n - 2])
+            assert np.shares_memory(a_f2, v_ow2)
+            assert v_ow2.shape == (n, n - 1)
+            assert_allclose(w_ow2, w_all[:n - 1], atol=50 * eps, rtol=50 * eps)
+            assert_allclose(a2 @ v_ow2, v_ow2 * w_ow2,
+                            atol=50 * eps * (np.linalg.norm(a2) + 1))
+
+
 class TestSVD_GESDD:
     lapack_driver = 'gesdd'
 

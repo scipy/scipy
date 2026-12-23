@@ -375,8 +375,10 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
         Defines which LAPACK driver should be used. Valid options are "ev",
         "evd", "evr", "evx" for standard problems and "gv", "gvd", "gvx" for
         generalized (where b is not None) problems. See the Notes section.
-        The default for standard problems is "evr". For generalized problems,
-        "gvd" is used for full set, and "gvx" for subset requested cases.
+        The default for standard problems uses a specialized Jacobi solver for
+        matrices of size up to 4x4 and "evr" otherwise (passing an explicit
+        driver name always invokes LAPACK). For generalized problems, "gvd" is
+        used for full set, and "gvx" for subset requested cases.
 
     Returns
     -------
@@ -575,10 +577,10 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
                              'for standard eigenvalue problems.')
         if subset and (driver in ["ev", "evd", "gv", "gvd"]):
             raise ValueError(f'"{driver}" cannot compute subsets of eigenvalues')
+        driver_index = driver_map[driver]
     else:
         driver = "evr" if b is None else ("gvx" if subset else "gvd")
-
-    driver_index = driver_map[driver]
+        driver_index = 0 if b is None else driver_map[driver]
     if b is None:
         w, Z, m, ret_lst = _batched_linalg._eigh(a1, overwrite_a, eigvals_only,
             vals_range, lower, vl, vu, il, iu, driver_index)

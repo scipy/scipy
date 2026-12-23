@@ -3,11 +3,14 @@
  */
 #pragma once
 
+#include "_linalg_eigh_small.hpp"
+
 namespace sp_linalg {
 
 // Eigh driver tags; python side maps driver strings to these values
 enum class Eigh_driver : Py_ssize_t
 {
+    EV_AUTO = 0,
     EV = 1,
     EVD = 2,
     EVR = 3,
@@ -301,10 +304,30 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
     const CBLAS_INT int_itype = itype, int_il = (CBLAS_INT)(il + 1), int_iu = (CBLAS_INT)(iu + 1);   // 1-based; il <= iu < n, so they fit
     const real_type r_vl = (real_type)vl, r_vu = (real_type)vu, abstol = 0;
 
+    // Fast small-matrix (1x1..4x4) path for default standard eigh (driver=None -> EV_AUTO).
+    // Any non-finite or non-converged slice falls through to LAPACK syevr/heevr below.
+    std::vector<npy_intp> fallback_slices;
+    bool use_fallback_list = false;
+    Eigh_driver eff_driver = driver;
+    if (eff_driver == Eigh_driver::EV_AUTO) {
+        if (!generalized && n >= 1 && n <= 4) {
+            fallback_slices = small_eigh::run_small_eigh<T>(
+                A_data, ndim, shape, strides, n, m, outer_size,
+                overwrite_a, jobz, range, uplo, r_vl, r_vu, il, iu,
+                ptr_w, ptr_Z, m_found);
+            if (fallback_slices.empty()) {
+                return {};
+            }
+            use_fallback_list = true;
+        }
+        eff_driver = Eigh_driver::EVR;
+    }
+
     const char *routine = nullptr;
-    switch (driver) {
+    switch (eff_driver) {
         case Eigh_driver::EV:  routine = is_complex_v<T> ? "heev"  : "syev";  break;
         case Eigh_driver::EVD: routine = is_complex_v<T> ? "heevd" : "syevd"; break;
+        case Eigh_driver::EV_AUTO:
         case Eigh_driver::EVR: routine = is_complex_v<T> ? "heevr" : "syevr"; break;
         case Eigh_driver::EVX: routine = is_complex_v<T> ? "heevx" : "syevx"; break;
         case Eigh_driver::GV:  routine = is_complex_v<T> ? "hegv"  : "sygv";  break;
@@ -317,7 +340,7 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
     // --------------------------------------------------------------------
     // the minimum lwork and lrwork of evd and gvd with eigenvectors, see "Workspace sizes that
     // LAPACK computes itself" in _common_array_utils.hpp
-    if ((driver == Eigh_driver::EVD || driver == Eigh_driver::GVD) && jobz == 'V') {
+    if ((eff_driver == Eigh_driver::EVD || eff_driver == Eigh_driver::GVD) && jobz == 'V') {
         const std::uint64_t un = n, lwmin = is_complex_v<T> ? un * un + 2 * un : 2 * un * un + 6 * un + 1;
         const std::uint64_t lrwmin = is_complex_v<T> ? 2 * un * un + 5 * un + 1 : 0;
         if (lwmin > (std::uint64_t)CBLAS_INT_MAX || lrwmin > (std::uint64_t)CBLAS_INT_MAX) {
@@ -329,7 +352,7 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
     T tmp_work = 0.0;
     real_type tmp_rwork = 0.0;
     CBLAS_INT tmp_iwork = 0;
-    switch (driver) {
+    switch (eff_driver) {
         case Eigh_driver::EV:
             if constexpr (!is_complex_v<T>) {
                 lapack::syev(jobz, uplo, intn, NULL, intn, NULL, &tmp_work, -1, &info);
@@ -344,6 +367,7 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
                 lapack::heevd(jobz, uplo, intn, NULL, intn, NULL, &tmp_work, -1, &tmp_rwork, -1, &tmp_iwork, -1, &info);
             }
             break;
+        case Eigh_driver::EV_AUTO:
         case Eigh_driver::EVR:
             if constexpr (!is_complex_v<T>) {
                 lapack::syevr(jobz, range, uplo, intn, NULL, intn, r_vl, r_vu, int_il, int_iu, abstol, &intm, NULL, NULL, intn, NULL, &tmp_work, -1, &tmp_iwork, -1, &info);
@@ -391,9 +415,9 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
     // and evd, gvd and evr report their size in the query
     std::uint64_t lrwork = 0;
     if constexpr (is_complex_v<T>) {
-        if (driver == Eigh_driver::EV || driver == Eigh_driver::GV) {
+        if (eff_driver == Eigh_driver::EV || eff_driver == Eigh_driver::GV) {
             lrwork = 3 * (std::uint64_t)n - 2;
-        } else if (driver == Eigh_driver::EVX || driver == Eigh_driver::GVX) {
+        } else if (eff_driver == Eigh_driver::EVX || eff_driver == Eigh_driver::GVX) {
             lrwork = 7 * (std::uint64_t)n;
         } else {
             CBLAS_INT queried = _calc_lwork(tmp_rwork, 1.0, &size);
@@ -404,9 +428,9 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
     // iwork: ev and gv take none, evx and gvx need 5n, and evd, gvd and evr report their size in
     // the query. evr also writes isuppz (2m), and evx and gvx write ifail (n).
     std::uint64_t liwork = 0, isuppz_size = 0, ifail_size = 0;
-    if (driver == Eigh_driver::EVD || driver == Eigh_driver::GVD || driver == Eigh_driver::EVR) { liwork = tmp_iwork; }
-    if (driver == Eigh_driver::EVX || driver == Eigh_driver::GVX) { liwork = 5 * (std::uint64_t)n; ifail_size = n; }
-    if (driver == Eigh_driver::EVR) { isuppz_size = 2 * (std::uint64_t)m; }
+    if (eff_driver == Eigh_driver::EVD || eff_driver == Eigh_driver::GVD || eff_driver == Eigh_driver::EVR) { liwork = tmp_iwork; }
+    if (eff_driver == Eigh_driver::EVX || eff_driver == Eigh_driver::GVX) { liwork = 5 * (std::uint64_t)n; ifail_size = n; }
+    if (eff_driver == Eigh_driver::EVR) { isuppz_size = 2 * (std::uint64_t)m; }
 
     CBLAS_INT int_lrwork, int_liwork;
     if (!checked_narrow<CBLAS_INT>(lrwork, &int_lrwork) || !checked_narrow<CBLAS_INT>(liwork, &int_liwork)) {
@@ -439,8 +463,8 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
      */
     // each count is bounded by an existing array or by CBLAS_INT, so the 64-bit sums are exact
     const std::uint64_t nn = (std::uint64_t)n * n;
-    const std::uint64_t z_size = (ptr_Z && (driver == Eigh_driver::EVR || driver == Eigh_driver::EVX ||
-                                            driver == Eigh_driver::GVX)) ? (std::uint64_t)n * m : 0;
+    const std::uint64_t z_size = (ptr_Z && (eff_driver == Eigh_driver::EVR || eff_driver == Eigh_driver::EVX ||
+                                            eff_driver == Eigh_driver::GVX)) ? (std::uint64_t)n * m : 0;
     const std::uint64_t a_size = overwrite_a ? 0 : nn;
     const std::uint64_t b_size = (generalized && !overwrite_b) ? nn : 0;
     const std::uint64_t w_size = (m < n) ? (std::uint64_t)n : 0;
@@ -473,7 +497,11 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
     // Main loop to traverse the slices
     // A failing slice is recorded in vec_status and ends the loop; the call itself still returns ok.
     // --------------------------------------------------------------------
-    for (npy_intp idx = 0; idx < outer_size; idx++) {
+    const npy_intp loop_count = use_fallback_list ? (npy_intp)fallback_slices.size() : outer_size;
+    for (npy_intp step = 0; step < loop_count; step++) {
+        const npy_intp idx = use_fallback_list ? fallback_slices[(size_t)step] : step;
+        real_type *slice_w = ptr_w + idx * m;
+        T *slice_Z = ptr_Z ? (overwrite_a ? ptr_Z : ptr_Z + idx * (npy_intp)n * m) : NULL;
         init_status(slice_status, idx, St::GENERAL);
 
         if (!overwrite_a) {
@@ -484,9 +512,9 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
             T *slice_ptr = compute_slice_ptr<T>(idx, B_data, ndim, shape, strides_B);
             copy_strided_to_f(buf_B, slice_ptr, n, n, strides_B[ndim-2], strides_B[ndim-1], n);
         }
-        real_type *w = buf_w ? buf_w : ptr_w;   // LAPACK writes n eigenvalues; the output holds m
+        real_type *w = buf_w ? buf_w : slice_w;   // LAPACK writes n eigenvalues; the output holds m
 
-        switch (driver) {
+        switch (eff_driver) {
             case Eigh_driver::EV:
                 if constexpr (!is_complex_v<T>) {
                     lapack::syev(jobz, uplo, intn, buf_A, intn, w, work, lwork, &info);
@@ -501,6 +529,7 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
                     lapack::heevd(jobz, uplo, intn, buf_A, intn, w, work, lwork, rwork, int_lrwork, iwork, int_liwork, &info);
                 }
                 break;
+            case Eigh_driver::EV_AUTO:
             case Eigh_driver::EVR:
                 if constexpr (!is_complex_v<T>) {
                     lapack::syevr(jobz, range, uplo, intn, buf_A, intn, r_vl, r_vu, int_il, int_iu, abstol, &intm, w, buf_Z, intn, isuppz, work, lwork, iwork, int_liwork, &info);
@@ -546,20 +575,18 @@ _eigh(PyArrayObject *ap_Am, PyArrayObject *ap_Bm, PyArrayObject *ap_w, PyArrayOb
             return {};
         }
 
-        if (buf_w) { std::copy_n(buf_w, m, ptr_w); }
-        ptr_w += m;
+        if (buf_w) { std::copy_n(buf_w, m, slice_w); }
 
-        if (ptr_Z) {
+        if (slice_Z) {
             // evr, evx and gvx wrote the eigenvectors to buf_Z, the others over A; isuppz and ifail
             // are ignored (see above)
             T *vectors = buf_Z ? buf_Z : buf_A;
             if (overwrite_a) {
                 // Z is the F-contiguous input itself: it already holds the vectors, or receives
                 // the first m columns from buf_Z
-                if (buf_Z) { std::copy_n(buf_Z, z_size, ptr_Z); }
+                if (buf_Z) { std::copy_n(buf_Z, z_size, slice_Z); }
             } else {
-                copy_slice_F_to_C(ptr_Z, vectors, n, m, n);
-                ptr_Z += (npy_intp)n * m;
+                copy_slice_F_to_C(slice_Z, vectors, n, m, n);
             }
         }
 

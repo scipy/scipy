@@ -722,7 +722,7 @@ _linalg_eigh(PyObject* Py_UNUSED(dummy), PyObject* args) {
     Eigh_driver driver = (Eigh_driver)driver_index;
     bool generalized;
     switch (driver) {
-        case Eigh_driver::EV: case Eigh_driver::EVD: case Eigh_driver::EVR: case Eigh_driver::EVX:
+        case Eigh_driver::EV_AUTO: case Eigh_driver::EV: case Eigh_driver::EVD: case Eigh_driver::EVR: case Eigh_driver::EVX:
             generalized = false; break;
         case Eigh_driver::GV: case Eigh_driver::GVD: case Eigh_driver::GVX:
             generalized = true; break;
@@ -765,7 +765,7 @@ _linalg_eigh(PyObject* Py_UNUSED(dummy), PyObject* args) {
         return NULL;
     }
     // the output shapes below depend on the range arguments
-    if (range != 'A' && driver != Eigh_driver::EVR && driver != Eigh_driver::EVX && driver != Eigh_driver::GVX) {
+    if (range != 'A' && driver != Eigh_driver::EV_AUTO && driver != Eigh_driver::EVR && driver != Eigh_driver::EVX && driver != Eigh_driver::GVX) {
         PyErr_SetString(PyExc_ValueError, "scipy.linalg.eigh: the ev, evd, gv and gvd drivers compute all eigenvalues.");
         return NULL;
     }
