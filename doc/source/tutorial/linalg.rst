@@ -549,8 +549,8 @@ the eigenvalue problem to matrices that are not square. Let
 :math:`\mathbf{A}` be an :math:`M\times N` matrix with :math:`M` and
 :math:`N` arbitrary. The matrices :math:`\mathbf{A}^{H}\mathbf{A}` and
 :math:`\mathbf{A}\mathbf{A}^{H}` are square hermitian matrices [#]_ of
-size :math:`N\times N` and :math:`M\times M`, respectively. It is known
-that the eigenvalues of square hermitian matrices are real and
+size :math:`N\times N` and :math:`M\times M`, respectively. Both are also
+positive semidefinite, so their eigenvalues are real and
 non-negative. In addition, there are at most
 :math:`\min\left(M,N\right)` identical non-zero eigenvalues of
 :math:`\mathbf{A}^{H}\mathbf{A}` and :math:`\mathbf{A}\mathbf{A}^{H}.`
@@ -570,8 +570,7 @@ the singular values. Then
     \mathbf{A=U}\boldsymbol{\Sigma}\mathbf{V}^{H}
 
 is the singular value decomposition of :math:`\mathbf{A}.` Every
-matrix has a singular value decomposition. Sometimes, the singular
-values are called the spectrum of :math:`\mathbf{A}.` The command
+matrix has a singular value decomposition. The command
 :obj:`linalg.svd` will return :math:`\mathbf{U}` ,
 :math:`\mathbf{V}^{H}`, and :math:`\sigma_{i}` as an array of the
 singular values. To obtain the matrix :math:`\boldsymbol{\Sigma}`, use
@@ -619,7 +618,7 @@ matrix :math:`\mathbf{A}` as
 
 where :math:`\mathbf{P}` is an :math:`M\times M` permutation matrix (a
 permutation of the rows of the identity matrix), :math:`\mathbf{L}` is
-in :math:`M\times K` lower triangular or trapezoidal matrix (
+an :math:`M\times K` lower triangular or trapezoidal matrix (
 :math:`K=\min\left(M,N\right)`) with unit-diagonal, and
 :math:`\mathbf{U}` is an upper triangular or trapezoidal matrix. The
 SciPy command for this decomposition is :obj:`linalg.lu`.
@@ -656,7 +655,7 @@ Cholesky decomposition
 Cholesky decomposition is a special case of LU decomposition
 applicable to Hermitian positive definite matrices. When
 :math:`\mathbf{A}=\mathbf{A}^{H}` and
-:math:`\mathbf{x}^{H}\mathbf{Ax}\geq0` for all :math:`\mathbf{x}`,
+:math:`\mathbf{x}^{H}\mathbf{Ax}>0` for all nonzero :math:`\mathbf{x}`,
 then decompositions of :math:`\mathbf{A}` can be found so that
 
 .. math::
@@ -676,7 +675,7 @@ decomposition counterparts.
 QR decomposition
 ^^^^^^^^^^^^^^^^
 
-The QR decomposition (sometimes called a polar decomposition) works
+The QR decomposition works
 for any :math:`M\times N` array and finds an :math:`M\times M` unitary
 matrix :math:`\mathbf{Q}` and an :math:`M\times N` upper-trapezoidal
 matrix :math:`\mathbf{R}`, such that
@@ -685,14 +684,15 @@ matrix :math:`\mathbf{R}`, such that
 
     \mathbf{A=QR}.
 
-Notice that if the SVD of :math:`\mathbf{A}` is known, then the QR decomposition can be found.
+Notice that if the SVD of :math:`\mathbf{A}` is known, a QR decomposition of
+:math:`\mathbf{A}` can be obtained from one of
+:math:`\boldsymbol{\Sigma}\mathbf{V}^{H}=\mathbf{Q}_{1}\mathbf{R}`:
 
 .. math::
 
-    \mathbf{A}=\mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^{H}=\mathbf{QR}
+    \mathbf{A}=\mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^{H}=\left(\mathbf{U}\mathbf{Q}_{1}\right)\mathbf{R},
 
-implies that :math:`\mathbf{Q}=\mathbf{U}` and
-:math:`\mathbf{R}=\boldsymbol{\Sigma}\mathbf{V}^{H}.` Note, however,
+so that :math:`\mathbf{Q}=\mathbf{U}\mathbf{Q}_{1}.` Note, however,
 that in SciPy independent algorithms are used to find QR and SVD
 decompositions. The command for QR decomposition is :obj:`linalg.qr`.
 
@@ -710,7 +710,7 @@ decomposition finds (not necessarily unique) matrices
 
 where :math:`\mathbf{Z}` is a unitary matrix and :math:`\mathbf{T}` is
 either upper triangular or quasi upper triangular, depending on whether
-or not a real Schur form or complex Schur form is requested.  For a
+a complex Schur form or a real Schur form is requested. For a
 real Schur form both :math:`\mathbf{T}` and :math:`\mathbf{Z}` are
 real-valued when :math:`\mathbf{A}` is real-valued. When
 :math:`\mathbf{A}` is a real-valued matrix, the real Schur form is only
