@@ -533,6 +533,7 @@ class geom_gen(rv_discrete):
     ----------
     .. [1] S. H. Chan. Introduction to Probability for Data Science.
            Michigan Publishing, 2021. Section 3.5.3, Definition 3.10.
+           :doi:`10.3998/mpub.12387745`.
            https://probability4datascience.com/eBook/ch03-5.html#s3
 
     %(example)s
@@ -937,6 +938,7 @@ class logser_gen(rv_discrete):
            the number of species and the number of individuals in a random
            sample of an animal population. Journal of Animal Ecology, 12(1),
            42–58, 1943. Part 3, p. 55, Eq. (4).
+           :doi:`10.2307/1411`.
            https://www.math.mcgill.ca/~dstephens/556-2008/Papers/Fisher1943.pdf#page=15
 
     %(example)s
