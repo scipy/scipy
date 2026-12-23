@@ -8323,7 +8323,7 @@ class pareto_gen(rv_continuous):
         return b * x**(-b-1)
 
     def _cdf(self, x, b):
-        return -sc.expm1(-b * np.log(x))
+        return -sc.powm1(x, -b)
 
     def _ppf(self, q, b):
         return pow(1-q, -1.0/b)
