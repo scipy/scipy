@@ -1,5 +1,6 @@
 import functools
 import inspect
+import itertools
 import operator
 import threading
 from collections.abc import Callable, Mapping
@@ -324,7 +325,7 @@ class _FuncInfo:
                     "not elementwise."
                 )
             # Apply the function to each block of the Dask array.
-            # IMPORTANT: map_blocks works only because we exclude functions which
+            # IMPORTANT: blockwise works only because we exclude functions which
             # are not elementwise. It would be a grave mistake to apply this to gufuncs
             # or any other function with reductions, as they would change their
             # output depending on chunking!
@@ -335,11 +336,13 @@ class _FuncInfo:
                     raise NotImplementedError(
                         "The `out` parameter is not supported for dask.array."
                     )
-                # Ensure Dask's lazy output shape follows NumPy broadcasting.
-                if all(is_array_api_obj(arg) for arg in args):
-                    args = xp.broadcast_arrays(*args)
-                # Hide dtype kwarg from map_blocks
-                return xp.map_blocks(functools.partial(_f, **kwargs), *args)
+                # Label axes from the right, following broadcasting rules
+                inds = [tuple(range(arg.ndim))[::-1] if is_array_api_obj(arg) else None
+                        for arg in args]
+                out_ind = max((ind or () for ind in inds), key=len)
+                # Hide dtype kwarg from blockwise
+                return xp.blockwise(functools.partial(_f, **kwargs), out_ind,
+                                    *itertools.chain(*zip(args, inds)))
 
             return f
 
