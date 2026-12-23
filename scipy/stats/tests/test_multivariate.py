@@ -2965,7 +2965,7 @@ class TestInvwishart:
 
     @pytest.mark.parametrize('dim', [1, 2, 3, 5])
     def test_entropy_vs_wishart(self, dim):
-    # regression test for gh-27370
+        # regression test for gh-27370
         # If W ~ Wishart(df, inv(scale)), then inv(W) ~ invwishart(df, scale).
         # The log-Jacobian determinant of the transformation W -> inv(W) is
         # -(dim + 1)*log|W|, so the entropies differ by its expected value.
