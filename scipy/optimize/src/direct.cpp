@@ -81,6 +81,18 @@ enum class Termination {
     precision_limit = 6,
 };
 
+template <typename Real>
+struct DirectOptions {
+    Real eps;
+    int maxfun;
+    int maxiter;
+    bool locally_biased;
+    Real f_min;
+    Real f_min_rtol;
+    Real vol_tol;
+    Real len_tol;
+};
+
 // Depths differ by at most one: level = n*minimum + number of shorter sides.
 // One aggregate depth and a bitset replace an entire per-axis depth vector.
 class DepthView {
@@ -584,29 +596,29 @@ void divide_depths(
     }
 }
 
+template <typename Real>
 std::string termination_message(
-    Termination status, int maxfun, int maxiter,
-    double f_min_rtol, double vol_tol, double len_tol)
+    Termination status, const DirectOptions<Real>& options)
 {
     switch (status) {
     case Termination::evaluation_limit:
         return "Maximum number of function evaluations reached: maxfun="
-            + std::to_string(maxfun);
+            + std::to_string(options.maxfun);
     case Termination::iteration_limit:
         return "Maximum number of iterations reached, maxiter="
-            + std::to_string(maxiter);
+            + std::to_string(options.maxiter);
     case Termination::target_reached:
         return "The best function value found is within a relative error="
-            + py::str(py::float_(f_min_rtol)).cast<std::string>()
+            + py::str(py::float_(options.f_min_rtol)).cast<std::string>()
             + " of the (known) global optimum f_min";
     case Termination::volume_tolerance:
         return "The volume of the hyperrectangle containing the lowest "
             "function value found is below vol_tol="
-            + py::str(py::float_(vol_tol)).cast<std::string>();
+            + py::str(py::float_(options.vol_tol)).cast<std::string>();
     case Termination::length_tolerance:
         return "The side length measure of the hyperrectangle containing "
             "the lowest function value found is below len_tol="
-            + py::str(py::float_(len_tol)).cast<std::string>();
+            + py::str(py::float_(options.len_tol)).cast<std::string>();
     case Termination::precision_limit:
         return "No hyperrectangles can be refined further at "
             "floating-point precision.";
@@ -620,14 +632,7 @@ py::dict minimize(
     py::array_t<Real, py::array::c_style | py::array::forcecast> lower,
     py::array_t<Real, py::array::c_style | py::array::forcecast> upper,
     py::tuple args,
-    Real eps,
-    int maxfun,
-    int maxiter,
-    bool locally_biased,
-    Real f_min,
-    Real f_min_rtol,
-    Real vol_tol,
-    Real len_tol,
+    const DirectOptions<Real>& options,
     py::object callback)
 {
     static_assert(is_direct_real_v<Real>, "DIRECT requires float or double");
@@ -677,7 +682,7 @@ py::dict minimize(
     pairs.reserve(static_cast<std::size_t>(n));
     std::vector<std::size_t> sorted_axes;
     sorted_axes.reserve(static_cast<std::size_t>(n));
-    LevelIndex<Real> levels(rectangles, locally_biased);
+    LevelIndex<Real> levels(rectangles, options.locally_biased);
     DirectScales<Real> scales(static_cast<int>(n));
     Real best_value = std::numeric_limits<Real>::infinity();
     std::vector<Real> best_point(static_cast<std::size_t>(n));
@@ -713,7 +718,7 @@ py::dict minimize(
     };
 
     auto sample = [&](const Real* point) -> std::optional<Real> {
-        if (nfev >= maxfun) {
+        if (nfev >= options.maxfun) {
             return std::nullopt;
         }
         // Owning arrays let the objective retain inputs without aliasing state.
@@ -739,8 +744,7 @@ py::dict minimize(
     };
 
     auto make_result = [&](Termination status) {
-        const std::string message = termination_message(
-            status, maxfun, maxiter, f_min_rtol, vol_tol, len_tol);
+        const std::string message = termination_message(status, options);
         py::dict result;
         result["x"] = owned_array(best_point);
         result["fun"] = context.scalar_type(best_value);
@@ -797,8 +801,8 @@ py::dict minimize(
     ++nit;
 
     Termination status = Termination::iteration_limit;
-    while (nit < maxiter) {
-        const auto& selected = levels.select(eps, scales);
+    while (nit < options.maxiter) {
+        const auto& selected = levels.select(options.eps, scales);
         for (std::size_t index : selected) {
             const auto parent_depth = rectangles.depth(index);
             levels.erase(index);
@@ -840,25 +844,27 @@ py::dict minimize(
         // Preserve legacy stopping priority at completed iteration boundaries.
         const auto best_depth = rectangles.depth(best_index);
         const Real volume = scales.third(best_depth.level());
-        if (vol_tol > 0 && volume <= vol_tol) {
+        if (options.vol_tol > 0 && volume <= options.vol_tol) {
             status = Termination::volume_tolerance;
             break;
         }
         const Real length =
-            locally_biased
+            options.locally_biased
                 ? scales.third(best_depth.minimum(n))
                 : scales.length(best_depth.level());
-        if (len_tol > 0 && length <= len_tol) {
+        if (options.len_tol > 0 && length <= options.len_tol) {
             status = Termination::length_tolerance;
             break;
         }
-        const Real denominator = f_min == Real(0) ? Real(1) : std::abs(f_min);
-        if (std::isfinite(f_min)
-            && (best_value - f_min) / denominator <= f_min_rtol) {
+        const Real denominator =
+            options.f_min == Real(0) ? Real(1) : std::abs(options.f_min);
+        if (std::isfinite(options.f_min)
+            && (best_value - options.f_min) / denominator
+                <= options.f_min_rtol) {
             status = Termination::target_reached;
             break;
         }
-        if (nfev >= maxfun) {
+        if (nfev >= options.maxfun) {
             status = Termination::evaluation_limit;
             break;
         }
@@ -910,13 +916,18 @@ py::dict minimize_dispatch(
     }
     auto run = [&](auto scalar) {
         using Real = decltype(scalar);
+        DirectOptions<Real> options{};
+        options.eps = cast_option<Real>(eps, "eps");
+        options.maxfun = maxfun;
+        options.maxiter = maxiter;
+        options.locally_biased = locally_biased;
+        options.f_min = cast_option<Real>(f_min, "f_min");
+        options.f_min_rtol = cast_option<Real>(f_min_rtol, "f_min_rtol");
+        options.vol_tol = cast_option<Real>(vol_tol, "vol_tol");
+        options.len_tol = cast_option<Real>(len_tol, "len_tol");
         return minimize<Real>(
             std::move(func), lower, upper, std::move(args),
-            cast_option<Real>(eps, "eps"), maxfun, maxiter,
-            locally_biased, cast_option<Real>(f_min, "f_min"),
-            cast_option<Real>(f_min_rtol, "f_min_rtol"),
-            cast_option<Real>(vol_tol, "vol_tol"),
-            cast_option<Real>(len_tol, "len_tol"), std::move(callback));
+            options, std::move(callback));
     };
     return single ? run(float{}) : run(double{});
 }
