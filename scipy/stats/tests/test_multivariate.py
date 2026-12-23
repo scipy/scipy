@@ -2963,6 +2963,24 @@ class TestInvwishart:
             # entropy
             assert_allclose(iw.entropy(), ig.entropy())
 
+    def test_entropy(self):
+        df = 8
+        for dim in [1, 2, 3]:
+            scale = np.diag(np.arange(1, dim + 1))
+            log_det_scale = np.linalg.slogdet(scale)[1]
+            expected_log_det_x = (
+                log_det_scale - dim * np.log(2)
+                - special.psi((df - dim + np.arange(1, dim + 1)) / 2).sum()
+            )
+            expected = (
+                -0.5 * df * log_det_scale + 0.5 * df * dim
+                + 0.5 * df * dim * np.log(2)
+                + 0.5 * (df + dim + 1) * expected_log_det_x
+                + multigammaln(0.5 * df, dim)
+            )
+
+            assert_allclose(invwishart.entropy(df, scale), expected)
+
     def test_invwishart_2D_rvs(self):
         dim = 3
         df = 10
