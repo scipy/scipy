@@ -364,7 +364,11 @@ def _basic_simpson(y, start, stop, x, dx, axis, *, xp):
     slice_all = (slice(None),)*nd
     slice0 = tupleset(slice_all, axis, slice(start, stop, step))
     slice1 = tupleset(slice_all, axis, slice(start+1, stop+1, step))
-    slice2 = tupleset(slice_all, axis, slice(start+2, stop+2, step))
+    slice2 = tupleset(
+        slice_all,
+        axis,
+        slice(start+2, stop+2, step) if y.shape[axis] > 1 else slice(0, 0),
+    )
 
     if x is None:  # Even-spaced Simpson's rule.
         result = dx / 3.0 * xp.sum(y[slice0] + 4.0*y[slice1] + y[slice2], axis=axis)
@@ -384,7 +388,7 @@ def _basic_simpson(y, start, stop, x, dx, axis, *, xp):
                                    xp.divide, fill_value=0.))
             + y[slice1] * (hsum * xpx.apply_where(hprod != 0, (hsum, hprod,),
                                                   xp.divide, fill_value=0.))
-            + (y[slice2] if xp_size(y) > 1 else y[0:0, ...]) * (2.0 - h0divh1))
+            + y[slice2] * (2.0 - h0divh1))
         result = xp.sum(tmp, axis=axis)
     return result
 
