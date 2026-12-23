@@ -11,12 +11,13 @@ from typing import Literal
 from numpy._typing import ArrayLike
 
 from scipy.spatial import cKDTree
-from . import _sigtools, _fftconv
+from . import _sigtools
 from ._ltisys import dlti
 from ._upfirdn import upfirdn, _output_len, _upfirdn_modes
 from scipy import linalg, fft as sp_fft
 from scipy import ndimage
 from scipy.fft._helper import _init_nd_shape_and_axes
+from scipy.fft._duccfft.pyduccfft import _fftconv
 import numpy as np
 from scipy.special import lambertw
 from .windows import get_window
