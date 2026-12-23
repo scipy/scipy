@@ -110,6 +110,35 @@ def _random_of_dtype(rng, size, dtype):
     return r.astype(dtype)
 
 
+@pytest.mark.parametrize("dtype",
+                         [np.float32, np.float64, np.complex64, np.complex128])
+@pytest.mark.parametrize("unaligned_input", [0, 1])
+def test_fftconv_oaconvolve_unaligned_input(dtype, unaligned_input):
+    from scipy.fft._duccfft.pyduccfft import _fftconv
+
+    rng = np.random.default_rng(42)
+    # With a 65-point kernel, the block step is 448. The final block contains
+    # one sample, which std::copy may read with a typed, alignment-requiring load.
+    inputs = [_random_of_dtype(rng, 897, dtype),
+              _random_of_dtype(rng, 65, dtype)]
+    # Use double precision for the direct reference, including float32 inputs.
+    ref_dtype = np.result_type(dtype, np.float64)
+    expected = np.convolve(*(x.astype(ref_dtype) for x in inputs)).astype(dtype)
+    source = inputs[unaligned_input]
+    unaligned = np.ndarray(source.shape, dtype=dtype,
+                           buffer=bytearray(source.nbytes + 1), offset=1)
+    unaligned[...] = source
+    inputs[unaligned_input] = unaligned
+    assert unaligned.flags.c_contiguous
+    assert not unaligned.flags.aligned
+
+    assert _fftconv.oaconvolve(*inputs, "full", None) is None
+    actual = signal.oaconvolve(*inputs)
+    assert actual.dtype == expected.dtype
+    tol = 1e-4 if dtype in (np.float32, np.complex64) else 1e-10
+    np.testing.assert_allclose(actual, expected, rtol=tol, atol=tol)
+
+
 @pytest.mark.parametrize("mode", ["full", "same", "valid"])
 @pytest.mark.parametrize("dtype",
                          [np.float64, np.complex128, np.float32, np.complex64])
