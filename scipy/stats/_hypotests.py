@@ -367,6 +367,11 @@ def poisson_means_test(k1, n1, k2, n2, *, diff=0, alternative='two-sided'):
     # (left side of "I[.]").
     with np.errstate(invalid='ignore', divide='ignore'):
         t_x1x2 = lmbds_diff / np.sqrt(var_x1x2)
+    # When x1 = x2 = 0 (and diff = 0), lmbds_diff = 0 and var_x1x2 = 0, giving
+    # 0/0 = nan. The correct pivot value in this case is 0 (perfect null with
+    # no dispersion). Without this correction the (x1=0, x2=0) outcome is
+    # excluded from the indicator sum, underestimating the p-value. See gh-26843.
+    t_x1x2 = np.where(np.isnan(t_x1x2), 0.0, t_x1x2)
 
     # `[indicator]` implements the "I[.] ... the indicator function" per
     # the paragraph following equation (3.5).
