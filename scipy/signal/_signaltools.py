@@ -974,7 +974,8 @@ def oaconvolve(in1, in2, mode="full", axes=None):
             and in1.dtype == in2.dtype
             and all(in1.shape[a] == in2.shape[a]
                     for a in range(in1.ndim) if a != axes[0])):
-        res = _fftconv.oaconvolve(in1, in2, mode, axes[0])
+        res = _fftconv.oaconvolve(in1, in2, mode, axes[0],
+                                 nthreads=sp_fft.get_workers())
         # The extension returns None for unsupported dtypes or when
         # the block size calculation favors a single FFT.
         if res is not None:

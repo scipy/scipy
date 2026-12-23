@@ -5,10 +5,13 @@ compiled code, caches, and thread pool. These tests intentionally remain in
 signal alongside the public convolution API tests that they support.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pytest
 
-from scipy import signal
+from scipy import fft, signal
+from scipy._lib._testutils import IS_WASM
 
 
 @pytest.mark.parametrize("x", [-0.3, -0.1, -0.01, -1e-4])
@@ -215,3 +218,74 @@ def test_fftconv_oaconvolve_mixed_dtype_declines(da, db):
     a = _random_of_dtype(rng, 2000, da)
     b = _random_of_dtype(rng, 65, db)
     assert _fftconv.oaconvolve(a, b, "full", None) is None   # mixed dtype -> decline
+
+
+@pytest.mark.parametrize("dtype",
+                         [np.float32, np.float64, np.complex64, np.complex128])
+def test_oaconvolve_threaded_same(dtype):
+    from scipy.fft._duccfft.pyduccfft import _fftconv
+
+    rng = np.random.default_rng(42)
+    # With a 65-point kernel, the forward blocks contain 77,824 elements and
+    # the real inverse input contains 39,064. Both exceed ducc's threading
+    # threshold of 32,768 elements (see fft.tests.test_multithreading).
+    a = _random_of_dtype(rng, (8, 8192), dtype)
+    b = _random_of_dtype(rng, (8, 65), dtype)
+    expected = _fftconv.oaconvolve(a, b, "full", -1, nthreads=1)
+    actual = _fftconv.oaconvolve(a, b, "full", -1, nthreads=2)
+    assert expected is not None
+    assert actual is not None
+    tol = 1e-4 if dtype in (np.float32, np.complex64) else 1e-10
+    np.testing.assert_allclose(actual, expected, rtol=tol, atol=tol)
+
+
+@pytest.mark.thread_unsafe(reason="modifies the shared native module")
+def test_oaconvolve_workers(monkeypatch):
+    from scipy.fft._duccfft.pyduccfft import _fftconv
+
+    # Numerical equality alone cannot detect an ignored worker setting.
+    native_oaconvolve = _fftconv.oaconvolve
+    observed = []
+
+    def oaconvolve(*args, **kwargs):
+        observed.append(kwargs["nthreads"])
+        return native_oaconvolve(*args, **kwargs)
+
+    monkeypatch.setattr(_fftconv, "oaconvolve", oaconvolve)
+    rng = np.random.default_rng(42)
+    a = rng.standard_normal(5000)
+    b = rng.standard_normal(65)
+    expected = signal.fftconvolve(a, b)
+    with fft.set_workers(1):
+        with fft.set_workers(2):
+            actual = signal.oaconvolve(a, b)
+        restored = signal.oaconvolve(a, b)
+    assert observed == [2, 1]
+    np.testing.assert_allclose(actual, expected, atol=1e-10)
+    np.testing.assert_allclose(restored, expected, atol=1e-10)
+
+
+@pytest.mark.skipif(IS_WASM, reason="requires threads")
+@pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+def test_oaconvolve_concurrent_fft(dtype):
+    rng = np.random.default_rng(42)
+    a = _random_of_dtype(rng, (8, 8192), dtype)
+    b = _random_of_dtype(rng, (8, 65), dtype)
+    # Both entry points use 512-point real/complex plans in batches large
+    # enough for parallel execution. Exercise them from independent callers.
+    fft_input = a.reshape(-1, 512)
+    fft_func = fft.rfft if dtype == np.float64 else fft.fft
+    expected_conv = signal.fftconvolve(a, b, axes=-1)
+    expected_fft = fft_func(fft_input, workers=1)
+
+    def run(i):
+        with fft.set_workers(2):
+            if i % 2:
+                actual = signal.oaconvolve(a, b, axes=-1)
+                np.testing.assert_allclose(actual, expected_conv, atol=1e-10)
+            else:
+                actual = fft_func(fft_input)
+                np.testing.assert_allclose(actual, expected_fft, atol=1e-10)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(run, range(8)))
