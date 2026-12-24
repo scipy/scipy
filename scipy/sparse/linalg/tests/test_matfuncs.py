@@ -14,10 +14,10 @@ from numpy.testing import (
         assert_allclose, assert_, assert_array_almost_equal, assert_equal,
         assert_array_almost_equal_nulp)
 
-from scipy.sparse import csc_array, SparseEfficiencyWarning
+from scipy.sparse import csc_array, csr_array, SparseEfficiencyWarning
 from scipy.sparse._construct import eye_array
 from scipy.sparse.linalg._matfuncs import (expm, _expm, inv,
-        ProductOperator, MatrixPowerOperator,
+        ProductOperator, MatrixPowerOperator, _ExpmPadeHelper,
         _onenorm_matrix_power_nnm, matrix_power)
 from scipy.sparse._sputils import matrix
 from scipy.linalg import logm
@@ -609,3 +609,51 @@ class TestOperators:
             op = MatrixPowerOperator(A, p)
             assert_allclose(op.matmat(B), np.linalg.matrix_power(A, p).dot(B))
             assert_allclose(op.T.matmat(B), np.linalg.matrix_power(A, p).T.dot(B))
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+@pytest.mark.parametrize("constructor", [np.asarray, csc_array, csr_array])
+def test_complex_operator_adjoints(dtype, constructor):
+    A = np.array([[1j, 0, 2], [1, -2j, 0], [3, 0, -1]], dtype=dtype)
+    B = np.array([[2j, 1, 0], [0, 3j, 2], [1, 0, -2]], dtype=dtype)
+    X = np.array([[1j, 1], [1 + 1j, 8], [2, 3j]], dtype=dtype)
+    for op, explicit in [
+        (MatrixPowerOperator(constructor(A), 3), np.linalg.matrix_power(A, 3)),
+        (ProductOperator(constructor(A), constructor(B)), A @ B),
+    ]:
+        assert_allclose(op.T.matmat(X), explicit.T @ X)
+        assert_allclose(op.H.matmat(X), explicit.conj().T @ X)
+        assert_allclose(op.rmatvec(X[:, 0]), explicit.conj().T @ X[:, 0])
+        assert_allclose(np.vdot(op @ X[:, 0], X[:, 1]), np.vdot(X[:, 0], op.H @ X[:, 1]))
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_complex_adjoint_restores_norm_estimate_witness(dtype):
+    from scipy.sparse.linalg import onenormest
+
+    # This matrix is an idempotent rank-one block plus two smaller blocks,
+    # so the exact 1-norm of its square is 2. With the ordinary transpose,
+    # the sign product cancels identically on the rank-one block.
+    A = np.zeros((20, 20), dtype=dtype)
+    A[0, 0], A[1, 0], A[-2, -2], A[-1, -1] = 1, 1j, 0.25, 0.125
+    op = MatrixPowerOperator(csc_array(A), 2)
+    est, v, w = onenormest(op, t=1, compute_v=True, compute_w=True)
+    assert_allclose(est, 2)
+    assert_allclose(w, A @ (A @ v))
+    assert_allclose(est, np.abs(w).sum())
+
+
+@pytest.mark.parametrize("phase", [1, 1j])
+def test_complex_sparse_expm_norm_estimate(phase):
+    # n=200 enters the public sparse expm estimation path. The nonzero block
+    # is idempotent, so exp(z P) = I + (exp(z) - 1) P.
+    P = np.zeros((200, 200), dtype=np.complex128)
+    P[0, 0], P[1, 0] = 1, 1j
+    A = 10 * phase * csc_array(P)
+    h = _ExpmPadeHelper(A, use_exact_onenorm=False)
+    assert_allclose(h.d4_loose, 10 * 2**0.25)
+    assert_allclose(h.d6_loose, 10 * 2**(1/6))
+    assert_allclose(h.d8_loose, 10 * 2**(1/8))
+    assert_allclose(h.d10_loose, 10 * 2**(1/10))
+    expected = np.eye(200) + np.expm1(10 * phase) * P
+    assert_allclose(expm(A).toarray(), expected, rtol=2e-14, atol=2e-14)
