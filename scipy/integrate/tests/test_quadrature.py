@@ -214,19 +214,28 @@ class TestSimpson:
     @pytest.mark.parametrize(
         "shape, axis, expected_shape",
         [
+            ((0,), -1, ()),
+            ((2, 0, 3), 1, (2, 3)),
+            ((0, 5), -1, (0,)),
             ((1,), -1, ()),
             ((1, 1), -1, (1,)),
             ((1, 1), 0, (1,)),
             ((2, 1), -1, (2,)),
             ((1, 1, 1), -1, (1, 1)),
             ((1, 1, 1), 1, (1, 1)),
+            ((2, 1, 3), 1, (2, 3)),
         ],
     )
-    @pytest.mark.parametrize("use_x", [False, True])
-    def test_simpson_single_point_nd(self, shape, axis, expected_shape, use_x, xp):
+    @pytest.mark.parametrize("x_kind", ["none", "1d", "nd"])
+    def test_simpson_short_and_empty_nd(self, shape, axis, expected_shape, x_kind, xp):
         # Regression test for gh-27373
         y = xp.ones(shape)
-        x = xp.ones((1,)) if use_x else None
+        if x_kind == "none":
+            x = None
+        elif x_kind == "1d":
+            x = xp.ones((shape[axis],))
+        else:
+            x = xp.ones(shape)
         res = simpson(y, x=x, axis=axis)
         xp_assert_equal(res, xp.zeros(expected_shape))
 
