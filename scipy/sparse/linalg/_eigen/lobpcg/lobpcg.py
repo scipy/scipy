@@ -22,7 +22,8 @@ import warnings
 import weakref
 import numpy as np
 from scipy.linalg import (inv, eigh, cho_factor, cho_solve,
-                          cholesky, svdvals, LinAlgError, get_lapack_funcs)
+                          cholesky, svdvals, LinAlgError, get_lapack_funcs,
+                          get_blas_funcs)
 from scipy.sparse.linalg._interface import LinearOperator
 from scipy.sparse import issparse
 
@@ -179,6 +180,100 @@ def _ufunc_inplace(ufunc, x, y):
     return ufunc(x, y)
 
 
+def _subtract_into(x, y):
+    """Return ``x - y``, computed in the memory of `y` if `y` has the dtype of
+    the result, else in a new array, with the same values either way.
+
+    `y` must be a new array, made by `lobpcg`, that is not needed afterwards.
+    This saves one block in memory, gh-27362.
+    """
+    if np.result_type(x, y) == y.dtype:
+        return np.subtract(x, y, out=y)
+    return x - y
+
+
+def _add_product_inplace(C, A, B):
+    """Add ``A @ B`` to `C` in the memory of `C`, by BLAS ``gemm`` with
+    ``beta = 1``, without a temporary of the size of `C`, and return `C`.
+
+    `C` must be a new, writeable array, made by `lobpcg`, with a dtype at
+    least as wide as that of ``A @ B``. If `C`, `A` and `B` do not have the
+    same BLAS dtype, or `C` is neither C- nor F-contiguous, this is
+    ``C += A @ B``. ``gemm`` adds the product to `C` in blocks of the inner
+    dimension, so once that dimension exceeds one block, the result can
+    differ from ``C + A @ B`` by rounding. This saves one block in memory at
+    the update of P, A P and B P, gh-27362.
+    """
+    # gemm writes into C only if C is writeable; for a read-only C, f2py
+    # would write into a copy and leave C unchanged, where C += A @ B raises.
+    if (C.dtype == A.dtype == B.dtype and C.dtype.char in "fdFD"
+            and C.flags.writeable
+            and (C.flags.c_contiguous or C.flags.f_contiguous)):
+        gemm = get_blas_funcs("gemm", (C,))
+        if C.flags.f_contiguous:
+            a, ta = (A, 0) if A.flags.f_contiguous else (A.T, 1)
+            b, tb = (B, 0) if B.flags.f_contiguous else (B.T, 1)
+            gemm(1.0, a, b, beta=1.0, c=C, trans_a=ta, trans_b=tb,
+                 overwrite_c=True)
+        else:
+            # C^T += B^T A^T in the Fortran-ordered memory of C^T, with plain
+            # transposes also in complex arithmetic.
+            a, ta = (B.T, 0) if B.T.flags.f_contiguous else (B, 1)
+            b, tb = (A.T, 0) if A.T.flags.f_contiguous else (A, 1)
+            gemm(1.0, a, b, beta=1.0, c=C.T, trans_a=ta, trans_b=tb,
+                 overwrite_c=True)
+        return C
+    C += A @ B
+    return C
+
+
+def _fortran_block(blocks):
+    """Return the block matrix of `blocks`, a list of lists of arrays, as
+    ``np.block`` does, but in Fortran order, so that ``eigh`` can overwrite
+    it in place, gh-27362."""
+    dtype = np.result_type(*[block for row in blocks for block in row])
+    rows = [row[0].shape[0] for row in blocks]
+    cols = [block.shape[1] for block in blocks[0]]
+    matrix = np.empty((sum(rows), sum(cols)), dtype=dtype, order="F")
+    r0 = 0
+    for row, nr in zip(blocks, rows):
+        c0 = 0
+        for block, nc in zip(row, cols):
+            matrix[r0:r0 + nr, c0:c0 + nc] = block
+            c0 += nc
+        r0 += nr
+    return matrix
+
+
+def _gram_xr(blockVectorX, blockVectorAX, blockVectorBX, blockVectorR,
+             blockVectorAR, blockVectorBR, explicitGramFlag, _lambda,
+             track=_untracked):
+    """Return the Gram blocks of ``[X R]``: ``X^H A X``, ``(A X)^H R``,
+    ``R^H A R``, ``X^H B X``, ``(B X)^H R`` and ``R^H B R``, explicit, or
+    from the Ritz values and the B-orthonormality of X and R.
+
+    `lobpcg` computes them for each Rayleigh-Ritz step, and again if ``eigh``
+    fails in a step with P, as they are released before it, gh-27362.
+    """
+    gramDtype = blockVectorAR.dtype
+    gramXAR = track("gramXAR", np.dot(blockVectorAX.T.conj(), blockVectorR))
+    gramRAR = track("gramRAR", np.dot(blockVectorR.T.conj(), blockVectorAR))
+    if explicitGramFlag:
+        gramRAR = track("gramRAR", (gramRAR + gramRAR.T.conj()) / 2)
+        gramXAX = track("gramXAX", np.dot(blockVectorX.T.conj(), blockVectorAX))
+        gramXAX = track("gramXAX", (gramXAX + gramXAX.T.conj()) / 2)
+        gramXBX = track("gramXBX", np.dot(blockVectorX.T.conj(), blockVectorBX))
+        gramRBR = track("gramRBR", np.dot(blockVectorR.T.conj(), blockVectorBR))
+        gramXBR = track("gramXBR", np.dot(blockVectorBX.T.conj(), blockVectorR))
+    else:
+        sizeX, rSize = blockVectorX.shape[1], blockVectorR.shape[1]
+        gramXAX = track("gramXAX", np.diag(_lambda).astype(gramDtype))
+        gramXBX = track("gramXBX", np.eye(sizeX, dtype=gramDtype))
+        gramRBR = track("gramRBR", np.eye(rSize, dtype=gramDtype))
+        gramXBR = track("gramXBR", np.zeros((sizeX, rSize), dtype=gramDtype))
+    return gramXAX, gramXAR, gramRAR, gramXBX, gramXBR, gramRBR
+
+
 def _applyConstraints(blockVectorV, factYBY, blockVectorBY, blockVectorY,
                       track=_untracked):
     """Changes blockVectorV in-place."""
@@ -276,8 +371,7 @@ def _ill_conditioned_factor(U, track=_untracked):
     return info != 0 or not rcond > np.finfo(U.dtype).eps ** (1 / 3)
 
 
-def _b_orthonormalize_reduce(B, blockVectorV, blockVectorBV, gramVBV,
-                             blockVectorAV=None, blockVectorX=None,
+def _b_orthonormalize_reduce(B, blocks, gramVBV, blockVectorX=None,
                              blockVectorBX=None, constraints=None,
                              checkHermitian=False, track=_untracked,
                              label="V"):
@@ -295,11 +389,15 @@ def _b_orthonormalize_reduce(B, blockVectorV, blockVectorBV, gramVBV,
     rounding errors in their span too, B-orthogonalized against
     `blockVectorX`, if given, and B-orthonormalized by Cholesky, checked as
     in `_b_orthonormalize`; if that fails, the reduction is repeated once.
-    ``B V`` and `blockVectorAV`, if given, are transformed alike.
+    ``B V`` and ``A V``, if given, are transformed alike.
 
-    `gramVBV` is ``V^H B V`` from `_b_orthonormalize`, and `constraints` is
+    `blocks` is the list ``[V, B V, A V]``, with None for no ``A V``. The
+    function takes the blocks out of the list, so that the caller keeps no
+    reference to them and each is released once transformed, and projects
+    in place the reduced blocks, which it makes, gh-27362. `gramVBV` is
+    ``V^H B V`` from `_b_orthonormalize`, and `constraints` is
     ``(factYBY, blockVectorBY, blockVectorY, blockVectorAY)``, where
-    `blockVectorAY` is needed only with `blockVectorAV`. With
+    `blockVectorAY` is needed only with ``A V``. With
     `checkHermitian`, ``V`` is dropped if ``V^H B V`` is not Hermitian after
     ``T``, which amplifies the drift of a ``B V`` updated by a recurrence.
 
@@ -307,6 +405,8 @@ def _b_orthonormalize_reduce(B, blockVectorV, blockVectorBV, gramVBV,
     column is left. `track` reports the blocks made here, named after
     `label`, gh-27362.
     """
+    blockVectorV, blockVectorBV, blockVectorAV = blocks
+    blocks.clear()
     gram = gramVBV
     eps = np.finfo(gram.dtype).eps
     for _ in range(2):
@@ -342,29 +442,38 @@ def _b_orthonormalize_reduce(B, blockVectorV, blockVectorBV, gramVBV,
             coef = track("constraint coefficients", cho_solve(
                 factYBY, blockVectorBY.T.conj() @ blockVectorV))
             blockVectorV = track(f"{label}, reduced",
-                                 blockVectorV - blockVectorY @ coef)
+                                 _ufunc_inplace(np.subtract, blockVectorV,
+                                                blockVectorY @ coef))
             if B is None:
                 blockVectorBV = blockVectorV
             else:
                 blockVectorBV = track(f"B {label}, reduced",
-                                      blockVectorBV - blockVectorBY @ coef)
+                                      _ufunc_inplace(
+                                          np.subtract, blockVectorBV,
+                                          blockVectorBY @ coef))
             if blockVectorAV is not None:
                 blockVectorAV = track(f"A {label}, reduced",
-                                      blockVectorAV - blockVectorAY @ coef)
+                                      _ufunc_inplace(
+                                          np.subtract, blockVectorAV,
+                                          blockVectorAY @ coef))
         if blockVectorX is not None:
             if B is None:
                 coef = track("coefficients of X",
                              blockVectorX.T.conj() @ blockVectorV)
                 blockVectorV = track(f"{label}, reduced",
-                                     blockVectorV - blockVectorX @ coef)
+                                     _ufunc_inplace(np.subtract, blockVectorV,
+                                                    blockVectorX @ coef))
                 blockVectorBV = blockVectorV
             else:
                 coef = track("coefficients of X",
                              blockVectorBX.T.conj() @ blockVectorV)
                 blockVectorV = track(f"{label}, reduced",
-                                     blockVectorV - blockVectorX @ coef)
+                                     _ufunc_inplace(np.subtract, blockVectorV,
+                                                    blockVectorX @ coef))
                 blockVectorBV = track(f"B {label}, reduced",
-                                      blockVectorBV - blockVectorBX @ coef)
+                                      _ufunc_inplace(
+                                          np.subtract, blockVectorBV,
+                                          blockVectorBX @ coef))
         gram = track(f"{label}^H B {label}, reduced",
                      blockVectorV.T.conj() @ blockVectorBV)
         if checkHermitian and _is_skewed(gram, track):
@@ -1022,6 +1131,7 @@ def lobpcg(
             aux = track("aux", blockVectorX * _lambda[np.newaxis, :])
 
         blockVectorR = track("blockVectorR", blockVectorAX - aux)
+        aux = None  # released before the residual norms, gh-27362
         if blockVectorY is not None:
             # Project the residuals onto the complement of span(B Y),
             # by _applyConstraints with the roles of Y and B Y swapped, gh-27265.
@@ -1079,16 +1189,19 @@ def lobpcg(
         # full block, gh-27362.
         blockVectorR = None
 
+        # Likewise for P, also named pp, app and bpp: each full block is
+        # released once its active columns are copied, and a residual-jump
+        # restart drops them, gh-27362.
         if iterationNumber > 0 and not forcedRestart:
             activeBlockVectorP = track("activeBlockVectorP",
                                        _as2d(blockVectorP[:, activeMask]))
+            blockVectorP = pp = None
             activeBlockVectorAP = track("activeBlockVectorAP",
                                         _as2d(blockVectorAP[:, activeMask]))
+            blockVectorAP = app = None
             if B is not None:
                 activeBlockVectorBP = track("activeBlockVectorBP",
                                             _as2d(blockVectorBP[:, activeMask]))
-        # Likewise for P, also named pp, app and bpp, which a residual-jump
-        # restart drops, gh-27362.
         blockVectorP = blockVectorAP = blockVectorBP = pp = app = bpp = None
 
         if M is not None:
@@ -1112,8 +1225,10 @@ def lobpcg(
         else:
             coef = track("coefficients of X",
                          blockVectorX.T.conj() @ activeBlockVectorR)
-        activeBlockVectorR = track("activeBlockVectorR", activeBlockVectorR - track(
-            "X times its coefficients", blockVectorX @ coef))
+        # R - X coef in the memory of X coef, gh-27362.
+        activeBlockVectorR = track("activeBlockVectorR", _subtract_into(
+            activeBlockVectorR, track("X times its coefficients",
+                                      blockVectorX @ coef)))
         coef = None
 
         ##
@@ -1154,6 +1269,7 @@ def lobpcg(
                 else:
                     aux = track("aux", blockVectorX * _lambda[np.newaxis, :])
                 blockVectorR = track("blockVectorR", blockVectorAX - aux)
+                aux = None  # as above, gh-27362
                 if blockVectorY is not None:
                     _applyConstraints(blockVectorR, gramYBY, blockVectorY,
                                       blockVectorBY, track)
@@ -1184,8 +1300,8 @@ def lobpcg(
                     coef = track("coefficients of X",
                                  blockVectorX.T.conj() @ activeBlockVectorR)
                 activeBlockVectorR = track(
-                    "activeBlockVectorR", activeBlockVectorR - track(
-                        "X times its coefficients", blockVectorX @ coef))
+                    "activeBlockVectorR", _subtract_into(activeBlockVectorR, track(
+                        "X times its coefficients", blockVectorX @ coef)))
                 coef = None
             aux = _b_orthonormalize(B, activeBlockVectorR,
                                     verbosityLevel=verbosityLevel,
@@ -1197,11 +1313,16 @@ def lobpcg(
                 break
             if residualPass == 0 and not (axFresh or retryUseless):
                 continue
+            # R and B R are handed over to the reduction, which releases
+            # each once reduced, gh-27362.
+            blocks, gramVBV = [activeBlockVectorR, aux[1], None], aux[2]
+            activeBlockVectorR = aux = None
             aux = _b_orthonormalize_reduce(
-                B, activeBlockVectorR, aux[1], aux[2],
+                B, blocks, gramVBV,
                 blockVectorX=blockVectorX, blockVectorBX=blockVectorBX,
                 constraints=constraintsR, track=track,
                 label="activeBlockVectorR")
+            blocks = gramVBV = None
             activeBlockVectorR, activeBlockVectorBR, _ = aux
             if activeBlockVectorR is not None:
                 if residualPass == 1:
@@ -1267,11 +1388,16 @@ def lobpcg(
                             )
                     constraintsP = (gramYBY, blockVectorBY, blockVectorY,
                                     blockVectorAY)
+                # P, B P and A P are handed over likewise, gh-27362.
+                blocks = [activeBlockVectorP, aux[1], activeBlockVectorAP]
+                gramVBV = aux[2]
+                activeBlockVectorP = activeBlockVectorAP = None
+                activeBlockVectorBP = aux = None
                 aux = _b_orthonormalize_reduce(
-                    B, activeBlockVectorP, aux[1], aux[2],
-                    blockVectorAV=activeBlockVectorAP,
+                    B, blocks, gramVBV,
                     constraints=constraintsP, checkHermitian=B is not None,
                     track=track, label="activeBlockVectorP")
+                blocks = gramVBV = None
                 restart = aux[0] is None
                 if not restart:
                     activeBlockVectorP, bp, activeBlockVectorAP = aux
@@ -1320,25 +1446,12 @@ def lobpcg(
         # Mixing them with the computed A R and B R made the Rayleigh-Ritz
         # matrix inconsistent, with Ritz values below the smallest
         # eigenvalue in float32, gh-27325.
-        gramXAR = track("gramXAR", np.dot(blockVectorAX.T.conj(), activeBlockVectorR))
-        gramRAR = track("gramRAR",
-                        np.dot(activeBlockVectorR.T.conj(), activeBlockVectorAR))
-
         gramDtype = activeBlockVectorAR.dtype
-        if explicitGramFlag:
-            gramRAR = track("gramRAR", (gramRAR + gramRAR.T.conj()) / 2)
-            gramXAX = track("gramXAX", np.dot(blockVectorX.T.conj(), blockVectorAX))
-            gramXAX = track("gramXAX", (gramXAX + gramXAX.T.conj()) / 2)
-            gramXBX = track("gramXBX", np.dot(blockVectorX.T.conj(), blockVectorBX))
-            gramRBR = track("gramRBR", np.dot(activeBlockVectorR.T.conj(),
-                                              activeBlockVectorBR))
-            gramXBR = track("gramXBR", np.dot(blockVectorBX.T.conj(),
-                                              activeBlockVectorR))
-        else:
-            gramXAX = track("gramXAX", np.diag(_lambda).astype(gramDtype))
-            gramXBX = track("gramXBX", np.eye(sizeX, dtype=gramDtype))
-            gramRBR = track("gramRBR", np.eye(rSize, dtype=gramDtype))
-            gramXBR = track("gramXBR", np.zeros((sizeX, rSize), dtype=gramDtype))
+        (gramXAX, gramXAR, gramRAR, gramXBX, gramXBR,
+         gramRBR) = _gram_xr(blockVectorX, blockVectorAX, blockVectorBX,
+                             activeBlockVectorR, activeBlockVectorAR,
+                             activeBlockVectorBR, explicitGramFlag, _lambda,
+                             track)
 
         if not restart:
             gramXAP = track("gramXAP",
@@ -1366,14 +1479,14 @@ def lobpcg(
             else:
                 gramPBP = track("gramPBP", np.eye(pSize, dtype=gramDtype))
 
-            gramA = track("gramA", np.block(
+            gramA = track("gramA", _fortran_block(
                 [
                     [gramXAX, gramXAR, gramXAP],
                     [gramXAR.T.conj(), gramRAR, gramRAP],
                     [gramXAP.T.conj(), gramRAP.T.conj(), gramPAP],
                 ]
             ))
-            gramB = track("gramB", np.block(
+            gramB = track("gramB", _fortran_block(
                 [
                     [gramXBX, gramXBR, gramXBP],
                     [gramXBR.T.conj(), gramRBR, gramRBP],
@@ -1400,9 +1513,18 @@ def lobpcg(
                 # columns along R and P are tiny; reading the lower triangles,
                 # eigh returns them as exact zeros, so P gets zero columns and
                 # is dropped in most iterations after stagnation, gh-27325.
+                # In place, gh-27362: eigh writes the eigenvectors over gramA
+                # and the Cholesky factor of gramB over its upper triangle,
+                # which is why both are in Fortran order; neither is read
+                # afterwards. The Gram blocks of [X R] are released before
+                # eigh and recomputed only if it fails, for the restart.
+                gramXAX = gramXAR = gramRAR = None
+                gramXBX = gramXBR = gramRBR = None
                 _lambda, eigBlockVector = eigh(gramA,
                                                gramB,
                                                lower=False,
+                                               overwrite_a=True,
+                                               overwrite_b=True,
                                                check_finite=False)
                 track("eigBlockVector", eigBlockVector)
             except LinAlgError as e:
@@ -1413,16 +1535,24 @@ def lobpcg(
                         f"with error {e} causing a restart.\n",
                         UserWarning, stacklevel=2
                     )
-                # try again after dropping the direction vectors P from RR
+                # try again after dropping the direction vectors P from RR,
+                # with the Gram blocks of [X R] recomputed if released, gh-27362
+                if gramXAX is None:
+                    (gramXAX, gramXAR, gramRAR, gramXBX, gramXBR,
+                     gramRBR) = _gram_xr(blockVectorX, blockVectorAX,
+                                         blockVectorBX, activeBlockVectorR,
+                                         activeBlockVectorAR,
+                                         activeBlockVectorBR,
+                                         explicitGramFlag, _lambda, track)
                 restart = True
 
         if restart:
             # P is not used: release it, and the Gram matrices with it, gh-27362.
             activeBlockVectorP = activeBlockVectorAP = activeBlockVectorBP = None
             gramA = gramB = None
-            gramA = track("gramA", np.block([[gramXAX, gramXAR],
+            gramA = track("gramA", _fortran_block([[gramXAX, gramXAR],
                                              [gramXAR.T.conj(), gramRAR]]))
-            gramB = track("gramB", np.block([[gramXBX, gramXBR],
+            gramB = track("gramB", _fortran_block([[gramXBX, gramXBR],
                                              [gramXBR.T.conj(), gramRBR]]))
 
             _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel, track)
@@ -1433,10 +1563,12 @@ def lobpcg(
                 condestG = _log_cond(gramB)
                 # The upper triangles also without P: the coefficients of R
                 # give the next P, which would get zero columns from exactly
-                # zero coefficients, gh-27325.
+                # zero coefficients, gh-27325. In place as above, gh-27362.
                 _lambda, eigBlockVector = eigh(gramA,
                                                gramB,
                                                lower=False,
+                                               overwrite_a=True,
+                                               overwrite_b=True,
                                                check_finite=False)
                 track("eigBlockVector", eigBlockVector)
             except LinAlgError as e:
@@ -1472,23 +1604,21 @@ def lobpcg(
                 eigBlockVectorR = eigBlockVector[sizeX:sizeX + rSize]
                 eigBlockVectorP = eigBlockVector[sizeX + rSize:]
 
-                # Each block of R and P is released once used, gh-27362.
+                # Each block of R and P is released once used, and P times its
+                # coefficients is added in place, gh-27362.
                 pp = track("blockVectorP",
                            np.dot(activeBlockVectorR, eigBlockVectorR))
-                pp += track("P times its coefficients",
-                            np.dot(activeBlockVectorP, eigBlockVectorP))
+                pp = _add_product_inplace(pp, activeBlockVectorP, eigBlockVectorP)
                 activeBlockVectorR = activeBlockVectorP = None
 
                 app = track("blockVectorAP",
                             np.dot(activeBlockVectorAR, eigBlockVectorR))
-                app += track("A P times its coefficients",
-                             np.dot(activeBlockVectorAP, eigBlockVectorP))
+                app = _add_product_inplace(app, activeBlockVectorAP, eigBlockVectorP)
                 activeBlockVectorAR = activeBlockVectorAP = None
 
                 bpp = track("blockVectorBP",
                             np.dot(activeBlockVectorBR, eigBlockVectorR))
-                bpp += track("B P times its coefficients",
-                             np.dot(activeBlockVectorBP, eigBlockVectorP))
+                bpp = _add_product_inplace(bpp, activeBlockVectorBP, eigBlockVectorP)
                 activeBlockVectorBR = activeBlockVectorBP = None
             else:
                 eigBlockVectorX = eigBlockVector[:sizeX]
@@ -1520,19 +1650,18 @@ def lobpcg(
                 eigBlockVectorR = eigBlockVector[sizeX:sizeX + rSize]
                 eigBlockVectorP = eigBlockVector[sizeX + rSize:]
 
-                # Each block of R and P is released once used; B R and B P
-                # are R and P, gh-27362.
+                # Each block of R and P is released once used, and P times its
+                # coefficients is added in place; B R and B P are R and P,
+                # gh-27362.
                 pp = track("blockVectorP",
                            np.dot(activeBlockVectorR, eigBlockVectorR))
-                pp += track("P times its coefficients",
-                            np.dot(activeBlockVectorP, eigBlockVectorP))
+                pp = _add_product_inplace(pp, activeBlockVectorP, eigBlockVectorP)
                 activeBlockVectorR = activeBlockVectorBR = None
                 activeBlockVectorP = activeBlockVectorBP = None
 
                 app = track("blockVectorAP",
                             np.dot(activeBlockVectorAR, eigBlockVectorR))
-                app += track("A P times its coefficients",
-                             np.dot(activeBlockVectorAP, eigBlockVectorP))
+                app = _add_product_inplace(app, activeBlockVectorAP, eigBlockVectorP)
                 activeBlockVectorAR = activeBlockVectorAP = None
             else:
                 eigBlockVectorX = eigBlockVector[:sizeX]

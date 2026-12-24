@@ -12,11 +12,13 @@ from numpy.testing import (assert_almost_equal, assert_equal,
 
 from scipy import sparse
 from scipy.linalg import (eigh, toeplitz, cho_factor, cho_solve, null_space,
-                          subspace_angles, cholesky_banded, cho_solve_banded)
+                          subspace_angles, cholesky_banded, cho_solve_banded,
+                          LinAlgError)
 from scipy.sparse import dia_array, eye_array, csr_array
 from scipy.sparse.linalg import eigsh, LinearOperator
 from scipy.sparse.linalg._eigen.lobpcg import lobpcg
-from scipy.sparse.linalg._eigen.lobpcg.lobpcg import _b_orthonormalize
+from scipy.sparse.linalg._eigen.lobpcg.lobpcg import (_b_orthonormalize,
+                                                      _add_product_inplace)
 from scipy.sparse.linalg._special_sparse_arrays import (Sakurai,
                                                         MikotaPair)
 
@@ -907,7 +909,7 @@ def test_perturbed_projector_constraints(eps, m, d, start, generalized):
 
 
 @pytest.mark.filterwarnings("ignore:Exited")
-@pytest.mark.parametrize("generalized, peak", [(False, 9), (True, 12)])
+@pytest.mark.parametrize("generalized, peak", [(False, 8), (True, 11)])
 def test_memory_monitor(generalized, peak, capsys):
     """Check that with verbosityLevel > 1 every multivector and small block
     allocated is reported released, apart from the returned eigenvectors,
@@ -929,6 +931,68 @@ def test_memory_monitor(generalized, peak, capsys):
                for s in lines[:-1]) <= peak
     lobpcg(A, X, B=B, largest=False, maxiter=8, verbosityLevel=1)
     assert "lobpcg memory" not in capsys.readouterr().out
+
+
+def test_rayleigh_ritz_eigh_failure(monkeypatch):
+    """Check that eigh gets the Gram matrices of each Rayleigh-Ritz step in
+    Fortran order, to overwrite them in place, and that if eigh fails in a
+    step with P, the restart without P recomputes the Gram blocks of [X R],
+    which are released before eigh, gh-27362.
+    """
+    n, m = 100, 3
+    A = diag(np.arange(1.0, n + 1))
+    B = diag(np.linspace(1.0, 2.0, n))
+    X = np.random.default_rng(0).standard_normal((n, m))
+    module = sys.modules[lobpcg.__module__]
+    eigh_orig = module.eigh
+    steps_with_P = []
+
+    def failing_eigh(a, b=None, **kwargs):
+        # The steps of the iterations, not the final m-by-m step.
+        if b is not None and a.shape[0] > m:
+            assert a.flags.f_contiguous and b.flags.f_contiguous
+            assert kwargs.get("overwrite_a") and kwargs.get("overwrite_b")
+            if a.shape[0] > 2 * m:
+                steps_with_P.append(a.shape[0])
+                if len(steps_with_P) in (2, 4):
+                    raise LinAlgError("forced failure")
+        return eigh_orig(a, b, **kwargs)
+
+    monkeypatch.setattr(module, "eigh", failing_eigh)
+    with pytest.warns(UserWarning, match="eigh failed at iteration"):
+        eigvals, _ = lobpcg(A, X, B=B, tol=1e-8, maxiter=200, largest=False,
+                            verbosityLevel=1)
+    assert len(steps_with_P) > 4
+    assert_allclose(eigvals, eigh(A, B, eigvals_only=True)[:m], rtol=1e-7)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64,
+                                   np.complex64, np.complex128])
+@pytest.mark.parametrize("orders", ["CFC", "CCF", "FFF", "FCC"])
+def test_add_product_inplace(dtype, orders):
+    """Check that `_add_product_inplace` adds ``A @ B`` to `C` and returns
+    `C`, for C- and F-ordered arrays, and with mixed dtypes, gh-27362.
+    """
+    rng = np.random.default_rng(0)
+
+    def random(shape, order, dt=dtype):
+        a = rng.standard_normal(shape)
+        if np.dtype(dt).kind == "c":
+            a = a + 1j * rng.standard_normal(shape)
+        return np.asarray(a, dtype=dt, order=order)
+
+    rtol = 1e-12 if np.finfo(dtype).bits == 64 else 1e-5
+    C, A, B = (random((40, 5), orders[0]), random((40, 3), orders[1]),
+               random((3, 5), orders[2]))
+    expected = C + A @ B
+    assert _add_product_inplace(C, A, B) is C
+    assert_allclose(C, expected, rtol=rtol)
+    # With A of another dtype, C += A @ B.
+    C = random((40, 5), orders[0], np.complex128)
+    A = random((40, 3), orders[1])
+    expected = C + A @ B
+    assert _add_product_inplace(C, A, B) is C
+    assert_allclose(C, expected, rtol=rtol)
 
 
 @pytest.mark.parametrize("verbosityLevel", [0, 1])
