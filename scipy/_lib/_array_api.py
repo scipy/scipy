@@ -10,6 +10,8 @@ import operator
 import os
 import dataclasses
 import functools
+import inspect
+import re
 import textwrap
 
 from collections.abc import Generator
@@ -45,7 +47,6 @@ from scipy._external.array_api_compat.common._helpers import _compat_module_name
 from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy._lib._array_api_override import array_namespace
 
-from scipy._lib._docscrape import FunctionDoc
 import scipy._external.array_api_extra as xpx
 import scipy._external.array_api_extra.testing as xpt
 
@@ -872,6 +873,103 @@ def _make_capabilities_note(fun_name, capabilities, extra_note=None):
     return textwrap.dedent(note)
 
 
+_NUMPYDOC_SECTIONS = frozenset({
+    "Parameters", "Attributes", "Methods", "Returns", "Yields",
+    "Receives", "Other Parameters", "Raises", "Warns", "Warnings",
+    "See Also", "Notes", "References", "Examples",
+})
+_SECTIONS_AFTER_NOTES = frozenset({"References", "Examples", ".. index::"})
+_SECTION_MARKER_RE = re.compile(
+    r"(?m)^[ \t]*(?:(?P<underline>-{3,}|={3,})[ \t]*$|(?P<index>\.\. index::))"
+)
+
+
+def _section_headers(doc):
+    """Locate top-level NumPyDoc section headers in ``doc``.
+
+    Returns a list of ``(offset, canonical_title, indentation)`` tuples for each
+    recognized NumPyDoc section (underlined with ``---`` or ``===``) or
+    ``.. index::`` directive at the minimum section indentation level.
+    """
+    headers = []
+    for match in _SECTION_MARKER_RE.finditer(doc):
+        if match.group("index") is not None:
+            start = match.start()
+            if start > 0:
+                prev_nl = doc.rfind("\n", 0, start - 1)
+                if doc[prev_nl + 1:start - 1].strip():
+                    continue
+            indent = doc[start:match.start("index")]
+            headers.append((start, ".. index::", indent))
+            continue
+
+        ul_line_start = match.start()
+        if ul_line_start == 0:
+            continue
+        title_start = doc.rfind("\n", 0, ul_line_start - 1) + 1
+        title_line = doc[title_start:ul_line_start - 1]
+        raw_title = title_line.strip()
+        if not raw_title or len(match.group("underline")) < len(raw_title):
+            continue
+        if title_start > 0:
+            prev_nl = doc.rfind("\n", 0, title_start - 1)
+            if doc[prev_nl + 1:title_start - 1].strip():
+                continue
+        indent = title_line[:len(title_line) - len(title_line.lstrip())]
+        if doc[ul_line_start:match.start("underline")] != indent:
+            continue
+        canonical = " ".join(w.capitalize() for w in raw_title.split())
+        if canonical in _NUMPYDOC_SECTIONS:
+            headers.append((title_start, canonical, indent))
+
+    if not headers:
+        return headers
+    min_indent = min(len(h[2]) for h in headers)
+    return [h for h in headers if len(h[2]) == min_indent]
+
+
+def _add_capabilities_note(doc, note):
+    """Append ``note`` to the ``Notes`` section of ``doc`` without ``FunctionDoc``.
+
+    Creates a ``Notes`` section before ``References``, ``Examples``, or
+    ``.. index::`` when none is present. Editing the docstring text directly
+    avoids parsing and re-rendering every decorated docstring at import time.
+    """
+    note_body = note.strip("\n")
+    if not doc or not doc.strip():
+        return f"Notes\n-----\n{note_body}\n"
+
+    headers = _section_headers(doc)
+    for i, (start, title, indent) in enumerate(headers):
+        if title == "Notes":
+            end = headers[i + 1][0] if i + 1 < len(headers) else len(doc)
+            before = doc[:end].rstrip()
+            after = doc[end:]
+            indented_note = textwrap.indent(note_body, indent) if indent else note_body
+            if after:
+                return f"{before}\n\n{indented_note}\n\n{after}"
+            return f"{before}\n\n{indented_note}\n"
+
+    for start, title, indent in headers:
+        if title in _SECTIONS_AFTER_NOTES:
+            before = doc[:start].rstrip()
+            after = doc[start:]
+            raw_section = f"Notes\n-----\n{note_body}"
+            section = textwrap.indent(raw_section, indent) if indent else raw_section
+            if before:
+                return f"{before}\n\n{section}\n\n{after}"
+            return f"{section}\n\n{after}"
+
+    if headers:
+        indent = headers[0][2]
+        raw_section = f"Notes\n-----\n{note_body}"
+        section = textwrap.indent(raw_section, indent) if indent else raw_section
+        return f"{doc.rstrip()}\n\n{section}\n"
+
+    cleaned = inspect.cleandoc(doc)
+    return f"{cleaned}\n\nNotes\n-----\n{note_body}\n"
+
+
 def xp_capabilities(
     *,
     # Alternative capabilities table.
@@ -973,21 +1071,21 @@ def xp_capabilities(
         marray=marray,
         mparray=mparray,
     )
-    sphinx_capabilities = _make_sphinx_capabilities(**capabilities)
+    need_docstring_update = update_docstring and (not np_only or out_of_scope)
+    sphinx_capabilities = (
+        _make_sphinx_capabilities(**capabilities) if need_docstring_update else None
+    )
 
     def decorator(f):
         # Don't use a wrapper, as in some cases @xp_capabilities is
         # applied to a ufunc
         capabilities_table[f] = capabilities
-        if not update_docstring:
+        if not need_docstring_update:
             return f
-        doc = FunctionDoc(f)
-        if not np_only or out_of_scope:
-            note = _make_capabilities_note(f.__name__, sphinx_capabilities, extra_note)
-            doc['Notes'].append(note)
-        doc = str(doc).split("\n", 1)[1].lstrip(" \n")  # remove signature
+        note = _make_capabilities_note(f.__name__, sphinx_capabilities, extra_note)
         try:
-            f.__doc__ = doc
+            doc = f.__doc__ if f.__doc__ is not None else inspect.getdoc(f)
+            f.__doc__ = _add_capabilities_note(doc, note)
         except (AttributeError, TypeError):
             # Can't update __doc__ on ufuncs if SciPy was compiled against
             # NumPy < 2.2 (AttributeError), nor on extension types such as
