@@ -2,7 +2,9 @@
  *  Queries of system properties (e.g. cache sizes)
  *
  *  \copyright Copyright (C) 2026 Philipp Arras
+ *  \copyright Copyright (C) 2026 Max-Planck-Society
  *  \author Philipp Arras
+ *  \author Martin Reinecke
  *  */
 
 /* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0-or-later */

@@ -116,7 +116,7 @@ struct util1d // hack to avoid duplicate symbols
         return n;
       }
     }
-  // Returns the smallest composite of 2, 3, 5, 7 and 11 which is >= n.
+  // Returns the smallest composite of 2, 3, 5, 7, and 11 which is >= n.
   // (Not 13: 13-smooth lengths were mostly slower than the next 11-smooth.)
   DUCC0_NOINLINE static size_t good_size_cmplx(size_t n)
     {
@@ -129,8 +129,8 @@ struct util1d // hack to avoid duplicate symbols
           if ((bestfac=iter23(n, f1175, bestfac))==n) return n;
     return bestfac;
     }
-  // Returns the smallest composite p of 2, 3, 5, 7 and 11,
-  // for which p*required_factor >= n.
+  // Returns the smallest composite of required_factor, 2, 3, 5, 7, and 11
+  // which is >= n.
   DUCC0_NOINLINE static size_t good_size_cmplx(size_t n,
     size_t required_factor)
     {
@@ -138,25 +138,8 @@ struct util1d // hack to avoid duplicate symbols
     return good_size_cmplx((n+required_factor-1)/required_factor) * required_factor;
     }
 
-// TEMPORARY: revert to the original way of determining a good size,
-// until the new approach has completely stabilized.
-#if 0
-  // Returns the smallest even composite of 2, 3, 5 which is >= n. Even
-  // lengths run as complex transforms of half the length; single transforms
-  // of odd length were up to 1.7x slower.
-  DUCC0_NOINLINE static size_t good_size_real(size_t n)
-    {
-    n = (n+1)/2;  // the half length
-    if (n<=6) return 2*n;
-
-    size_t bestfac=2*n;  // guaranteed upper limit to the solution
-    for (size_t f5=1; f5<bestfac; f5*=5)
-      if ((bestfac=iter23(n, f5, bestfac))==n) break;
-    return 2*bestfac;
-    }
-#else
-  // Returns the smallest composite of 2, 3, 5 which is >= n.
-  DUCC0_NOINLINE static size_t good_size_real(size_t n)
+  // Returns the smallest composite of 2, 3, and 5 which is >= n.
+  DUCC0_NOINLINE static size_t good_size_real_naive(size_t n)
     {
     if (n<=6) return n;
 
@@ -165,16 +148,33 @@ struct util1d // hack to avoid duplicate symbols
       if ((bestfac=iter23(n, f5, bestfac))==n) return n;
     return bestfac;
     }
-#endif
-  // Returns the smallest even p*required_factor >= n, with p a composite of
-  // 2, 3, 5 (p need not be even if required_factor is).
+  // Returns the smallest composite of required_factor, 2, 3, and 5
+  // which is >= n.
+  DUCC0_NOINLINE static size_t good_size_real_naive(size_t n,
+    size_t required_factor)
+    {
+    MR_assert(required_factor>=1, "required_factor must not be 0");
+    return good_size_real_naive((n+required_factor-1)/required_factor) * required_factor;
+    }
+  // Returns the smallest even composite of 2, 3, and 5 which is >= n.
+  // For large n, the result will also be even for performance reasons.
+  DUCC0_NOINLINE static size_t good_size_real(size_t n)
+    {
+    return (n<1024) ?  // short transform, best limit still TBD
+      good_size_real_naive(n) :
+      good_size_real_naive(n,2);
+    }
+  // Returns the smallest composite of required_factor, 2, 3, and 5
+  // which is >= n.
+  // For large n, the result will also be even for performance reasons.
   DUCC0_NOINLINE static size_t good_size_real(size_t n,
     size_t required_factor)
     {
     MR_assert(required_factor>=1, "required_factor must not be 0");
-    size_t m = (n+required_factor-1)/required_factor;
-    return ((required_factor&1) ? good_size_real(m) : good_size_real(2*m)/2)
-      * required_factor;
+    // ensure even result for larger transforms
+    if ((n>=1024) && (required_factor&1))
+      required_factor *= 2;
+    return good_size_real_naive(n, required_factor);
     }
 
   DUCC0_NOINLINE static vector<size_t> prime_factors(size_t N)

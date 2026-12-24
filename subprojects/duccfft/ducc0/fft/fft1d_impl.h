@@ -1583,6 +1583,7 @@ template <size_t R0, typename Tfs> class rfftpR: public rfftpass_impl<rfftpR<R0,
       Tfd * DUCC0_RESTRICT ch, Tfd * /*buf*/, size_t /*nthreads*/) const
       {
       const size_t R=rdx(), so=ido*l1;
+      if constexpr (R0==0) MR_assert((R>=3)&&(R&1), "odd radix expected");  // To slice compiler warnings
       // i=0, real values: own loops, SIMD over consecutive k for ido==1
       // (vectors of the widest width that fits, see with_simd_upto)
       size_t k0=0;
