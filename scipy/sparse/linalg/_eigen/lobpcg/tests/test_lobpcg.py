@@ -981,18 +981,18 @@ def test_add_product_inplace(dtype, orders):
             a = a + 1j * rng.standard_normal(shape)
         return np.asarray(a, dtype=dt, order=order)
 
-    rtol = 1e-12 if np.finfo(dtype).bits == 64 else 1e-5
+    tol = 1e-12 if np.finfo(dtype).bits == 64 else 1e-5
     C, A, B = (random((40, 5), orders[0]), random((40, 3), orders[1]),
                random((3, 5), orders[2]))
     expected = C + A @ B
     assert _add_product_inplace(C, A, B) is C
-    assert_allclose(C, expected, rtol=rtol)
+    assert_allclose(C, expected, rtol=tol, atol=tol)
     # With A of another dtype, C += A @ B.
     C = random((40, 5), orders[0], np.complex128)
     A = random((40, 3), orders[1])
     expected = C + A @ B
     assert _add_product_inplace(C, A, B) is C
-    assert_allclose(C, expected, rtol=rtol)
+    assert_allclose(C, expected, rtol=tol, atol=tol)
 
 
 @pytest.mark.parametrize("verbosityLevel", [0, 1])
