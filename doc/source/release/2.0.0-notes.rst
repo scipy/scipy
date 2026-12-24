@@ -75,22 +75,21 @@ New features
 - Added `scipy.interpolate.make_lsq_ndbspline` to construct weighted
   least-squares tensor-product B-splines from scattered or rectilinear-grid
   data.
+- Spline modes of `scipy.interpolate.RegularGridInterpolator` now use a separable
+  solver for constructing the interpolator, which leads to an improved performance
+  and accuracy.
 - The new ``clamp_values`` argument of `scipy.interpolate.make_lsq_spline` allows
   creating least-squares spline fits with predefined values at the endpoints of the
   interpolation interval: ``spl = make_lsq_spline(x, y, t, clamp_values=(42, None))``
   will satisfy ``spl(x[0]) == 42``.
+- `scipy.interpolate.make_lsq_spline` has a new ``bc_type`` keyword argument that
+  allows support for periodic splines via the ``"periodic"`` option. ``make_lsq_spline``
+  now also warns for ill conditioned systems.
 - Batched ``y`` inputs are now supported in `scipy.interpolate.make_smoothing_spline`.
-- The performance of several ``BSpline`` and ``NdBSpline`` routines has improved, as has
-  the performance of the fitting routines including ``make_interp_spline`` and
-  ``make_lsq_spline``, thanks to de Boor recursion algorithm improvements.
-- The performance of ``BSpline.design_matrix`` has been improved.
 - `scipy.interpolate.make_smoothing_spline` is now able to detect and warn when solves
   become numerically singular. ``make_smoothing_spline`` now also accepts a user
   supplied knot vector via the ``t=`` argument, including automatic ``lam`` selection
   via generalized cross validation.
-- `scipy.interpolate.make_lsq_spline` has a new ``bc_type`` keyword argument that
-  allows support for periodic splines via the ``"periodic"`` option. ``make_lsq_spline``
-  now also warns for ill conditioned systems.
 - `scipy.interpolate.RBFInterpolator` now supports several Matern kernels as well
   as user supplied custom kernels.
 - `scipy.interpolate.AAA` has a new ``return_best`` option. When ``True``, the
@@ -102,6 +101,10 @@ New features
 - Least-squares spline fits with many data points and coefficients, for example
   with `scipy.interpolate.make_lsq_spline`, are now much faster thanks to an early
   exit in the QR reduction and a vectorized Schoenberg-Whitney check.
+- The performance of several ``BSpline`` and ``NdBSpline`` routines has improved, as has
+  the performance of the fitting routines including ``make_interp_spline`` and
+  ``make_lsq_spline``, thanks to de Boor recursion algorithm improvements.
+- The performance of ``BSpline.design_matrix`` method has been improved.
 
 
 ``scipy.linalg`` improvements
@@ -162,26 +165,31 @@ New features
   Both functions are also available in `scipy.special.cython_special`.
 - A new function is available for calculating the Poisson binomial cumulative
   distribution function, `scipy.special.poisson_binom_cdf`.
-- `scipy.special.stdtridf`, `scipy.special.ncfdtrinc`, and `scipy.special.nctdtrinc`
-  have been migrated to leverage their ``boost`` implementations.
+- `scipy.special.stdtridf`, `scipy.special.ncfdtrinc`, `scipy.special.nctdtridf`,
+  and `scipy.special.nctdtrinc` have been migrated to leverage their ``boost``
+  implementations.
 - `scipy.special.ellipj` now supports negative ``m`` parameter values.
 - The inverse of the digamma function has been added as `scipy.special.digammainv`.
-- The logs of the lower and upper incomplete gamma functions are now available as
-  `scipy.special.log_gammainc` and `scipy.special.log_gammaincc`, respectively.
-- `scipy.special.mathieu_a`, `scipy.special.mathieu_b`, have new, more accurate
+- The logarithms of the regularized lower and upper incomplete gamma functions
+  are now available as `scipy.special.log_gammainc` and
+  `scipy.special.log_gammaincc`, respectively.
+- `scipy.special.mathieu_a` and `scipy.special.mathieu_b` have new, more accurate
   implementations.
 - `scipy.special.roots_legendre` now computes Gauss-Legendre nodes and weights faster
   and more accurately, using an iteration-free algorithm.
 - Handling of negative real arguments of `scipy.special.spherical_jn`,
   `scipy.special.spherical_yn`, `scipy.special.spherical_in`, and
   `scipy.special.spherical_kn` has moved to compiled code, which improves performance.
+- `scipy.special.lambertw` is now substantially faster for real inputs.
 
 
 ``scipy.stats`` improvements
 ============================
 - The accuracy of ``isf`` has been improved for ``powerlaw``, ``recipinvgauss``,
-  ``rdist``, ``semicircular``, and ``moyal``.
-- The performance of ``multivariate_normal.cdf`` has improved.
+  ``rdist``, ``semicircular``, ``moyal``, and ``rice``. The ``sf`` and ``logsf``
+  methods of `scipy.stats.rice` are also more accurate in the right tail.
+- ``multivariate_normal.cdf`` and ``multivariate_normal.logcdf`` are now faster
+  and more accurate for three-dimensional distributions.
 - `scipy.stats.gennorm` now has analytic implementations for ``logcdf`` and ``logsf``.
 - ``axis``, ``nan_policy``, and ``keepdims`` options are now available for
   `scipy.stats.anderson_ksamp` and `scipy.stats.anderson`.

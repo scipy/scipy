@@ -11,8 +11,8 @@ from math import inf
 from types import GenericAlias
 
 import numpy as np
-from scipy._lib._array_api import (xp_capabilities, xp_promote, xp_copy,  is_numpy,
-                                   xp_device, xp_result_device, xp_compat_namespace)
+from scipy._lib._array_api import (xp_capabilities, xp_promote, xp_copy,
+                                   xp_device, xp_result_device)
 from scipy._external import array_api_extra as xpx
 from scipy import special
 
@@ -280,8 +280,6 @@ class _Interval(_Domain):
         max_nn[i] = 1
 
         shape = (n,) + squeezed_base_shape
-        if is_numpy(xp) and np.__version__ < "2.1":
-            xp = xp_compat_namespace(xp)
 
         if type_ == 'in':
             z = uniform(min_nn, max_nn, size=shape)

@@ -768,7 +768,7 @@ def van_der_corput(
         Index to start the sequence from. Default is 0.
     scramble : bool, optional
         If True, use Owen scrambling. Otherwise no scrambling is done.
-        Default is True.
+        Default is False.
     permutations : array_like, optional
         Permutations used for scrambling.
     rng : `numpy.random.Generator`, optional
@@ -782,7 +782,7 @@ def van_der_corput(
 
     Returns
     -------
-    sequence : list (n,)
+    sequence : ndarray of shape (n,)
         Sequence of Van der Corput.
 
     References

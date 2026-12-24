@@ -36,6 +36,7 @@ class CubatureRegion:
     a: Array
     b: Array
     _xp: ModuleType = field(repr=False)
+    _max_error: Any = None
 
     def __getstate__(self):
         return get_pickle_state(self, exclude=("_xp",))
@@ -44,13 +45,18 @@ class CubatureRegion:
         set_pickle_state(self, state)
         self._xp = array_namespace(self.a, self.b)
 
+    def _get_max_error(self):
+        if self._max_error is None:
+            self._max_error = self._xp.max(self._xp.abs(self.error))
+        return self._max_error
+
     def __lt__(self, other):
         # Consider regions with higher error estimates as being "less than" regions with
         # lower order estimates, so that regions with high error estimates are placed at
         # the top of the heap.
 
-        this_err = self._xp.max(self._xp.abs(self.error))
-        other_err = self._xp.max(self._xp.abs(other.error))
+        this_err = self._get_max_error()
+        other_err = other._get_max_error()
 
         return this_err > other_err
 
