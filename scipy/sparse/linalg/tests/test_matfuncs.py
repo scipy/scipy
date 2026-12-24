@@ -624,7 +624,10 @@ def test_complex_operator_adjoints(dtype, constructor):
         assert_allclose(op.T.matmat(X), explicit.T @ X)
         assert_allclose(op.H.matmat(X), explicit.conj().T @ X)
         assert_allclose(op.rmatvec(X[:, 0]), explicit.conj().T @ X[:, 0])
-        assert_allclose(np.vdot(op @ X[:, 0], X[:, 1]), np.vdot(X[:, 0], op.H @ X[:, 1]))
+        assert_allclose(
+            np.vdot(op @ X[:, 0], X[:, 1]),
+            np.vdot(X[:, 0], op.H @ X[:, 1]),
+        )
 
 
 @pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
