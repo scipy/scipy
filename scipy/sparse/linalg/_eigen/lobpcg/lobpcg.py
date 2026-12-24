@@ -19,6 +19,7 @@ References
 
 import os
 import warnings
+import weakref
 import numpy as np
 from scipy.linalg import (inv, eigh, cho_factor, cho_solve,
                           cholesky, svdvals, LinAlgError, get_lapack_funcs)
@@ -28,13 +29,83 @@ from scipy.sparse import issparse
 __all__ = ["lobpcg"]
 
 
-def _report_nonhermitian(M, name):
+def _untracked(name, array):
+    """Return `array`: the `track` of `lobpcg` without memory monitoring."""
+    return array
+
+
+class _MemoryMonitor:
+    """Report, with ``verbosityLevel > 1``, every multivector (an array with
+    the ``n`` rows of ``X``) and every small block (a Gram matrix or
+    coefficients) that `lobpcg` allocates or releases, gh-27362.
+
+    `track` registers an array where `lobpcg` makes it, under a name, and
+    reports it; ``weakref.finalize`` reports its release when NumPy frees it,
+    so that a block no longer used but still referenced stays counted until
+    it is released. A view or an alias of a registered array is not counted
+    again. Each report ends with the numbers and the memory of the active
+    multivectors and small blocks. Temporaries inside an expression are not
+    reported.
+    """
+
+    def __init__(self, n):
+        self.n = n
+        self.stage = "setup"
+        self.active = {}
+
+    def track(self, name, array):
+        """Register `array` under `name`, unless it is already registered,
+        and return it."""
+        if not isinstance(array, np.ndarray) or array.ndim != 2:
+            return array
+        # The memory is that of the array owning the data, but its shape may
+        # differ: a copy of selected columns is a transposed view.
+        owner = array
+        while isinstance(owner.base, np.ndarray):
+            owner = owner.base
+        key = id(owner)
+        if key not in self.active:
+            finalizer = weakref.finalize(owner, self._release, key)
+            finalizer.atexit = False
+            self.active[key] = (name, array.shape, owner.nbytes, finalizer)
+            self._report("+", name, array.shape)
+        return array
+
+    def _release(self, key):
+        name, shape, _, _ = self.active.pop(key)
+        self._report("-", name, shape)
+
+    def _report(self, sign, name, shape):
+        number, nbytes, columns = [0, 0], [0, 0], 0
+        for _, (rows, cols), size, _ in self.active.values():
+            small = int(rows != self.n)
+            number[small] += 1
+            nbytes[small] += size
+            columns += 0 if small else cols
+        kind = "multivector" if shape[0] == self.n else "block"
+        print(f"lobpcg memory, {self.stage}: {sign} {name} ({kind} "
+              f"{shape[0]} x {shape[1]}); active: {number[0]} multivectors "
+              f"with {columns} columns ({nbytes[0] / 2**20:.4g} MiB), "
+              f"{number[1]} blocks ({nbytes[1] / 2**10:.4g} KiB)")
+
+    def close(self):
+        """Stop monitoring and report the blocks still referenced, which
+        `lobpcg` returns."""
+        names = [name for name, _, _, _ in self.active.values()]
+        for _, _, _, finalizer in self.active.values():
+            finalizer.detach()
+        self.active.clear()
+        print(f"lobpcg memory, {self.stage}: still referenced at return: "
+              f"{', '.join(names) if names else 'none'}")
+
+
+def _report_nonhermitian(M, name, track=_untracked):
     """
     Report if `M` is not a Hermitian matrix given its type.
     """
     from scipy.linalg import norm
 
-    md = M - M.T.conj()
+    md = track(f"{name} - {name}^H", M - M.T.conj())
     # Skip the finiteness check: this diagnostic must not raise on non-finite
     # values, which lobpcg itself reports, gh-27272.
     nmd = norm(md, 1, check_finite=False)
@@ -96,15 +167,29 @@ def _matmul_inplace(x, y, verbosityLevel=0):
     return x
 
 
-def _applyConstraints(blockVectorV, factYBY, blockVectorBY, blockVectorY):
+def _ufunc_inplace(ufunc, x, y):
+    """Return ``ufunc(x, y)``, computed in the memory of `x` if `x` has the
+    dtype of the result, else in a new array, with the same values either way.
+
+    `x` must be a new array, made by `lobpcg`, that is not needed afterwards.
+    This saves one block in memory, gh-27362.
+    """
+    if np.result_type(x, y) == x.dtype:
+        return ufunc(x, y, out=x)
+    return ufunc(x, y)
+
+
+def _applyConstraints(blockVectorV, factYBY, blockVectorBY, blockVectorY,
+                      track=_untracked):
     """Changes blockVectorV in-place."""
-    YBV = blockVectorBY.T.conj() @ blockVectorV
-    tmp = cho_solve(factYBY, YBV)
-    blockVectorV -= blockVectorY @ tmp
+    YBV = track("constraint products", blockVectorBY.T.conj() @ blockVectorV)
+    tmp = track("constraint coefficients", cho_solve(factYBY, YBV))
+    blockVectorV -= track("constraint correction", blockVectorY @ tmp)
 
 
 def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
-                      verbosityLevel=0, checkHermitian=False, checkRank=False):
+                      verbosityLevel=0, checkHermitian=False, checkRank=False,
+                      track=_untracked, label="V"):
     """in-place B-orthonormalize the given block vector using Cholesky.
 
     With `checkHermitian`, also fail if ``V^H B V`` is not Hermitian, as when
@@ -115,13 +200,15 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
     On failure, ``V`` and ``B V`` are unchanged, and it returns None,
     ``B V``, and, with `checkRank`, ``V^H B V`` for
     `_b_orthonormalize_reduce`, or None if ``V^H B V`` is not Hermitian.
+    `track` reports the blocks made here, named after `label`, see
+    `_MemoryMonitor`, gh-27362.
     """
     if blockVectorBV is None:
         if B is None:
             blockVectorBV = blockVectorV
         else:
             # Let an exception raised by B propagate, gh-27271.
-            blockVectorBV = B(blockVectorV)
+            blockVectorBV = track(f"B {label}", B(blockVectorV))
             if blockVectorBV.shape != blockVectorV.shape:
                 raise ValueError(
                     f"The shape {blockVectorV.shape} "
@@ -130,8 +217,8 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
                     f"after multiplying by the secondary matrix.\n"
                 )
 
-    VBV = blockVectorV.T.conj() @ blockVectorBV
-    if checkHermitian and _is_skewed(VBV):
+    VBV = track(f"{label}^H B {label}", blockVectorV.T.conj() @ blockVectorBV)
+    if checkHermitian and _is_skewed(VBV, track):
         if verbosityLevel:
             warnings.warn(
                 "B times the block vector drifted from its update.",
@@ -140,19 +227,21 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
         return None, blockVectorBV, None
     try:
         # The Cholesky factor of VBV, which is kept with checkRank.
-        factor = cholesky(VBV, overwrite_a=not checkRank)
-        if checkRank and _ill_conditioned_factor(factor):
+        factor = track(f"Cholesky factor of {label}^H B {label}",
+                       cholesky(VBV, overwrite_a=not checkRank))
+        if checkRank and _ill_conditioned_factor(factor, track):
             return None, blockVectorBV, VBV
-        factor = inv(factor, overwrite_a=True)
-        blockVectorV = _matmul_inplace(
+        factor = track(f"inverse Cholesky factor of {label}^H B {label}",
+                       inv(factor, overwrite_a=True))
+        blockVectorV = track(label, _matmul_inplace(
             blockVectorV, factor,
             verbosityLevel=verbosityLevel
-        )
+        ))
         if B is not None:
-            blockVectorBV = _matmul_inplace(
+            blockVectorBV = track(f"B {label}", _matmul_inplace(
                 blockVectorBV, factor,
                 verbosityLevel=verbosityLevel
-            )
+            ))
         return blockVectorV, blockVectorBV, factor
     except LinAlgError:
         if verbosityLevel:
@@ -163,7 +252,7 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
         return None, blockVectorBV, VBV if checkRank else None
 
 
-def _ill_conditioned_factor(U):
+def _ill_conditioned_factor(U, track=_untracked):
     """Test if the Cholesky factor `U` of a Gram matrix ``U^H U`` is too
     ill-conditioned to orthonormalize its columns, gh-27325.
 
@@ -181,7 +270,7 @@ def _ill_conditioned_factor(U):
     d = np.linalg.norm(U, axis=0)
     if not (np.isfinite(d).all() and (d > 0).all()):
         return True
-    U = U / d
+    U = track("scaled Cholesky factor", U / d)
     trcon = get_lapack_funcs('trcon', (U,))
     rcond, info = trcon(U, norm='1', uplo='U', diag='N')
     return info != 0 or not rcond > np.finfo(U.dtype).eps ** (1 / 3)
@@ -190,7 +279,8 @@ def _ill_conditioned_factor(U):
 def _b_orthonormalize_reduce(B, blockVectorV, blockVectorBV, gramVBV,
                              blockVectorAV=None, blockVectorX=None,
                              blockVectorBX=None, constraints=None,
-                             checkHermitian=False):
+                             checkHermitian=False, track=_untracked,
+                             label="V"):
     """B-orthonormalize the numerically independent part of `blockVectorV`,
     whose B-orthonormalization by `_b_orthonormalize` failed, gh-27325.
 
@@ -214,77 +304,97 @@ def _b_orthonormalize_reduce(B, blockVectorV, blockVectorBV, gramVBV,
     ``T``, which amplifies the drift of a ``B V`` updated by a recurrence.
 
     Returns ``V``, ``B V`` and ``A V`` with fewer columns, or Nones if no
-    column is left.
+    column is left. `track` reports the blocks made here, named after
+    `label`, gh-27362.
     """
     gram = gramVBV
     eps = np.finfo(gram.dtype).eps
     for _ in range(2):
-        gram = (gram + gram.T.conj()) / 2
+        gram = track(f"{label}^H B {label}, symmetrized",
+                     (gram + gram.T.conj()) / 2)
         diagonal = np.real(np.diag(gram))
         # Positive B-norms only: a negative diagonal entry, from an
         # indefinite B or a drifted B V, gives no direction.
         ok = np.isfinite(diagonal) & (diagonal > 0)
         d = np.sqrt(np.where(ok, diagonal, 1))
-        gram = gram / np.outer(d, d)
+        gram = track(f"{label}^H B {label}, scaled", gram / np.outer(d, d))
         gram[~ok, :] = 0
         gram[:, ~ok] = 0
         if not (ok.any() and np.isfinite(gram).all()):
             break
         try:
             w, Q = eigh(gram, check_finite=False)
+            track(f"eigenvectors of {label}^H B {label}", Q)
         except LinAlgError:
             break
         keep = w > eps * w[-1]
         if not (w[-1] > 0 and keep.any()):
             break
-        T = Q[:, keep] / np.sqrt(w[keep]) / d[:, np.newaxis]
-        blockVectorV = blockVectorV @ T
-        blockVectorBV = blockVectorV if B is None else blockVectorBV @ T
+        T = track(f"reduction of {label}",
+                  Q[:, keep] / np.sqrt(w[keep]) / d[:, np.newaxis])
+        blockVectorV = track(f"{label}, reduced", blockVectorV @ T)
+        blockVectorBV = (blockVectorV if B is None else
+                         track(f"B {label}, reduced", blockVectorBV @ T))
         if blockVectorAV is not None:
-            blockVectorAV = blockVectorAV @ T
+            blockVectorAV = track(f"A {label}, reduced", blockVectorAV @ T)
         if constraints is not None:
             factYBY, blockVectorBY, blockVectorY, blockVectorAY = constraints
-            coef = cho_solve(factYBY, blockVectorBY.T.conj() @ blockVectorV)
-            blockVectorV = blockVectorV - blockVectorY @ coef
+            coef = track("constraint coefficients", cho_solve(
+                factYBY, blockVectorBY.T.conj() @ blockVectorV))
+            blockVectorV = track(f"{label}, reduced",
+                                 blockVectorV - blockVectorY @ coef)
             if B is None:
                 blockVectorBV = blockVectorV
             else:
-                blockVectorBV = blockVectorBV - blockVectorBY @ coef
+                blockVectorBV = track(f"B {label}, reduced",
+                                      blockVectorBV - blockVectorBY @ coef)
             if blockVectorAV is not None:
-                blockVectorAV = blockVectorAV - blockVectorAY @ coef
+                blockVectorAV = track(f"A {label}, reduced",
+                                      blockVectorAV - blockVectorAY @ coef)
         if blockVectorX is not None:
             if B is None:
-                coef = blockVectorX.T.conj() @ blockVectorV
-                blockVectorV = blockVectorV - blockVectorX @ coef
+                coef = track("coefficients of X",
+                             blockVectorX.T.conj() @ blockVectorV)
+                blockVectorV = track(f"{label}, reduced",
+                                     blockVectorV - blockVectorX @ coef)
                 blockVectorBV = blockVectorV
             else:
-                coef = blockVectorBX.T.conj() @ blockVectorV
-                blockVectorV = blockVectorV - blockVectorX @ coef
-                blockVectorBV = blockVectorBV - blockVectorBX @ coef
-        gram = blockVectorV.T.conj() @ blockVectorBV
-        if checkHermitian and _is_skewed(gram):
+                coef = track("coefficients of X",
+                             blockVectorBX.T.conj() @ blockVectorV)
+                blockVectorV = track(f"{label}, reduced",
+                                     blockVectorV - blockVectorX @ coef)
+                blockVectorBV = track(f"B {label}, reduced",
+                                      blockVectorBV - blockVectorBX @ coef)
+        gram = track(f"{label}^H B {label}, reduced",
+                     blockVectorV.T.conj() @ blockVectorBV)
+        if checkHermitian and _is_skewed(gram, track):
             break
         good = w[keep] * np.real(np.diag(gram)) > eps * w[-1]
         if not good.any():
             break
         if not good.all():
-            blockVectorV = blockVectorV[:, good]
-            blockVectorBV = blockVectorV if B is None else blockVectorBV[:, good]
+            blockVectorV = track(f"{label}, reduced", blockVectorV[:, good])
+            blockVectorBV = (blockVectorV if B is None else
+                             track(f"B {label}, reduced", blockVectorBV[:, good]))
             if blockVectorAV is not None:
-                blockVectorAV = blockVectorAV[:, good]
-            gram = gram[np.ix_(good, good)]
+                blockVectorAV = track(f"A {label}, reduced",
+                                      blockVectorAV[:, good])
+            gram = track(f"{label}^H B {label}, reduced", gram[np.ix_(good, good)])
         try:
-            factor = cholesky((gram + gram.T.conj()) / 2)
+            factor = track(f"Cholesky factor of {label}^H B {label}",
+                           cholesky((gram + gram.T.conj()) / 2))
         except LinAlgError:
             # Repeat the reduction, with gram for the new V.
             continue
-        if _ill_conditioned_factor(factor):
+        if _ill_conditioned_factor(factor, track):
             continue
-        factor = inv(factor, overwrite_a=True)
-        blockVectorV = blockVectorV @ factor
-        blockVectorBV = blockVectorV if B is None else blockVectorBV @ factor
+        factor = track(f"inverse Cholesky factor of {label}^H B {label}",
+                       inv(factor, overwrite_a=True))
+        blockVectorV = track(label, blockVectorV @ factor)
+        blockVectorBV = (blockVectorV if B is None else
+                         track(f"B {label}", blockVectorBV @ factor))
         if blockVectorAV is not None:
-            blockVectorAV = blockVectorAV @ factor
+            blockVectorAV = track(f"A {label}", blockVectorAV @ factor)
         return blockVectorV, blockVectorBV, blockVectorAV
     return None, None, None
 
@@ -309,7 +419,7 @@ def _is_ill_conditioned(condestG, condestGmean, dtype):
             or condestG > 1 + 7 * condScale)
 
 
-def _is_skewed(gram):
+def _is_skewed(gram, track=_untracked):
     """Test if `gram`, a Gram matrix of a Hermitian operator, is not Hermitian.
 
     True if the Frobenius norm of the skew-Hermitian part of `gram` exceeds
@@ -318,7 +428,7 @@ def _is_skewed(gram):
     ``|gram + gram^H|^2 = 4 |gram|^2 - |gram - gram^H|^2``, this needs only
     two squared norms and one temporary, the cheapest test for any size.
     """
-    skew = gram - gram.T.conj()
+    skew = track("skew-Hermitian part", gram - gram.T.conj())
     eps = np.finfo(gram.dtype).eps
     return (np.vdot(skew, skew).real * (1 + eps)
             > 4 * eps * np.vdot(gram, gram).real)
@@ -335,10 +445,11 @@ def _get_indx(_lambda, num, largest):
     return ii
 
 
-def _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel):
+def _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel,
+                                  track=_untracked):
     if verbosityLevel:
-        _report_nonhermitian(gramA, "gramA")
-        _report_nonhermitian(gramB, "gramB")
+        _report_nonhermitian(gramA, "gramA", track)
+        _report_nonhermitian(gramB, "gramB", track)
 
 
 def lobpcg(
@@ -391,6 +502,9 @@ def lobpcg(
     verbosityLevel : int, optional
         By default ``verbosityLevel=0`` no output.
         Controls the solver standard/screen output.
+        With ``verbosityLevel > 1``, every multivector and small block that
+        is allocated or released is also reported, with the numbers and the
+        memory of those still referenced.
     retLambdaHistory : bool, default: False
         Whether to return iterative eigenvalue history.
     retResidualNormsHistory : bool, default: False
@@ -668,6 +782,8 @@ def lobpcg(
         # The iterations update blockVectorX in place: do not modify X, gh-27264.
         blockVectorX = blockVectorX.copy()
     bestblockVectorX = blockVectorX
+    # Keep no reference to the input, which may be a temporary, gh-27362.
+    X = None
 
     if retLambdaHistory:
         lambdaHistory = np.zeros((maxiter + 3, sizeX),
@@ -779,6 +895,11 @@ def lobpcg(
     if (residualTolerance is None) or (residualTolerance <= 0.0):
         residualTolerance = np.sqrt(np.finfo(blockVectorX.dtype).eps) * n
 
+    # Report the blocks allocated and released, gh-27362.
+    monitor = _MemoryMonitor(n) if verbosityLevel > 1 else None
+    track = _untracked if monitor is None else monitor.track
+    track("blockVectorX", blockVectorX)
+
     A = _makeMatMat(A)
     B = _makeMatMat(B)
     M = _makeMatMat(M)
@@ -787,7 +908,7 @@ def lobpcg(
     if blockVectorY is not None:
 
         if B is not None:
-            blockVectorBY = B(blockVectorY)
+            blockVectorBY = track("blockVectorBY", B(blockVectorY))
             if blockVectorBY.shape != blockVectorY.shape:
                 raise ValueError(
                     f"The shape {blockVectorY.shape} "
@@ -799,25 +920,28 @@ def lobpcg(
             blockVectorBY = blockVectorY
 
         # gramYBY is a dense array.
-        gramYBY = blockVectorY.T.conj() @ blockVectorBY
+        gramYBY = track("gramYBY", blockVectorY.T.conj() @ blockVectorBY)
         try:
             # gramYBY is a Cholesky factor from now on...
             gramYBY = cho_factor(gramYBY, overwrite_a=True)
+            track("gramYBY", gramYBY[0])
         except LinAlgError as e:
             raise ValueError("Linearly dependent constraints") from e
 
-        _applyConstraints(blockVectorX, gramYBY, blockVectorBY, blockVectorY)
+        _applyConstraints(blockVectorX, gramYBY, blockVectorBY, blockVectorY,
+                          track)
 
     ##
     # B-orthonormalize X.
     blockVectorX, blockVectorBX, _ = _b_orthonormalize(
-        B, blockVectorX, verbosityLevel=verbosityLevel)
+        B, blockVectorX, verbosityLevel=verbosityLevel, track=track,
+        label="blockVectorX")
     if blockVectorX is None:
         raise ValueError("Linearly dependent initial approximations")
 
     ##
     # Compute the initial Ritz vectors: solve the eigenproblem.
-    blockVectorAX = A(blockVectorX)
+    blockVectorAX = track("blockVectorAX", A(blockVectorX))
     if blockVectorAX.shape != blockVectorX.shape:
         raise ValueError(
             f"The shape {blockVectorX.shape} "
@@ -826,7 +950,7 @@ def lobpcg(
             f"after multiplying by the primary matrix.\n"
         )
 
-    gramXAX = blockVectorX.T.conj() @ blockVectorAX
+    gramXAX = track("gramXAX", blockVectorX.T.conj() @ blockVectorAX)
     # Report non-finite values, gh-27272.
     if not np.isfinite(gramXAX).all():
         raise ValueError(
@@ -837,25 +961,28 @@ def lobpcg(
     # The upper triangle, as in the Rayleigh-Ritz steps of the iterations
     # below, gh-27325.
     _lambda, eigBlockVector = eigh(gramXAX, lower=False, check_finite=False)
+    track("eigBlockVector", eigBlockVector)
     ii = _get_indx(_lambda, sizeX, largest)
     _lambda = _lambda[ii]
     if retLambdaHistory:
         lambdaHistory[0, :] = _lambda
 
-    eigBlockVector = np.asarray(eigBlockVector[:, ii])
-    blockVectorX = _matmul_inplace(
+    eigBlockVector = track("eigBlockVector", np.asarray(eigBlockVector[:, ii]))
+    blockVectorX = track("blockVectorX", _matmul_inplace(
         blockVectorX, eigBlockVector,
         verbosityLevel=verbosityLevel
-    )
-    blockVectorAX = _matmul_inplace(
+    ))
+    blockVectorAX = track("blockVectorAX", _matmul_inplace(
         blockVectorAX, eigBlockVector,
         verbosityLevel=verbosityLevel
-    )
+    ))
     if B is not None:
-        blockVectorBX = _matmul_inplace(
+        blockVectorBX = track("blockVectorBX", _matmul_inplace(
             blockVectorBX, eigBlockVector,
             verbosityLevel=verbosityLevel
-        )
+        ))
+    # The initial Rayleigh-Ritz matrices are not needed anymore, gh-27362.
+    gramXAX = eigBlockVector = None
 
     ##
     # Active index set.
@@ -884,19 +1011,22 @@ def lobpcg(
     blockVectorAY = None
     while iterationNumber < maxiter:
         iterationNumber += 1
+        if monitor is not None:
+            monitor.stage = f"iteration {iterationNumber}"
         # A residual-jump restart drops P for this iteration only, gh-27266.
         forcedRestart = False
 
         if B is not None:
-            aux = blockVectorBX * _lambda[np.newaxis, :]
+            aux = track("aux", blockVectorBX * _lambda[np.newaxis, :])
         else:
-            aux = blockVectorX * _lambda[np.newaxis, :]
+            aux = track("aux", blockVectorX * _lambda[np.newaxis, :])
 
-        blockVectorR = blockVectorAX - aux
+        blockVectorR = track("blockVectorR", blockVectorAX - aux)
         if blockVectorY is not None:
             # Project the residuals onto the complement of span(B Y),
             # by _applyConstraints with the roles of Y and B Y swapped, gh-27265.
-            _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY)
+            _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY,
+                              track)
 
         aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
         residualNorms = np.sqrt(np.abs(aux))
@@ -911,7 +1041,7 @@ def lobpcg(
         elif residualNorm > 2**restartControl * smallestResidualNorm:
             forcedRestart = True
             axFresh = True
-            blockVectorAX = A(blockVectorX)
+            blockVectorAX = track("blockVectorAX", A(blockVectorX))
             if blockVectorAX.shape != blockVectorX.shape:
                 raise ValueError(
                     f"The shape {blockVectorX.shape} "
@@ -920,7 +1050,7 @@ def lobpcg(
                     f"after multiplying by the primary matrix.\n"
                 )
             if B is not None:
-                blockVectorBX = B(blockVectorX)
+                blockVectorBX = track("blockVectorBX", B(blockVectorX))
                 if blockVectorBX.shape != blockVectorX.shape:
                     raise ValueError(
                         f"The shape {blockVectorX.shape} "
@@ -943,17 +1073,27 @@ def lobpcg(
         if currentBlockSize == 0:
             break
 
-        activeBlockVectorR = _as2d(blockVectorR[:, activeMask])
+        activeBlockVectorR = track("activeBlockVectorR",
+                                   _as2d(blockVectorR[:, activeMask]))
+        # Only the active columns of R are used from here on: release the
+        # full block, gh-27362.
+        blockVectorR = None
 
-        if iterationNumber > 0:
-            activeBlockVectorP = _as2d(blockVectorP[:, activeMask])
-            activeBlockVectorAP = _as2d(blockVectorAP[:, activeMask])
+        if iterationNumber > 0 and not forcedRestart:
+            activeBlockVectorP = track("activeBlockVectorP",
+                                       _as2d(blockVectorP[:, activeMask]))
+            activeBlockVectorAP = track("activeBlockVectorAP",
+                                        _as2d(blockVectorAP[:, activeMask]))
             if B is not None:
-                activeBlockVectorBP = _as2d(blockVectorBP[:, activeMask])
+                activeBlockVectorBP = track("activeBlockVectorBP",
+                                            _as2d(blockVectorBP[:, activeMask]))
+        # Likewise for P, also named pp, app and bpp, which a residual-jump
+        # restart drops, gh-27362.
+        blockVectorP = blockVectorAP = blockVectorBP = pp = app = bpp = None
 
         if M is not None:
             # Apply preconditioner T to the active residuals.
-            activeBlockVectorR = M(activeBlockVectorR)
+            activeBlockVectorR = track("activeBlockVectorR", M(activeBlockVectorR))
 
         ##
         # Apply constraints to the preconditioned residuals.
@@ -961,20 +1101,20 @@ def lobpcg(
             _applyConstraints(activeBlockVectorR,
                               gramYBY,
                               blockVectorBY,
-                              blockVectorY)
+                              blockVectorY,
+                              track)
 
         ##
         # B-orthogonalize the preconditioned residuals to X.
         if B is not None:
-            activeBlockVectorR = activeBlockVectorR - (
-                blockVectorX @
-                (blockVectorBX.T.conj() @ activeBlockVectorR)
-            )
+            coef = track("coefficients of X",
+                         blockVectorBX.T.conj() @ activeBlockVectorR)
         else:
-            activeBlockVectorR = activeBlockVectorR - (
-                blockVectorX @
-                (blockVectorX.T.conj() @ activeBlockVectorR)
-            )
+            coef = track("coefficients of X",
+                         blockVectorX.T.conj() @ activeBlockVectorR)
+        activeBlockVectorR = track("activeBlockVectorR", activeBlockVectorR - track(
+            "X times its coefficients", blockVectorX @ coef))
+        coef = None
 
         ##
         # B-orthonormalize the preconditioned residuals by Cholesky, unless it
@@ -1004,16 +1144,19 @@ def lobpcg(
                     )
                 forcedRestart = True
                 axFresh = True
-                blockVectorAX = A(blockVectorX)
+                # P is dropped in this iteration, see below, gh-27362.
+                activeBlockVectorP = activeBlockVectorAP = None
+                activeBlockVectorBP = None
+                blockVectorAX = track("blockVectorAX", A(blockVectorX))
                 if B is not None:
-                    blockVectorBX = B(blockVectorX)
-                    aux = blockVectorBX * _lambda[np.newaxis, :]
+                    blockVectorBX = track("blockVectorBX", B(blockVectorX))
+                    aux = track("aux", blockVectorBX * _lambda[np.newaxis, :])
                 else:
-                    aux = blockVectorX * _lambda[np.newaxis, :]
-                blockVectorR = blockVectorAX - aux
+                    aux = track("aux", blockVectorX * _lambda[np.newaxis, :])
+                blockVectorR = track("blockVectorR", blockVectorAX - aux)
                 if blockVectorY is not None:
                     _applyConstraints(blockVectorR, gramYBY, blockVectorY,
-                                      blockVectorBY)
+                                      blockVectorBY, track)
                 aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
                 residualNorms = np.sqrt(np.abs(aux))
                 if retResidualNormsHistory:
@@ -1025,23 +1168,29 @@ def lobpcg(
                 currentBlockSize = activeMask.sum()
                 if currentBlockSize == 0:
                     break
-                activeBlockVectorR = _as2d(blockVectorR[:, activeMask])
+                activeBlockVectorR = track("activeBlockVectorR",
+                                           _as2d(blockVectorR[:, activeMask]))
+                blockVectorR = None  # as above, gh-27362
                 if M is not None:
-                    activeBlockVectorR = M(activeBlockVectorR)
+                    activeBlockVectorR = track("activeBlockVectorR",
+                                               M(activeBlockVectorR))
                 if blockVectorY is not None:
                     _applyConstraints(activeBlockVectorR, gramYBY,
-                                      blockVectorBY, blockVectorY)
+                                      blockVectorBY, blockVectorY, track)
                 if B is not None:
-                    activeBlockVectorR = activeBlockVectorR - (
-                        blockVectorX @ (blockVectorBX.T.conj() @ activeBlockVectorR)
-                    )
+                    coef = track("coefficients of X",
+                                 blockVectorBX.T.conj() @ activeBlockVectorR)
                 else:
-                    activeBlockVectorR = activeBlockVectorR - (
-                        blockVectorX @ (blockVectorX.T.conj() @ activeBlockVectorR)
-                    )
+                    coef = track("coefficients of X",
+                                 blockVectorX.T.conj() @ activeBlockVectorR)
+                activeBlockVectorR = track(
+                    "activeBlockVectorR", activeBlockVectorR - track(
+                        "X times its coefficients", blockVectorX @ coef))
+                coef = None
             aux = _b_orthonormalize(B, activeBlockVectorR,
                                     verbosityLevel=verbosityLevel,
-                                    checkRank=True)
+                                    checkRank=True, track=track,
+                                    label="activeBlockVectorR")
             if aux[0] is not None:
                 activeBlockVectorR, activeBlockVectorBR, _ = aux
                 retryUseless = False
@@ -1051,7 +1200,8 @@ def lobpcg(
             aux = _b_orthonormalize_reduce(
                 B, activeBlockVectorR, aux[1], aux[2],
                 blockVectorX=blockVectorX, blockVectorBX=blockVectorBX,
-                constraints=constraintsR)
+                constraints=constraintsR, track=track,
+                label="activeBlockVectorR")
             activeBlockVectorR, activeBlockVectorBR, _ = aux
             if activeBlockVectorR is not None:
                 if residualPass == 1:
@@ -1070,7 +1220,7 @@ def lobpcg(
                 UserWarning, stacklevel=2
             )
             break
-        activeBlockVectorAR = A(activeBlockVectorR)
+        activeBlockVectorAR = track("activeBlockVectorAR", A(activeBlockVectorR))
 
         if iterationNumber > 0 and forcedRestart:
             # P is dropped in an iteration with A X recomputed, as it comes
@@ -1085,20 +1235,21 @@ def lobpcg(
                 aux = _b_orthonormalize(
                     B, activeBlockVectorP, activeBlockVectorBP,
                     verbosityLevel=verbosityLevel, checkHermitian=True,
-                    checkRank=True
+                    checkRank=True, track=track, label="activeBlockVectorP"
                 )
             else:
                 aux = _b_orthonormalize(B, activeBlockVectorP,
                                         verbosityLevel=verbosityLevel,
-                                        checkRank=True)
+                                        checkRank=True, track=track,
+                                        label="activeBlockVectorP")
             # Function _b_orthonormalize returns None if Cholesky fails
             restart = aux[0] is None
             if not restart:
                 activeBlockVectorP, bp, invR = aux
-                activeBlockVectorAP = _matmul_inplace(
+                activeBlockVectorAP = track("activeBlockVectorAP", _matmul_inplace(
                     activeBlockVectorAP, invR,
                     verbosityLevel=verbosityLevel
-                )
+                ))
             elif aux[2] is not None:
                 # P is numerically dependent, but has not drifted: keep its
                 # independent directions, gh-27325, with A Y to project A P
@@ -1106,7 +1257,7 @@ def lobpcg(
                 constraintsP = None
                 if blockVectorY is not None:
                     if blockVectorAY is None:
-                        blockVectorAY = A(blockVectorY)
+                        blockVectorAY = track("blockVectorAY", A(blockVectorY))
                         if blockVectorAY.shape != blockVectorY.shape:
                             raise ValueError(
                                 f"The shape {blockVectorY.shape} "
@@ -1119,12 +1270,18 @@ def lobpcg(
                 aux = _b_orthonormalize_reduce(
                     B, activeBlockVectorP, aux[1], aux[2],
                     blockVectorAV=activeBlockVectorAP,
-                    constraints=constraintsP, checkHermitian=B is not None)
+                    constraints=constraintsP, checkHermitian=B is not None,
+                    track=track, label="activeBlockVectorP")
                 restart = aux[0] is None
                 if not restart:
                     activeBlockVectorP, bp, activeBlockVectorAP = aux
             if B is not None and not restart:
                 activeBlockVectorBP = bp
+        # The tuples and aliases of the results of the B-orthonormalizations
+        # would keep R and P, and P is not used after a failed one, gh-27362.
+        aux = bp = invR = _ = None
+        if restart:
+            activeBlockVectorP = activeBlockVectorAP = activeBlockVectorBP = None
 
         # The R and P blocks have fewer columns than the active part of X if
         # some were dependent, gh-27325.
@@ -1163,29 +1320,37 @@ def lobpcg(
         # Mixing them with the computed A R and B R made the Rayleigh-Ritz
         # matrix inconsistent, with Ritz values below the smallest
         # eigenvalue in float32, gh-27325.
-        gramXAR = np.dot(blockVectorAX.T.conj(), activeBlockVectorR)
-        gramRAR = np.dot(activeBlockVectorR.T.conj(), activeBlockVectorAR)
+        gramXAR = track("gramXAR", np.dot(blockVectorAX.T.conj(), activeBlockVectorR))
+        gramRAR = track("gramRAR",
+                        np.dot(activeBlockVectorR.T.conj(), activeBlockVectorAR))
 
         gramDtype = activeBlockVectorAR.dtype
         if explicitGramFlag:
-            gramRAR = (gramRAR + gramRAR.T.conj()) / 2
-            gramXAX = np.dot(blockVectorX.T.conj(), blockVectorAX)
-            gramXAX = (gramXAX + gramXAX.T.conj()) / 2
-            gramXBX = np.dot(blockVectorX.T.conj(), blockVectorBX)
-            gramRBR = np.dot(activeBlockVectorR.T.conj(), activeBlockVectorBR)
-            gramXBR = np.dot(blockVectorBX.T.conj(), activeBlockVectorR)
+            gramRAR = track("gramRAR", (gramRAR + gramRAR.T.conj()) / 2)
+            gramXAX = track("gramXAX", np.dot(blockVectorX.T.conj(), blockVectorAX))
+            gramXAX = track("gramXAX", (gramXAX + gramXAX.T.conj()) / 2)
+            gramXBX = track("gramXBX", np.dot(blockVectorX.T.conj(), blockVectorBX))
+            gramRBR = track("gramRBR", np.dot(activeBlockVectorR.T.conj(),
+                                              activeBlockVectorBR))
+            gramXBR = track("gramXBR", np.dot(blockVectorBX.T.conj(),
+                                              activeBlockVectorR))
         else:
-            gramXAX = np.diag(_lambda).astype(gramDtype)
-            gramXBX = np.eye(sizeX, dtype=gramDtype)
-            gramRBR = np.eye(rSize, dtype=gramDtype)
-            gramXBR = np.zeros((sizeX, rSize), dtype=gramDtype)
+            gramXAX = track("gramXAX", np.diag(_lambda).astype(gramDtype))
+            gramXBX = track("gramXBX", np.eye(sizeX, dtype=gramDtype))
+            gramRBR = track("gramRBR", np.eye(rSize, dtype=gramDtype))
+            gramXBR = track("gramXBR", np.zeros((sizeX, rSize), dtype=gramDtype))
 
         if not restart:
-            gramXAP = np.dot(blockVectorAX.T.conj(), activeBlockVectorP)
-            gramRAP = np.dot(activeBlockVectorAR.T.conj(), activeBlockVectorP)
-            gramPAP = np.dot(activeBlockVectorP.T.conj(), activeBlockVectorAP)
-            gramXBP = np.dot(blockVectorBX.T.conj(), activeBlockVectorP)
-            gramRBP = np.dot(activeBlockVectorBR.T.conj(), activeBlockVectorP)
+            gramXAP = track("gramXAP",
+                            np.dot(blockVectorAX.T.conj(), activeBlockVectorP))
+            gramRAP = track("gramRAP",
+                            np.dot(activeBlockVectorAR.T.conj(), activeBlockVectorP))
+            gramPAP = track("gramPAP",
+                            np.dot(activeBlockVectorP.T.conj(), activeBlockVectorAP))
+            gramXBP = track("gramXBP",
+                            np.dot(blockVectorBX.T.conj(), activeBlockVectorP))
+            gramRBP = track("gramRBP",
+                            np.dot(activeBlockVectorBR.T.conj(), activeBlockVectorP))
             # A P is updated by the recurrence, not recomputed, so P^H A P is
             # Hermitian only while A P stays consistent with A times P. After
             # stagnation, P is rounding noise, its update nearly cancels, and
@@ -1193,30 +1358,32 @@ def lobpcg(
             # Ritz values below the exact ones. As in lobpcg.m, P is dropped
             # once P^H A P is not Hermitian, gh-27325; P^H B P is tested in
             # the B-orthonormalization of P above.
-            driftedP = _is_skewed(gramPAP)
+            driftedP = _is_skewed(gramPAP, track)
             if explicitGramFlag:
-                gramPAP = (gramPAP + gramPAP.T.conj()) / 2
-                gramPBP = np.dot(activeBlockVectorP.T.conj(),
-                                 activeBlockVectorBP)
+                gramPAP = track("gramPAP", (gramPAP + gramPAP.T.conj()) / 2)
+                gramPBP = track("gramPBP", np.dot(activeBlockVectorP.T.conj(),
+                                                  activeBlockVectorBP))
             else:
-                gramPBP = np.eye(pSize, dtype=gramDtype)
+                gramPBP = track("gramPBP", np.eye(pSize, dtype=gramDtype))
 
-            gramA = np.block(
+            gramA = track("gramA", np.block(
                 [
                     [gramXAX, gramXAR, gramXAP],
                     [gramXAR.T.conj(), gramRAR, gramRAP],
                     [gramXAP.T.conj(), gramRAP.T.conj(), gramPAP],
                 ]
-            )
-            gramB = np.block(
+            ))
+            gramB = track("gramB", np.block(
                 [
                     [gramXBX, gramXBR, gramXBP],
                     [gramXBR.T.conj(), gramRBR, gramRBP],
                     [gramXBP.T.conj(), gramRBP.T.conj(), gramPBP],
                 ]
-            )
+            ))
+            # Only gramA and gramB use the blocks of P from here on, gh-27362.
+            gramXAP = gramRAP = gramPAP = gramXBP = gramRBP = gramPBP = None
 
-            _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel)
+            _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel, track)
 
             try:
                 if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
@@ -1237,6 +1404,7 @@ def lobpcg(
                                                gramB,
                                                lower=False,
                                                check_finite=False)
+                track("eigBlockVector", eigBlockVector)
             except LinAlgError as e:
                 # raise ValueError("eigh failed in lobpcg iterations") from e
                 if verbosityLevel:
@@ -1249,10 +1417,15 @@ def lobpcg(
                 restart = True
 
         if restart:
-            gramA = np.block([[gramXAX, gramXAR], [gramXAR.T.conj(), gramRAR]])
-            gramB = np.block([[gramXBX, gramXBR], [gramXBR.T.conj(), gramRBR]])
+            # P is not used: release it, and the Gram matrices with it, gh-27362.
+            activeBlockVectorP = activeBlockVectorAP = activeBlockVectorBP = None
+            gramA = gramB = None
+            gramA = track("gramA", np.block([[gramXAX, gramXAR],
+                                             [gramXAR.T.conj(), gramRAR]]))
+            gramB = track("gramB", np.block([[gramXBX, gramXBR],
+                                             [gramXBR.T.conj(), gramRBR]]))
 
-            _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel)
+            _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel, track)
 
             try:
                 if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
@@ -1265,6 +1438,7 @@ def lobpcg(
                                                gramB,
                                                lower=False,
                                                check_finite=False)
+                track("eigBlockVector", eigBlockVector)
             except LinAlgError as e:
                 # raise ValueError("eigh failed in lobpcg iterations") from e
                 warnings.warn(
@@ -1283,10 +1457,13 @@ def lobpcg(
 
         ii = _get_indx(_lambda, sizeX, largest)
         _lambda = _lambda[ii]
-        eigBlockVector = eigBlockVector[:, ii]
+        eigBlockVector = track("eigBlockVector", eigBlockVector[:, ii])
         condestGhistory.append(condestG)
         if retLambdaHistory:
             lambdaHistory[iterationNumber + 1, :] = _lambda
+        # The update of the Ritz vectors needs only eigBlockVector, gh-27362.
+        gramA = gramB = gramXAX = gramXAR = gramRAR = None
+        gramXBX = gramXBR = gramRBR = None
 
         # Compute Ritz vectors.
         if B is not None:
@@ -1295,25 +1472,45 @@ def lobpcg(
                 eigBlockVectorR = eigBlockVector[sizeX:sizeX + rSize]
                 eigBlockVectorP = eigBlockVector[sizeX + rSize:]
 
-                pp = np.dot(activeBlockVectorR, eigBlockVectorR)
-                pp += np.dot(activeBlockVectorP, eigBlockVectorP)
+                # Each block of R and P is released once used, gh-27362.
+                pp = track("blockVectorP",
+                           np.dot(activeBlockVectorR, eigBlockVectorR))
+                pp += track("P times its coefficients",
+                            np.dot(activeBlockVectorP, eigBlockVectorP))
+                activeBlockVectorR = activeBlockVectorP = None
 
-                app = np.dot(activeBlockVectorAR, eigBlockVectorR)
-                app += np.dot(activeBlockVectorAP, eigBlockVectorP)
+                app = track("blockVectorAP",
+                            np.dot(activeBlockVectorAR, eigBlockVectorR))
+                app += track("A P times its coefficients",
+                             np.dot(activeBlockVectorAP, eigBlockVectorP))
+                activeBlockVectorAR = activeBlockVectorAP = None
 
-                bpp = np.dot(activeBlockVectorBR, eigBlockVectorR)
-                bpp += np.dot(activeBlockVectorBP, eigBlockVectorP)
+                bpp = track("blockVectorBP",
+                            np.dot(activeBlockVectorBR, eigBlockVectorR))
+                bpp += track("B P times its coefficients",
+                             np.dot(activeBlockVectorBP, eigBlockVectorP))
+                activeBlockVectorBR = activeBlockVectorBP = None
             else:
                 eigBlockVectorX = eigBlockVector[:sizeX]
                 eigBlockVectorR = eigBlockVector[sizeX:]
 
-                pp = np.dot(activeBlockVectorR, eigBlockVectorR)
-                app = np.dot(activeBlockVectorAR, eigBlockVectorR)
-                bpp = np.dot(activeBlockVectorBR, eigBlockVectorR)
+                pp = track("blockVectorP",
+                           np.dot(activeBlockVectorR, eigBlockVectorR))
+                activeBlockVectorR = None
+                app = track("blockVectorAP",
+                            np.dot(activeBlockVectorAR, eigBlockVectorR))
+                activeBlockVectorAR = None
+                bpp = track("blockVectorBP",
+                            np.dot(activeBlockVectorBR, eigBlockVectorR))
+                activeBlockVectorBR = None
 
-            blockVectorX = np.dot(blockVectorX, eigBlockVectorX) + pp
-            blockVectorAX = np.dot(blockVectorAX, eigBlockVectorX) + app
-            blockVectorBX = np.dot(blockVectorBX, eigBlockVectorX) + bpp
+            # X, A X and B X are updated in place of their new parts, gh-27362.
+            blockVectorX = track("blockVectorX", _ufunc_inplace(
+                np.add, np.dot(blockVectorX, eigBlockVectorX), pp))
+            blockVectorAX = track("blockVectorAX", _ufunc_inplace(
+                np.add, np.dot(blockVectorAX, eigBlockVectorX), app))
+            blockVectorBX = track("blockVectorBX", _ufunc_inplace(
+                np.add, np.dot(blockVectorBX, eigBlockVectorX), bpp))
 
             blockVectorP, blockVectorAP, blockVectorBP = pp, app, bpp
 
@@ -1323,36 +1520,72 @@ def lobpcg(
                 eigBlockVectorR = eigBlockVector[sizeX:sizeX + rSize]
                 eigBlockVectorP = eigBlockVector[sizeX + rSize:]
 
-                pp = np.dot(activeBlockVectorR, eigBlockVectorR)
-                pp += np.dot(activeBlockVectorP, eigBlockVectorP)
+                # Each block of R and P is released once used; B R and B P
+                # are R and P, gh-27362.
+                pp = track("blockVectorP",
+                           np.dot(activeBlockVectorR, eigBlockVectorR))
+                pp += track("P times its coefficients",
+                            np.dot(activeBlockVectorP, eigBlockVectorP))
+                activeBlockVectorR = activeBlockVectorBR = None
+                activeBlockVectorP = activeBlockVectorBP = None
 
-                app = np.dot(activeBlockVectorAR, eigBlockVectorR)
-                app += np.dot(activeBlockVectorAP, eigBlockVectorP)
+                app = track("blockVectorAP",
+                            np.dot(activeBlockVectorAR, eigBlockVectorR))
+                app += track("A P times its coefficients",
+                             np.dot(activeBlockVectorAP, eigBlockVectorP))
+                activeBlockVectorAR = activeBlockVectorAP = None
             else:
                 eigBlockVectorX = eigBlockVector[:sizeX]
                 eigBlockVectorR = eigBlockVector[sizeX:]
 
-                pp = np.dot(activeBlockVectorR, eigBlockVectorR)
-                app = np.dot(activeBlockVectorAR, eigBlockVectorR)
+                pp = track("blockVectorP",
+                           np.dot(activeBlockVectorR, eigBlockVectorR))
+                activeBlockVectorR = activeBlockVectorBR = None
+                app = track("blockVectorAP",
+                            np.dot(activeBlockVectorAR, eigBlockVectorR))
+                activeBlockVectorAR = None
 
-            blockVectorX = np.dot(blockVectorX, eigBlockVectorX) + pp
-            blockVectorAX = np.dot(blockVectorAX, eigBlockVectorX) + app
+            # As above, gh-27362; B X is X: the alias must not keep the
+            # previous X.
+            blockVectorX = track("blockVectorX", _ufunc_inplace(
+                np.add, np.dot(blockVectorX, eigBlockVectorX), pp))
+            blockVectorAX = track("blockVectorAX", _ufunc_inplace(
+                np.add, np.dot(blockVectorAX, eigBlockVectorX), app))
+            blockVectorBX = blockVectorX
 
             blockVectorP, blockVectorAP = pp, app
         # A X and B X are now updated by the recurrence, gh-27325.
         axFresh = False
+        # Release the coefficients of the Ritz vectors, gh-27362.
+        eigBlockVector = eigBlockVectorX = eigBlockVectorR = None
+        eigBlockVectorP = None
+
+    # Release what only the iterations use, gh-27362.
+    blockVectorP = blockVectorAP = blockVectorBP = pp = app = bpp = None
+    activeBlockVectorR = activeBlockVectorAR = activeBlockVectorBR = None
+    activeBlockVectorP = activeBlockVectorAP = activeBlockVectorBP = None
+    aux = bp = invR = _ = coef = None
+    eigBlockVector = eigBlockVectorX = eigBlockVectorR = eigBlockVectorP = None
+    gramA = gramB = gramXAX = gramXAR = gramRAR = None
+    gramXBX = gramXBR = gramRBR = None
+    if monitor is not None:
+        monitor.stage = "postprocessing"
 
     if B is not None:
-        aux = blockVectorBX * _lambda[np.newaxis, :]
+        aux = track("aux", blockVectorBX * _lambda[np.newaxis, :])
     else:
-        aux = blockVectorX * _lambda[np.newaxis, :]
+        aux = track("aux", blockVectorX * _lambda[np.newaxis, :])
 
-    blockVectorR = blockVectorAX - aux
+    blockVectorR = track("blockVectorR", blockVectorAX - aux)
     if blockVectorY is not None:
-        _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY)
+        _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY,
+                          track)
 
     aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
     residualNorms = np.sqrt(np.abs(aux))
+    # Only the norms of R are used, and A X and B X are computed again for
+    # the returned X, gh-27362.
+    blockVectorR = blockVectorAX = blockVectorBX = None
     # Use old lambda in case of early loop exit.
     if retLambdaHistory:
         lambdaHistory[iterationNumber + 1, :] = _lambda
@@ -1379,15 +1612,17 @@ def lobpcg(
         print(f"Final iterative residual norm(s):\n{residualNorms}")
 
     blockVectorX = bestblockVectorX
+    bestblockVectorX = None  # the next update of X releases it, gh-27362
     # Making eigenvectors "exactly" satisfy the blockVectorY constrains
     if blockVectorY is not None:
         _applyConstraints(blockVectorX,
                           gramYBY,
                           blockVectorBY,
-                          blockVectorY)
+                          blockVectorY,
+                          track)
 
     # Making eigenvectors "exactly" othonormalized by final "exact" RR
-    blockVectorAX = A(blockVectorX)
+    blockVectorAX = track("blockVectorAX", A(blockVectorX))
     if blockVectorAX.shape != blockVectorX.shape:
         raise ValueError(
             f"The shape {blockVectorX.shape} "
@@ -1395,11 +1630,11 @@ def lobpcg(
             f"and changed to {blockVectorAX.shape} "
             f"after multiplying by the primary matrix.\n"
         )
-    gramXAX = np.dot(blockVectorX.T.conj(), blockVectorAX)
+    gramXAX = track("gramXAX", np.dot(blockVectorX.T.conj(), blockVectorAX))
 
     blockVectorBX = blockVectorX
     if B is not None:
-        blockVectorBX = B(blockVectorX)
+        blockVectorBX = track("blockVectorBX", B(blockVectorX))
         if blockVectorBX.shape != blockVectorX.shape:
             raise ValueError(
                 f"The shape {blockVectorX.shape} "
@@ -1408,10 +1643,10 @@ def lobpcg(
                 f"after multiplying by the secondary matrix.\n"
             )
 
-    gramXBX = np.dot(blockVectorX.T.conj(), blockVectorBX)
-    _handle_gramA_gramB_verbosity(gramXAX, gramXBX, verbosityLevel)
-    gramXAX = (gramXAX + gramXAX.T.conj()) / 2
-    gramXBX = (gramXBX + gramXBX.T.conj()) / 2
+    gramXBX = track("gramXBX", np.dot(blockVectorX.T.conj(), blockVectorBX))
+    _handle_gramA_gramB_verbosity(gramXAX, gramXBX, verbosityLevel, track)
+    gramXAX = track("gramXAX", (gramXAX + gramXAX.T.conj()) / 2)
+    gramXBX = track("gramXBX", (gramXBX + gramXBX.T.conj()) / 2)
     if not (np.isfinite(gramXAX).all() and np.isfinite(gramXBX).all()):
         raise ValueError(
             "Non-finite values after multiplying the postprocessing iterate "
@@ -1424,28 +1659,37 @@ def lobpcg(
                                        gramXBX,
                                        lower=False,
                                        check_finite=False)
+        track("eigBlockVector", eigBlockVector)
     except LinAlgError as e:
         raise ValueError("eigh has failed in lobpcg postprocessing") from e
 
     ii = _get_indx(_lambda, sizeX, largest)
     _lambda = _lambda[ii]
-    eigBlockVector = np.asarray(eigBlockVector[:, ii])
+    eigBlockVector = track("eigBlockVector", np.asarray(eigBlockVector[:, ii]))
 
-    blockVectorX = np.dot(blockVectorX, eigBlockVector)
-    blockVectorAX = np.dot(blockVectorAX, eigBlockVector)
+    blockVectorX = track("blockVectorX", np.dot(blockVectorX, eigBlockVector))
+    blockVectorAX = track("blockVectorAX", np.dot(blockVectorAX, eigBlockVector))
 
     if B is not None:
-        blockVectorBX = np.dot(blockVectorBX, eigBlockVector)
-        aux = blockVectorBX * _lambda[np.newaxis, :]
+        blockVectorBX = track("blockVectorBX",
+                              np.dot(blockVectorBX, eigBlockVector))
+        aux = track("aux", blockVectorBX * _lambda[np.newaxis, :])
     else:
-        aux = blockVectorX * _lambda[np.newaxis, :]
+        aux = track("aux", blockVectorX * _lambda[np.newaxis, :])
 
-    blockVectorR = blockVectorAX - aux
+    blockVectorR = track("blockVectorR", blockVectorAX - aux)
     if blockVectorY is not None:
-        _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY)
+        _applyConstraints(blockVectorR, gramYBY, blockVectorY, blockVectorBY,
+                          track)
 
     aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
     residualNorms = np.sqrt(np.abs(aux))
+    # Only blockVectorX is returned, gh-27362.
+    blockVectorR = blockVectorAX = blockVectorBX = None
+    gramXAX = gramXBX = eigBlockVector = None
+    gramYBY = blockVectorBY = blockVectorAY = None
+    if monitor is not None:
+        monitor.close()
 
     if retLambdaHistory:
         lambdaHistory[bestIterationNumber + 1, :] = _lambda

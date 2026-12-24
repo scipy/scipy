@@ -906,6 +906,31 @@ def test_perturbed_projector_constraints(eps, m, d, start, generalized):
     assert_allclose(Y.T @ (vecs if B is None else B @ vecs), 0, atol=1e-12)
 
 
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("generalized, peak", [(False, 9), (True, 12)])
+def test_memory_monitor(generalized, peak, capsys):
+    """Check that with verbosityLevel > 1 every multivector and small block
+    allocated is reported released, apart from the returned eigenvectors,
+    that at most `peak` named multivectors are referenced at once, and that
+    a lower verbosityLevel reports nothing, gh-27362.
+    """
+    n, m = 100, 3
+    A = diag(np.arange(1.0, n + 1))
+    B = 2 * np.eye(n) if generalized else None
+    X = np.random.default_rng(0).standard_normal((n, m))
+    lobpcg(A, X, B=B, largest=False, maxiter=8, verbosityLevel=2)
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    allocated = sum(": + " in s for s in lines)
+    released = sum(": - " in s for s in lines)
+    assert lines[-1].endswith("still referenced at return: blockVectorX")
+    assert allocated == released + 1
+    assert max(int(s.split("active: ")[1].split()[0])
+               for s in lines[:-1]) <= peak
+    lobpcg(A, X, B=B, largest=False, maxiter=8, verbosityLevel=1)
+    assert "lobpcg memory" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("verbosityLevel", [0, 1])
 def test_B_raises(verbosityLevel):
     """Check that an exception raised by `B` propagates, gh-27271."""
