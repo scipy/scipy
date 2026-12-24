@@ -148,7 +148,7 @@ _rng_desc = (
 
 # SPEC 7
 def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
-                       replace_doc=True):
+                       replace_doc=True, uses_global_rng=None):
     """Example decorator to transition from old PRNG usage to new `rng` behavior
 
     Suppose the decorator is applied to a function that used to accept parameter
@@ -171,7 +171,8 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
       `numpy.random.default_rng` before passing it to the function.
     - If `end_version` is specified and neither `random_state` nor `rng` is provided
       by the user, the decorator checks whether `np.random.seed` has been used to set
-      the global seed. If so, it emits a `FutureWarning`, noting that usage of
+      the global seed. If so, and unless `uses_global_rng` (below) shows that this call
+      will not use the global PRNG, it emits a `FutureWarning`, noting that usage of
       `numpy.random.seed` will eventually have no effect. Either way, the decorator
       calls the function without explicitly passing the `rng` argument.
 
@@ -219,6 +220,17 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
         documentation are needed when the decorator is removed. Documentation of `rng`
         after the first blank line is preserved. Use False if the function's old
         `random_state`/`seed` behavior does not match that described by `_rng_desc`.
+    uses_global_rng : callable, optional
+        Whether a call to the decorated function, with no PRNG passed, will use
+        NumPy's global PRNG. Some SciPy functions, such as `kmeans`, only use the
+        PRNG for some combinations of arguments. If a particular call will not
+        use it, its behavior will not change, so the decorator does not emit
+        the `FutureWarning` about `np.random.seed`. Called as
+        ``uses_global_rng(arguments)``, where `arguments` is a dict mapping
+        each of the decorated function's parameter names to its value in the
+        call, defaults included. Return True if the call will use the global
+        PRNG, False otherwise. If None (default), every call is taken to use
+        the global PRNG.
 
     """
     NEW_NAME = "rng"
@@ -237,6 +249,21 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
     )
 
     def decorator(fun):
+        signature = inspect.signature(fun)
+
+        def call_uses_global_rng(args, kwargs):
+            if uses_global_rng is None:
+                return True
+            # Check passed arguments match `fun`.
+            try:
+                bound = signature.bind(*args, **kwargs)
+            except TypeError:
+                # Let `fun` itself report the bad arguments.
+                return True
+            # Add defaults for arguments not passed.
+            bound.apply_defaults()
+            return uses_global_rng(bound.arguments)
+
         @functools.wraps(fun)
         def wrapper(*args, **kwargs):
             # Determine how PRNG was passed
@@ -302,8 +329,10 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
                 # np.random.default_rng will be done inside the decorated function
                 kwargs[NEW_NAME] = np.random.default_rng(kwargs[NEW_NAME])
 
-            elif global_seed_set and emit_warning:
-                # Emit FutureWarning if `np.random.seed` was used and no PRNG was passed
+            elif (global_seed_set and emit_warning
+                  and call_uses_global_rng(args, kwargs)):
+                # Emit FutureWarning if `np.random.seed` was used, no PRNG was passed,
+                # and this call uses the PRNG.
                 message = (
                     "The NumPy global RNG was seeded by calling "
                     f"`np.random.seed`. Beginning in {end_version}, this "
@@ -314,9 +343,8 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
             return fun(*args, **kwargs)
 
         # Add the old parameter name to the function signature
-        wrapped_signature = inspect.signature(fun)
-        wrapper.__signature__ = wrapped_signature.replace(parameters=[
-            *wrapped_signature.parameters.values(),
+        wrapper.__signature__ = signature.replace(parameters=[
+            *signature.parameters.values(),
             inspect.Parameter(old_name, inspect.Parameter.KEYWORD_ONLY, default=None),
         ])
 

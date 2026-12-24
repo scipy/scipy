@@ -6,6 +6,7 @@ from .common import Benchmark, safe_import
 
 with safe_import():
     import scipy.signal as signal
+    from scipy import fft
 
 
 class Resample(Benchmark):
@@ -141,6 +142,33 @@ class OAConvolveND(Benchmark):
 
     def time_fftconvolve_nd(self, mode, shape_axis):
         signal.fftconvolve(self.a, self.b, mode=mode, axes=[self.axis])
+
+
+class OAConvolveWorkers(Benchmark):
+    param_names = ["case", "dtype", "workers"]
+    params = [
+        [((8192,), 65, 0), ((1000000,), 65, 0),
+         ((1000000,), 512, 0), ((1000000,), 2000, 0),
+         ((64, 20000), 65, 1), ((20000, 64), 65, 0),
+         ((16, 100000), 512, 1)],
+        ["float64", "complex128"],
+        [1, 2],
+    ]
+
+    def setup(self, case, dtype, workers):
+        shape, kernel, self.axis = case
+        kshape = list(shape)
+        kshape[self.axis] = kernel
+        rng = np.random.default_rng(42)
+        self.a = rng.standard_normal(shape)
+        self.b = rng.standard_normal(kshape)
+        if dtype == "complex128":
+            self.a = self.a + 1j*rng.standard_normal(shape)
+            self.b = self.b + 1j*rng.standard_normal(kshape)
+
+    def time_oaconvolve(self, case, dtype, workers):
+        with fft.set_workers(workers):
+            signal.oaconvolve(self.a, self.b, axes=self.axis)
 
 
 class ConvolveMethod(Benchmark):
