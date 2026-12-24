@@ -8,7 +8,7 @@ from scipy.special import logsumexp
 from scipy._lib._util import _rng_spawn
 from scipy._lib._array_api import (_asarray, array_namespace, xp_result_type, xp_copy,
                                    xp_capabilities, xp_promote, xp_swapaxes, is_numpy,
-                                   xp_size, xp_device, xp_isscalar,
+                                   xp_device, xp_isscalar,
                                    is_lazy_array)
 import scipy._external.array_api_extra as xpx
 
@@ -364,11 +364,7 @@ def _basic_simpson(y, start, stop, x, dx, axis, *, xp):
     slice_all = (slice(None),)*nd
     slice0 = tupleset(slice_all, axis, slice(start, stop, step))
     slice1 = tupleset(slice_all, axis, slice(start+1, stop+1, step))
-    slice2 = tupleset(
-        slice_all,
-        axis,
-        slice(start+2, stop+2, step) if y.shape[axis] > 1 else slice(0, 0),
-    )
+    slice2 = tupleset(slice_all, axis, slice(start+2, stop+2, step))
 
     if x is None:  # Even-spaced Simpson's rule.
         result = dx / 3.0 * xp.sum(y[slice0] + 4.0*y[slice1] + y[slice2], axis=axis)
@@ -378,8 +374,8 @@ def _basic_simpson(y, start, stop, x, dx, axis, *, xp):
         h = xp.diff(x, axis=axis)
         sl0 = tupleset(slice_all, axis, slice(start, stop, step))
         sl1 = tupleset(slice_all, axis, slice(start+1, stop+1, step))
-        h0 = h[sl0] if xp_size(h) else h
-        h1 = h[sl1] if xp_size(h) else h
+        h0 = h[sl0]
+        h1 = h[sl1]
         hsum = h0 + h1
         hprod = h0 * h1
         h0divh1 = xpx.apply_where(h1 != 0, (h0, h1), xp.divide, fill_value=0.)
@@ -470,6 +466,14 @@ def simpson(y, x=None, *, dx=1.0, axis=-1):
             raise ValueError("If given, shape of x must be 1-D or the same as y.")
         if x.shape[axis] != N:
             raise ValueError("If given, length of x along axis must be the same as y.")
+
+    if N <= 1:
+        if x is not None:
+            y, x = xp.broadcast_arrays(y, x)
+        shape = list(y.shape)
+        shape.pop(axis)
+        dtype = xp_promote(y, force_floating=True, xp=xp).dtype
+        return xp.zeros(tuple(shape), dtype=dtype, device=xp_device(y))
 
     if N % 2 == 0:
         val = 0.0
