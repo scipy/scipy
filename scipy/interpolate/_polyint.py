@@ -854,9 +854,9 @@ class BarycentricInterpolator(_Interpolator1DWithDerivatives):
         self.wi = np.zeros(self.n)
         self.wi[:old_n] = old_wi
         for j in range(old_n, self.n):
-            self.wi[:j] *= self._inv_capacity * (self.xi[j]-self.xi[:j])
+            self.wi[:j] *= self._inv_capacity * (self.xi[:j]-self.xi[j])
             self.wi[j] = np.multiply.reduce(
-                self._inv_capacity * (self.xi[:j]-self.xi[j])
+                self._inv_capacity * (self.xi[j]-self.xi[:j])
             )
         self.wi **= -1
         self._diff_cij = None

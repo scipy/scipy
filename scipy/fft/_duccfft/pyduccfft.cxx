@@ -16,6 +16,12 @@
 #include "ducc0/bindings/pybind_utils.h"
 #include "ducc0/fft/fft.h"
 #include "ducc0/fft/fftnd_impl.h"
+// Keep convolution in this translation unit to share ducc's template
+// instantiations, plan caches, and thread pool with the FFT bindings.
+// The private _fftconv bindings implement scipy.signal.oaconvolve. Their tests
+// intentionally stay in scipy/signal/tests/test_fftconv_smoke.py, alongside
+// the public convolution tests in test_signaltools.py.
+#include "fftconv_pybind.h"
 
 #include <optional>
 #include <complex>
@@ -665,4 +671,5 @@ PYBIND11_MODULE(pyduccfft, m, py::mod_gil_not_used())
     {{"prev_good_size", (PyCFunction)prev_good_size,
       METH_VARARGS | METH_KEYWORDS, prev_good_size_DS}, {0}};
   PyModule_AddFunctions(m.ptr(), prev_good_size_meth);
+  fftconv::bindings::init(m);
   }

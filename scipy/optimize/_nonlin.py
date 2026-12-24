@@ -4,6 +4,7 @@
 import inspect
 import os
 import sys
+import textwrap
 import warnings
 
 import numpy as np
@@ -14,7 +15,6 @@ import scipy.sparse.linalg
 import scipy.sparse
 from scipy.linalg import get_blas_funcs
 from scipy._lib._array_api import xp_capabilities
-from scipy._lib._util import _dedent_for_py313
 from scipy._lib._util import getfullargspec_no_self as _getfullargspec
 from ._linesearch import scalar_search_wolfe1, scalar_search_armijo
 from inspect import signature
@@ -68,14 +68,14 @@ def _safe_norm(v):
 
 
 _doc_parts = dict(
-    params_basic=_dedent_for_py313("""
+    params_basic=textwrap.dedent("""
     F : function(x) -> f
         Function whose root to find; should take and return an array-like
         object.
     xin : array_like
         Initial guess for the solution
     """).strip(),
-    params_extra=_dedent_for_py313("""
+    params_extra=textwrap.dedent("""
     iter : int, optional
         Number of iterations to make. If omitted (default), make as many
         as required to meet tolerances.
@@ -840,7 +840,7 @@ class LowRankMatrix:
         del self.ds[q:]
 
 
-_doc_parts['broyden_params'] = _dedent_for_py313("""
+_doc_parts['broyden_params'] = textwrap.dedent("""
     alpha : float, optional
         Initial guess for the Jacobian is ``(-1/alpha)``.
     reduction_method : str or tuple, optional
