@@ -1513,6 +1513,19 @@ class TestWiener:
         assert_array_almost_equal(signal.wiener(g), h, decimal=6)
         assert_array_almost_equal(signal.wiener(g, mysize=3), h, decimal=6)
 
+    # the squares of the values do not fit in the input dtype
+    @pytest.mark.parametrize("dtype, scale", [("uint8", 1), ("int8", 1),
+                                              ("int16", 200), ("uint16", 500),
+                                              ("int32", 10**7)])
+    def test_integer_input_does_not_overflow(self, dtype, scale, xp):
+        values = [[100, 120, 90, 110],
+                  [95, 105, 125, 100],
+                  [115, 85, 100, 120],
+                  [90, 110, 105, 95]]
+        x_float = scale * xp.asarray(values, dtype=xp.float64)
+        x_int = xp.astype(x_float, getattr(xp, dtype))
+        xp_assert_close(signal.wiener(x_int), signal.wiener(x_float))
+
 
 padtype_options = ["mean", "median", "minimum", "maximum", "line"]
 padtype_options += _upfirdn_modes
