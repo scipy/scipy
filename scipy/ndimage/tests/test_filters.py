@@ -2702,7 +2702,6 @@ def test_multiple_modes_laplace(xp):
                  ndimage.laplace(arr, mode=modes))
 
 
-@skip_xp_backends(np_only=True, reason="overlapping views are numpy-specific")
 @pytest.mark.parametrize('func, args', [
     make_xp_pytest_param(ndimage.laplace, ()),
     make_xp_pytest_param(ndimage.gaussian_laplace, (1.0,)),
@@ -2712,12 +2711,13 @@ def test_multiple_modes_laplace(xp):
     make_xp_pytest_param(ndimage.generic_filter, (np.ptp, 3)),
 ])
 @pytest.mark.parametrize('inplace', [True, False])
-def test_output_overlaps_input(func, args, inplace, xp):
+def test_output_overlaps_input(func, args, inplace):
+    # overlapping views are numpy-specific
     # see gh-9553; `output` is either `input` itself or a shifted view of it
-    data = xp.asarray(np.random.default_rng(1234).random((9, 8)))
+    data = np.random.default_rng(1234).random((9, 8))
     input = data[:-1, :]
     output = input if inplace else data[1:, :]
-    expected = func(xp.asarray(input, copy=True), *args)
+    expected = func(input.copy(), *args)
     func(input, *args, output=output)
     xp_assert_close(output, expected)
 

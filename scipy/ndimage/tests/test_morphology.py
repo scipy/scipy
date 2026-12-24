@@ -2809,19 +2809,19 @@ class TestNdimageMorphology:
         output = xp.empty_like(array, dtype=xp.float64)
         ndimage.black_tophat(array, structure=structure, output=output)
 
-    @skip_xp_backends(np_only=True, reason="overlapping views are numpy-specific")
     @pytest.mark.parametrize('func', [
         make_xp_pytest_param(ndimage.morphological_laplace),
         make_xp_pytest_param(ndimage.white_tophat),
         make_xp_pytest_param(ndimage.black_tophat),
     ])
     @pytest.mark.parametrize('inplace', [True, False])
-    def test_output_overlaps_input(self, func, inplace, xp):
+    def test_output_overlaps_input(self, func, inplace):
+        # overlapping views are numpy-specific
         # see gh-9553; `output` is either `input` itself or a shifted view of it
-        data = xp.asarray(np.random.default_rng(1234).random((9, 8)))
+        data = np.random.default_rng(1234).random((9, 8))
         input = data[:-1, :]
         output = input if inplace else data[1:, :]
-        expected = func(xp.asarray(input, copy=True), size=3)
+        expected = func(input.copy(), size=3)
         func(input, size=3, output=output)
         xp_assert_close(output, expected)
 
