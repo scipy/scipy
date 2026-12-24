@@ -1,9 +1,12 @@
+import contextlib
 import os
 import pytest
 
 import numpy as np
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_equal
 from pytest import raises as assert_raises
+from scipy.linalg import LinAlgError
+from scipy.sparse.linalg import LinearOperator, _svdp as _svdp_module
 from scipy.sparse.linalg._svdp import _svdp
 from scipy.sparse import csr_array, csc_array
 
@@ -19,6 +22,14 @@ TOLS = {
 
 def is_complex_type(dtype):
     return np.dtype(dtype).kind == "c"
+
+
+def _random_orthonormal(m, n, dtype, rng):
+    """Return an m by n matrix with orthonormal columns, in double precision."""
+    X = rng.standard_normal((m, n))
+    if is_complex_type(dtype):
+        X = X + 1j * rng.standard_normal((m, n))
+    return np.linalg.qr(X)[0]
 
 
 _dtypes = []
@@ -148,16 +159,156 @@ def test_shifts(shifts, dtype):
 
 
 @pytest.mark.slow
-@pytest.mark.xfail()
-def test_shifts_accuracy():
+@pytest.mark.parametrize('shifts', (None, 1, 32))
+def test_shifts_accuracy(shifts):
+    # The subspace has `kmax` vectors for any value of `shifts`. Here it is complete,
+    # so PROPACK finds the smallest singular values without a restart.
     rng = np.random.default_rng(0)
     n, k = 70, 10
     A = rng.random((n, n)).astype(np.float64)
-    u1, s1, vt1, _ = _svdp(A, k, shifts=None, which='SM', irl_mode=True, rng=rng)
-    u2, s2, vt2, _ = _svdp(A, k, shifts=32, which='SM', irl_mode=True, rng=rng)
-    # shifts <= 32 doesn't agree with shifts > 32
-    # Does agree when which='LM' instead of 'SM'
-    assert_allclose(s1, s2)
+    _, s, _, _ = _svdp(A, k, kmax=n, shifts=shifts, which='SM', irl_mode=True, rng=rng)
+    assert_allclose(np.sort(s), np.linalg.svd(A, compute_uv=False)[-k:][::-1])
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('which', ('LM', 'SM'))
+@pytest.mark.parametrize('shifts', (None, 1, 5))
+def test_shifts_keep_subspace_size(shifts, which, dtype):
+    # `kmax` sets the size of the subspace, and `shifts` must not change it. There is
+    # one product with A for each vector in the subspace.
+    A = np.random.default_rng(0).standard_normal((30, 30)).astype(dtype)
+    n_products = 0
+
+    def matvec(x):
+        nonlocal n_products
+        n_products += 1
+        return A @ x
+
+    op = LinearOperator(A.shape, matvec, rmatvec=lambda x: A.conj().T @ x, dtype=dtype)
+    kmax = 20
+    with contextlib.suppress(LinAlgError):  # One iteration need not converge.
+        _svdp(op, 2, which=which, kmax=kmax, shifts=shifts, maxiter=1,
+              rng=np.random.default_rng(0))
+    assert n_products == kmax
+
+
+class _GuardedNumPy:
+    """Stand-in for NumPy in `_svdp`, to detect out-of-bounds writes to work arrays.
+
+    Each work array is a view of the start of a larger array. The integer array holds
+    ranges that end outside the floating point arrays, as uninitialized memory can.
+    """
+    def __init__(self):
+        self.guards = []
+        self.max_size = 0
+
+    def __getattr__(self, name):
+        return getattr(np, name)
+
+    def empty(self, size, dtype=float):
+        if size == 1:  # Unused arguments.
+            return np.zeros(size, dtype=dtype)
+        if np.issubdtype(dtype, np.integer):
+            buffer = np.full(size + 20, 10**6, dtype=dtype)
+            buffer[:size:2] = 0
+            buffer[1:size:2] = self.max_size + 1000
+        else:
+            buffer = np.zeros(size + 2000, dtype=dtype)
+            self.max_size = max(self.max_size, size)
+        self.guards.append((buffer[size:], buffer[size:].copy()))
+        return buffer[:size]
+
+    def check(self):
+        """Check that nothing wrote past the end of a work array."""
+        assert self.guards
+        for guard, original in self.guards:
+            assert_equal(guard, original)
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('kmax', (1, 2, 3))
+def test_restart_small_subspace_in_bounds(kmax, dtype, monkeypatch):
+    # A restart with `kmax` of 1 or 2 read ranges of columns from uninitialized
+    # memory, then wrote to those columns. This could crash the interpreter.
+    A = np.random.default_rng(0).standard_normal((10, 10)).astype(dtype)
+    guarded = _GuardedNumPy()
+    monkeypatch.setattr(_svdp_module, 'np', guarded)
+    with contextlib.suppress(LinAlgError):  # The subspace may be too small.
+        _svdp(A, 1, which='SM', kmax=kmax, rng=np.random.default_rng(0))
+    monkeypatch.undo()
+    guarded.check()
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('kmax', (2, 6, 10))
+def test_unset_ranges_in_bounds(kmax, dtype, monkeypatch):
+    # The starting vector is a singular vector, so PROPACK reorthogonalizes before it
+    # has made a list of columns. It must not read past the end of the unset list.
+    n = 30
+    A = np.diag(np.arange(1., n + 1)).astype(dtype)
+    guarded = _GuardedNumPy()
+    monkeypatch.setattr(_svdp_module, 'np', guarded)
+    _svdp(A, 1, kmax=kmax, v0=np.eye(n)[-1], rng=np.random.default_rng(0))
+    monkeypatch.undo()
+    guarded.check()
+
+
+@pytest.mark.parametrize('cgs', (False, True))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_reorthogonalize_single_columns(dtype, cgs):
+    # With `eta` close to `delta`, most of the ranges of columns to reorthogonalize
+    # against have only one column.
+    n, k = (60, 10) if np.finfo(dtype).eps > 1e-10 else (100, 20)
+    tol = 5e-2 if np.finfo(dtype).eps > 1e-10 else 1e-6
+    delta = np.sqrt(np.finfo(dtype).eps)
+    sigma = np.logspace(0, -2, n)
+    for seed in range(6):
+        rng = np.random.default_rng(seed)
+        U, V = (_random_orthonormal(n, n, dtype, rng) for _ in range(2))
+        A = ((U * sigma) @ V.conj().T).astype(dtype)
+        u, s, vt, _ = _svdp(A, k, irl_mode=False, kmax=n, cgs=cgs,
+                            delta=delta, eta=0.99 * delta, rng=rng)
+        assert_allclose(s, sigma[:k], rtol=tol)
+        assert_allclose(u.conj().T @ u, np.eye(k), atol=tol)
+        assert_allclose(vt @ vt.conj().T, np.eye(k), atol=tol)
+
+
+@pytest.mark.parametrize('cgs', (False, True))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_reorthogonalize_against_first_column(dtype, cgs):
+    # The starting vector is almost a singular vector, so rounding error is a large
+    # part of the second Lanczos vector. Only `delta=0`, which asks for full
+    # reorthogonalization, corrects it here.
+    eps = np.finfo(dtype).eps
+    rng = np.random.default_rng(0)
+    U, V = (_random_orthonormal(50, 2, dtype, rng) for _ in range(2))
+    A = ((U * [3, 1]) @ V.conj().T).astype(dtype)
+    v0 = U @ [1, 3 * np.sqrt(eps)]
+    u, s, vt, _ = _svdp(A, 2, irl_mode=False, kmax=10, delta=0, elr=False, cgs=cgs,
+                        v0=v0, rng=rng)
+    assert_allclose(s, [3, 1], rtol=100 * eps)
+    assert_allclose(u.conj().T @ u, np.eye(2), atol=100 * eps)
+    assert_allclose(vt @ vt.conj().T, np.eye(2), atol=100 * eps)
+
+
+@pytest.mark.parametrize('irl_mode', (False, True))
+@pytest.mark.parametrize('shape', ((32, 32), (20, 32), (32, 20)))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_k_larger_than_rank(dtype, shape, irl_mode):
+    # The Lanczos vectors run out after one step, so PROPACK continues with a new
+    # random vector. The second singular value used to be more than half the first.
+    m, n = shape
+    x, y = np.arange(1., m + 1), np.arange(1., n + 1)
+    A = np.outer(x, y).astype(dtype)
+    largest = np.linalg.norm(x) * np.linalg.norm(y)
+    # PROPACK tests convergence relative to each singular value. A value that is only
+    # rounding error may not converge unless the subspace can be complete.
+    u, s, vt, _ = _svdp(A, 2, kmax=min(m, n), irl_mode=irl_mode,
+                        rng=np.random.default_rng(0))
+    tol = 100 * np.finfo(dtype).eps
+    assert_allclose(s, [largest, 0], rtol=tol, atol=tol * largest)
+    assert_allclose(u.conj().T @ u, np.eye(2), atol=tol)
+    assert_allclose(vt @ vt.conj().T, np.eye(2), atol=tol)
 
 
 @pytest.mark.parametrize('irl_mode', [False, True])
@@ -201,3 +352,44 @@ def test_fat_random(dtype):
     # Check orthogonality against numpy svd results
     assert_allclose(np.abs(uu.conj().T @ u), np.eye(m), atol=TOLS[dtype])
     assert_allclose(np.abs(vv @ vt.conj().T), np.eye(m), atol=TOLS[dtype])
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+def test_new_vector_large_entries(dtype):
+    # A has rank 2, so the Lanczos vectors run out, and a restart needs a new random
+    # vector. The code used to correct this vector against itself as well, which makes
+    # it grow if the entries of A are large.
+    eps = np.finfo(dtype).eps
+    scale = 1e6 if eps > 1e-10 else 1e15
+    for seed in range(12):
+        rng = np.random.default_rng(seed)
+        left, right = rng.integers(-3, 4, (30, 2)), rng.integers(-3, 4, (2, 30))
+        A = (scale * (left @ right)).astype(dtype)
+        expected = np.linalg.svd(A, compute_uv=False)[:3]
+        u, s, vt, _ = _svdp(A, 3, kmax=6, rng=rng)
+        assert_allclose(s, expected, atol=1000 * eps * expected[0])
+        assert_allclose(u.conj().T @ u, np.eye(3), atol=1000 * eps)
+        assert_allclose(vt @ vt.conj().T, np.eye(3), atol=1000 * eps)
+
+
+@pytest.mark.parametrize('kmax', (6, 10))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_start_from_singular_vector(dtype, kmax):
+    # PROPACK needs a new vector after the first step, before it has made a list of
+    # columns to reorthogonalize against. It must treat the unset list as empty.
+    n = 30
+    v0 = np.zeros(n)
+    v0[-1] = 1
+    A = np.diag(np.arange(1., n + 1)).astype(dtype)
+    _, s, _, _ = _svdp(A, 1, kmax=kmax, v0=v0, rng=np.random.default_rng(0))
+    assert_allclose(s, [n], rtol=TOLS[dtype])
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+def test_smallest_k_larger_than_invariant_subspace(dtype):
+    # The subspace cannot grow to `k` vectors, because A has rank 1. Without a
+    # bounds check, BLAS gets invalid sizes, which can stop the interpreter.
+    A = np.zeros((30, 30), dtype=dtype)
+    A[0, 0] = 1
+    with pytest.raises(LinAlgError, match="invariant subspace"):
+        _svdp(A, 3, which='SM', kmax=4, rng=np.random.default_rng(0))

@@ -12,12 +12,9 @@ void smgs(CBLAS_INT n, CBLAS_INT k, float* V, CBLAS_INT ldv, float* vnew, const 
     CBLAS_INT start = indices[idx];
     CBLAS_INT end = indices[idx + 1];
 
-    /**
-     * PROPACK encodes sentinels in 1-index specific way.
-     * Therefore, we have to guard for a few edge cases of 0-indexing.
-     * TODO: Fix this by rewriting the indexing logic.
-     */
-    while ((start <= k) && ((start < end) || ((start == 0) && (end == 0) && (idx == 0)))) {
+    // `k` is the index of the last column. A block that starts after `k`, or at a
+    // negative index, marks the end of the list.
+    while ((start >= 0) && (start <= k) && (start <= end)) {
         // Orthogonalize against columns [start, end] (0-indexed)
         for (CBLAS_INT i = start; i <= end; i++) {
             // Compute projection coefficient: coef = V(:,i)' * vnew
@@ -46,12 +43,9 @@ void dmgs(CBLAS_INT n, CBLAS_INT k, double* V, CBLAS_INT ldv, double* vnew, cons
     CBLAS_INT start = indices[idx];
     CBLAS_INT end = indices[idx + 1];
 
-    /**
-     * PROPACK encodes sentinels in 1-index specific way.
-     * Therefore, we have to guard for a few edge cases of 0-indexing.
-     * TODO: Fix this by rewriting the indexing logic.
-     */
-    while ((start <= k) && ((start < end) || ((start == 0) && (end == 0) && (idx == 0)))) {
+    // `k` is the index of the last column. A block that starts after `k`, or at a
+    // negative index, marks the end of the list.
+    while ((start >= 0) && (start <= k) && (start <= end)) {
         // Orthogonalize against columns [start, end] (0-indexed)
         for (CBLAS_INT i = start; i <= end; i++) {
             // Compute projection coefficient: coef = V(:,i)' * vnew
@@ -80,7 +74,7 @@ void cmgs(CBLAS_INT n, CBLAS_INT k, PROPACK_CPLXF_TYPE* V, CBLAS_INT ldv, PROPAC
     CBLAS_INT start = indices[idx];
     CBLAS_INT end = indices[idx + 1];
 
-    while ((start <= k) && ((start < end) || ((start == 0) && (end == 0) && (idx == 0)))) {
+    while ((start >= 0) && (start <= k) && (start <= end)) {
         // Orthogonalize against columns [start, end] (0-indexed)
         for (CBLAS_INT i = start; i <= end; i++) {
             // Compute projection coefficient: coef = V(:,i)^H * vnew (conjugate dot product)
@@ -109,7 +103,7 @@ void zmgs(CBLAS_INT n, CBLAS_INT k, PROPACK_CPLX_TYPE* V, CBLAS_INT ldv, PROPACK
     CBLAS_INT start = indices[idx];
     CBLAS_INT end = indices[idx + 1];
 
-    while ((start <= k) && ((start < end) || ((start == 0) && (end == 0) && (idx == 0)))) {
+    while ((start >= 0) && (start <= k) && (start <= end)) {
         // Orthogonalize against columns [start, end] (0-indexed)
         for (CBLAS_INT i = start; i <= end; i++) {
             // Compute projection coefficient: coef = V(:,i)^H * vnew (conjugate dot product)
@@ -141,7 +135,7 @@ void scgs(CBLAS_INT n, CBLAS_INT k, float* V, CBLAS_INT ldv, float* vnew, const 
     CBLAS_INT start = indices[idx];
     CBLAS_INT end = indices[idx + 1];
 
-    while (start < k && start >= 0 && start <= end) {
+    while ((start >= 0) && (start <= k) && (start <= end)) {
         // Block size
         CBLAS_INT block_size = end - start + 1;
 
@@ -172,7 +166,7 @@ void dcgs(CBLAS_INT n, CBLAS_INT k, double* V, CBLAS_INT ldv, double* vnew, cons
     CBLAS_INT start = indices[idx];
     CBLAS_INT end = indices[idx + 1];
 
-    while (start < k && start >= 0 && start <= end) {
+    while ((start >= 0) && (start <= k) && (start <= end)) {
         // Block size
         CBLAS_INT block_size = end - start + 1;
 
@@ -203,7 +197,7 @@ void ccgs(CBLAS_INT n, CBLAS_INT k, PROPACK_CPLXF_TYPE* V, CBLAS_INT ldv, PROPAC
     CBLAS_INT start = indices[idx];
     CBLAS_INT end = indices[idx + 1];
 
-    while (start < k && start >= 0 && start <= end) {
+    while ((start >= 0) && (start <= k) && (start <= end)) {
         // Block size
         CBLAS_INT block_size = end - start + 1;
 
@@ -234,7 +228,7 @@ void zcgs(CBLAS_INT n, CBLAS_INT k, PROPACK_CPLX_TYPE* V, CBLAS_INT ldv, PROPACK
     CBLAS_INT start = indices[idx];
     CBLAS_INT end = indices[idx + 1];
 
-    while (start < k && start >= 0 && start <= end) {
+    while ((start >= 0) && (start <= k) && (start <= end)) {
         // Block size
         CBLAS_INT block_size = end - start + 1;
 
