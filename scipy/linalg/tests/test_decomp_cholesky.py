@@ -422,10 +422,13 @@ class TestChoFactor:
     def test_array_like(self, a, lower):
         # gh-26631: ensure non-ndarray array_like inputs (both 2D and batched)
         # produce the same result as passing an ndarray directly.
+        #
+        # Enable overwrite_a since converting nested iterables into arrays counts as
+        # copying, internally enabling overwrite.
         a_arr = np.asarray(a)
 
-        c, lower_out = cho_factor(a, lower=lower)
-        c_ref, lower_ref = cho_factor(a_arr, lower=lower)
+        c, lower_out = cho_factor(a, lower=lower, overwrite_a=True)
+        c_ref, lower_ref = cho_factor(a_arr, lower=lower, overwrite_a=True)
 
         assert_allclose(c, c_ref)
         assert isinstance(lower_out, bool)

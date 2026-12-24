@@ -2,13 +2,12 @@ import os
 import warnings
 
 import numpy as np
-from numpy import asarray_chkfinite
 from scipy._lib._array_api import xp_capabilities
-from scipy._lib._util import _apply_over_batch
+from scipy._lib._util import _apply_over_batch, _asarray_validated
 from scipy._lib.deprecation import _NoValue
 
 from ._misc import LinAlgError, _datacopied, LinAlgWarning
-from .lapack import get_lapack_funcs
+from .lapack import get_lapack_funcs, _ensure_dtype_cdsz
 
 
 __all__ = ['qz', 'ordqz']
@@ -92,12 +91,9 @@ def _qz(A, B, output='real', lwork=_NoValue, sort=None, overwrite_a=False,
 
     lwork = None
 
-    if check_finite:
-        a1 = asarray_chkfinite(A)
-        b1 = asarray_chkfinite(B)
-    else:
-        a1 = np.asarray(A)
-        b1 = np.asarray(B)
+    a1 = _asarray_validated(A, check_finite=check_finite)
+    b1 = _asarray_validated(B, check_finite=check_finite)
+    a1, b1 = _ensure_dtype_cdsz(a1, b1)
 
     a_m, a_n = a1.shape
     b_m, b_n = b1.shape

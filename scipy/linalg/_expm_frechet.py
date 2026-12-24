@@ -2,7 +2,9 @@
 import numpy as np
 import scipy.linalg
 from scipy._lib._array_api import xp_capabilities
-from scipy._lib._util import _apply_over_batch
+from scipy._lib._util import _apply_over_batch, _asarray_validated
+
+from .lapack import _ensure_dtype_cdsz
 
 
 __all__ = ['expm_frechet', 'expm_cond']
@@ -99,12 +101,11 @@ def expm_frechet(A, E, method=None, compute_expm=True, check_finite=True):
     True
 
     """
-    if check_finite:
-        A = np.asarray_chkfinite(A)
-        E = np.asarray_chkfinite(E)
-    else:
-        A = np.asarray(A)
-        E = np.asarray(E)
+    A = _asarray_validated(A, check_finite=check_finite)
+    E = _asarray_validated(E, check_finite=check_finite)
+
+    A, E = _ensure_dtype_cdsz(A, E)
+
     if A.ndim != 2 or A.shape[0] != A.shape[1]:
         raise ValueError('expected A to be a square matrix')
     if E.ndim != 2 or E.shape[0] != E.shape[1]:
@@ -404,10 +405,7 @@ def expm_cond(A, check_finite=True):
     1.7787805864469866
 
     """
-    if check_finite:
-        A = np.asarray_chkfinite(A)
-    else:
-        A = np.asarray(A)
+    A = _asarray_validated(A, check_finite=check_finite)
     if len(A.shape) != 2 or A.shape[0] != A.shape[1]:
         raise ValueError('expected a square matrix')
 

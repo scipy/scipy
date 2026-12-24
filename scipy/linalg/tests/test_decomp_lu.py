@@ -139,19 +139,12 @@ class TestLU:
         assert_allclose(l, np.ones(shape=(4, 5, 1, 1), dtype=np.complex64))
         assert_allclose(u, a)
 
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_empty_edge_cases(self):
         a = np.empty([0, 0])
         p, l, u = lu(a)
         assert_allclose(p, np.empty(shape=(0, 0), dtype=np.float64))
         assert_allclose(l, np.empty(shape=(0, 0), dtype=np.float64))
         assert_allclose(u, np.empty(shape=(0, 0), dtype=np.float64))
-
-        a = np.empty([0, 3], dtype=np.float16)
-        p, l, u = lu(a)
-        assert_allclose(p, np.empty(shape=(0, 0), dtype=np.float32))
-        assert_allclose(l, np.empty(shape=(0, 0), dtype=np.float32))
-        assert_allclose(u, np.empty(shape=(0, 3), dtype=np.float32))
 
         a = np.empty([3, 0], dtype=np.complex64)
         p, l, u = lu(a)

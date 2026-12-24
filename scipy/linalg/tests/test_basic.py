@@ -32,10 +32,11 @@ from scipy.linalg._testutils import assert_no_overwrite
 from scipy._lib._testutils import check_free_memory, IS_MUSL, IS_WASM
 from scipy.linalg.blas import HAS_ILP64
 
-REAL_DTYPES = (np.float32, np.float64, np.longdouble)
-COMPLEX_DTYPES = (np.complex64, np.complex128, np.clongdouble)
+REAL_DTYPES = (np.float32, np.float64)
+COMPLEX_DTYPES = (np.complex64, np.complex128)
 DTYPES = REAL_DTYPES + COMPLEX_DTYPES
 _IS_32BIT = (sys.maxsize < 2**32)
+_accepted_dtypes = np.typecodes['AllInteger'] + 'fFdD'
 
 
 parametrize_overwrite_arg = pytest.mark.parametrize(
@@ -1569,25 +1570,6 @@ class TestInv:
         assert (a == a0).all() != overwrite_a
         assert np.shares_memory(a, a_inv) == overwrite_a
 
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
-    @pytest.mark.parametrize(
-        "dtyp", [np.float16, np.float32, np.longdouble, np.clongdouble]
-    )
-    def test_dtypes(self, dtyp):
-        # backwards compat: inv(float16)->float32 ; inv(clongdouble)->complex128 etc
-        a = np.arange(4).reshape(2, 2).astype(dtyp)
-
-        a_inv = inv(a)
-        assert_allclose(a @ a_inv, np.eye(a.shape[0]), atol=100*np.finfo(a.dtype).eps)
-
-        dt_map = {
-            'e': 'f',  # float16 -> float32
-            'f': 'f',
-            'g': 'd',  # longdouble -> float64
-            'G': 'D'   # clongdouble -> complex128
-        }
-        assert a_inv.dtype.char == dt_map[a.dtype.char]
-
     def test_readonly(self):
         a = np.eye(3)
         a.flags.writeable = False
@@ -2005,16 +1987,13 @@ class TestDet:
         assert_allclose(det(a), 9.)
 
     # g and G dtypes are handled differently in windows and other platforms
-    @pytest.mark.parametrize('typ', [x for x in np.typecodes['All'][:20]
-                                     if x not in 'gG'])
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
+    @pytest.mark.parametrize('typ', [x for x in (np.typecodes['AllInteger'] + 'fFdD')])
     def test_sample_compatible_dtype_input(self, typ):
         rng = np.random.default_rng(1680305949878959)
         n = 4
         a = rng.random([n, n]).astype(typ)  # value is not important
         assert isinstance(det(a), (np.float64 | np.complex128))
 
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_incompatible_dtype_input(self):
         msg = "only boolean and numerical dtypes"
 
@@ -2085,7 +2064,6 @@ def direct_lstsq(a, b, cmplx=0):
     return solve(a1, b1)
 
 
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestLstsq:
     lapack_drivers = ('gelsd', 'gelss', 'gelsy', None)
 
@@ -2859,15 +2837,14 @@ def test_auto_rcond(scale, pinv_):
 
 class TestVectorNorms:
 
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_types(self):
-        for dtype in np.typecodes['AllFloat']:
+        for dtype in 'fd':
             x = np.array([1, 2, 3], dtype=dtype)
             tol = max(1e-15, np.finfo(dtype).eps.real * 20)
             assert_allclose(norm(x), np.sqrt(14), rtol=tol)
             assert_allclose(norm(x, 2), np.sqrt(14), rtol=tol)
 
-        for dtype in np.typecodes['Complex']:
+        for dtype in 'FD':
             x = np.array([1j, 2j, 3j], dtype=dtype)
             tol = max(1e-15, np.finfo(dtype).eps.real * 20)
             assert_allclose(norm(x), np.sqrt(14), rtol=tol)
@@ -3107,7 +3084,6 @@ class TestSolveCirculant:
 
 
 class TestMatrix_Balance:
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_string_arg(self):
         assert_raises(TypeError, matrix_balance, 'Some string for fail')
 
@@ -3212,7 +3188,6 @@ class TestMatrix_Balance:
         assert perm.dtype == perm_n.dtype
 
 
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestDTypes:
     """Check dtype compatibility and shared input validation."""
 
@@ -3245,6 +3220,9 @@ class TestDTypes:
         if a.dtype.kind not in 'iufcb':
             with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
                 inv(a)
+        elif tcode not in _accepted_dtypes:
+            with pytest.raises(TypeError, match="Calling LAPACK functions with"):
+                inv(a)
         else:
             # passes
             inv(a)
@@ -3264,11 +3242,13 @@ class TestDTypes:
             # raises
             with pytest.raises(TypeError):
                 det(a)
+        elif tcode not in _accepted_dtypes:
+            with pytest.raises(TypeError, match="Calling LAPACK functions with"):
+                det(a)
         else:
             # passes
             det(a)
 
-    @pytest.mark.filterwarnings("ignore:Casting complex values")
     @pytest.mark.parametrize("tcode_a", np.typecodes['All'])
     @pytest.mark.parametrize("tcode_b", np.typecodes['All'])
     def test_solve(self, tcode_a, tcode_b):
@@ -3277,6 +3257,9 @@ class TestDTypes:
 
         if a.dtype.kind not in 'iufcb' or b.dtype.kind not in 'iufcb':
             with pytest.raises(TypeError, match="only boolean and numerical dtypes"):
+                solve(a, b)
+        elif tcode_a not in _accepted_dtypes or tcode_b not in _accepted_dtypes:
+            with pytest.raises(TypeError, match="Calling LAPACK functions with"):
                 solve(a, b)
         else:
             solve(a, b)

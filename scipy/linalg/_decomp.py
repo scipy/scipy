@@ -23,14 +23,13 @@ from numpy import (array, isfinite, inexact, nonzero, asarray, argsort, empty,
 from scipy._lib._array_api import (
     enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
-from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
+from scipy._lib._util import _asarray_validated, _apply_over_batch
 from ._misc import LinAlgError, _datacopied
 from scipy.linalg._misc import norm   # noqa: F401  (backwards compat)
 from .lapack import (
-    _normalize_lapack_dtype, _ensure_aligned_and_native, _ensure_dtype_cdsz,
-    _broadcast_batch
+    _ensure_aligned_and_native, _ensure_dtype_cdsz, _broadcast_batch, _compute_lwork,
+    get_lapack_funcs,
 )
-from .lapack import get_lapack_funcs, _compute_lwork
 from . import _batched_linalg
 
 
@@ -217,7 +216,6 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
     (a, b), xp, device = enter_numpy_sandwich(a, b)
     # basic sanity checks of the input matrix
     a1 = _asarray_validated(a, check_finite=check_finite)
-    _deprecate_dtypes("eig", a1)
 
     if len(a1.shape) < 2 or a1.shape[-1] != a1.shape[-2]:
         raise ValueError(
@@ -225,7 +223,7 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
         )
 
     # Also check if dtype is LAPACK compatible
-    a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
+    a1, = _ensure_dtype_cdsz(a1)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
 
     overwrite_a = overwrite_a or (_datacopied(a1, a))
@@ -233,7 +231,6 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
 
     if b is not None:
         b1 = _asarray_validated(b, check_finite=check_finite)
-        _deprecate_dtypes("eig", b1)
 
         a1, b1 = _ensure_dtype_cdsz(a1, b1)  # NB: makes a1.dtype == b1.dtype, if needed
         b1, overwrite_b = _ensure_aligned_and_native(b1, overwrite_b)
@@ -256,11 +253,13 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
     # accommodate empty arrays, do so after potential upcasting of `a` due to `b`
     if a1.shape[-1] == 0 or a1.shape[-2] == 0:
         batch_shape = a1.shape[:-2]
-        w_n, vr_n = eig(np.eye(2, dtype=a1.dtype))
-        w = np.empty(batch_shape + (0,), dtype=w_n.dtype)
+        res_dtype = (
+            np.complex64 if a1.dtype in [np.float32, np.complex64] else np.complex128
+        )
+        w = np.empty(batch_shape + (0,), dtype=res_dtype)
         w = _make_eigvals(w, None, homogeneous_eigvals)
-        vl = np.empty(batch_shape + (0, 0), dtype=vr_n.dtype)
-        vr = np.empty(batch_shape + (0, 0), dtype=vr_n.dtype)
+        vl = np.empty(batch_shape + (0, 0), dtype=res_dtype)
+        vr = np.empty(batch_shape + (0, 0), dtype=res_dtype)
         if not (left or right):
             return exit_numpy_sandwich(w, xp, device)
         if left:
@@ -491,19 +490,17 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
 
     ## Check input arrays
     a1 = _asarray_validated(a, check_finite=check_finite)
-    _deprecate_dtypes("linalg.eigh", a1)
     if a1.ndim < 2 or a1.shape[-2] != a1.shape[-1]:
         raise ValueError(f"Expected 'a' array with square slices, got {a1.shape=}")
 
     n = a1.shape[-1]
-    a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
+    a1, = _ensure_dtype_cdsz(a1)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
     overwrite_a = overwrite_a or _datacopied(a1, a)
     overwrite_a = overwrite_a and a1.ndim == 2 and a1.flags["F_CONTIGUOUS"]
 
     if b is not None:
         b1 = _asarray_validated(b, check_finite=check_finite)
-        _deprecate_dtypes("linalg.eigh", b1)
         if b1.ndim < 2 or b1.shape[-2] != b1.shape[-1]:
             raise ValueError(f"expected 'b' array with square slices, got {b1.shape=}")
 
@@ -766,6 +763,8 @@ def eig_banded(a_band, lower=False, eigvals_only=False, overwrite_a_band=False,
 
     if len(a1.shape) != 2:
         raise ValueError('expected a 2-D array')
+
+    a1, = _ensure_dtype_cdsz(a1)
 
     # accommodate square empty matrices
     if a1.size == 0:
@@ -1333,11 +1332,11 @@ def eigh_tridiagonal(d, e, eigvals_only=False, select='a', select_range=None,
     """
     d = _asarray_validated(d, check_finite=check_finite)
     e = _asarray_validated(e, check_finite=check_finite)
-    for check in (d, e):
-        if check.ndim != 1:
-            raise ValueError('expected a 1-D array')
-        if check.dtype.char in 'GFD':  # complex
-            raise TypeError('Only real arrays currently supported')
+    d, e = _ensure_dtype_cdsz(d, e)
+    if d.ndim != 1 or e.ndim != 1:
+        raise ValueError('expected 1-D arrays')
+    if d.dtype.char in 'FD':  # complex
+        raise TypeError('Only real arrays currently supported')
     if d.size != e.size + 1:
         raise ValueError(f'd ({d.size}) must have one more element than e ({e.size})')
     select, vl, vu, il, iu, _ = _check_select(
@@ -1487,6 +1486,7 @@ def hessenberg(a, calc_q=False, overwrite_a=False, check_finite=True):
     a1 = _asarray_validated(a, check_finite=check_finite)
     if len(a1.shape) != 2 or (a1.shape[0] != a1.shape[1]):
         raise ValueError('expected square matrix')
+    a1, = _ensure_dtype_cdsz(a1)
     overwrite_a = overwrite_a or (_datacopied(a1, a))
 
     if a1.size == 0:
@@ -1621,7 +1621,7 @@ def cdf2rdf(w, v):
     """
     (w, v), xp, device = enter_numpy_sandwich(w, v)
     w, v = _asarray_validated(w), _asarray_validated(v)
-    _deprecate_dtypes("cdf2rdf", w, v)
+    w, v = _ensure_dtype_cdsz(w, v)
 
     # check dimensions
     if w.ndim < 1:

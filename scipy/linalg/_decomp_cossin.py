@@ -2,12 +2,12 @@ from collections.abc import Iterable
 import numpy as np
 
 from scipy._lib._array_api import (
-    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
+    enter_numpy_sandwich, exit_numpy_sandwich, is_numpy, xp_capabilities,
 )
 from scipy._lib._util import _asarray_validated, _apply_over_batch
 from scipy.linalg._special_matrices import block_diag
 from scipy.linalg._misc import LinAlgError
-from .lapack import _compute_lwork, get_lapack_funcs
+from .lapack import _compute_lwork, _ensure_dtype_cdsz, get_lapack_funcs
 
 __all__ = ['cossin']
 
@@ -122,6 +122,9 @@ def cossin(X, p=None, q=None, separate=False,
         q = 1 if q is None else int(q)
         (X,), xp, device = enter_numpy_sandwich(X)
         X = _asarray_validated(X, check_finite=True)
+        if is_numpy(xp):
+            X, = _ensure_dtype_cdsz(X)
+
         if not np.equal(*X.shape[-2:]):
             raise ValueError("Cosine Sine decomposition only supports square"
                              f" matrices, got {X.shape[-2:]}")

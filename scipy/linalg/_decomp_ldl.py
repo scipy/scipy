@@ -8,7 +8,8 @@ from numpy.exceptions import ComplexWarning
 from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch, HAS_ILP64
 from ._decomp import _asarray_validated
-from .lapack import get_lapack_funcs, _compute_lwork
+from ._misc import _datacopied
+from .lapack import get_lapack_funcs, _compute_lwork, _ensure_dtype_cdsz
 
 __all__ = ['ldl']
 
@@ -125,26 +126,29 @@ def ldl(A, lower=True, hermitian=True, overwrite_a=False, check_finite=True):
            [ 3.,  0.,  1.]])
 
     """
-    a = atleast_2d(_asarray_validated(A, check_finite=check_finite))
-    if a.shape[0] != a.shape[1]:
+    a1 = atleast_2d(_asarray_validated(A, check_finite=check_finite))
+    if a1.shape[0] != a1.shape[1]:
         raise ValueError('The input array "a" should be square.')
 
-    n = a.shape[0]
-    r_or_c = complex if iscomplexobj(a) else float
+    a1, = _ensure_dtype_cdsz(a1)
+    overwrite_a = overwrite_a or _datacopied(a1, A)
+
+    n = a1.shape[0]
+    r_or_c = complex if iscomplexobj(a1) else float
 
     # Get the LAPACK routine
     if r_or_c is complex and hermitian:
         s, sl = 'hetrf', 'hetrf_lwork'
-        if np.any(imag(diag(a))):
+        if np.any(imag(diag(a1))):
             warn('scipy.linalg.ldl():\nThe imaginary parts of the diagonal'
                  'are ignored. Use "hermitian=False" for factorization of'
                  'complex symmetric arrays.', ComplexWarning, stacklevel=2)
     else:
         s, sl = 'sytrf', 'sytrf_lwork'
 
-    solver, solver_lwork = get_lapack_funcs((s, sl), (a,))
+    solver, solver_lwork = get_lapack_funcs((s, sl), (a1,))
     lwork = _compute_lwork(solver_lwork, n, lower=lower)
-    ldu, piv, info = solver(a, lwork=lwork, lower=lower,
+    ldu, piv, info = solver(a1, lwork=lwork, lower=lower,
                             overwrite_a=overwrite_a)
     if info < 0:
         raise ValueError(f'{s.upper()} exited with the internal error "illegal value '

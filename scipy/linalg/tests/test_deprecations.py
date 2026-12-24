@@ -39,8 +39,8 @@ _skip_dict = {
     'eigh_tridiagonal': 'G',
     'eigvalsh_tridiagonal': 'G',
     # TypeError: No matching signature found
-    'issymmetric': 'eGmM',
-    'ishermitian': 'eGmM',
+    'issymmetric': 'egGmM',
+    'ishermitian': 'egGmM',
     'bandwidth': 'egGmM',
     # already raise
     'det': 'gGmM',
@@ -238,6 +238,5 @@ def test_deprecations(func_name, tcode):
 
     args = _patch_args(func_name, args)
 
-    with pytest.warns(DeprecationWarning):
+    with pytest.raises(TypeError, match="Calling LAPACK functions"):
         func(*args)
-

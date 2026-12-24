@@ -1,17 +1,15 @@
 """Cholesky decomposition functions."""
 
 import numpy as np
-from numpy import asarray_chkfinite, asarray, empty_like
+from numpy import empty_like
 
 # Local imports
 from scipy._lib._array_api import (
     enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities
 )
-from scipy._lib._util import _asarray_validated, _apply_over_batch, _deprecate_dtypes
+from scipy._lib._util import _asarray_validated, _apply_over_batch
 from ._misc import LinAlgError, _datacopied
-from .lapack import (
-    get_lapack_funcs, _normalize_lapack_dtype, _ensure_aligned_and_native
-)
+from .lapack import get_lapack_funcs, _ensure_aligned_and_native, _ensure_dtype_cdsz
 from . import _batched_linalg
 
 __all__ = ['cholesky', 'cho_factor', 'cho_solve', 'cholesky_banded',
@@ -36,11 +34,9 @@ def _cholesky(a, lower=False, overwrite_a=False, clean=True,
     if a1.shape[-1] != a1.shape[-2]:
         raise ValueError(f"Expected a square matrix or batch thereof, got {a1.shape=}")
 
-    _deprecate_dtypes("linalg.cholesky", a1)
-
-    a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
+    a1, = _ensure_dtype_cdsz(a1)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
-    overwrite_a = (overwrite_a and (a1.ndim == 2)
+    overwrite_a = ((overwrite_a or _datacopied(a1, a)) and (a1.ndim == 2)
                    and (a1.flags["F_CONTIGUOUS"] or a1.flags["C_CONTIGUOUS"]))
 
     if not isinstance(lower, bool):
@@ -286,12 +282,10 @@ def _cho_solve_signature(c, b, lower, overwrite_b, check_finite):
     ('c', 2), ('b', '1|2'), signature=_cho_solve_signature, as_numpy=True
 )
 def _cho_solve(c, b, lower, overwrite_b, check_finite):
-    if check_finite:
-        b1 = asarray_chkfinite(b)
-        c = asarray_chkfinite(c)
-    else:
-        b1 = asarray(b)
-        c = asarray(c)
+    c = _asarray_validated(c, check_finite=check_finite)
+    b1 = _asarray_validated(b, check_finite=check_finite)
+
+    c, b1 = _ensure_dtype_cdsz(c, b1)
 
     if c.ndim != 2 or c.shape[0] != c.shape[1]:
         raise ValueError("The factored matrix c is not square.")
@@ -306,9 +300,7 @@ def _cho_solve(c, b, lower, overwrite_b, check_finite):
 
     # accommodate empty arrays
     if b1.size == 0:
-        dt = cho_solve((np.eye(2, dtype=b1.dtype), True),
-                        np.ones(2, dtype=c.dtype)).dtype
-        return empty_like(b1, dtype=dt)
+        return empty_like(b1)
 
     overwrite_b = overwrite_b or _datacopied(b1, b)
 
@@ -382,15 +374,12 @@ def cholesky_banded(ab, overwrite_ab=False, lower=False, check_finite=True):
     True
 
     """
-    if check_finite:
-        ab = asarray_chkfinite(ab)
-    else:
-        ab = asarray(ab)
+    ab = _asarray_validated(ab, check_finite=check_finite)
+    ab, = _ensure_dtype_cdsz(ab)
 
     # accommodate square empty matrices
     if ab.size == 0:
-        dt = cholesky_banded(np.array([[0, 0], [1, 1]], dtype=ab.dtype)).dtype
-        return empty_like(ab, dtype=dt)
+        return empty_like(ab, dtype=ab.dtype)
 
     pbtrf, = get_lapack_funcs(('pbtrf',), (ab,))
     c, info = pbtrf(ab, lower=lower, overwrite_ab=overwrite_ab)
@@ -469,12 +458,10 @@ def _cho_solve_banded_signature(c, b, lower, overwrite_b, check_finite):
     ('cb', 2), ('b', '1|2'), signature=_cho_solve_banded_signature, as_numpy=True
 )
 def _cho_solve_banded(cb, b, lower, overwrite_b, check_finite):
-    if check_finite:
-        cb = asarray_chkfinite(cb)
-        b = asarray_chkfinite(b)
-    else:
-        cb = asarray(cb)
-        b = asarray(b)
+    cb = _asarray_validated(cb, check_finite=check_finite)
+    b = _asarray_validated(b, check_finite=check_finite)
+
+    cb, b = _ensure_dtype_cdsz(cb, b)
 
     # Validate shapes.
     if cb.shape[-1] != b.shape[0]:
@@ -482,9 +469,7 @@ def _cho_solve_banded(cb, b, lower, overwrite_b, check_finite):
 
     # accommodate empty arrays
     if b.size == 0:
-        m = cholesky_banded(np.array([[0, 0], [1, 1]], dtype=cb.dtype))
-        dt = cho_solve_banded((m, True), np.ones(2, dtype=b.dtype)).dtype
-        return empty_like(b, dtype=dt)
+        return empty_like(b, dtype=b.dtype)
 
     pbtrs, = get_lapack_funcs(('pbtrs',), (cb, b))
     x, info = pbtrs(cb, b, lower=lower, overwrite_b=overwrite_b)

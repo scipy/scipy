@@ -480,9 +480,9 @@ class TestSqrtM:
 
     def test_data_size_preservation_uint_in_float_out(self):
         M = np.eye(10, dtype=np.uint8)
-        assert sqrtm(M).dtype == np.float64
+        assert sqrtm(M).dtype == np.float32
         M = np.eye(10, dtype=np.uint16)
-        assert sqrtm(M).dtype == np.float64
+        assert sqrtm(M).dtype == np.float32
         M = np.eye(10, dtype=np.uint32)
         assert sqrtm(M).dtype == np.float64
         M = np.eye(10, dtype=np.uint64)
@@ -490,9 +490,9 @@ class TestSqrtM:
 
     def test_data_size_preservation_int_in_float_out(self):
         M = np.eye(10, dtype=np.int8)
-        assert sqrtm(M).dtype == np.float64
+        assert sqrtm(M).dtype == np.float32
         M = np.eye(10, dtype=np.int16)
-        assert sqrtm(M).dtype == np.float64
+        assert sqrtm(M).dtype == np.float32
         M = np.eye(10, dtype=np.int32)
         assert sqrtm(M).dtype == np.float64
         M = np.eye(10, dtype=np.int64)
@@ -500,47 +500,31 @@ class TestSqrtM:
 
     def test_data_size_preservation_int_in_comp_out(self):
         M = np.array([[2, 4], [0, -2]], dtype=np.int8)
-        assert sqrtm(M).dtype == np.complex128
+        assert sqrtm(M).dtype == np.complex64
         M = np.array([[2, 4], [0, -2]], dtype=np.int16)
-        assert sqrtm(M).dtype == np.complex128
+        assert sqrtm(M).dtype == np.complex64
         M = np.array([[2, 4], [0, -2]], dtype=np.int32)
         assert sqrtm(M).dtype == np.complex128
         M = np.array([[2, 4], [0, -2]], dtype=np.int64)
         assert sqrtm(M).dtype == np.complex128
 
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_data_size_preservation_float_in_float_out(self):
-        M = np.eye(10, dtype=np.float16)
-        assert sqrtm(M).dtype == np.float32
         M = np.eye(10, dtype=np.float32)
         assert sqrtm(M).dtype == np.float32
         M = np.eye(10, dtype=np.float64)
         assert sqrtm(M).dtype == np.float64
-        if hasattr(np, 'float128'):
-            M = np.eye(10, dtype=np.float128)
-            assert sqrtm(M).dtype == np.float64
 
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_data_size_preservation_float_in_comp_out(self):
-        M = np.array([[2, 4], [0, -2]], dtype=np.float16)
-        assert sqrtm(M).dtype == np.complex64
         M = np.array([[2, 4], [0, -2]], dtype=np.float32)
         assert sqrtm(M).dtype == np.complex64
         M = np.array([[2, 4], [0, -2]], dtype=np.float64)
         assert sqrtm(M).dtype == np.complex128
-        if hasattr(np, 'float128') and hasattr(np, 'complex256'):
-            M = np.array([[2, 4], [0, -2]], dtype=np.float128)
-            assert sqrtm(M).dtype == np.complex128
 
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_data_size_preservation_comp_in_comp_out(self):
         M = np.array([[2j, 4], [0, -2j]], dtype=np.complex64)
         assert sqrtm(M).dtype == np.complex64
         M = np.array([[2j, 4], [0, -2j]], dtype=np.complex128)
         assert sqrtm(M).dtype == np.complex128
-        if hasattr(np, 'complex256'):
-            M = np.array([[2j, 4], [0, -2j]], dtype=np.complex256)
-            assert sqrtm(M).dtype == np.complex128
 
     @pytest.mark.parametrize('dt', [int, float, np.float32, complex, np.complex64])
     def test_empty(self, dt):

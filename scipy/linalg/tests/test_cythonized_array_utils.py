@@ -17,7 +17,6 @@ BANDWIDTH_DTYPES = (
 )
 
 
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_bandwidth_dtypes():
     n = 5
     for dt in BANDWIDTH_DTYPES:
@@ -121,7 +120,6 @@ def test_bandwidth_field_views(T):
         assert_equal(hi, hi_ref)
 
 
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_issymetric_ishermitian_dtypes():
     n = 5
     for t in np.typecodes['All']:

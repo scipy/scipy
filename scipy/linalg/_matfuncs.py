@@ -7,14 +7,14 @@ import numpy as np
 from numpy import (dot, diag, prod, logical_not, ravel, transpose,
                    conjugate, absolute, amax, sign, isfinite, triu)
 
-from scipy._lib._util import _apply_over_batch, _deprecate_dtypes
+from scipy._lib._util import _apply_over_batch
 from scipy._lib._array_api import (
-    array_namespace, xp_size, xp_capabilities, enter_numpy_sandwich,
+    array_namespace, xp_size, xp_capabilities, enter_numpy_sandwich, is_numpy,
     exit_numpy_sandwich,
 )
 
 # Local imports
-from ._misc import LinAlgError, LinAlgWarning, norm
+from ._misc import LinAlgError, LinAlgWarning, norm, _datacopied
 from ._basic import solve, inv
 from ._decomp_svd import svd
 from ._decomp_schur import schur, rsf2csf
@@ -31,6 +31,7 @@ eps = np.finfo('d').eps
 feps = np.finfo('f').eps
 
 _array_precision = {'i': 1, 'l': 1, 'f': 0, 'd': 1, 'F': 0, 'D': 1}
+_accepted_dtypes = np.typecodes['AllInteger'] + 'fFdD'
 
 
 ###############################################################################
@@ -144,6 +145,7 @@ def fractional_matrix_power(A, t):
     # This fixes some issue with imports;
     # this function calls onenormest which is in scipy.sparse.
     A = _asarray_square(A)
+    A, = _ensure_dtype_cdsz(A)
     import scipy.linalg._matfuncs_inv_ssq
     return scipy.linalg._matfuncs_inv_ssq._fractional_matrix_power(A, t)
 
@@ -199,6 +201,7 @@ def logm(A):
 
     """
     A = np.asarray(A)  # squareness checked in `_logm`
+    A, = _ensure_dtype_cdsz(A)
     # Avoid circular import ... this is OK, right?
     import scipy.linalg._matfuncs_inv_ssq
     F = scipy.linalg._matfuncs_inv_ssq._logm(A)
@@ -287,7 +290,6 @@ def expm(A):
     """
     (a,), xp, device = enter_numpy_sandwich(A)
     a = np.asarray(a)
-    _deprecate_dtypes("expm", a)
 
     if a.size == 1 and a.ndim < 2:
         return exit_numpy_sandwich(np.array([[np.exp(a.item())]]), xp, device)
@@ -399,7 +401,6 @@ def sqrtm(A):
     """
     (a,), xp, device = enter_numpy_sandwich(A)
     a = np.asarray(a)
-    _deprecate_dtypes('sqrtm', a)
     if a.size == 1 and a.ndim < 2:
         return exit_numpy_sandwich(np.array([[np.sqrt(a.item())]]), xp, device)
 
@@ -418,10 +419,6 @@ def sqrtm(A):
         return exit_numpy_sandwich(np.emath.sqrt(a), xp, device)
 
     a, = _ensure_dtype_cdsz(a)
-
-    if a.dtype.char not in 'fdFD':
-        raise TypeError("scipy.linalg.sqrtm is not supported for the data type"
-                        f" {a.dtype}")
     a, _ = _ensure_aligned_and_native(a, False)
 
     res, isIllconditioned, isSingular, info = recursive_schur_sqrtm(a)
@@ -476,6 +473,7 @@ def cosm(A):
 
     """
     A = _asarray_square(A)
+    A, = _ensure_dtype_cdsz(A)
     if np.iscomplexobj(A):
         return 0.5*(expm(1j*A) + expm(-1j*A))
     else:
@@ -518,6 +516,7 @@ def sinm(A):
 
     """
     A = _asarray_square(A)
+    A, = _ensure_dtype_cdsz(A)
     if np.iscomplexobj(A):
         return -0.5j*(expm(1j*A) - expm(-1j*A))
     else:
@@ -756,11 +755,14 @@ def funm(A, func, disp=True):
            [  5.,  19.]])
 
     """
-    A = _asarray_square(A)
+    A1 = _asarray_square(A)
+    A1, = _ensure_dtype_cdsz(A1)
+    overwrite_a = _datacopied(A1, A)
+
     # Perform Shur decomposition (lapack ?gees)
-    T, Z = schur(A)
+    T, Z = schur(A, overwrite_a=overwrite_a)
     T, Z = rsf2csf(T, Z)
-    n, n = T.shape
+    _, n = T.shape
     F = diag(func(diag(T)))  # apply function to diagonal elements
     F = F.astype(T.dtype.char)  # e.g., when F is real but T is complex
 
@@ -909,6 +911,14 @@ def khatri_rao(a, b):
     xp = array_namespace(a, b)
     a = xp.asarray(a)
     b = xp.asarray(b)
+
+    if is_numpy and ((a.dtype.char not in _accepted_dtypes) or (
+        b.dtype.char not in _accepted_dtypes
+    )):
+        raise TypeError(
+            "Calling LAPACK functions with dtypes different from integers and "
+            "np.float{32,64} or np.complex{64,128} is no longer supported."
+        )
 
     if not (a.ndim == 2 and b.ndim == 2):
         raise ValueError("The both arrays should be 2-dimensional.")

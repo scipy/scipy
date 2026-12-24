@@ -1200,7 +1200,6 @@ class TestEigh:
         w, z = eigh(a)
         w, z = eigh(a, b)
 
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
     def test_eigh_of_sparse(self):
         # This tests the rejection of inputs that eigh cannot currently handle.
         import scipy.sparse

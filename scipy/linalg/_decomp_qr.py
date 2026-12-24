@@ -4,7 +4,7 @@ import numpy as np
 from scipy._lib._array_api import (
     enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
-from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
+from scipy._lib._util import _apply_over_batch, _asarray_validated, HAS_ILP64
 from scipy._lib.deprecation import _NoValue
 
 import os
@@ -12,7 +12,7 @@ import warnings
 
 # Local imports
 from .lapack import (
-    _normalize_lapack_dtype, _ensure_aligned_and_native, get_lapack_funcs
+    _ensure_dtype_cdsz, _ensure_aligned_and_native, get_lapack_funcs
 )
 from ._misc import _datacopied
 from ._basic import _format_emit_errors_warnings
@@ -163,12 +163,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
     modeFlag = modes[mode] # convert the string to an int for the C enum
 
     (a,), xp, device = enter_numpy_sandwich(a)
-    if check_finite:
-        a1 = np.asarray_chkfinite(a)
-    else:
-        a1 = np.asarray(a)
-
-    _deprecate_dtypes("linalg.qr", a1)
+    a1 = _asarray_validated(a, check_finite=check_finite)
 
     if a1.ndim < 2:
         raise ValueError("Expected at least a 2-D array")
@@ -189,7 +184,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
             )
 
     # First normalize dtypes to ensure consistent return types
-    a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
+    a1, = _ensure_dtype_cdsz(a1)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
 
     # accommodate empty arrays
@@ -351,6 +346,8 @@ def qr_multiply(a, c, mode='right', pivoting=False, conjugate=False,
 
     a = np.atleast_2d(np.asarray(a))  # chkfinite done in qr
     M, N = a.shape
+
+    a, c = _ensure_dtype_cdsz(a, c)
 
     if mode == 'left':
         if c.shape[0] != min(M, N + overwrite_c*(M-N)):
@@ -514,13 +511,11 @@ def rq(a, overwrite_a=False, lwork=_NoValue, mode='full', check_finite=True):
 
     lwork = None
 
-    if check_finite:
-        a1 = np.asarray_chkfinite(a)
-    else:
-        a1 = np.asarray(a)
+    a1 = _asarray_validated(a, check_finite=check_finite)
     if len(a1.shape) != 2:
         raise ValueError('expected matrix')
 
+    a1, = _ensure_dtype_cdsz(a1)
     M, N = a1.shape
 
     # accommodate empty arrays

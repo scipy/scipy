@@ -930,4 +930,14 @@ def _are_validate_args(a, b, q, r, e, s, eq_type='care'):
             if np.iscomplexobj(s):
                 r_or_c = complex
 
+        if e is not None and s is not None:
+            a, b, q, r, e, s = _ensure_dtype_cdsz(a, b, q, r, e, s)
+        elif e is not None:
+            a, b, q, r, e = _ensure_dtype_cdsz(a, b, q, r, e)
+        elif s is not None:
+            a, b, q, r, s = _ensure_dtype_cdsz(a, b, q, r, s)
+
+    else:
+        a, b, q, r = _ensure_dtype_cdsz(a, b, q, r)
+
     return a, b, q, r, e, s, m, n, r_or_c, generalized_case

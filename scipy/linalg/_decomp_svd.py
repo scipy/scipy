@@ -1,9 +1,9 @@
 """SVD decomposition functions."""
 import numpy as np
 
-from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
+from scipy._lib._util import _apply_over_batch, HAS_ILP64
 from scipy._lib._array_api import (
-    array_namespace, enter_numpy_sandwich, exit_numpy_sandwich,
+    array_namespace, enter_numpy_sandwich, exit_numpy_sandwich, is_numpy,
     xp_capabilities, xp_device,
 )
 import scipy._external.array_api_extra as xpx
@@ -11,7 +11,7 @@ from . import _batched_linalg
 
 # Local imports.
 from ._misc import LinAlgError, _datacopied
-from .lapack import _normalize_lapack_dtype, _ensure_aligned_and_native
+from .lapack import _ensure_dtype_cdsz, _ensure_aligned_and_native
 from scipy.linalg.lapack import get_lapack_funcs   # noqa: F401  (backwards compat)
 from ._decomp import _asarray_validated
 
@@ -156,7 +156,6 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
     (a,), xp, device = enter_numpy_sandwich(a)
     # basic sanity checks of the input matrix
     a1 = _asarray_validated(a, check_finite=check_finite)
-    _deprecate_dtypes("svd", a1)
 
     if a1.ndim < 2:
         raise ValueError(f"Expected at least ndim=2, got {a1.ndim=}")
@@ -164,7 +163,7 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
     m, n = a1.shape[-2], a1.shape[-1]
 
     # Also check if dtype is LAPACK compatible
-    a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
+    a1, = _ensure_dtype_cdsz(a1)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
 
     overwrite_a = overwrite_a or (_datacopied(a1, a))
@@ -173,18 +172,17 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
     # accommodate empty matrix
     if a1.size == 0:
         k = min(m, n)
-        u0, s0, v0 = svd(np.eye(2, dtype=a1.dtype))
 
         batch_shape = a1.shape[:-2]
-        s = np.empty_like(a1, shape=batch_shape + (k,), dtype=s0.dtype)
+        s = np.empty_like(a1, shape=batch_shape + (k,), dtype=np.finfo(a1.dtype).dtype)
         if full_matrices:
-            u = np.empty_like(a1, shape=batch_shape + (m, m), dtype=u0.dtype)
+            u = np.empty_like(a1, shape=batch_shape + (m, m))
             u[...] = np.identity(m)
-            v = np.empty_like(a1, shape=batch_shape + (n, n), dtype=v0.dtype)
+            v = np.empty_like(a1, shape=batch_shape + (n, n))
             v[...] = np.identity(n)
         else:
-            u = np.empty_like(a1, shape=batch_shape + (m, k), dtype=u0.dtype)
-            v = np.empty_like(a1, shape=batch_shape + (k, n), dtype=v0.dtype)
+            u = np.empty_like(a1, shape=batch_shape + (m, k))
+            v = np.empty_like(a1, shape=batch_shape + (k, n))
         if compute_uv:
             return exit_numpy_sandwich((u, s, v), xp, device)
         else:
@@ -356,6 +354,10 @@ def diagsvd(s, M, N):
 
     """
     xp = array_namespace(s)
+
+    if is_numpy(xp):
+        s, = _ensure_dtype_cdsz(s)
+
     s = xp.asarray(s)
     part = xpx.create_diagonal(s, xp=xp)
     MorN = s.shape[0]
