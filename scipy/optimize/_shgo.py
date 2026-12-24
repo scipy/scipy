@@ -476,7 +476,19 @@ def shgo(
         shc.res.tnev = shc.n_sampled
     else:
         # Test that the optimal solutions do not violate any constraints
-        pass  # TODO
+        # TODO
+
+        # A sampled vertex can be lower than every local minimum, e.g., when
+        # tied neighbours are not selected as minimizers (gh-27308). Vertices
+        # are only checked against inequality constraints given to `shgo`.
+        only_ineq = all(c['type'] == 'ineq' for c in shc.constraints or ())
+        local_cons = (shc.constraints is None
+                      and shc.minimizer_kwargs.get('constraints'))
+        if only_ineq and not local_cons:
+            shc.find_lowest_vertex()
+            if shc.f_lowest is not None and shc.f_lowest < shc.res.fun:
+                shc.res.fun = np.ravel(shc.f_lowest)[0]
+                shc.res.x = shc.x_lowest.copy()
 
     # Confirm the routine ran successfully
     if not shc.break_routine:
@@ -774,19 +786,6 @@ class SHGO:
         # Cache of local minimizers mapped
         self.LMC = LMapCache()
 
-        # Track best feasible finite evaluation so res.x/res.fun never
-        # regress behind points already evaluated.
-        self._best_f = np.inf
-        self._best_x = None
-        self._box_bounded = (
-            self.constraints is None
-            and not self.minimizer_kwargs.get('constraints')
-        )
-        self._has_eq_cons = (
-            self.constraints is not None
-            and any(c['type'] != 'ineq' for c in self.constraints)
-        )
-
         # Initialize return object
         self.res = OptimizeResult()  # scipy.optimize.OptimizeResult object
         self.res.nfev = 0  # Includes each sampling point as func evaluation
@@ -895,8 +894,6 @@ class SHGO:
 
         self.res.nit = self.iters_done  # + 1
         self.fn = self.HC.V.nfev
-        if len(self.LMC.xl_maps) > 0:
-            self._apply_best_eval()
 
     def find_minima(self):
         """
@@ -1415,19 +1412,7 @@ class SHGO:
             logging.info(self.minimizer_kwargs['bounds'])
 
         # Local minimization using scipy.optimize.minimize:
-        if self._box_bounded:
-            def _tracked_func(x):
-                val = self.func(x)
-                x_arr = np.atleast_1d(np.asarray(x, dtype=float))
-                if self._in_bounds(x_arr):
-                    self._record_best_eval(x_arr, val)
-                return val
-
-            obj_func = _tracked_func
-        else:
-            obj_func = self.func
-
-        lres = minimize(obj_func, x_min, **self.minimizer_kwargs)
+        lres = minimize(self.func, x_min, **self.minimizer_kwargs)
 
         if self.disp:
             logging.info(f'lres = {lres}')
@@ -1450,37 +1435,6 @@ class SHGO:
 
         return lres
 
-    def _in_bounds(self, x):
-        return bool(
-            np.all((x >= self.bounds[:, 0]) & (x <= self.bounds[:, 1]))
-        )
-
-    def _record_best_eval(self, x, f):
-        f_arr = np.asarray(f)
-        if f_arr.size != 1:
-            return
-        f_val = float(f_arr.item())
-        if np.isfinite(f_val) and f_val < self._best_f:
-            self._best_f = f_val
-            self._best_x = np.array(x, dtype=float, copy=True)
-
-    def _update_best_from_vertices(self):
-        if not (self._box_bounded
-                or (self.constraints is not None and not self._has_eq_cons)):
-            return
-        for v in self.HC.V.cache.values():
-            if getattr(v, 'feasible', True) and self._in_bounds(v.x_a):
-                self._record_best_eval(v.x_a, getattr(v, 'f', np.inf))
-
-    def _apply_best_eval(self):
-        self._update_best_from_vertices()
-        res_fun = np.asarray(self.res.fun)
-        if self._best_x is not None and res_fun.size == 1:
-            res_fun_val = float(res_fun.item())
-            if np.isnan(res_fun_val) or self._best_f < res_fun_val:
-                self.res.x = self._best_x.copy()
-                self.res.fun = self._best_f
-
     # Post local minimization processing
     def sort_result(self):
         """
@@ -1492,7 +1446,6 @@ class SHGO:
         self.res.funl = results['funl']
         self.res.x = results['x']
         self.res.fun = results['fun']
-        self._apply_best_eval()
 
         # Add local func evals to sampling func evals
         # Count the number of feasible vertices and add to local func evals:
