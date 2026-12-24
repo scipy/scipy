@@ -1286,6 +1286,7 @@ def cut_tree(Z, n_clusters=None, height=None):
 
     """
     xp = array_namespace(Z, n_clusters, height)
+    Z = _asarray(Z, xp=xp)
     nobs = num_obs_linkage(Z)
     nodes = _order_cluster_tree(Z)
 
