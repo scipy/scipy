@@ -3,9 +3,7 @@
 
 #include "util.h"
 
-#include <cstdint>
 #include <set>
-#include <utility>
 #include <vector>
 #include <algorithm>
 #include <functional>
