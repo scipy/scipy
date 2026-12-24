@@ -307,12 +307,56 @@ exit:
     return PyErr_Occurred() ? 0 : 1;
 }
 
+/* Compute width-sized blocks of outputs. Each window combines a suffix
+ * of the current input block and a prefix of the next. Reuse the output
+ * buffer for the suffixes so no scratch allocation is needed. */
+static void
+_uniform_line(const double *input, double *output, npy_intp length,
+              npy_intp width)
+{
+    npy_intp start, i, count;
+
+    for (start = 0; start < length; start += count) {
+        const double *x = input + start;
+        double *y = output + start;
+        double suffix = 0.0, prefix = 0.0;
+        count = length - start < width ? length - start : width;
+
+        /* A partial final block still needs a full window of input. */
+        for (i = width; i > count; --i) {
+            suffix += x[i - 1];
+        }
+        for (i = count; i > 0; --i) {
+            suffix += x[i - 1];
+            y[i - 1] = suffix;
+        }
+        y[0] = suffix / width;
+        for (i = 1; i < count; ++i) {
+            prefix += x[width + i - 1];
+            y[i] = (y[i] + prefix) / width;
+        }
+        if (!isfinite(suffix) || !isfinite(prefix)) {
+            /* Preserve the previous propagation of infinities and NaNs. */
+            double sum = 0.0;
+            for (i = 0; i < width; ++i) {
+                sum += input[i];
+            }
+            output[0] = sum / width;
+            for (i = 1; i < length; ++i) {
+                sum += input[width + i - 1] - input[i - 1];
+                output[i] = sum / width;
+            }
+            return;
+        }
+    }
+}
+
 int
 NI_UniformFilter1D(PyArrayObject *input, npy_intp filter_size,
                    int axis, PyArrayObject *output, NI_ExtendMode mode,
                    double cval, npy_intp origin)
 {
-    npy_intp lines, kk, ll, length, size1, size2;
+    npy_intp lines, kk, length, size1, size2;
     int more;
     double *ibuffer = NULL, *obuffer = NULL;
     NI_LineBuffer iline_buffer, oline_buffer;
@@ -348,18 +392,7 @@ NI_UniformFilter1D(PyArrayObject *input, npy_intp filter_size,
             /* get lines: */
             double *iline = NI_GET_LINE(iline_buffer, kk);
             double *oline = NI_GET_LINE(oline_buffer, kk);
-            /* do the uniform filter: */
-            double tmp = 0.0;
-            double *l1 = iline;
-            double *l2 = iline + filter_size;
-            for (ll = 0; ll < filter_size; ++ll) {
-                tmp += iline[ll];
-            }
-            oline[0] = tmp / filter_size;
-            for (ll = 1; ll < length; ++ll) {
-                tmp += *l2++ - *l1++;
-                oline[ll] = tmp / filter_size;
-            }
+            _uniform_line(iline, oline, length, filter_size);
         }
         /* copy lines from buffer to array: */
         if (!NI_LineBufferToArray(&oline_buffer)) {
