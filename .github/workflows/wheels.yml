@@ -95,7 +95,7 @@ jobs:
       # create a lock file, to keep the workflow as close as possible to scipy-release
       - name: Create uv.lock
         run: | 
-          uv lock --exclude-newer "7 days"
+          uv lock --exclude-newer "4 days"
 
       - name: Setup windows
         if: matrix.buildplat[1] == 'win'
