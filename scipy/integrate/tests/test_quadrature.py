@@ -124,6 +124,13 @@ class TestNewtonCotes:
         xp_assert_close(wts, np.asarray([1.0, 4.0, 1.0]) / 3.0)
         assert_allclose(errcoff, -1 / 90)
 
+    @pytest.mark.parametrize("equal", [0, 1])
+    def test_newton_cotes_integer_input(self, equal, xp):
+        wts, errcoff = newton_cotes(xp.asarray([0, 1, 2]), equal)
+        expected = xp.asarray([1.0, 4.0, 1.0], dtype=xp.float64) / 3.0
+        xp_assert_close(wts, expected)
+        assert_allclose(errcoff, -1 / 90)
+
 
 @make_xp_test_case(simpson)
 class TestSimpson:
