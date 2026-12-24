@@ -1454,24 +1454,36 @@ def lobpcg(
                              track)
 
         if not restart:
-            gramXAP = track("gramXAP",
-                            np.dot(blockVectorAX.T.conj(), activeBlockVectorP))
-            gramRAP = track("gramRAP",
-                            np.dot(activeBlockVectorAR.T.conj(), activeBlockVectorP))
-            gramPAP = track("gramPAP",
-                            np.dot(activeBlockVectorP.T.conj(), activeBlockVectorAP))
-            gramXBP = track("gramXBP",
-                            np.dot(blockVectorBX.T.conj(), activeBlockVectorP))
-            gramRBP = track("gramRBP",
-                            np.dot(activeBlockVectorBR.T.conj(), activeBlockVectorP))
             # A P is updated by the recurrence, not recomputed, so P^H A P is
             # Hermitian only while A P stays consistent with A times P. After
             # stagnation, P is rounding noise, its update nearly cancels, and
             # the drift of A P can grow until the Rayleigh-Ritz step gives
             # Ritz values below the exact ones. As in lobpcg.m, P is dropped
             # once P^H A P is not Hermitian, gh-27325; P^H B P is tested in
-            # the B-orthonormalization of P above.
-            driftedP = _is_skewed(gramPAP, track)
+            # the B-orthonormalization of P above. As in lobpcg.m, P^H A P is
+            # tested before the other Gram blocks of P are made, and released
+            # with the restart, gh-27362.
+            gramPAP = track("gramPAP",
+                            np.dot(activeBlockVectorP.T.conj(), activeBlockVectorAP))
+            if _is_skewed(gramPAP, track):
+                gramPAP = None
+                if verbosityLevel:
+                    warnings.warn(
+                        f"Restart at iteration {iterationNumber} without P: "
+                        "A P drifted from A times P.",
+                        UserWarning, stacklevel=2
+                    )
+                restart = True
+
+        if not restart:
+            gramXAP = track("gramXAP",
+                            np.dot(blockVectorAX.T.conj(), activeBlockVectorP))
+            gramRAP = track("gramRAP",
+                            np.dot(activeBlockVectorAR.T.conj(), activeBlockVectorP))
+            gramXBP = track("gramXBP",
+                            np.dot(blockVectorBX.T.conj(), activeBlockVectorP))
+            gramRBP = track("gramRBP",
+                            np.dot(activeBlockVectorBR.T.conj(), activeBlockVectorP))
             if explicitGramFlag:
                 gramPAP = track("gramPAP", (gramPAP + gramPAP.T.conj()) / 2)
                 gramPBP = track("gramPBP", np.dot(activeBlockVectorP.T.conj(),
@@ -1498,45 +1510,61 @@ def lobpcg(
 
             _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel, track)
 
-            try:
-                if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
-                    raise LinAlgError("non-finite Gram matrices")
-                if driftedP:
-                    # Restart, dropping P from the Rayleigh-Ritz procedure.
-                    raise LinAlgError("A P drifted from A times P")
-                condestG = _log_cond(gramB)
-                if _is_ill_conditioned(condestG, condestGmean, gramB.dtype):
-                    # Restart, dropping P from the Rayleigh-Ritz procedure, gh-27268.
-                    raise LinAlgError("ill-conditioned Gram matrix")
-                # Read the upper triangles, as eig in lobpcg.m does in MATLAB
-                # and Octave. The components of the Ritz vectors of converged
-                # columns along R and P are tiny; reading the lower triangles,
-                # eigh returns them as exact zeros, so P gets zero columns and
-                # is dropped in most iterations after stagnation, gh-27325.
-                # In place, gh-27362: eigh writes the eigenvectors over gramA
-                # and the Cholesky factor of gramB over its upper triangle,
-                # which is why both are in Fortran order; neither is read
-                # afterwards. The Gram blocks of [X R] are released before
-                # eigh and recomputed only if it fails, for the restart.
-                gramXAX = gramXAR = gramRAR = None
-                gramXBX = gramXBR = gramRBR = None
-                _lambda, eigBlockVector = eigh(gramA,
-                                               gramB,
-                                               lower=False,
-                                               overwrite_a=True,
-                                               overwrite_b=True,
-                                               check_finite=False)
-                track("eigBlockVector", eigBlockVector)
-            except LinAlgError as e:
-                # raise ValueError("eigh failed in lobpcg iterations") from e
+            # A step rejected before eigh, for the reason given, or a failed
+            # eigh restarts without P; a rejection is not reported as a
+            # failure of eigh, which is not called then, gh-27362.
+            reason = None
+            if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
+                reason = "non-finite Gram matrices"
+            else:
+                try:
+                    condestG = _log_cond(gramB)
+                    if _is_ill_conditioned(condestG, condestGmean, gramB.dtype):
+                        # Restart, dropping P from the Rayleigh-Ritz procedure,
+                        # gh-27268.
+                        reason = "ill-conditioned Gram matrix"
+                    else:
+                        # Read the upper triangles, as eig in lobpcg.m does in
+                        # MATLAB and Octave. The components of the Ritz vectors
+                        # of converged columns along R and P are tiny; reading
+                        # the lower triangles, eigh returns them as exact
+                        # zeros, so P gets zero columns and is dropped in most
+                        # iterations after stagnation, gh-27325. In place,
+                        # gh-27362: eigh writes the eigenvectors over gramA and
+                        # the Cholesky factor of gramB over its upper triangle,
+                        # which is why both are in Fortran order; neither is
+                        # read afterwards. The Gram blocks of [X R] are
+                        # released before eigh and recomputed only if it
+                        # fails, for the restart.
+                        gramXAX = gramXAR = gramRAR = None
+                        gramXBX = gramXBR = gramRBR = None
+                        _lambda, eigBlockVector = eigh(gramA,
+                                                       gramB,
+                                                       lower=False,
+                                                       overwrite_a=True,
+                                                       overwrite_b=True,
+                                                       check_finite=False)
+                        track("eigBlockVector", eigBlockVector)
+                except LinAlgError as e:
+                    # raise ValueError("eigh failed in lobpcg iterations") from e
+                    if verbosityLevel:
+                        warnings.warn(
+                            f"eigh failed at iteration {iterationNumber} \n"
+                            f"with error {e} causing a restart.\n",
+                            UserWarning, stacklevel=2
+                        )
+                    restart = True
+            if reason is not None:
                 if verbosityLevel:
                     warnings.warn(
-                        f"eigh failed at iteration {iterationNumber} \n"
-                        f"with error {e} causing a restart.\n",
+                        f"Restart at iteration {iterationNumber} without P: "
+                        f"{reason}.",
                         UserWarning, stacklevel=2
                     )
-                # try again after dropping the direction vectors P from RR,
-                # with the Gram blocks of [X R] recomputed if released, gh-27362
+                restart = True
+            if restart:
+                # Try again after dropping the direction vectors P from RR,
+                # with the Gram blocks of [X R] recomputed if released, gh-27362.
                 if gramXAX is None:
                     (gramXAX, gramXAR, gramRAR, gramXBX, gramXBR,
                      gramRBR) = _gram_xr(blockVectorX, blockVectorAX,
@@ -1544,7 +1572,6 @@ def lobpcg(
                                          activeBlockVectorAR,
                                          activeBlockVectorBR,
                                          explicitGramFlag, _lambda, track)
-                restart = True
 
         if restart:
             # P is not used: release it, and the Gram matrices with it, gh-27362.
@@ -1554,12 +1581,23 @@ def lobpcg(
                                              [gramXAR.T.conj(), gramRAR]]))
             gramB = track("gramB", _fortran_block([[gramXBX, gramXBR],
                                              [gramXBR.T.conj(), gramRBR]]))
+            # No other attempt follows: the Gram blocks of [X R] are released
+            # before eigh, as in lobpcg.m, gh-27362.
+            gramXAX = gramXAR = gramRAR = None
+            gramXBX = gramXBR = gramRBR = None
 
             _handle_gramA_gramB_verbosity(gramA, gramB, verbosityLevel, track)
 
+            if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
+                # Not reported as a failure of eigh, which is not called,
+                # gh-27362.
+                warnings.warn(
+                    "The Gram matrices are non-finite at iteration "
+                    f"{iterationNumber}: the iterations stop.",
+                    UserWarning, stacklevel=2
+                )
+                break
             try:
-                if not (np.isfinite(gramA).all() and np.isfinite(gramB).all()):
-                    raise LinAlgError("non-finite Gram matrices")
                 condestG = _log_cond(gramB)
                 # The upper triangles also without P: the coefficients of R
                 # give the next P, which would get zero columns from exactly

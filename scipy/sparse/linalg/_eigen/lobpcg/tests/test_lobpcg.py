@@ -966,6 +966,42 @@ def test_rayleigh_ritz_eigh_failure(monkeypatch):
     assert_allclose(eigvals, eigh(A, B, eigvals_only=True)[:m], rtol=1e-7)
 
 
+@pytest.mark.parametrize("generalized", [False, True])
+def test_restart_on_drifted_AP(generalized, monkeypatch, capsys):
+    """Check that a drifted A P, forced in every step with P, restarts the
+    step without P, with a warning that names the drift rather than a failure
+    of eigh, which is not called, and without making the other Gram blocks
+    of P, and that only the eigenvectors are referenced at return, gh-27362.
+    """
+    n, m, maxiter = 100, 3, 8
+    A = diag(np.arange(1.0, n + 1))
+    B = 2 * np.eye(n) if generalized else None
+    X = np.random.default_rng(0).standard_normal((n, m))
+    module = sys.modules[lobpcg.__module__]
+    is_skewed_orig = module._is_skewed
+
+    def drifted(gram, track=module._untracked):
+        # Only the test of P^H A P in lobpcg itself drifts, not the tests of
+        # P^H B P in the B-orthonormalization of P.
+        return (sys._getframe(1).f_code.co_name == "lobpcg"
+                or is_skewed_orig(gram, track))
+
+    monkeypatch.setattr(module, "_is_skewed", drifted)
+    with pytest.warns(UserWarning) as record:
+        lobpcg(A, X, B=B, tol=1e-300, maxiter=maxiter, largest=False,
+               verbosityLevel=2)
+    messages = [str(w.message) for w in record]
+    # Every step but the first has P, and drifts.
+    assert sum(s.startswith("Restart at iteration") and "A P drifted" in s
+               for s in messages) == maxiter
+    assert not any("eigh failed" in s for s in messages)
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    assert not any(" gramXAP " in s or " gramRAP " in s for s in lines)
+    assert lines[-1].endswith("still referenced at return: blockVectorX")
+    assert sum(": + " in s for s in lines) == sum(": - " in s for s in lines) + 1
+
+
 @pytest.mark.parametrize("dtype", [np.float32, np.float64,
                                    np.complex64, np.complex128])
 @pytest.mark.parametrize("orders", ["CFC", "CCF", "FFF", "FCC"])
