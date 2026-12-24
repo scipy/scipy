@@ -11,56 +11,58 @@
 
 #include "dense.h"
 
-static inline npy_intp diagonal_size(const npy_intp k,
-                                     const npy_intp rows,
-                                     const npy_intp cols)
+static inline npy_int64 diagonal_size(const npy_int64 k,
+                                      const npy_int64 rows,
+                                      const npy_int64 cols)
 {
-    return std::min(rows + std::min(k, (npy_intp)0),
-                    cols - std::max(k, (npy_intp)0));
+    return std::min(rows + std::min(k, (npy_int64)0),
+                    cols - std::max(k, (npy_int64)0));
 }
 
 
 template <class I, class T>
-void bsr_diagonal(const I k,
-                  const I n_brow,
-                  const I n_bcol,
-                  const I R,
-                  const I C,
+void bsr_diagonal(const npy_int64 k,
+                  const npy_int64 n_brow,
+                  const npy_int64 n_bcol,
+                  const npy_int64 R,
+                  const npy_int64 C,
                   const I Ap[],
                   const I Aj[],
                   const T Ax[],
                         T Yx[])
 {
     const npy_intp RC = (npy_intp)R * C;
-    const npy_intp D = diagonal_size(k, (npy_intp)n_brow * R,
-                                        (npy_intp)n_bcol * C);
-    const npy_intp first_row = (k >= 0) ? 0 : -k;
+    const npy_int64 D = diagonal_size(k, n_brow * R, n_bcol * C);
+    if (D <= 0) {
+        return;
+    }
+    const npy_int64 first_row = (k >= 0) ? 0 : -k;
     /* First and next-to-last brows of the diagonal. */
-    const npy_intp first_brow = first_row / R;
-    const npy_intp last_brow = (first_row + D - 1) / R + 1;
+    const npy_int64 first_brow = first_row / R;
+    const npy_int64 last_brow = (first_row + D - 1) / R + 1;
 
-    for (npy_intp brow = first_brow; brow < last_brow; ++brow) {
+    for (npy_int64 brow = first_brow; brow < last_brow; ++brow) {
         /* First and next-to-last bcols of the diagonal in this brow. */
-        const npy_intp first_bcol = (brow * R + k) / C;
-        const npy_intp last_bcol = ((brow + 1) * R + k - 1) / C + 1;
+        const npy_int64 first_bcol = (brow * R + k) / C;
+        const npy_int64 last_bcol = ((brow + 1) * R + k - 1) / C + 1;
 
         for (npy_intp jj = Ap[brow]; jj < Ap[brow + 1]; ++jj) {
-            const npy_intp bcol = Aj[jj];
+            const npy_int64 bcol = Aj[jj];
 
             if (first_bcol <= bcol && bcol < last_bcol) {
                 /*
                  * Compute and extract diagonal of block corresponding to the
                  * k-th overall diagonal and add it to output in right place.
                  */
-                const npy_intp block_k = brow * R + k - bcol * C;
-                const npy_intp block_D = diagonal_size(block_k, R, C);
-                const npy_intp block_first_row = (block_k >= 0) ? 0 : -block_k;
-                const npy_intp Y_idx = brow * R + block_first_row - first_row;
+                const npy_int64 block_k = brow * R + k - bcol * C;
+                const npy_int64 block_D = diagonal_size(block_k, R, C);
+                const npy_int64 block_first_row = (block_k >= 0) ? 0 : -block_k;
+                const npy_int64 Y_idx = brow * R + block_first_row - first_row;
                 const npy_intp Ax_idx = RC * jj +
-                                        ((block_k >= 0) ? block_k :
-                                                          -C * block_k);
+                                        ((block_k >= 0) ? (npy_intp)block_k :
+                                                          -(npy_intp)C * block_k);
 
-                for (npy_intp kk = 0; kk < block_D; ++kk) {
+                for (npy_int64 kk = 0; kk < block_D; ++kk) {
                     Yx[Y_idx + kk] += Ax[Ax_idx + kk * (C + 1)];
                 }
 
@@ -76,24 +78,26 @@ void bsr_diagonal(const I k,
  *
  */
 template <class I, class T>
-void bsr_scale_rows(const I n_brow,
-                    const I n_bcol,
-                    const I R,
-                    const I C,
+void bsr_scale_rows(const npy_int64 n_brow,
+                    const npy_int64 n_bcol,
+                    const npy_int64 R,
+                    const npy_int64 C,
                     const I Ap[],
                     const I Aj[],
                           T Ax[],
                     const T Xx[])
 {
+    (void)n_bcol;
+    (void)Aj;
     const npy_intp RC = (npy_intp)R*C;
 
-    for(I i = 0; i < n_brow; i++){
+    for(npy_int64 i = 0; i < n_brow; i++){
         const T * row_scales = Xx + (npy_intp)R*i;
 
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
            T * block = Ax + RC*jj;
 
-            for(I bi = 0; bi < R; bi++){
+            for(npy_int64 bi = 0; bi < R; bi++){
                 scal(C, row_scales[bi], block + (npy_intp)C*bi);
             }
         }
@@ -107,24 +111,25 @@ void bsr_scale_rows(const I n_brow,
  *
  */
 template <class I, class T>
-void bsr_scale_columns(const I n_brow,
-                       const I n_bcol,
-                       const I R,
-                       const I C,
+void bsr_scale_columns(const npy_int64 n_brow,
+                       const npy_int64 n_bcol,
+                       const npy_int64 R,
+                       const npy_int64 C,
                        const I Ap[],
                        const I Aj[],
                              T Ax[],
                        const T Xx[])
 {
+    (void)n_bcol;
     const I bnnz = Ap[n_brow];
     const npy_intp RC  = (npy_intp)R*C;
     for(I i = 0; i < bnnz; i++){
         const T * scales = Xx + (npy_intp)C*Aj[i] ;
         T * block = Ax + RC*i;
 
-        for(I bi = 0; bi < R; bi++){
-            for(I bj = 0; bj < C; bj++){
-                block[C*bi + bj] *= scales[bj];
+        for(npy_int64 bi = 0; bi < R; bi++){
+            for(npy_int64 bj = 0; bj < C; bj++){
+                block[(npy_intp)C*bi + bj] *= scales[bj];
             }
         }
 
@@ -137,24 +142,25 @@ void bsr_scale_columns(const I n_brow,
  * Sort the column block indices of a BSR matrix inplace
  *
  * Input Arguments:
- *   I  n_brow        - number of row blocks in A
- *   I  n_bcol        - number of column blocks in A
- *   I  R             - rows per block
- *   I  C             - columns per block
+ *   npy_int64 n_brow - number of row blocks in A
+ *   npy_int64 n_bcol - number of column blocks in A
+ *   npy_int64 R      - rows per block
+ *   npy_int64 C      - columns per block
  *   I  Ap[n_brow+1]  - row pointer
  *   I  Aj[nblk(A)]   - column indices
  *   T  Ax[nnz(A)]    - nonzeros
  *
  */
 template <class I, class T>
-void bsr_sort_indices(const I n_brow,
-                      const I n_bcol,
-                      const I R,
-                      const I C,
+void bsr_sort_indices(const npy_int64 n_brow,
+                      const npy_int64 n_bcol,
+                      const npy_int64 R,
+                      const npy_int64 C,
                             I Ap[],
                             I Aj[],
                             T Ax[])
 {
+    (void)n_bcol;
     if( R == 1 && C == 1 ){
         csr_sort_indices(n_brow, Ap, Aj, Ax);
         return;
@@ -187,10 +193,10 @@ void bsr_sort_indices(const I n_brow,
  * Compute transpose(A) BSR matrix A
  *
  * Input Arguments:
- *   I  n_brow        - number of row blocks in A
- *   I  n_bcol        - number of column blocks in A
- *   I  R             - rows per block
- *   I  C             - columns per block
+ *   npy_int64 n_brow - number of row blocks in A
+ *   npy_int64 n_bcol - number of column blocks in A
+ *   npy_int64 R      - rows per block
+ *   npy_int64 C      - columns per block
  *   I  Ap[n_brow+1]  - row pointer
  *   I  Aj[nblk(A)]   - column indices
  *   T  Ax[nnz(A)]    - nonzeros
@@ -211,10 +217,10 @@ void bsr_sort_indices(const I n_brow,
  *
  */
 template <class I, class T>
-void bsr_transpose(const I n_brow,
-                   const I n_bcol,
-                   const I R,
-                   const I C,
+void bsr_transpose(const npy_int64 n_brow,
+                   const npy_int64 n_bcol,
+                   const npy_int64 R,
+                   const npy_int64 C,
                    const I Ap[],
                    const I Aj[],
                    const T Ax[],
@@ -235,8 +241,8 @@ void bsr_transpose(const I n_brow,
     for(I i = 0; i < nblks; i++){
         const T * Ax_blk = Ax + RC * perm_out[i];
               T * Bx_blk = Bx + RC * i;
-        for(I r = 0; r < R; r++){
-            for(I c = 0; c < C; c++){
+        for(npy_int64 r = 0; r < R; r++){
+            for(npy_int64 c = 0; c < C; c++){
                 Bx_blk[(npy_intp)c * R + r] = Ax_blk[(npy_intp)r * C + c];
             }
         }
@@ -246,9 +252,9 @@ void bsr_transpose(const I n_brow,
 
 
 template <class I, class T>
-void bsr_matmat(const I maxnnz,
-                const I n_brow,  const I n_bcol,
-                const I R,       const I C,       const I N,
+void bsr_matmat(const npy_int64 maxnnz,
+                const npy_int64 n_brow,  const npy_int64 n_bcol,
+                const npy_int64 R,       const npy_int64 C,       const npy_int64 N,
                 const I Ap[],    const I Aj[],    const T Ax[],
                 const I Bp[],    const I Bj[],    const T Bx[],
                       I Cp[],          I Cj[],          T Cx[])
@@ -258,6 +264,11 @@ void bsr_matmat(const I maxnnz,
     if( R == 1 && N == 1 && C == 1 ){
         // Use CSR for 1x1 blocksize
         csr_matmat(n_brow, n_bcol, Ap, Aj, Ax, Bp, Bj, Bx, Cp, Cj, Cx);
+        return;
+    }
+
+    if (n_brow == 0 || n_bcol == 0) {
+        std::fill(Cp, Cp + n_brow + 1, 0);
         return;
     }
 
@@ -273,7 +284,7 @@ void bsr_matmat(const I maxnnz,
     npy_intp nnz = 0;
     Cp[0] = 0;
 
-    for(I i = 0; i < n_brow; i++){
+    for(npy_int64 i = 0; i < n_brow; i++){
         I head   = -2;
         I length =  0;
 
@@ -309,7 +320,7 @@ void bsr_matmat(const I maxnnz,
             next[temp] = -1; //clear arrays
         }
 
-        Cp[i+1] = nnz;
+        Cp[i+1] = static_cast<I>(nnz);
     }
 }
 
@@ -373,14 +384,19 @@ I bsr_binop_scan_columns(I head, const I length, I nnz, const npy_intp RC,
  *
  */
 template <class I, class T, class T2>
-void bsr_binop_bsr_general(const I n_brow, const I n_bcol,
-                           const I R,      const I C,
+void bsr_binop_bsr_general(const npy_int64 n_brow, const npy_int64 n_bcol,
+                           const npy_int64 R,      const npy_int64 C,
                            const I Ap[],   const I Aj[],   const T Ax[],
                            const I Bp[],   const I Bj[],   const T Bx[],
                                  I Cp[],         I Cj[],        T2 Cx[],
                            I (*scan_columns)(I, I, I, npy_intp, I*, T*, T*, I*, T2*))
 {
     //Method that works for duplicate and/or unsorted indices
+    if (n_brow == 0 || n_bcol == 0) {
+        std::fill(Cp, Cp + n_brow + 1, 0);
+        return;
+    }
+
     const npy_intp RC = (npy_intp)R*C;
 
     Cp[0] = 0;
@@ -390,7 +406,7 @@ void bsr_binop_bsr_general(const I n_brow, const I n_bcol,
     std::vector<T> A_row(n_bcol * RC, 0);   // this approach can be problematic for large R
     std::vector<T> B_row(n_bcol * RC, 0);
 
-    for(I i = 0; i < n_brow; i++){
+    for(npy_int64 i = 0; i < n_brow; i++){
         I head   = -2;
         I length =  0;
 
@@ -398,7 +414,7 @@ void bsr_binop_bsr_general(const I n_brow, const I n_bcol,
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
             I j = Aj[jj];
 
-            for(I n = 0; n < RC; n++)
+            for(npy_intp n = 0; n < RC; n++)
                 A_row[RC*j + n] += Ax[RC*jj + n];
 
             if(next[j] == -1){
@@ -412,7 +428,7 @@ void bsr_binop_bsr_general(const I n_brow, const I n_bcol,
         for(I jj = Bp[i]; jj < Bp[i+1]; jj++){
             I j = Bj[jj];
 
-            for(I n = 0; n < RC; n++)
+            for(npy_intp n = 0; n < RC; n++)
                 B_row[RC*j + n] += Bx[RC*jj + n];
 
             if(next[j] == -1){
@@ -448,20 +464,21 @@ void bsr_binop_bsr_general(const I n_brow, const I n_bcol,
  *
  */
 template <class I, class T, class T2, class bin_op>
-void bsr_binop_bsr_canonical(const I n_brow, const I n_bcol,
-                             const I R,      const I C,
+void bsr_binop_bsr_canonical(const npy_int64 n_brow, const npy_int64 n_bcol,
+                             const npy_int64 R,      const npy_int64 C,
                              const I Ap[],   const I Aj[],   const T Ax[],
                              const I Bp[],   const I Bj[],   const T Bx[],
                                    I Cp[],         I Cj[],        T2 Cx[],
                              const bin_op& op)
 {
+    (void)n_bcol;
     const npy_intp RC = (npy_intp)R*C;
     T2 * result = Cx;
 
     Cp[0] = 0;
     I nnz = 0;
 
-    for(I i = 0; i < n_brow; i++){
+    for(npy_int64 i = 0; i < n_brow; i++){
         I A_pos = Ap[i];
         I B_pos = Bp[i];
         I A_end = Ap[i+1];
@@ -473,7 +490,7 @@ void bsr_binop_bsr_canonical(const I n_brow, const I n_bcol,
             I B_j = Bj[B_pos];
 
             if(A_j == B_j){
-                for(I n = 0; n < RC; n++){
+                for(npy_intp n = 0; n < RC; n++){
                     result[n] = op(Ax[RC*A_pos + n], Bx[RC*B_pos + n]);
                 }
 
@@ -486,7 +503,7 @@ void bsr_binop_bsr_canonical(const I n_brow, const I n_bcol,
                 A_pos++;
                 B_pos++;
             } else if (A_j < B_j) {
-                for(I n = 0; n < RC; n++){
+                for(npy_intp n = 0; n < RC; n++){
                     result[n] = op(Ax[RC*A_pos + n], 0);
                 }
 
@@ -499,7 +516,7 @@ void bsr_binop_bsr_canonical(const I n_brow, const I n_bcol,
                 A_pos++;
             } else {
                 //B_j < A_j
-                for(I n = 0; n < RC; n++){
+                for(npy_intp n = 0; n < RC; n++){
                     result[n] = op(0, Bx[RC*B_pos + n]);
                 }
                 if(is_nonzero_block(result,RC)){
@@ -514,7 +531,7 @@ void bsr_binop_bsr_canonical(const I n_brow, const I n_bcol,
 
         //tail
         while(A_pos < A_end){
-            for(I n = 0; n < RC; n++){
+            for(npy_intp n = 0; n < RC; n++){
                 result[n] = op(Ax[RC*A_pos + n], 0);
             }
 
@@ -527,7 +544,7 @@ void bsr_binop_bsr_canonical(const I n_brow, const I n_bcol,
             A_pos++;
         }
         while(B_pos < B_end){
-            for(I n = 0; n < RC; n++){
+            for(npy_intp n = 0; n < RC; n++){
                 result[n] = op(0,Bx[RC*B_pos + n]);
             }
 
@@ -546,24 +563,26 @@ void bsr_binop_bsr_canonical(const I n_brow, const I n_bcol,
 
 
 /*
- * Compute C = A (binary_op) B for CSR matrices A,B where the column
+ * Compute C = A (binary_op) B for BSR matrices A,B where the column
  * indices with the rows of A and B are known to be sorted.
  *
  *   binary_op(x,y) - binary operator to apply elementwise
  *
  * Input Arguments:
- *   I    n_row       - number of rows in A (and B)
- *   I    n_col       - number of columns in A (and B)
- *   I    Ap[n_row+1] - row pointer
- *   I    Aj[nnz(A)]  - column indices
- *   T    Ax[nnz(A)]  - nonzeros
- *   I    Bp[n_row+1] - row pointer
- *   I    Bj[nnz(B)]  - column indices
- *   T    Bx[nnz(B)]  - nonzeros
+ *   npy_int64 n_brow - number of row blocks in A (and B)
+ *   npy_int64 n_bcol - number of column blocks in A (and B)
+ *   npy_int64 R      - rows per block
+ *   npy_int64 C      - columns per block
+ *   I    Ap[n_brow+1] - row pointer
+ *   I    Aj[nnz(A)]   - column indices
+ *   T    Ax[nnz(A)]   - nonzeros
+ *   I    Bp[n_brow+1] - row pointer
+ *   I    Bj[nnz(B)]   - column indices
+ *   T    Bx[nnz(B)]   - nonzeros
  * Output Arguments:
- *   I    Cp[n_row+1] - row pointer
- *   I    Cj[nnz(C)]  - column indices
- *   T    Cx[nnz(C)]  - nonzeros
+ *   I    Cp[n_brow+1] - row pointer
+ *   I    Cj[nnz(C)]   - column indices
+ *   T    Cx[nnz(C)]   - nonzeros
  *
  * Note:
  *   Output arrays Cp, Cj, and Cx must be preallocated
@@ -577,8 +596,8 @@ void bsr_binop_bsr_canonical(const I n_brow, const I n_bcol,
  *
  */
 template <class I, class T, class T2, class bin_op>
-void bsr_binop_bsr(const I n_brow, const I n_bcol,
-                   const I R,      const I C,
+void bsr_binop_bsr(const npy_int64 n_brow, const npy_int64 n_bcol,
+                   const npy_int64 R,      const npy_int64 C,
                    const I Ap[],   const I Aj[],   const T Ax[],
                    const I Bp[],   const I Bj[],   const T Bx[],
                          I Cp[],         I Cj[],        T2 Cx[],
@@ -604,7 +623,7 @@ void bsr_binop_bsr(const I n_brow, const I n_bcol,
 
 /* element-wise binary operations */
 template <class I, class T>
-void bsr_ne_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_ne_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -613,7 +632,7 @@ void bsr_ne_bsr(const I n_row, const I n_col, const I R, const I C,
 }
 
 template <class I, class T>
-void bsr_lt_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_lt_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -622,7 +641,7 @@ void bsr_lt_bsr(const I n_row, const I n_col, const I R, const I C,
 }
 
 template <class I, class T>
-void bsr_gt_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_gt_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -632,7 +651,7 @@ void bsr_gt_bsr(const I n_row, const I n_col, const I R, const I C,
 }
 
 template <class I, class T>
-void bsr_le_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_le_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -641,7 +660,7 @@ void bsr_le_bsr(const I n_row, const I n_col, const I R, const I C,
 }
 
 template <class I, class T>
-void bsr_ge_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_ge_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -651,7 +670,7 @@ void bsr_ge_bsr(const I n_row, const I n_col, const I R, const I C,
 }
 
 template <class I, class T>
-void bsr_elmul_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_elmul_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                    const I Ap[], const I Aj[], const T Ax[],
                    const I Bp[], const I Bj[], const T Bx[],
                          I Cp[],       I Cj[],       T Cx[])
@@ -660,7 +679,7 @@ void bsr_elmul_bsr(const I n_row, const I n_col, const I R, const I C,
 }
 
 template <class I, class T>
-void bsr_eldiv_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_eldiv_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                    const I Ap[], const I Aj[], const T Ax[],
                    const I Bp[], const I Bj[], const T Bx[],
                          I Cp[],       I Cj[],       T Cx[])
@@ -670,7 +689,7 @@ void bsr_eldiv_bsr(const I n_row, const I n_col, const I R, const I C,
 
 
 template <class I, class T>
-void bsr_plus_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_plus_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                   const I Ap[], const I Aj[], const T Ax[],
                   const I Bp[], const I Bj[], const T Bx[],
                         I Cp[],       I Cj[],       T Cx[])
@@ -679,7 +698,7 @@ void bsr_plus_bsr(const I n_row, const I n_col, const I R, const I C,
 }
 
 template <class I, class T>
-void bsr_minus_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_minus_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                    const I Ap[], const I Aj[], const T Ax[],
                    const I Bp[], const I Bj[], const T Bx[],
                          I Cp[],       I Cj[],       T Cx[])
@@ -689,7 +708,7 @@ void bsr_minus_bsr(const I n_row, const I n_col, const I R, const I C,
 
 
 template <class I, class T>
-void bsr_maximum_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_maximum_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                      const I Ap[], const I Aj[], const T Ax[],
                      const I Bp[], const I Bj[], const T Bx[],
                            I Cp[],       I Cj[],       T Cx[])
@@ -698,7 +717,7 @@ void bsr_maximum_bsr(const I n_row, const I n_col, const I R, const I C,
 }
 
 template <class I, class T>
-void bsr_minimum_bsr(const I n_row, const I n_col, const I R, const I C,
+void bsr_minimum_bsr(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 R, const npy_int64 C,
                      const I Ap[], const I Aj[], const T Ax[],
                      const I Bp[], const I Bj[], const T Bx[],
                            I Cp[],       I Cj[],       T Cx[])
@@ -711,10 +730,10 @@ void bsr_minimum_bsr(const I n_row, const I n_col, const I R, const I C,
  * Compute B = A for BSR matrix A, CSR matrix B
  *
  * Input Arguments:
- *   I  n_brow          - number of block rows in A
- *   I  n_bcol          - number of block columns in A
- *   I  R               - row blocksize
- *   I  C               - column blocksize
+ *   npy_int64 n_brow   - number of block rows in A
+ *   npy_int64 n_bcol   - number of block columns in A
+ *   npy_int64 R        - row blocksize
+ *   npy_int64 C        - column blocksize
  *   I  Ap[n_brow+1]    - block row pointer
  *   I  Aj[nnz(A)]      - block column indices
  *   T  Ax[nnz(A)]      - nonzero blocks
@@ -735,27 +754,29 @@ void bsr_minimum_bsr(const I n_row, const I n_col, const I R, const I C,
  *
  */
 template <class I, class T>
-void bsr_tocsr(const I n_brow, const I n_bcol, const I R, const I C,
+void bsr_tocsr(const npy_int64 n_brow, const npy_int64 n_bcol,
+               const npy_int64 R, const npy_int64 C,
                const I Ap[], const I Aj[], const T Ax[],
                      I Bp[],       I Bj[],       T Bx[])
 {
+    (void)n_bcol;
     // number of elements per block
-    const I RC = R*C;
+    const npy_intp RC = (npy_intp)R * C;
     // nnz
-    const I nnz = Ap[n_brow] * RC;
+    const I nnz = static_cast<I>(Ap[n_brow] * RC);
     // last element in Bp is always nnz
     Bp[n_brow * R] = nnz;
     // loop for block row
-    for(I brow = 0; brow < n_brow; brow++){
+    for(npy_int64 brow = 0; brow < n_brow; brow++){
         // size of block rows
         const I brow_size = Ap[brow + 1] - Ap[brow];
         // size of row in csr
-        const I row_size = C * brow_size;
+        const npy_int64 row_size = C * brow_size;
         // loop of rows inside block
-        for(I r = 0; r < R; r++){
+        for(npy_int64 r = 0; r < R; r++){
             // csr row number
-            const I row = R * brow + r;
-            Bp[row] = RC * Ap[brow] + r * row_size;
+            const npy_int64 row = R * brow + r;
+            Bp[row] = static_cast<I>(RC * Ap[brow] + r * row_size);
             // loop for block column
             // block index inside row as loop variable
             for (I bjj = 0; bjj < brow_size; bjj++)
@@ -764,16 +785,16 @@ void bsr_tocsr(const I n_brow, const I n_bcol, const I R, const I C,
                 // block column number
                 const I bcol = Aj[b_ind];
                 // loop for columns inside block
-                for (I c = 0; c < C; c++)
+                for (npy_int64 c = 0; c < C; c++)
                 {
                     // bsr data index in Ax
                     // Ax is in C order
-                    const I b_data_ind = RC * b_ind + C * r + c;
+                    const npy_intp b_data_ind = RC * b_ind + (npy_intp)C * r + c;
                     // csr column number
-                    const I col = C * bcol + c;
+                    const I col = static_cast<I>(C * bcol + c);
                     // csr data anc col index in Bj and Bx
                     // start from Bp[row], offset by current bjj*C and c
-                    const I data_ind = Bp[row] + bjj * C + c;
+                    const I data_ind = static_cast<I>(Bp[row] + bjj * C + c);
                     // assign col and data to Bj and Bx
                     Bj[data_ind] = col;
                     Bx[data_ind] = Ax[b_data_ind];
@@ -785,10 +806,10 @@ void bsr_tocsr(const I n_brow, const I n_bcol, const I R, const I C,
 
 
 template <class I, class T>
-void bsr_matvec(const I n_brow,
-                const I n_bcol,
-                const I R,
-                const I C,
+void bsr_matvec(const npy_int64 n_brow,
+                const npy_int64 n_bcol,
+                const npy_int64 R,
+                const npy_int64 C,
                 const I Ap[],
                 const I Aj[],
                 const T Ax[],
@@ -804,7 +825,7 @@ void bsr_matvec(const I n_brow,
     }
 
     const npy_intp RC = (npy_intp)R*C;
-    for(I i = 0; i < n_brow; i++){
+    for(npy_int64 i = 0; i < n_brow; i++){
         T * y = Yx + (npy_intp)R * i;
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
             const I j = Aj[jj];
@@ -821,11 +842,11 @@ void bsr_matvec(const I n_brow,
  *
  *
  * Input Arguments:
- *   I  n_brow              - number of row blocks in A
- *   I  n_bcol              - number of column blocks in A
- *   I  n_vecs              - number of column vectors in X and Y
- *   I  R                   - rows per block
- *   I  C                   - columns per block
+ *   npy_int64 n_brow       - number of row blocks in A
+ *   npy_int64 n_bcol       - number of column blocks in A
+ *   npy_int64 n_vecs       - number of column vectors in X and Y
+ *   npy_int64 R            - rows per block
+ *   npy_int64 C            - columns per block
  *   I  Ap[n_brow+1]        - row pointer
  *   I  Aj[nblks(A)]        - column indices
  *   T  Ax[nnz(A)]          - nonzeros
@@ -836,11 +857,11 @@ void bsr_matvec(const I n_brow,
  *
  */
 template <class I, class T>
-void bsr_matvecs(const I n_brow,
-                 const I n_bcol,
-                 const I n_vecs,
-                 const I R,
-                 const I C,
+void bsr_matvecs(const npy_int64 n_brow,
+                 const npy_int64 n_bcol,
+                 const npy_int64 n_vecs,
+                 const npy_int64 R,
+                 const npy_int64 C,
                  const I Ap[],
                  const I Aj[],
                  const T Ax[],
@@ -859,7 +880,7 @@ void bsr_matvecs(const I n_brow,
     const npy_intp Y_bs = (npy_intp)n_vecs*R; //Yx blocksize
     const npy_intp X_bs = (npy_intp)C*n_vecs; //Xx blocksize
 
-    for(I i = 0; i < n_brow; i++){
+    for(npy_int64 i = 0; i < n_brow; i++){
         T * y = Yx + Y_bs * i;
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
             const I j = Aj[jj];

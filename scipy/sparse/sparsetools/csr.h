@@ -7,6 +7,7 @@
 #include <vector>
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <type_traits>
 
@@ -14,8 +15,8 @@
 
 template <class I, class T>
 struct csr_array {
-    const I n_row;
-    const I n_col;
+    const npy_int64 n_row;
+    const npy_int64 n_col;
     I *indptr;
     I *indices;
     T *data;
@@ -25,12 +26,12 @@ struct csr_array {
  * Extract k-th diagonal of CSR matrix A
  *
  * Input Arguments:
- *   I  k             - diagonal to extract
- *   I  n_row         - number of rows in A
- *   I  n_col         - number of columns in A
+ *   npy_int64  k     - diagonal to extract
+ *   npy_int64  n_row - number of rows in A
+ *   npy_int64  n_col - number of columns in A
  *   I  Ap[n_row+1]   - row pointer
  *   I  Aj[nnz(A)]    - column indices
- *   T  Ax[n_col]     - nonzeros
+ *   T  Ax[nnz(A)]    - nonzeros
  *
  * Output Arguments:
  *   T  Yx[min(n_row,n_col)] - diagonal entries
@@ -44,21 +45,21 @@ struct csr_array {
  *
  */
 template <class I, class T>
-void csr_diagonal(const I k,
-                  const I n_row,
-                  const I n_col,
+void csr_diagonal(const npy_int64 k,
+                  const npy_int64 n_row,
+                  const npy_int64 n_col,
                   const I Ap[],
                   const I Aj[],
                   const T Ax[],
                         T Yx[])
 {
-    const I first_row = (k >= 0) ? 0 : -k;
-    const I first_col = (k >= 0) ? k : 0;
-    const I N = std::min(n_row - first_row, n_col - first_col);
+    const npy_int64 first_row = (k >= 0) ? 0 : -k;
+    const npy_int64 first_col = (k >= 0) ? k : 0;
+    const npy_int64 N = std::min(n_row - first_row, n_col - first_col);
 
-    for (I i = 0; i < N; ++i) {
-        const I row = first_row + i;
-        const I col = first_col + i;
+    for (npy_int64 i = 0; i < N; ++i) {
+        const npy_int64 row = first_row + i;
+        const npy_int64 col = first_col + i;
         const I row_begin = Ap[row];
         const I row_end = Ap[row + 1];
 
@@ -79,7 +80,7 @@ void csr_diagonal(const I k,
  * Expand a compressed row pointer into a row array
  *
  * Input Arguments:
- *   I  n_row         - number of rows in A
+ *   npy_int64  n_row - number of rows in A
  *   I  Ap[n_row+1]   - row pointer
  *
  * Output Arguments:
@@ -93,13 +94,13 @@ void csr_diagonal(const I k,
  *
  */
 template <class I>
-void expandptr(const I n_row,
+void expandptr(const npy_int64 n_row,
                const I Ap[],
                      I Bi[])
 {
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
-            Bi[jj] = i;
+            Bi[jj] = static_cast<I>(i);
         }
     }
 }
@@ -112,14 +113,16 @@ void expandptr(const I n_row,
  *
  */
 template <class I, class T>
-void csr_scale_rows(const I n_row,
-                    const I n_col,
+void csr_scale_rows(const npy_int64 n_row,
+                    const npy_int64 n_col,
                     const I Ap[],
                     const I Aj[],
                           T Ax[],
                     const T Xx[])
 {
-    for(I i = 0; i < n_row; i++){
+    (void)n_col;
+    (void)Aj;
+    for(npy_int64 i = 0; i < n_row; i++){
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
             Ax[jj] *= Xx[i];
         }
@@ -134,13 +137,14 @@ void csr_scale_rows(const I n_row,
  *
  */
 template <class I, class T>
-void csr_scale_columns(const I n_row,
-                       const I n_col,
+void csr_scale_columns(const npy_int64 n_row,
+                       const npy_int64 n_col,
                        const I Ap[],
                        const I Aj[],
                              T Ax[],
                        const T Xx[])
 {
+    (void)n_col;
     const I nnz = Ap[n_row];
     for(I i = 0; i < nnz; i++){
         Ax[i] *= Xx[Aj[i]];
@@ -152,35 +156,50 @@ void csr_scale_columns(const I n_row,
  * Compute the number of occupied RxC blocks in a matrix
  *
  * Input Arguments:
- *   I  n_row         - number of rows in A
- *   I  R             - row blocksize
- *   I  C             - column blocksize
+ *   npy_int64  n_row - number of rows in A
+ *   npy_int64  n_col - number of columns in A
+ *   npy_int64  R     - row blocksize
+ *   npy_int64  C     - column blocksize
  *   I  Ap[n_row+1]   - row pointer
  *   I  Aj[nnz(A)]    - column indices
  *
  * Output Arguments:
- *   I  num_blocks    - number of blocks
+ *   npy_int64  num_blocks - number of blocks
  *
  * Note:
  *   Complexity: Linear
  *
  */
 template <class I>
-I csr_count_blocks(const I n_row,
-                   const I n_col,
-                   const I R,
-                   const I C,
-                   const I Ap[],
-                   const I Aj[])
+npy_int64 csr_count_blocks(const npy_int64 n_row,
+                           const npy_int64 n_col,
+                           const npy_int64 R,
+                           const npy_int64 C,
+                           const I Ap[],
+                           const I Aj[])
 {
-    std::vector<I> mask(n_col/C + 1,-1);
-    I n_blks = 0;
-    for(I i = 0; i < n_row; i++){
-        I bi = i/R;
+    if (n_row == 0 || n_col == 0) {
+        return 0;
+    }
+    std::vector<I> mask(n_col/C + 1, -1);
+    npy_int64 n_blks = 0;
+    npy_int64 prev_bi = -1;
+    I mark = -1;
+    for(npy_int64 i = 0; i < n_row; i++){
+        npy_int64 bi = i/R;
+        if (bi != prev_bi) {
+            prev_bi = bi;
+            if (mark == std::numeric_limits<I>::max()) {
+                std::fill(mask.begin(), mask.end(), -1);
+                mark = 0;
+            } else {
+                ++mark;
+            }
+        }
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
-            I bj = Aj[jj]/C;
-            if(mask[bj] != bi){
-                mask[bj] = bi;
+            npy_int64 bj = Aj[jj]/C;
+            if(mask[bj] != mark){
+                mask[bj] = mark;
                 n_blks++;
             }
         }
@@ -193,10 +212,10 @@ I csr_count_blocks(const I n_row,
  * Convert a CSR matrix to BSR format
  *
  * Input Arguments:
- *   I  n_row           - number of rows in A
- *   I  n_col           - number of columns in A
- *   I  R               - row blocksize
- *   I  C               - column blocksize
+ *   npy_int64  n_row   - number of rows in A
+ *   npy_int64  n_col   - number of columns in A
+ *   npy_int64  R       - row blocksize
+ *   npy_int64  C       - column blocksize
  *   I  Ap[n_row+1]     - row pointer
  *   I  Aj[nnz(A)]      - column indices
  *   T  Ax[nnz(A)]      - nonzero values
@@ -213,10 +232,10 @@ I csr_count_blocks(const I n_row,
  *
  */
 template <class I, class T>
-void csr_tobsr(const I n_row,
-               const I n_col,
-               const I R,
-               const I C,
+void csr_tobsr(const npy_int64 n_row,
+               const npy_int64 n_col,
+               const npy_int64 R,
+               const npy_int64 C,
                const I Ap[],
                const I Aj[],
                const T Ax[],
@@ -224,35 +243,38 @@ void csr_tobsr(const I n_row,
                      I Bj[],
                      T Bx[])
 {
-    std::vector<T*> blocks(n_col/C + 1, (T*)0 );
-
     assert( n_row % R == 0 );
     assert( n_col % C == 0 );
 
-    I n_brow = n_row / R;
-    //I n_bcol = n_col / C;
+    npy_int64 n_brow = n_row / R;
+    if (n_brow == 0 || n_col == 0) {
+        std::fill(Bp, Bp + n_brow + 1, 0);
+        return;
+    }
 
-    I RC = R*C;
+    std::vector<T*> blocks(n_col/C + 1, (T*)0 );
+
+    const npy_intp RC = (npy_intp)R * C;
     I n_blks = 0;
 
     Bp[0] = 0;
 
-    for(I bi = 0; bi < n_brow; bi++){
-        for(I r = 0; r < R; r++){
-            I i = R*bi + r;  //row index
+    for(npy_int64 bi = 0; bi < n_brow; bi++){
+        for(npy_int64 r = 0; r < R; r++){
+            npy_int64 i = R*bi + r;  //row index
             for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
-                I j = Aj[jj]; //column index
+                npy_int64 j = Aj[jj]; //column index
 
-                I bj = j / C;
-                I c  = j % C;
+                npy_int64 bj = j / C;
+                npy_int64 c  = j % C;
 
                 if( blocks[bj] == 0 ){
                     blocks[bj] = Bx + RC*n_blks;
-                    Bj[n_blks] = bj;
+                    Bj[n_blks] = static_cast<I>(bj);
                     n_blks++;
                 }
 
-                *(blocks[bj] + C*r + c) += Ax[jj];
+                *(blocks[bj] + (npy_intp)C*r + c) += Ax[jj];
             }
         }
 
@@ -269,8 +291,8 @@ void csr_tobsr(const I n_row,
  * Compute B += A for CSR matrix A, C-contiguous dense matrix B
  *
  * Input Arguments:
- *   I  n_row           - number of rows in A
- *   I  n_col           - number of columns in A
+ *   npy_int64  n_row   - number of rows in A
+ *   npy_int64  n_col   - number of columns in A
  *   I  Ap[n_row+1]     - row pointer
  *   I  Aj[nnz(A)]      - column indices
  *   T  Ax[nnz(A)]      - nonzero values
@@ -278,15 +300,15 @@ void csr_tobsr(const I n_row,
  *
  */
 template <class I, class T>
-void csr_todense(const I n_row,
-                 const I n_col,
+void csr_todense(const npy_int64 n_row,
+                 const npy_int64 n_col,
                  const I Ap[],
                  const I Aj[],
                  const T Ax[],
                        T Bx[])
 {
     T * Bx_row = Bx;
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
             Bx_row[Aj[jj]] += Ax[jj];
         }
@@ -299,17 +321,17 @@ void csr_todense(const I n_row,
  * Determine whether the CSR column indices are in sorted order.
  *
  * Input Arguments:
- *   I  n_row           - number of rows in A
+ *   npy_int64  n_row   - number of rows in A
  *   I  Ap[n_row+1]     - row pointer
  *   I  Aj[nnz(A)]      - column indices
  *
  */
 template <class I>
-bool csr_has_sorted_indices(const I n_row,
+bool csr_has_sorted_indices(const npy_int64 n_row,
                             const I Ap[],
                             const I Aj[])
 {
-  for(I i = 0; i < n_row; i++){
+  for(npy_int64 i = 0; i < n_row; i++){
       for(I jj = Ap[i]; jj < Ap[i+1] - 1; jj++){
           if(Aj[jj] > Aj[jj+1]){
               return false;
@@ -328,17 +350,17 @@ bool csr_has_sorted_indices(const I n_row,
  * conditions facilitate faster matrix computations.
  *
  * Input Arguments:
- *   I  n_row           - number of rows in A
+ *   npy_int64  n_row   - number of rows in A
  *   I  Ap[n_row+1]     - row pointer
  *   I  Aj[nnz(A)]      - column indices
  *
  */
 template <class I>
-bool csr_has_canonical_format(const I n_row,
+bool csr_has_canonical_format(const npy_int64 n_row,
                               const I Ap[],
                               const I Aj[])
 {
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         if (Ap[i] > Ap[i+1])
             return false;
         for(I jj = Ap[i] + 1; jj < Ap[i+1]; jj++){
@@ -360,21 +382,21 @@ bool kv_pair_less(const std::pair<T1,T2>& x, const std::pair<T1,T2>& y){
  * Sort CSR column indices inplace
  *
  * Input Arguments:
- *   I  n_row           - number of rows in A
+ *   npy_int64  n_row   - number of rows in A
  *   I  Ap[n_row+1]     - row pointer
  *   I  Aj[nnz(A)]      - column indices
  *   T  Ax[nnz(A)]      - nonzeros
  *
  */
 template<class I, class T>
-void csr_sort_indices(const I n_row,
+void csr_sort_indices(const npy_int64 n_row,
                       const I Ap[],
                             I Aj[],
                             T Ax[])
 {
     std::vector< std::pair<I,T> > temp;
 
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         I row_start = Ap[i];
         I row_end   = Ap[i+1];
 
@@ -405,8 +427,8 @@ void csr_sort_indices(const I n_row,
  *   - convert CSC->CSR
  *
  * Input Arguments:
- *   I  n_row         - number of rows in A
- *   I  n_col         - number of columns in A
+ *   npy_int64  n_row - number of rows in A
+ *   npy_int64  n_col - number of columns in A
  *   I  Ap[n_row+1]   - row pointer
  *   I  Aj[nnz(A)]    - column indices
  *   T  Ax[nnz(A)]    - nonzeros
@@ -427,8 +449,8 @@ void csr_sort_indices(const I n_row,
  *
  */
 template <class I, class T>
-void csr_tocsc(const I n_row,
-               const I n_col,
+void csr_tocsc(const npy_int64 n_row,
+               const npy_int64 n_col,
                const I Ap[],
                const I Aj[],
                const T Ax[],
@@ -446,26 +468,28 @@ void csr_tocsc(const I n_row,
     }
 
     //cumsum the nnz per column to get Bp[]
-    for(I col = 0, cumsum = 0; col < n_col; col++){
+    I cumsum = 0;
+    for(npy_int64 col = 0; col < n_col; col++){
         I temp  = Bp[col];
         Bp[col] = cumsum;
         cumsum += temp;
     }
     Bp[n_col] = nnz;
 
-    for(I row = 0; row < n_row; row++){
+    for(npy_int64 row = 0; row < n_row; row++){
         for(I jj = Ap[row]; jj < Ap[row+1]; jj++){
             I col  = Aj[jj];
             I dest = Bp[col];
 
-            Bi[dest] = row;
+            Bi[dest] = static_cast<I>(row);
             Bx[dest] = Ax[jj];
 
             Bp[col]++;
         }
     }
 
-    for(I col = 0, last = 0; col <= n_col; col++){
+    I last = 0;
+    for(npy_int64 col = 0; col <= n_col; col++){
         I temp  = Bp[col];
         Bp[col] = last;
         last    = temp;
@@ -478,12 +502,12 @@ void csr_tocsc(const I n_row,
  * Compute B = A for CSR matrix A, ELL matrix B
  *
  * Input Arguments:
- *   I  n_row         - number of rows in A
- *   I  n_col         - number of columns in A
- *   I  Ap[n_row+1]   - row pointer
- *   I  Aj[nnz(A)]    - column indices
- *   T  Ax[nnz(A)]    - nonzeros
- *   I  row_length    - maximum nnz in a row of A
+ *   npy_int64  n_row      - number of rows in A
+ *   npy_int64  n_col      - number of columns in A
+ *   I  Ap[n_row+1]        - row pointer
+ *   I  Aj[nnz(A)]         - column indices
+ *   T  Ax[nnz(A)]         - nonzeros
+ *   npy_int64  row_length - maximum nnz in a row of A
  *
  * Output Arguments:
  *   I  Bj[n_row * row_length]  - column indices
@@ -497,20 +521,21 @@ void csr_tocsc(const I n_row,
  *
  */
 template <class I, class T>
-void csr_toell(const I n_row,
-               const I n_col,
+void csr_toell(const npy_int64 n_row,
+               const npy_int64 n_col,
                const I Ap[],
                const I Aj[],
                const T Ax[],
-               const I row_length,
+               const npy_int64 row_length,
                      I Bj[],
                      T Bx[])
 {
+    (void)n_col;
     const npy_intp ell_nnz = (npy_intp)row_length * n_row;
     std::fill(Bj, Bj + ell_nnz, 0);
     std::fill(Bx, Bx + ell_nnz, 0);
 
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         I * Bj_row = Bj + (npy_intp)row_length * i;
         T * Bx_row = Bx + (npy_intp)row_length * i;
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
@@ -571,26 +596,30 @@ void csr_toell(const I n_row,
  *
  */
 template <class I>
-npy_intp csr_matmat_maxnnz(const I n_row,
-                           const I n_col,
+npy_intp csr_matmat_maxnnz(const npy_int64 n_row,
+                           const npy_int64 n_col,
                            const I Ap[],
                            const I Aj[],
                            const I Bp[],
                            const I Bj[])
 {
+    if (n_row == 0 || n_col == 0) {
+        return 0;
+    }
     // method that uses O(n) temp storage
     std::vector<I> mask(n_col, -1);
 
     npy_intp nnz = 0;
-    for(I i = 0; i < n_row; i++){
+    I mark = 0;
+    for(npy_int64 i = 0; i < n_row; i++){
         npy_intp row_nnz = 0;
 
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
             I j = Aj[jj];
             for(I kk = Bp[j]; kk < Bp[j+1]; kk++){
                 I k = Bj[kk];
-                if(mask[k] != i){
-                    mask[k] = i;
+                if(mask[k] != mark){
+                    mask[k] = mark;
                     row_nnz++;
                 }
             }
@@ -606,6 +635,13 @@ npy_intp csr_matmat_maxnnz(const I n_row,
         }
 
         nnz = next_nnz;
+
+        if (mark == std::numeric_limits<I>::max()) {
+            std::fill(mask.begin(), mask.end(), -1);
+            mark = 0;
+        } else {
+            ++mark;
+        }
     }
 
     return nnz;
@@ -616,8 +652,8 @@ npy_intp csr_matmat_maxnnz(const I n_row,
  *
  */
 template <class I, class T>
-void csr_matmat(const I n_row,
-                const I n_col,
+void csr_matmat(const npy_int64 n_row,
+                const npy_int64 n_col,
                 const I Ap[],
                 const I Aj[],
                 const T Ax[],
@@ -628,6 +664,11 @@ void csr_matmat(const I n_row,
                       I Cj[],
                       T Cx[])
 {
+    if (n_row == 0 || n_col == 0) {
+        std::fill(Cp, Cp + n_row + 1, 0);
+        return;
+    }
+
     std::vector<I> next(n_col,-1);
     std::vector<T> sums(n_col, 0);
 
@@ -635,7 +676,7 @@ void csr_matmat(const I n_row,
 
     Cp[0] = 0;
 
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         I head   = -2;
         I length =  0;
 
@@ -729,6 +770,10 @@ void csr_binop_csr_general(csr_array<const I, const T> A,
                            I (*scan_columns)(I, I, I, I*, T*, T*, I*, T2*))
 {
     //Method that works for duplicate and/or unsorted indices
+    if (C.n_row == 0 || C.n_col == 0) {
+        std::fill(C.indptr, C.indptr + C.n_row + 1, 0);
+        return;
+    }
 
     std::vector<I>  next(C.n_col,-1);
     std::vector<T> A_row(C.n_col, 0);
@@ -737,7 +782,7 @@ void csr_binop_csr_general(csr_array<const I, const T> A,
     I nnz = 0;
     C.indptr[0] = 0;
 
-    for(I i = 0; i < C.n_row; i++){
+    for(npy_int64 i = 0; i < C.n_row; i++){
         I head   = -2;
         I length =  0;
 
@@ -806,7 +851,7 @@ void csr_binop_csr_canonical(csr_array<const I, const T> A,
     C.indptr[0] = 0;
     I nnz = 0;
 
-    for(I i = 0; i < C.n_row; i++){
+    for(npy_int64 i = 0; i < C.n_row; i++){
         I A_pos = A.indptr[i];
         I B_pos = B.indptr[i];
         I A_end = A.indptr[i+1];
@@ -877,8 +922,8 @@ void csr_binop_csr_canonical(csr_array<const I, const T> A,
  *   binary_op(x,y) - binary operator to apply elementwise
  *
  * Input Arguments:
- *   I    n_row       - number of rows in A (and B)
- *   I    n_col       - number of columns in A (and B)
+ *   npy_int64 n_row  - number of rows in A (and B)
+ *   npy_int64 n_col  - number of columns in A (and B)
  *   I    Ap[n_row+1] - row pointer
  *   I    Aj[nnz(A)]  - column indices
  *   T    Ax[nnz(A)]  - nonzeros
@@ -902,8 +947,8 @@ void csr_binop_csr_canonical(csr_array<const I, const T> A,
  *
  */
 template <class I, class T, class T2, class binary_op>
-void csr_binop_csr(const I n_row,
-                   const I n_col,
+void csr_binop_csr(const npy_int64 n_row,
+                   const npy_int64 n_col,
                    const I Ap[],
                    const I Aj[],
                    const T Ax[],
@@ -928,7 +973,7 @@ void csr_binop_csr(const I n_row,
 
 /* element-wise binary operations*/
 template <class I, class T>
-void csr_ne_csr(const I n_row, const I n_col,
+void csr_ne_csr(const npy_int64 n_row, const npy_int64 n_col,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -937,7 +982,7 @@ void csr_ne_csr(const I n_row, const I n_col,
 }
 
 template <class I, class T>
-void csr_lt_csr(const I n_row, const I n_col,
+void csr_lt_csr(const npy_int64 n_row, const npy_int64 n_col,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -946,7 +991,7 @@ void csr_lt_csr(const I n_row, const I n_col,
 }
 
 template <class I, class T>
-void csr_gt_csr(const I n_row, const I n_col,
+void csr_gt_csr(const npy_int64 n_row, const npy_int64 n_col,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -956,7 +1001,7 @@ void csr_gt_csr(const I n_row, const I n_col,
 }
 
 template <class I, class T>
-void csr_le_csr(const I n_row, const I n_col,
+void csr_le_csr(const npy_int64 n_row, const npy_int64 n_col,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -965,7 +1010,7 @@ void csr_le_csr(const I n_row, const I n_col,
 }
 
 template <class I, class T>
-void csr_ge_csr(const I n_row, const I n_col,
+void csr_ge_csr(const npy_int64 n_row, const npy_int64 n_col,
                 const I Ap[], const I Aj[], const T Ax[],
                 const I Bp[], const I Bj[], const T Bx[],
                       I Cp[],       I Cj[], npy_bool_wrapper Cx[])
@@ -975,7 +1020,7 @@ void csr_ge_csr(const I n_row, const I n_col,
 }
 
 template <class I, class T>
-void csr_elmul_csr(const I n_row, const I n_col,
+void csr_elmul_csr(const npy_int64 n_row, const npy_int64 n_col,
                    const I Ap[], const I Aj[], const T Ax[],
                    const I Bp[], const I Bj[], const T Bx[],
                          I Cp[],       I Cj[],       T Cx[])
@@ -984,7 +1029,7 @@ void csr_elmul_csr(const I n_row, const I n_col,
 }
 
 template <class I, class T>
-void csr_eldiv_csr(const I n_row, const I n_col,
+void csr_eldiv_csr(const npy_int64 n_row, const npy_int64 n_col,
                    const I Ap[], const I Aj[], const T Ax[],
                    const I Bp[], const I Bj[], const T Bx[],
                          I Cp[],       I Cj[],       T Cx[])
@@ -994,7 +1039,7 @@ void csr_eldiv_csr(const I n_row, const I n_col,
 
 
 template <class I, class T>
-void csr_plus_csr(const I n_row, const I n_col,
+void csr_plus_csr(const npy_int64 n_row, const npy_int64 n_col,
                   const I Ap[], const I Aj[], const T Ax[],
                   const I Bp[], const I Bj[], const T Bx[],
                         I Cp[],       I Cj[],       T Cx[])
@@ -1003,7 +1048,7 @@ void csr_plus_csr(const I n_row, const I n_col,
 }
 
 template <class I, class T>
-void csr_minus_csr(const I n_row, const I n_col,
+void csr_minus_csr(const npy_int64 n_row, const npy_int64 n_col,
                    const I Ap[], const I Aj[], const T Ax[],
                    const I Bp[], const I Bj[], const T Bx[],
                          I Cp[],       I Cj[],       T Cx[])
@@ -1012,7 +1057,7 @@ void csr_minus_csr(const I n_row, const I n_col,
 }
 
 template <class I, class T>
-void csr_maximum_csr(const I n_row, const I n_col,
+void csr_maximum_csr(const npy_int64 n_row, const npy_int64 n_col,
                      const I Ap[], const I Aj[], const T Ax[],
                      const I Bp[], const I Bj[], const T Bx[],
                            I Cp[],       I Cj[],       T Cx[])
@@ -1021,7 +1066,7 @@ void csr_maximum_csr(const I n_row, const I n_col,
 }
 
 template <class I, class T>
-void csr_minimum_csr(const I n_row, const I n_col,
+void csr_minimum_csr(const npy_int64 n_row, const npy_int64 n_col,
                      const I Ap[], const I Aj[], const T Ax[],
                      const I Bp[], const I Bj[], const T Bx[],
                            I Cp[],       I Cj[],       T Cx[])
@@ -1035,8 +1080,8 @@ void csr_minimum_csr(const I n_row, const I n_col,
  *
  *
  * Input Arguments:
- *   I    n_row       - number of rows in A (and B)
- *   I    n_col       - number of columns in A (and B)
+ *   npy_int64 n_row  - number of rows in A (and B)
+ *   npy_int64 n_col  - number of columns in A (and B)
  *   I    Ap[n_row+1] - row pointer
  *   I    Aj[nnz(A)]  - column indices
  *   T    Ax[nnz(A)]  - nonzeros
@@ -1048,15 +1093,16 @@ void csr_minimum_csr(const I n_row, const I n_col,
  *
  */
 template <class I, class T>
-void csr_sum_duplicates(const I n_row,
-                        const I n_col,
+void csr_sum_duplicates(const npy_int64 n_row,
+                        const npy_int64 n_col,
                               I Ap[],
                               I Aj[],
                               T Ax[])
 {
+    (void)n_col;
     I nnz = 0;
     I row_end = 0;
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         I jj = row_end;
         row_end = Ap[i+1];
         while( jj < row_end ){
@@ -1080,8 +1126,8 @@ void csr_sum_duplicates(const I n_row,
  *
  *
  * Input Arguments:
- *   I    n_row       - number of rows in A (and B)
- *   I    n_col       - number of columns in A (and B)
+ *   npy_int64 n_row  - number of rows in A (and B)
+ *   npy_int64 n_col  - number of columns in A (and B)
  *   I    Ap[n_row+1] - row pointer
  *   I    Aj[nnz(A)]  - column indices
  *   T    Ax[nnz(A)]  - nonzeros
@@ -1091,15 +1137,16 @@ void csr_sum_duplicates(const I n_row,
  *
  */
 template <class I, class T>
-void csr_eliminate_zeros(const I n_row,
-                         const I n_col,
+void csr_eliminate_zeros(const npy_int64 n_row,
+                         const npy_int64 n_col,
                                I Ap[],
                                I Aj[],
                                T Ax[])
 {
+    (void)n_col;
     I nnz = 0;
     I row_end = 0;
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         I jj = row_end;
         row_end = Ap[i+1];
         while( jj < row_end ){
@@ -1123,8 +1170,8 @@ void csr_eliminate_zeros(const I n_row,
  *
  *
  * Input Arguments:
- *   I  n_row         - number of rows in A
- *   I  n_col         - number of columns in A
+ *   npy_int64  n_row - number of rows in A
+ *   npy_int64  n_col - number of columns in A
  *   I  Ap[n_row+1]   - row pointer
  *   I  Aj[nnz(A)]    - column indices
  *   T  Ax[nnz(A)]    - nonzeros
@@ -1140,15 +1187,16 @@ void csr_eliminate_zeros(const I n_row,
  *
  */
 template <class I, class T>
-void csr_matvec(const I n_row,
-                const I n_col,
+void csr_matvec(const npy_int64 n_row,
+                const npy_int64 n_col,
                 const I Ap[],
                 const I Aj[],
                 const T Ax[],
                 const T Xx[],
                       T Yx[])
 {
-    for(I i = 0; i < n_row; i++){
+    (void)n_col;
+    for(npy_int64 i = 0; i < n_row; i++){
         T sum = Yx[i];
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
             sum += Ax[jj] * Xx[Aj[jj]];
@@ -1163,9 +1211,9 @@ void csr_matvec(const I n_row,
  *
  *
  * Input Arguments:
- *   I  n_row            - number of rows in A
- *   I  n_col            - number of columns in A
- *   I  n_vecs           - number of column vectors in X and Y
+ *   npy_int64  n_row    - number of rows in A
+ *   npy_int64  n_col    - number of columns in A
+ *   npy_int64  n_vecs   - number of column vectors in X and Y
  *   I  Ap[n_row+1]      - row pointer
  *   I  Aj[nnz(A)]       - column indices
  *   T  Ax[nnz(A)]       - nonzeros
@@ -1176,16 +1224,17 @@ void csr_matvec(const I n_row,
  *
  */
 template <class I, class T>
-void csr_matvecs(const I n_row,
-                 const I n_col,
-                 const I n_vecs,
+void csr_matvecs(const npy_int64 n_row,
+                 const npy_int64 n_col,
+                 const npy_int64 n_vecs,
                  const I Ap[],
                  const I Aj[],
                  const T Ax[],
                  const T Xx[],
                        T Yx[])
 {
-    for(I i = 0; i < n_row; i++){
+    (void)n_col;
+    for(npy_int64 i = 0; i < n_row; i++){
         T * y = Yx + (npy_intp)n_vecs * i;
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
             const I j = Aj[jj];
@@ -1200,26 +1249,28 @@ void csr_matvecs(const I n_row,
 
 
 template<class I, class T>
-void get_csr_submatrix(const I n_row,
-                       const I n_col,
+void get_csr_submatrix(const npy_int64 n_row,
+                       const npy_int64 n_col,
                        const I Ap[],
                        const I Aj[],
                        const T Ax[],
-                       const I ir0,
-                       const I ir1,
-                       const I ic0,
-                       const I ic1,
+                       const npy_int64 ir0,
+                       const npy_int64 ir1,
+                       const npy_int64 ic0,
+                       const npy_int64 ic1,
                        std::vector<I>* Bp,
                        std::vector<I>* Bj,
                        std::vector<T>* Bx)
 {
-    I new_n_row = ir1 - ir0;
-    //I new_n_col = ic1 - ic0;  //currently unused
+    (void)n_row;
+    (void)n_col;
+    const npy_int64 new_n_row = ir1 - ir0;
+    //const npy_int64 new_n_col = ic1 - ic0;  //currently unused
     I new_nnz = 0;
     I kk = 0;
 
     // Count nonzeros total/per row.
-    for(I i = 0; i < new_n_row; i++){
+    for(npy_int64 i = 0; i < new_n_row; i++){
         I row_start = Ap[ir0+i];
         I row_end   = Ap[ir0+i+1];
 
@@ -1237,13 +1288,13 @@ void get_csr_submatrix(const I n_row,
 
     // Assign.
     (*Bp)[0] = 0;
-    for(I i = 0; i < new_n_row; i++){
+    for(npy_int64 i = 0; i < new_n_row; i++){
         I row_start = Ap[ir0+i];
         I row_end   = Ap[ir0+i+1];
 
         for(I jj = row_start; jj < row_end; jj++){
             if ((Aj[jj] >= ic0) && (Aj[jj] < ic1)) {
-                (*Bj)[kk] = Aj[jj] - ic0;
+                (*Bj)[kk] = static_cast<I>(Aj[jj] - ic0);
                 (*Bx)[kk] = Ax[jj];
                 kk++;
             }
@@ -1257,11 +1308,11 @@ void get_csr_submatrix(const I n_row,
  * Slice rows given as an array of indices.
  *
  * Input Arguments:
- *   I  n_row_idx       - number of row indices
- *   I  rows[n_row_idx] - row indices for indexing
- *   I  Ap[n_row+1]     - row pointer
- *   I  Aj[nnz(A)]      - column indices
- *   T  Ax[nnz(A)]      - data
+ *   npy_int64 n_row_idx - number of row indices
+ *   I  rows[n_row_idx]  - row indices for indexing
+ *   I  Ap[n_row+1]      - row pointer
+ *   I  Aj[nnz(A)]       - column indices
+ *   T  Ax[nnz(A)]       - data
  *
  * Output Arguments:
  *   I  Bj - new column indices
@@ -1269,7 +1320,7 @@ void get_csr_submatrix(const I n_row,
  *
  */
 template<class I, class T>
-void csr_row_index(const I n_row_idx,
+void csr_row_index(const npy_int64 n_row_idx,
                    const I rows[],
                    const I Ap[],
                    const I Aj[],
@@ -1277,7 +1328,7 @@ void csr_row_index(const I n_row_idx,
                    I Bj[],
                    T Bx[])
 {
-    for(I i = 0; i < n_row_idx; i++){
+    for(npy_int64 i = 0; i < n_row_idx; i++){
         const I row = rows[i];
         const I row_start = Ap[row];
         const I row_end   = Ap[row+1];
@@ -1291,9 +1342,9 @@ void csr_row_index(const I n_row_idx,
  * Slice rows given as a (start, stop, step) tuple.
  *
  * Input Arguments:
- *   I  start
- *   I  stop
- *   I  step
+ *   npy_int64 start
+ *   npy_int64 stop
+ *   npy_int64 step
  *   I  Ap[N+1]    - row pointer
  *   I  Aj[nnz(A)] - column indices
  *   T  Ax[nnz(A)] - data
@@ -1304,9 +1355,9 @@ void csr_row_index(const I n_row_idx,
  *
  */
 template<class I, class T>
-void csr_row_slice(const I start,
-                   const I stop,
-                   const I step,
+void csr_row_slice(const npy_int64 start,
+                   const npy_int64 stop,
+                   const npy_int64 step,
                    const I Ap[],
                    const I Aj[],
                    const T Ax[],
@@ -1314,14 +1365,14 @@ void csr_row_slice(const I start,
                    T Bx[])
 {
     if (step > 0) {
-        for(I row = start; row < stop; row += step){
+        for(npy_int64 row = start; row < stop; row += step){
             const I row_start = Ap[row];
             const I row_end   = Ap[row+1];
             Bj = std::copy(Aj + row_start, Aj + row_end, Bj);
             Bx = std::copy(Ax + row_start, Ax + row_end, Bx);
         }
     } else {
-        for(I row = start; row > stop; row += step){
+        for(npy_int64 row = start; row > stop; row += step){
             const I row_start = Ap[row];
             const I row_end   = Ap[row+1];
             Bj = std::copy(Aj + row_start, Aj + row_end, Bj);
@@ -1336,10 +1387,10 @@ void csr_row_slice(const I start,
  * This pass counts idx entries and computes a new indptr.
  *
  * Input Arguments:
- *   I  n_idx           - number of indices to slice
+ *   npy_int64 n_idx   - number of indices to slice
  *   I  col_idxs[n_idx] - indices to slice
- *   I  n_row           - major axis dimension
- *   I  n_col           - minor axis dimension
+ *   npy_int64 n_row   - major axis dimension
+ *   npy_int64 n_col   - minor axis dimension
  *   I  Ap[n_row+1]     - indptr
  *   I  Aj[nnz(A)]      - indices
  *
@@ -1349,17 +1400,17 @@ void csr_row_slice(const I start,
  *
  */
 template<class I>
-void csr_column_index1(const I n_idx,
+void csr_column_index1(const npy_int64 n_idx,
                        const I col_idxs[],
-                       const I n_row,
-                       const I n_col,
+                       const npy_int64 n_row,
+                       const npy_int64 n_col,
                        const I Ap[],
                        const I Aj[],
                        I col_offsets[],
                        I Bp[])
 {
     // bincount(col_idxs)
-    for(I jj = 0; jj < n_idx; jj++){
+    for(npy_int64 jj = 0; jj < n_idx; jj++){
         const I j = col_idxs[jj];
         col_offsets[j]++;
     }
@@ -1367,7 +1418,7 @@ void csr_column_index1(const I n_idx,
     // Compute new indptr
     I new_nnz = 0;
     Bp[0] = 0;
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
             new_nnz += col_offsets[Aj[jj]];
         }
@@ -1375,7 +1426,7 @@ void csr_column_index1(const I n_idx,
     }
 
     // cumsum in-place
-    for(I j = 1; j < n_col; j++){
+    for(npy_int64 j = 1; j < n_col; j++){
         col_offsets[j] += col_offsets[j - 1];
     }
 }
@@ -1388,7 +1439,7 @@ void csr_column_index1(const I n_idx,
  * Input Arguments:
  *   I  col_order[n_idx]   - order of col indices
  *   I  col_offsets[n_col] - cumsum of col index counts
- *   I  nnz                - nnz(A)
+ *   npy_int64 nnz         - nnz(A)
  *   I  Aj[nnz(A)]         - column indices
  *   T  Ax[nnz(A)]         - data
  *
@@ -1400,14 +1451,14 @@ void csr_column_index1(const I n_idx,
 template<class I, class T>
 void csr_column_index2(const I col_order[],
                        const I col_offsets[],
-                       const I nnz,
+                       const npy_int64 nnz,
                        const I Aj[],
                        const T Ax[],
                        I Bj[],
                        T Bx[])
 {
     I n = 0;
-    for(I jj = 0; jj < nnz; jj++){
+    for(npy_int64 jj = 0; jj < nnz; jj++){
         const I j = Aj[jj];
         const I offset = col_offsets[j];
         const I prev_offset = j == 0 ? 0 : col_offsets[j-1];
@@ -1427,24 +1478,24 @@ void csr_column_index2(const I col_order[],
  * Count the number of occupied diagonals in CSR matrix A
  *
  * Input Arguments:
- *   I  nnz             - number of nonzeros in A
- *   I  Ai[nnz(A)]      - row indices
- *   I  Aj[nnz(A)]      - column indices
+ *   npy_int64 n_row   - number of rows in A
+ *   I  Ap[n_row+1]    - row pointer
+ *   I  Aj[nnz(A)]     - column indices
  *
  */
 template <class I>
-I csr_count_diagonals(const I n_row,
-                      const I Ap[],
-                      const I Aj[])
+npy_int64 csr_count_diagonals(const npy_int64 n_row,
+                              const I Ap[],
+                              const I Aj[])
 {
-    std::set<I> diagonals;
+    std::set<npy_int64> diagonals;
 
-    for(I i = 0; i < n_row; i++){
+    for(npy_int64 i = 0; i < n_row; i++){
         for(I jj = Ap[i]; jj < Ap[i+1]; jj++){
-            diagonals.insert(Aj[jj] - i);
+            diagonals.insert(npy_int64(Aj[jj]) - i);
         }
     }
-    return diagonals.size();
+    return static_cast<npy_int64>(diagonals.size());
 }
 
 
@@ -1455,17 +1506,17 @@ I csr_count_diagonals(const I n_row,
  *    Bx[n] = A(Bi[n],Bj[n])
  *
  * Input Arguments:
- *   I  n_row         - number of rows in A
- *   I  n_col         - number of columns in A
- *   I  Ap[n_row+1]   - row pointer
- *   I  Aj[nnz(A)]    - column indices
- *   T  Ax[nnz(A)]    - nonzeros
- *   I  n_samples     - number of samples
- *   I  Bi[N]         - sample rows
- *   I  Bj[N]         - sample columns
+ *   npy_int64 n_row     - number of rows in A
+ *   npy_int64 n_col     - number of columns in A
+ *   I  Ap[n_row+1]      - row pointer
+ *   I  Aj[nnz(A)]       - column indices
+ *   T  Ax[nnz(A)]       - nonzeros
+ *   npy_int64 n_samples - number of samples
+ *   I  Bi[N]            - sample rows
+ *   I  Bj[N]            - sample columns
  *
  * Output Arguments:
- *   T  Bx[N]         - sample values
+ *   T  Bx[N]            - sample values
  *
  * Note:
  *   Output array Bx must be preallocated
@@ -1476,12 +1527,12 @@ I csr_count_diagonals(const I n_row,
  *
  */
 template <class I, class T>
-void csr_sample_values(const I n_row,
-                       const I n_col,
+void csr_sample_values(const npy_int64 n_row,
+                       const npy_int64 n_col,
                        const I Ap[],
                        const I Aj[],
                        const T Ax[],
-                       const I n_samples,
+                       const npy_int64 n_samples,
                        const I Bi[],
                        const I Bj[],
                              T Bx[])
@@ -1504,17 +1555,17 @@ void csr_sample_values(const I n_row,
 
     if (n_samples > threshold && csr_has_canonical_format(n_row, Ap, Aj))
     {
-        for(I n = 0; n < n_samples; n++)
+        for(npy_int64 n = 0; n < n_samples; n++)
         {
-            const I i = Bi[n] < 0 ? Bi[n] + n_row : Bi[n]; // sample row
-            const I j = Bj[n] < 0 ? Bj[n] + n_col : Bj[n]; // sample column
+            const npy_int64 i = Bi[n] < 0 ? Bi[n] + n_row : Bi[n]; // sample row
+            const npy_int64 j = Bj[n] < 0 ? Bj[n] + n_col : Bj[n]; // sample column
 
             const I row_start = Ap[i];
             const I row_end   = Ap[i+1];
 
             if (row_start < row_end)
             {
-                const I offset = std::lower_bound(Aj + row_start, Aj + row_end, j) - Aj;
+                const I offset = static_cast<I>(std::lower_bound(Aj + row_start, Aj + row_end, j) - Aj);
 
                 if (offset < row_end && Aj[offset] == j)
                     Bx[n] = Ax[offset];
@@ -1530,10 +1581,10 @@ void csr_sample_values(const I n_row,
     }
     else
     {
-        for(I n = 0; n < n_samples; n++)
+        for(npy_int64 n = 0; n < n_samples; n++)
         {
-            const I i = Bi[n] < 0 ? Bi[n] + n_row : Bi[n]; // sample row
-            const I j = Bj[n] < 0 ? Bj[n] + n_col : Bj[n]; // sample column
+            const npy_int64 i = Bi[n] < 0 ? Bi[n] + n_row : Bi[n]; // sample row
+            const npy_int64 j = Bj[n] < 0 ? Bj[n] + n_col : Bj[n]; // sample column
 
             const I row_start = Ap[i];
             const I row_end   = Ap[i+1];
@@ -1556,16 +1607,16 @@ void csr_sample_values(const I n_row,
  * Determine the data offset at specific locations
  *
  * Input Arguments:
- *   I  n_row         - number of rows in A
- *   I  n_col         - number of columns in A
- *   I  Ap[n_row+1]   - row pointer
- *   I  Aj[nnz(A)]    - column indices
- *   I  n_samples     - number of samples
- *   I  Bi[N]         - sample rows
- *   I  Bj[N]         - sample columns
+ *   npy_int64 n_row     - number of rows in A
+ *   npy_int64 n_col     - number of columns in A
+ *   I  Ap[n_row+1]      - row pointer
+ *   I  Aj[nnz(A)]       - column indices
+ *   npy_int64 n_samples - number of samples
+ *   I  Bi[N]            - sample rows
+ *   I  Bj[N]            - sample columns
  *
  * Output Arguments:
- *   I  Bp[N]         - offsets into Aj; -1 if non-existent
+ *   I  Bp[N]            - offsets into Aj; -1 if non-existent
  *
  * Return value:
  *   1 if any sought entries are duplicated, in which case the
@@ -1578,8 +1629,8 @@ void csr_sample_values(const I n_row,
  *
  */
 template <class I>
-int csr_sample_offsets(const I n_row,
-                       const I n_col,
+int csr_sample_offsets(const npy_int64 n_row,
+                       const npy_int64 n_col,
                        const I Ap[],
                        const I Aj[],
                        const npy_int64 n_samples,
@@ -1592,17 +1643,17 @@ int csr_sample_offsets(const I n_row,
 
     if (n_samples > threshold && csr_has_canonical_format(n_row, Ap, Aj))
     {
-        for(I n = 0; n < n_samples; n++)
+        for(npy_int64 n = 0; n < n_samples; n++)
         {
-            const I i = Bi[n] < 0 ? Bi[n] + n_row : Bi[n]; // sample row
-            const I j = Bj[n] < 0 ? Bj[n] + n_col : Bj[n]; // sample column
+            const npy_int64 i = Bi[n] < 0 ? Bi[n] + n_row : Bi[n]; // sample row
+            const npy_int64 j = Bj[n] < 0 ? Bj[n] + n_col : Bj[n]; // sample column
 
             const I row_start = Ap[i];
             const I row_end   = Ap[i+1];
 
             if (row_start < row_end)
             {
-                const I offset = std::lower_bound(Aj + row_start, Aj + row_end, j) - Aj;
+                const I offset = static_cast<I>(std::lower_bound(Aj + row_start, Aj + row_end, j) - Aj);
 
                 if (offset < row_end && Aj[offset] == j)
                     Bp[n] = offset;
@@ -1617,10 +1668,10 @@ int csr_sample_offsets(const I n_row,
     }
     else
     {
-        for(I n = 0; n < n_samples; n++)
+        for(npy_int64 n = 0; n < n_samples; n++)
         {
-            const I i = Bi[n] < 0 ? Bi[n] + n_row : Bi[n]; // sample row
-            const I j = Bj[n] < 0 ? Bj[n] + n_col : Bj[n]; // sample column
+            const npy_int64 i = Bi[n] < 0 ? Bi[n] + n_row : Bi[n]; // sample row
+            const npy_int64 j = Bj[n] < 0 ? Bj[n] + n_col : Bj[n]; // sample column
 
             const I row_start = Ap[i];
             const I row_end   = Ap[i+1];
@@ -1649,8 +1700,8 @@ int csr_sample_offsets(const I n_row,
  * Stack CSR matrices in A horizontally (column wise)
  *
  * Input Arguments:
- *   I  n_blocks                      - number of matrices in A
- *   I  n_row                         - number of rows in any matrix in A
+ *   npy_int64 n_blocks               - number of matrices in A
+ *   npy_int64 n_row                  - number of rows in any matrix in A
  *   I  n_col_cat[n_blocks]           - number of columns in each matrix in A concatenated
  *   I  Ap_cat[n_blocks*(n_row + 1)]  - row indices of each matrix in A concatenated
  *   I  Aj_cat[nnz(A)]                - column indices of each matrix in A concatenated
@@ -1668,8 +1719,8 @@ int csr_sample_offsets(const I n_row,
  *
  */
 template <class I, class T>
-void csr_hstack(const I n_blocks,
-                const I n_row,
+void csr_hstack(const npy_int64 n_blocks,
+                const npy_int64 n_row,
                 const I n_col_cat[],
                 const I Ap_cat[],
                 const I Aj_cat[],
@@ -1678,6 +1729,11 @@ void csr_hstack(const I n_blocks,
                       I Bj[],
                       T Bx[])
 {
+    if (n_blocks == 0) {
+        std::fill(Bp, Bp + n_row + 1, 0);
+        return;
+    }
+
     // First, mark the blocks in the input data while
     // computing their column offsets:
     std::vector<I> col_offset(n_blocks);
@@ -1688,7 +1744,7 @@ void csr_hstack(const I n_blocks,
     bAp[0] = Ap_cat;
     bAj[0] = Aj_cat;
     bAx[0] = Ax_cat;
-    for (I b = 1; b < n_blocks; b++){
+    for (npy_int64 b = 1; b < n_blocks; b++){
         col_offset[b] = col_offset[b - 1] + n_col_cat[b - 1];
         bAp[b] = bAp[b - 1] + (n_row + 1);
         bAj[b] = bAj[b - 1] + bAp[b - 1][n_row];
@@ -1698,8 +1754,8 @@ void csr_hstack(const I n_blocks,
     // Next, build the full output matrix:
     Bp[0] = 0;
     I s = 0;
-    for(I i = 0; i < n_row; i++){
-        for (I b = 0; b < n_blocks; b++){
+    for(npy_int64 i = 0; i < n_row; i++){
+        for (npy_int64 b = 0; b < n_blocks; b++){
             I jj_start = bAp[b][i];
             I jj_end = bAp[b][i + 1];
             I offset = col_offset[b];
@@ -1724,27 +1780,27 @@ inline int test_throw_error() {
 
 /* Declarations that only use the index type. */
 #define SPTOOLS_CSR_EXTERN_INDEX_TEMPLATE(I) \
-  extern template bool csr_has_canonical_format(const I n_row, const I Ap[], const I Aj[]);
+  extern template bool csr_has_canonical_format(const npy_int64 n_row, const I Ap[], const I Aj[]);
 
 SPTOOLS_FOR_EACH_INDEX_TYPE(SPTOOLS_CSR_EXTERN_INDEX_TEMPLATE)
 #undef SPTOOLS_CSR_EXTERN_INDEX_TEMPLATE
 
 /* Declarations that use index and data types. */
 #define SPTOOLS_CSR_EXTERN_TEMPLATE(I, T) \
-  extern template void csr_sort_indices(const I n_row, const I Ap[], I Aj[], T Ax[]); \
-  extern template void csr_tocsc(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], I Bp[], I Bi[], T Bx[]); \
-  extern template void csr_matmat(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[]); \
-  extern template void csr_binop_csr(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], npy_bool_wrapper Cx[], const std::not_equal_to<T>& op); \
-  extern template void csr_binop_csr(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], npy_bool_wrapper Cx[], const std::less<T>& op); \
-  extern template void csr_binop_csr(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], npy_bool_wrapper Cx[], const std::less_equal<T>& op); \
-  extern template void csr_binop_csr(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const std::multiplies<T>& op); \
-  extern template void csr_binop_csr(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const safe_divides<T>& op); \
-  extern template void csr_binop_csr(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const std::plus<T>& op); \
-  extern template void csr_binop_csr(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const std::minus<T>& op); \
-  extern template void csr_binop_csr(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const maximum<T>& op); \
-  extern template void csr_binop_csr(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const minimum<T>& op); \
-  extern template void csr_matvec(const I n_row, const I n_col, const I Ap[], const I Aj[], const T Ax[], const T Xx[], T Yx[]); \
-  extern template void csr_matvecs(const I n_row, const I n_col, const I n_vecs, const I Ap[], const I Aj[], const T Ax[], const T Xx[], T Yx[]);
+  extern template void csr_sort_indices(const npy_int64 n_row, const I Ap[], I Aj[], T Ax[]); \
+  extern template void csr_tocsc(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], I Bp[], I Bi[], T Bx[]); \
+  extern template void csr_matmat(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[]); \
+  extern template void csr_binop_csr(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], npy_bool_wrapper Cx[], const std::not_equal_to<T>& op); \
+  extern template void csr_binop_csr(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], npy_bool_wrapper Cx[], const std::less<T>& op); \
+  extern template void csr_binop_csr(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], npy_bool_wrapper Cx[], const std::less_equal<T>& op); \
+  extern template void csr_binop_csr(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const std::multiplies<T>& op); \
+  extern template void csr_binop_csr(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const safe_divides<T>& op); \
+  extern template void csr_binop_csr(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const std::plus<T>& op); \
+  extern template void csr_binop_csr(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const std::minus<T>& op); \
+  extern template void csr_binop_csr(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const maximum<T>& op); \
+  extern template void csr_binop_csr(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const I Bp[], const I Bj[], const T Bx[], I Cp[], I Cj[], T Cx[], const minimum<T>& op); \
+  extern template void csr_matvec(const npy_int64 n_row, const npy_int64 n_col, const I Ap[], const I Aj[], const T Ax[], const T Xx[], T Yx[]); \
+  extern template void csr_matvecs(const npy_int64 n_row, const npy_int64 n_col, const npy_int64 n_vecs, const I Ap[], const I Aj[], const T Ax[], const T Xx[], T Yx[]);
 
 SPTOOLS_FOR_EACH_INDEX_DATA_TYPE_COMBINATION(SPTOOLS_CSR_EXTERN_TEMPLATE)
 #undef SPTOOLS_CSR_EXTERN_TEMPLATE

@@ -338,3 +338,193 @@ def test_endianness():
 
     assert_allclose(a.dot(v), [1, 3, 6, 5])
     assert_allclose(b.dot(v), [1, 3, 6, 5])
+
+
+def test_large_shape_scalars_int32_indices():
+    # Regression test for gh-20311: sparsetools shape/size scalars must not be
+    # constrained to int32 when index arrays have dtype int32.
+    big = 2**33
+
+    # COO: coo_tocsr and coo_todense
+    row = np.zeros(3, dtype=np.int32)
+    col = np.array([0, 1, 2], dtype=np.int32)
+    data = np.array([3.0, 4.0, 5.0])
+    indptr = np.empty(2, dtype=np.int32)
+    indices = np.empty(3, dtype=np.int32)
+    out_data = np.empty(3, dtype=np.float64)
+    _sparsetools.coo_tocsr(1, big, 3, row, col, data, indptr, indices, out_data)
+    assert_equal(indptr, [0, 3])
+    assert_equal(indices, [0, 1, 2])
+    assert_equal(out_data, [3.0, 4.0, 5.0])
+
+    empty_i32 = np.empty(0, dtype=np.int32)
+    empty_f64 = np.empty(0, dtype=np.float64)
+    _sparsetools.coo_todense(0, big, 0, empty_i32, empty_i32, empty_f64, empty_f64, 0)
+    _sparsetools.coo_todense(big, 0, 0, empty_i32, empty_i32, empty_f64, empty_f64, 1)
+
+    # CSR high-level operations with int32 index arrays and shape > int32max
+    a = csr_array([[1.0, 2.0]])
+    a.resize((1, big))
+    assert a.indptr.dtype == np.int32
+    assert a.indices.dtype == np.int32
+    assert_equal((a + a).data, [2.0, 4.0])
+    assert_equal(a.diagonal(), [1.0])
+    assert_equal(a.diagonal(k=1), [2.0])
+    assert_equal(a.diagonal(k=big - 1), [0.0])
+    a.eliminate_zeros()
+    a.sum_duplicates()
+    assert a[0, 0] == 1.0
+    assert a[0, 1] == 2.0
+    assert a[0, big - 1] == 0.0
+    assert_equal(a[:, :2].toarray(), [[1.0, 2.0]])
+    assert_equal(a[:, 1:big].data, [2.0])
+    assert_equal(a[[0, 0, 0], [0, 1, -1]], [1.0, 2.0, 0.0])
+    a[0, 1] = 5.0
+    assert a[0, 1] == 5.0
+
+    # Zero-row CSR with large column dimension
+    zero_indptr = np.zeros(1, dtype=np.int32)
+    zero_rows = csr_array((empty_f64, empty_i32, zero_indptr), shape=(0, big))
+    assert zero_rows.indptr.dtype == np.int32
+    assert (zero_rows + zero_rows).shape == (0, big)
+    zero_left = csr_array((empty_f64, empty_i32, zero_indptr), shape=(0, 1))
+    assert (zero_left @ a).shape == (0, big)
+    if np.dtype(np.intp).itemsize >= 8:
+        assert zero_rows.toarray().shape == (0, big)
+
+    # Direct CSR sparsetools calls with int32 index arrays
+    _sparsetools.csr_todense(
+        0, big, zero_indptr, empty_i32, empty_f64, empty_f64
+    )
+    assert _sparsetools.csr_count_blocks(1, big, 1, big, a.indptr, a.indices) == 1
+    assert _sparsetools.csr_matmat_maxnnz(
+        0, big, zero_indptr, empty_i32, a.indptr, a.indices
+    ) == 0
+    out_cp = np.empty(1, dtype=np.int32)
+    _sparsetools.csr_matmat(
+        0, big, zero_indptr, empty_i32, empty_f64,
+        a.indptr, a.indices, a.data, out_cp, empty_i32, empty_f64,
+    )
+    assert_equal(out_cp, [0])
+    _sparsetools.csr_tobsr(
+        0, big, 1, big, zero_indptr, empty_i32, empty_f64,
+        out_cp, empty_i32, empty_f64,
+    )
+    assert_equal(out_cp, [0])
+
+    y = np.zeros(1)
+    _sparsetools.csr_matvec(
+        1, big, a.indptr, a.indices, a.data, np.array([10.0, 20.0]), y
+    )
+    assert_equal(y, [110.0])
+
+    y2 = np.zeros((1, 2))
+    _sparsetools.csr_matvecs(
+        1, big, 2, a.indptr, a.indices, a.data,
+        np.array([[1.0, 2.0], [3.0, 4.0]]).ravel(), y2.ravel(),
+    )
+    assert_equal(y2, [[16.0, 22.0]])
+
+    scaled = a.data.copy()
+    _sparsetools.csr_scale_rows(1, big, a.indptr, a.indices, scaled, np.array([2.0]))
+    assert_equal(scaled, [2.0, 10.0])
+    _sparsetools.csr_scale_columns(
+        1, big, a.indptr, a.indices, scaled, np.array([3.0, 4.0])
+    )
+    assert_equal(scaled, [6.0, 40.0])
+
+    out_j = np.empty(2, dtype=np.int32)
+    out_x = np.empty(2, dtype=np.float64)
+    _sparsetools.csr_row_slice(0, 1, big, a.indptr, a.indices, a.data, out_j, out_x)
+    assert_equal(out_j, [0, 1])
+    assert_equal(out_x, [1.0, 5.0])
+
+    # CSC matvec / matvecs with large n_row
+    y_csc = np.zeros(2)
+    _sparsetools.csc_matvec(
+        big, 1, np.array([0, 2], dtype=np.int32), np.array([0, 1], dtype=np.int32),
+        np.array([2.0, 3.0]), np.array([4.0]), y_csc,
+    )
+    assert_equal(y_csc, [8.0, 12.0])
+
+    y_csc2 = np.zeros((2, 2))
+    _sparsetools.csc_matvecs(
+        big, 1, 2, np.array([0, 2], dtype=np.int32), np.array([0, 1], dtype=np.int32),
+        np.array([2.0, 3.0]), np.array([4.0, 5.0]), y_csc2.ravel(),
+    )
+    assert_equal(y_csc2, [[8.0, 10.0], [12.0, 15.0]])
+
+    # BSR high-level and direct calls with int32 indices
+    b = bsr_array(np.array([[1.0, 2.0], [3.0, 4.0]]), blocksize=(2, 2))
+    b.resize((2, 2 * big))
+    assert b.indptr.dtype == np.int32
+    assert b.indices.dtype == np.int32
+    assert_equal((b + b).data, [[[2.0, 4.0], [6.0, 8.0]]])
+    assert_equal(b.diagonal(), [1.0, 4.0])
+    assert_equal(b.diagonal(k=big), [0.0, 0.0])
+    y_bsr = np.zeros(2)
+    _sparsetools.bsr_matvec(
+        1, big, 2, 2, b.indptr, b.indices, b.data.ravel(), np.array([1.0, 2.0]), y_bsr
+    )
+    assert_equal(y_bsr, [5.0, 11.0])
+
+    y_bsr2 = np.zeros((2, 2))
+    _sparsetools.bsr_matvecs(
+        1, big, 2, 2, 2, b.indptr, b.indices, b.data.ravel(),
+        np.array([[1.0, 2.0], [3.0, 4.0]]).ravel(), y_bsr2.ravel(),
+    )
+    assert_equal(y_bsr2, [[7.0, 10.0], [15.0, 22.0]])
+
+    bsr_csr_p = np.empty(3, dtype=np.int32)
+    bsr_csr_j = np.empty(4, dtype=np.int32)
+    bsr_csr_x = np.empty(4, dtype=np.float64)
+    _sparsetools.bsr_tocsr(
+        1, big, 2, 2, b.indptr, b.indices, b.data.ravel(),
+        bsr_csr_p, bsr_csr_j, bsr_csr_x,
+    )
+    assert_equal(bsr_csr_p, [0, 2, 4])
+    assert_equal(bsr_csr_j, [0, 1, 0, 1])
+    assert_equal(bsr_csr_x, [1.0, 2.0, 3.0, 4.0])
+
+    _sparsetools.bsr_matmat(
+        0, 0, big, 2, 2, 2, zero_indptr, empty_i32, empty_f64,
+        b.indptr, b.indices, b.data.ravel(), out_cp, empty_i32, empty_f64,
+    )
+    assert_equal(out_cp, [0])
+
+    # DIA matmat, matvec, matvecs, and tocsr with int32 offsets
+    d1 = dia_array(
+        (np.array([[2.0, 3.0]]), np.array([0], dtype=np.int32)), shape=(2, 2)
+    )
+    d1.resize((2, big))
+    d2 = dia_array(
+        (np.array([[4.0, 5.0]]), np.array([0], dtype=np.int32)), shape=(2, 2)
+    )
+    d2.resize((big, 2))
+    assert d1.offsets.dtype == np.int32
+    assert_equal((d1 @ d2).toarray(), [[8.0, 0.0], [0.0, 15.0]])
+
+    y_dia = np.zeros(2)
+    _sparsetools.dia_matvec(
+        2, big, 1, 2, d1.offsets, d1.data.ravel(), np.array([10.0, 20.0]), y_dia
+    )
+    assert_equal(y_dia, [20.0, 60.0])
+
+    y_dia2 = np.zeros((2, 2))
+    _sparsetools.dia_matvecs(
+        2, big, 1, 2, d1.offsets, d1.data.ravel(), 2,
+        np.array([[1.0, 2.0], [3.0, 4.0]]).ravel(), y_dia2.ravel(),
+    )
+    assert_equal(y_dia2, [[2.0, 4.0], [9.0, 12.0]])
+
+    csr_d = np.empty(2)
+    csr_j = np.empty(2, dtype=np.int32)
+    csr_p = np.empty(3, dtype=np.int32)
+    nnz_dia = _sparsetools.dia_tocsr(
+        2, big, 1, 2, d1.offsets, d1.data.ravel(), np.array([0], dtype=np.int32),
+        csr_d, csr_j, csr_p,
+    )
+    assert nnz_dia == 2
+    assert_equal(csr_p, [0, 1, 2])
+    assert_equal(csr_j, [0, 1])
+    assert_equal(csr_d, [2.0, 3.0])

@@ -8,12 +8,12 @@
  *
  *
  * Input Arguments:
- *   I  n_row      - number of rows in A
- *   I  n_col      - number of columns in A
- *   I  nnz        - number of nonzeros in A
- *   I  Ai[nnz(A)] - row indices
- *   I  Aj[nnz(A)] - column indices
- *   T  Ax[nnz(A)] - nonzeros
+ *   npy_int64  n_row - number of rows in A
+ *   npy_int64  n_col - number of columns in A
+ *   npy_int64  nnz   - number of nonzeros in A
+ *   I  Ai[nnz(A)]    - row indices
+ *   I  Aj[nnz(A)]    - column indices
+ *   T  Ax[nnz(A)]    - nonzeros
  * Output Arguments:
  *   I Bp  - row pointer
  *   I Bj  - column indices
@@ -31,9 +31,9 @@
  *
  */
 template <class I, class T>
-void coo_tocsr(const I n_row,
-               const I n_col,
-               const I nnz,
+void coo_tocsr(const npy_int64 n_row,
+               const npy_int64 n_col,
+               const npy_int64 nnz,
                const I Ai[],
                const I Aj[],
                const T Ax[],
@@ -41,23 +41,26 @@ void coo_tocsr(const I n_row,
                      I Bj[],
                      T Bx[])
 {
+    (void)n_col;
+
     //compute number of non-zero entries per row of A
     std::fill(Bp, Bp + n_row, 0);
 
-    for (I n = 0; n < nnz; n++){
+    for (npy_int64 n = 0; n < nnz; n++){
         Bp[Ai[n]]++;
     }
 
     //cumsum the nnz per row to get Bp[]
-    for(I i = 0, cumsum = 0; i < n_row; i++){
+    I cumsum = 0;
+    for(npy_int64 i = 0; i < n_row; i++){
         I temp = Bp[i];
         Bp[i] = cumsum;
         cumsum += temp;
     }
-    Bp[n_row] = nnz;
+    Bp[n_row] = static_cast<I>(nnz);
 
     //write Aj,Ax into Bj,Bx
-    for(I n = 0; n < nnz; n++){
+    for(npy_int64 n = 0; n < nnz; n++){
         I row  = Ai[n];
         I dest = Bp[row];
 
@@ -67,7 +70,8 @@ void coo_tocsr(const I n_row,
         Bp[row]++;
     }
 
-    for(I i = 0, last = 0; i <= n_row; i++){
+    I last = 0;
+    for(npy_int64 i = 0; i <= n_row; i++){
         I temp = Bp[i];
         Bp[i]  = last;
         last   = temp;
@@ -80,8 +84,8 @@ void coo_tocsr(const I n_row,
  * Compute B += A for COO matrix A, dense matrix B
  *
  * Input Arguments:
- *   I  n_row           - number of rows in A
- *   I  n_col           - number of columns in A
+ *   npy_int64  n_row   - number of rows in A
+ *   npy_int64  n_col   - number of columns in A
  *   npy_int64  nnz     - number of nonzeros in A
  *   I  Ai[nnz(A)]      - row indices
  *   I  Aj[nnz(A)]      - column indices
@@ -90,8 +94,8 @@ void coo_tocsr(const I n_row,
  *
  */
 template <class I, class T>
-void coo_todense(const I n_row,
-                 const I n_col,
+void coo_todense(const npy_int64 n_row,
+                 const npy_int64 n_col,
                  const npy_int64 nnz,
                  const I Ai[],
                  const I Aj[],
