@@ -1048,6 +1048,31 @@ class TestNdimageFilters:
         xp_assert_close(output, expected)
 
     @skip_xp_backends("cupy",
+                      reason="these filters do not yet have axes support")
+    @pytest.mark.parametrize('sigma', [1.0, (1.0, 2.0)])
+    @pytest.mark.parametrize('axes', [(1, 2), (2, 1), (0, -1)])
+    @pytest.mark.parametrize(
+        'filter_func',
+        [
+            make_xp_pytest_param(ndimage.gaussian_gradient_magnitude),
+            make_xp_pytest_param(ndimage.gaussian_laplace),
+        ],
+    )
+    def test_gaussian_derivative_axes_not_smoothed(self, xp, filter_func,
+                                                   axes, sigma):
+        # gh-27349: use random data, since smoothing along an unfiltered axis
+        # goes unnoticed if the input varies linearly along that axis
+        rng = np.random.default_rng(27349)
+        array = rng.random((6, 8, 12))
+        output = filter_func(xp.asarray(array), sigma, axes=axes)
+
+        # compare with filtering each 2-D slice separately
+        slices = np.moveaxis(array, axes, (1, 2))
+        expected = np.stack([filter_func(arr, sigma) for arr in slices])
+        expected = np.moveaxis(expected, (1, 2), axes)
+        xp_assert_close(output, xp.asarray(expected))
+
+    @skip_xp_backends("cupy",
                       reason="generic_filter does not yet have axes support")
     @pytest.mark.parametrize(
         'axes',
