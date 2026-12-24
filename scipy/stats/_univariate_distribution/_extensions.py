@@ -746,17 +746,77 @@ class TruncatedDistribution(TransformedDistribution):
         logp_adjusted = xp.logaddexp(log_cFb, logp + logmass)
         return self._dist._ilogccdf_dispatch(logp_adjusted, *args, **params)
 
-    def _icdf_dispatch(self, p, *args, lb, ub, _a, _b, logmass, **params):
+    def _inverse_cdf_dispatch(
+        self, p, *args, complement, _a, _b, logmass, **params
+    ):
         xp = self._xp
-        Fa = self._dist._cdf_dispatch(_a, *args, **params)
-        p_adjusted = Fa + p*xp.exp(logmass)
-        return self._dist._icdf_dispatch(p_adjusted, *args, **params)
+        method = params.pop("method", None)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            logp = xp.log(p)
+            log1mp = xp.log1p(-p)
+        logq, logr = (log1mp, logp) if complement else (logp, log1mp)
+        log_Fa = self._dist._logcdf_dispatch(_a, *args, **params)
+        log_cFb = self._dist._logccdf_dispatch(_b, *args, **params)
+        with np.errstate(invalid="ignore"):
+            logcdf = xp.logaddexp(log_Fa, logq + logmass)
+            logccdf = xp.logaddexp(log_cFb, logr + logmass)
+
+        # Use log-inverses only when they avoid generic numerical inversion.
+        dist_type = type(self._dist)
+        logcdf_formula = self._dist._overrides("_ilogcdf_formula")
+        logccdf_formula = self._dist._overrides("_ilogccdf_formula")
+        default_formula = logcdf_formula or logccdf_formula
+        has_logcdf_inverse = method in (None, "formula") and (
+            (logcdf_formula if method == "formula" else default_formula)
+            or (
+                dist_type._ilogcdf_dispatch
+                is not ContinuousDistribution._ilogcdf_dispatch
+            )
+        )
+        has_logccdf_inverse = method in (None, "formula") and (
+            (logccdf_formula if method == "formula" else default_formula)
+            or (
+                dist_type._ilogccdf_dispatch
+                is not ContinuousDistribution._ilogccdf_dispatch
+            )
+        )
+
+        def icdf(logcdf, _, **params):
+            if has_logcdf_inverse:
+                return self._dist._ilogcdf_dispatch(
+                    logcdf, *args, method=method, **params
+                )
+            return self._dist._icdf_dispatch(
+                xp.exp(logcdf), *args, method=method, **params
+            )
+
+        def iccdf(_, logccdf, **params):
+            if has_logccdf_inverse:
+                return self._dist._ilogccdf_dispatch(
+                    logccdf, *args, method=method, **params
+                )
+            return self._dist._iccdf_dispatch(
+                xp.exp(logccdf), *args, method=method, **params
+            )
+
+        return xpx.apply_where(
+            logcdf < logccdf,
+            (logcdf, logccdf),
+            icdf,
+            iccdf,
+            kwargs=params,
+            xp=xp,
+        )
+
+    def _icdf_dispatch(self, p, *args, lb, ub, _a, _b, logmass, **params):
+        return self._inverse_cdf_dispatch(
+            p, *args, complement=False, _a=_a, _b=_b, logmass=logmass, **params
+        )
 
     def _iccdf_dispatch(self, p, *args, lb, ub, _a, _b, logmass, **params):
-        xp = self._xp
-        cFb = self._dist._ccdf_dispatch(_b, *args, **params)
-        p_adjusted = cFb + p*xp.exp(logmass)
-        return self._dist._iccdf_dispatch(p_adjusted, *args, **params)
+        return self._inverse_cdf_dispatch(
+            p, *args, complement=True, _a=_a, _b=_b, logmass=logmass, **params
+        )
 
     def __repr__(self):
         with np.printoptions(threshold=10):
