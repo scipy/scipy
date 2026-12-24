@@ -473,7 +473,8 @@ def simpson(y, x=None, *, dx=1.0, axis=-1):
         shape = list(y.shape)
         shape.pop(axis)
         dtype = xp_promote(y, force_floating=True, xp=xp).dtype
-        return xp.zeros(tuple(shape), dtype=dtype, device=xp_device(y))
+        result = xp.zeros(tuple(shape), dtype=dtype, device=xp_device(y))
+        return result[()] if is_numpy(xp) and not shape else result
 
     if N % 2 == 0:
         val = 0.0
