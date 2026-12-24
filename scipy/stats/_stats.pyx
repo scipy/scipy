@@ -517,6 +517,32 @@ cdef double _studentized_range_cdf_asymptotic(double z, void *user_data) noexcep
     return k * _phi(z) * math.pow(_Phi(z + q) - _Phi(z), k - 1)
 
 
+cdef double _studentized_range_sf(int n, double[4] x) noexcept nogil:
+    # Given the minimum z, at least one other observation must exceed z + r.
+    # With A = Phi(-z) and B = Phi(-z-r), evaluate A**(k-1) - (A-B)**(k-1)
+    # without cancellation when B is small.
+    cdef double r = x[1]
+    cdef double k = x[2]
+    cdef double z = x[0] + x[3]
+    if math.fabs(z) > 40:  # phi(z) underflows
+        return 0.
+    cdef double log_a = cs.log_ndtr(-z)
+    cdef double log_ratio = cs.log_ndtr(-z-r) - log_a
+    # log_mass = log((A-B)/A)
+    # For narrow intervals, use the midpoint rule for A-B. Its relative
+    # error is O(r**2), and subtracting the two log CDFs loses precision.
+    if r < 1e-5:
+        log_mass = math.log(r) + _logphi(z + r/2) - log_a
+    elif log_ratio >= 0:
+        log_mass = -INFINITY
+    elif log_ratio > -1:
+        log_mass = math.log(-math.expm1(log_ratio))
+    else:
+        log_mass = math.log1p(-math.exp(log_ratio))
+    prob = -math.expm1((k-1) * log_mass)
+    return k * _phi(z) * math.exp((k-1) * log_a) * prob
+
+
 cdef double _studentized_range_pdf(int n, double[2] integration_var,
                                    void *user_data) noexcept nogil:
     # evaluates the integrand of equation (4) by Batista, et al [2]
