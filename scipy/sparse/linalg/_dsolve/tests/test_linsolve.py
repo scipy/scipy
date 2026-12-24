@@ -543,7 +543,9 @@ class TestLinsolve:
             b = csc_array(rng.standard_normal((N, 1)).astype(dtype))
 
         A_before = A.copy()
-        x = self.spsolve(A, b)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SparseEfficiencyWarning)
+            x = self.spsolve(A, b)
         # Ensure input A was not modified
         assert_equal(A.toarray(), A_before.toarray())
 
@@ -589,7 +591,9 @@ class TestLinsolve:
         assert calls == [True]
         assert_allclose(dense_tri @ x_lower, b, rtol=1e-10)
 
-        x_upper = self.spsolve(dense_tri.T.tocsr(), b)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SparseEfficiencyWarning)
+            x_upper = self.spsolve(dense_tri.T.tocsr(), b)
         assert calls == [True, False]
         assert_allclose(dense_tri.T @ x_upper, b, rtol=1e-10)
 
@@ -666,8 +670,10 @@ class TestLinsolve:
         # Ensure nnz >= 1500 (including stored structural entries)
         assert A.nnz >= 1500
         b = np.ones(N)
-        with assert_raises(scipy.linalg.LinAlgError, match="A is singular"):
-            self.spsolve(A, b)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SparseEfficiencyWarning)
+            with assert_raises(scipy.linalg.LinAlgError, match="A is singular"):
+                self.spsolve(A, b)
 
     def test_is_sptriangular_empty(self):
         for fmt in ("csc", "csr", "coo", "dok", "lil"):
