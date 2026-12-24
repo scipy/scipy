@@ -15,7 +15,7 @@ import numpy as np
 import scipy
 from . import _voronoi
 from scipy.spatial._ckdtree import cKDTree
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import xp_capabilities, enter_numpy_sandwich
 
 __all__ = ['SphericalVoronoi']
 
@@ -34,7 +34,7 @@ def calculate_solid_angles(R):
     return np.abs(2 * np.arctan2(numerator, denominator))
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 class SphericalVoronoi:
     """
     Voronoi diagrams on the surface of a sphere.
@@ -173,6 +173,7 @@ class SphericalVoronoi:
                              'Please provide a floating point number '
                              '(i.e. `radius=1`).')
 
+        (points, center), xp, device = enter_numpy_sandwich(points, center)
         self.radius = float(radius)
         self.points = np.array(points).astype(np.float64)
         self._dim = self.points.shape[1]
@@ -196,6 +197,9 @@ class SphericalVoronoi:
             raise ValueError("Radius inconsistent with generators.")
 
         self._calc_vertices_regions()
+        self.points = xp.asarray(self.points, device=device)
+        self.center = xp.asarray(self.center, device=device)
+        self.vertices = xp.asarray(self.vertices, device=device)
 
     def _calc_vertices_regions(self):
         """
@@ -262,7 +266,7 @@ class SphericalVoronoi:
             raise TypeError("Only supported for three-dimensional point sets")
         _voronoi.sort_vertices_of_regions(self._simplices, self.regions)
 
-    def _calculate_areas_3d(self):
+    def _calculate_areas_3d(self, points, center, vertices):
         self.sort_vertices_of_regions()
         starts, ends = self._intervals[:-1], self._intervals[1:]
 
@@ -279,8 +283,8 @@ class SphericalVoronoi:
         nbrs2[starts] = nbrs1[ends - 1]
 
         # Normalize points and vertices.
-        pnormalized = (self.points - self.center) / self.radius
-        vnormalized = (self.vertices - self.center) / self.radius
+        pnormalized = (points - center) / self.radius
+        vnormalized = (vertices - center) / self.radius
 
         # Create the complete set of triangles and calculate their solid angles
         triangles = np.stack([pnormalized[point_indices],
@@ -295,9 +299,9 @@ class SphericalVoronoi:
         # Get polygon areas using A = omega * r**2
         return solid_angles * self.radius**2
 
-    def _calculate_areas_2d(self):
+    def _calculate_areas_2d(self, points, center, vertices):
         # Find start and end points of arcs
-        arcs = self.points[self._simplices] - self.center
+        arcs = points[self._simplices] - center
 
         # Calculate the angle subtended by arcs
         d = np.sum((arcs[:, 1] - arcs[:, 0]) ** 2, axis=1)
@@ -308,7 +312,7 @@ class SphericalVoronoi:
 
         # Correct arcs which go the wrong way (single-hemisphere inputs)
         indices = np.einsum('ij,ij->i', arcs[:, 0],
-                            self.vertices - self.center) < 0
+                            vertices - center) < 0
         areas[indices] = 2 * np.pi * self.radius - areas[indices]
         return areas
 
@@ -328,9 +332,11 @@ class SphericalVoronoi:
         areas : double array of shape (npoints,)
             The areas of the Voronoi regions.
         """
-        if self._dim == 2:
-            return self._calculate_areas_2d()
-        elif self._dim == 3:
-            return self._calculate_areas_3d()
-        else:
+        if self._dim not in (2, 3):
             raise TypeError("Only supported for 2D and 3D point sets")
+        args, xp, device = enter_numpy_sandwich(self.points, self.center, self.vertices)
+        if self._dim == 2:
+            areas = self._calculate_areas_2d(*args)
+        else:
+            areas = self._calculate_areas_3d(*args)
+        return xp.asarray(areas, device=device)
