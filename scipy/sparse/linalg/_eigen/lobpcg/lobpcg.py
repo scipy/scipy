@@ -21,7 +21,7 @@ import os
 import warnings
 import numpy as np
 from scipy.linalg import (inv, eigh, cho_factor, cho_solve,
-                          cholesky, svdvals, LinAlgError)
+                          cholesky, svdvals, LinAlgError, get_lapack_funcs)
 from scipy.sparse.linalg._interface import LinearOperator
 from scipy.sparse import issparse
 
@@ -104,12 +104,17 @@ def _applyConstraints(blockVectorV, factYBY, blockVectorBY, blockVectorY):
 
 
 def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
-                      verbosityLevel=0, checkHermitian=False):
+                      verbosityLevel=0, checkHermitian=False, checkRank=False):
     """in-place B-orthonormalize the given block vector using Cholesky.
 
     With `checkHermitian`, also fail if ``V^H B V`` is not Hermitian, as when
     ``B V`` is updated by a recurrence and may have drifted from ``B`` times
-    ``V``.
+    ``V``. With `checkRank`, also fail if the Cholesky factor is too
+    ill-conditioned, see `_ill_conditioned_factor`, gh-27325.
+
+    On failure, ``V`` and ``B V`` are unchanged, and it returns None,
+    ``B V``, and, with `checkRank`, ``V^H B V`` for
+    `_b_orthonormalize_reduce`, or None if ``V^H B V`` is not Hermitian.
     """
     if blockVectorBV is None:
         if B is None:
@@ -132,28 +137,156 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
                 "B times the block vector drifted from its update.",
                 UserWarning, skip_file_prefixes=(os.path.dirname(__file__),)
             )
-        return None, None, None
+        return None, blockVectorBV, None
     try:
-        # VBV is a Cholesky factor from now on...
-        VBV = cholesky(VBV, overwrite_a=True)
-        VBV = inv(VBV, overwrite_a=True)
+        # The Cholesky factor of VBV, which is kept with checkRank.
+        factor = cholesky(VBV, overwrite_a=not checkRank)
+        if checkRank and _ill_conditioned_factor(factor):
+            return None, blockVectorBV, VBV
+        factor = inv(factor, overwrite_a=True)
         blockVectorV = _matmul_inplace(
-            blockVectorV, VBV,
+            blockVectorV, factor,
             verbosityLevel=verbosityLevel
         )
         if B is not None:
             blockVectorBV = _matmul_inplace(
-                blockVectorBV, VBV,
+                blockVectorBV, factor,
                 verbosityLevel=verbosityLevel
             )
-        return blockVectorV, blockVectorBV, VBV
+        return blockVectorV, blockVectorBV, factor
     except LinAlgError:
         if verbosityLevel:
             warnings.warn(
                 "Cholesky has failed.",
                 UserWarning, stacklevel=3
             )
-        return None, None, None
+        return None, blockVectorBV, VBV if checkRank else None
+
+
+def _ill_conditioned_factor(U):
+    """Test if the Cholesky factor `U` of a Gram matrix ``U^H U`` is too
+    ill-conditioned to orthonormalize its columns, gh-27325.
+
+    Cholesky can pass on a numerically singular Gram matrix, and the
+    triangular solve then turns rounding errors into new directions, as when
+    the iterations run out of space. The orthonormalization by the factor is
+    invariant to the scaling of the columns, so `U` is tested with its
+    columns scaled to unit norm, as the factor of the Gram matrix with unit
+    diagonal: true if the 1-norm condition estimate of the scaled factor by
+    LAPACK ``?trcon``, O(m^2) for m columns, exceeds ``eps**(-1/3)``, i.e.,
+    about ``eps**(-2/3)`` for the scaled Gram matrix, where the
+    orthonormalization by the factor loses about ``eps**(1/3)`` of
+    orthogonality.
+    """
+    d = np.linalg.norm(U, axis=0)
+    if not (np.isfinite(d).all() and (d > 0).all()):
+        return True
+    U = U / d
+    trcon = get_lapack_funcs('trcon', (U,))
+    rcond, info = trcon(U, norm='1', uplo='U', diag='N')
+    return info != 0 or not rcond > np.finfo(U.dtype).eps ** (1 / 3)
+
+
+def _b_orthonormalize_reduce(B, blockVectorV, blockVectorBV, gramVBV,
+                             blockVectorAV=None, blockVectorX=None,
+                             blockVectorBX=None, constraints=None,
+                             checkHermitian=False):
+    """B-orthonormalize the numerically independent part of `blockVectorV`,
+    whose B-orthonormalization by `_b_orthonormalize` failed, gh-27325.
+
+    With ``D`` the B-norms of the columns of ``V``, and ``w`` and ``Q`` the
+    eigenvalues and eigenvectors of ``D^{-1} V^H B V D^{-1}``, the columns of
+    ``V T``, with ``T = D^{-1} Q w^{-1/2}`` for ``w`` above ``eps`` times the
+    largest, are B-orthonormal up to rounding errors, which ``T`` amplifies
+    by up to ``eps**(-1/2)``. A column of ``V T`` that was mostly rounding
+    errors is dropped too: one whose squared B-norm, times its ``w``, is at
+    most ``eps`` times the largest ``w``. ``V T`` is then projected onto the
+    B-orthogonal complement of the `constraints`, as ``T`` amplifies the
+    rounding errors in their span too, B-orthogonalized against
+    `blockVectorX`, if given, and B-orthonormalized by Cholesky, checked as
+    in `_b_orthonormalize`; if that fails, the reduction is repeated once.
+    ``B V`` and `blockVectorAV`, if given, are transformed alike.
+
+    `gramVBV` is ``V^H B V`` from `_b_orthonormalize`, and `constraints` is
+    ``(factYBY, blockVectorBY, blockVectorY, blockVectorAY)``, where
+    `blockVectorAY` is needed only with `blockVectorAV`. With
+    `checkHermitian`, ``V`` is dropped if ``V^H B V`` is not Hermitian after
+    ``T``, which amplifies the drift of a ``B V`` updated by a recurrence.
+
+    Returns ``V``, ``B V`` and ``A V`` with fewer columns, or Nones if no
+    column is left.
+    """
+    gram = gramVBV
+    eps = np.finfo(gram.dtype).eps
+    for _ in range(2):
+        gram = (gram + gram.T.conj()) / 2
+        diagonal = np.real(np.diag(gram))
+        # Positive B-norms only: a negative diagonal entry, from an
+        # indefinite B or a drifted B V, gives no direction.
+        ok = np.isfinite(diagonal) & (diagonal > 0)
+        d = np.sqrt(np.where(ok, diagonal, 1))
+        gram = gram / np.outer(d, d)
+        gram[~ok, :] = 0
+        gram[:, ~ok] = 0
+        if not (ok.any() and np.isfinite(gram).all()):
+            break
+        try:
+            w, Q = eigh(gram, check_finite=False)
+        except LinAlgError:
+            break
+        keep = w > eps * w[-1]
+        if not (w[-1] > 0 and keep.any()):
+            break
+        T = Q[:, keep] / np.sqrt(w[keep]) / d[:, np.newaxis]
+        blockVectorV = blockVectorV @ T
+        blockVectorBV = blockVectorV if B is None else blockVectorBV @ T
+        if blockVectorAV is not None:
+            blockVectorAV = blockVectorAV @ T
+        if constraints is not None:
+            factYBY, blockVectorBY, blockVectorY, blockVectorAY = constraints
+            coef = cho_solve(factYBY, blockVectorBY.T.conj() @ blockVectorV)
+            blockVectorV = blockVectorV - blockVectorY @ coef
+            if B is None:
+                blockVectorBV = blockVectorV
+            else:
+                blockVectorBV = blockVectorBV - blockVectorBY @ coef
+            if blockVectorAV is not None:
+                blockVectorAV = blockVectorAV - blockVectorAY @ coef
+        if blockVectorX is not None:
+            if B is None:
+                coef = blockVectorX.T.conj() @ blockVectorV
+                blockVectorV = blockVectorV - blockVectorX @ coef
+                blockVectorBV = blockVectorV
+            else:
+                coef = blockVectorBX.T.conj() @ blockVectorV
+                blockVectorV = blockVectorV - blockVectorX @ coef
+                blockVectorBV = blockVectorBV - blockVectorBX @ coef
+        gram = blockVectorV.T.conj() @ blockVectorBV
+        if checkHermitian and _is_skewed(gram):
+            break
+        good = w[keep] * np.real(np.diag(gram)) > eps * w[-1]
+        if not good.any():
+            break
+        if not good.all():
+            blockVectorV = blockVectorV[:, good]
+            blockVectorBV = blockVectorV if B is None else blockVectorBV[:, good]
+            if blockVectorAV is not None:
+                blockVectorAV = blockVectorAV[:, good]
+            gram = gram[np.ix_(good, good)]
+        try:
+            factor = cholesky((gram + gram.T.conj()) / 2)
+        except LinAlgError:
+            # Repeat the reduction, with gram for the new V.
+            continue
+        if _ill_conditioned_factor(factor):
+            continue
+        factor = inv(factor, overwrite_a=True)
+        blockVectorV = blockVectorV @ factor
+        blockVectorBV = blockVectorV if B is None else blockVectorBV @ factor
+        if blockVectorAV is not None:
+            blockVectorAV = blockVectorAV @ factor
+        return blockVectorV, blockVectorBV, blockVectorAV
+    return None, None, None
 
 
 def _log_cond(gramB):
@@ -743,6 +876,12 @@ def lobpcg(
     iterationNumber = -1
     restart = True
     explicitGramFlag = False
+    # Whether A X and B X were just computed, not updated by the recurrence,
+    # whether their last recomputation for dependent residuals did not help,
+    # and A Y, computed only once P with constraints is reduced, gh-27325.
+    axFresh = True
+    retryUseless = False
+    blockVectorAY = None
     while iterationNumber < maxiter:
         iterationNumber += 1
         # A residual-jump restart drops P for this iteration only, gh-27266.
@@ -771,6 +910,7 @@ def lobpcg(
             bestblockVectorX = blockVectorX
         elif residualNorm > 2**restartControl * smallestResidualNorm:
             forcedRestart = True
+            axFresh = True
             blockVectorAX = A(blockVectorX)
             if blockVectorAX.shape != blockVectorX.shape:
                 raise ValueError(
@@ -837,59 +977,91 @@ def lobpcg(
             )
 
         ##
-        # B-orthonormalize the preconditioned residuals.
-        aux = _b_orthonormalize(
-            B, activeBlockVectorR, verbosityLevel=verbosityLevel)
-        activeBlockVectorR, activeBlockVectorBR, _ = aux
-
-        if activeBlockVectorR is None:
-            # The residuals, computed from A X and B X updated by the
-            # recurrence, can be nearly dependent near attainable accuracy,
-            # more so in float32, while those of A and B times X are not.
-            # As in lobpcg.m, recompute A X and B X, the residuals and their
-            # norms, drop P in this iteration, and stop only if the residuals
-            # are still not of full rank, gh-27325.
-            if verbosityLevel:
-                warnings.warn(
-                    f"Residuals not of full rank at iteration "
-                    f"{iterationNumber}; recomputing A X and B X.",
-                    UserWarning, skip_file_prefixes=(os.path.dirname(__file__),)
-                )
-            forcedRestart = True
-            blockVectorAX = A(blockVectorX)
-            if B is not None:
-                blockVectorBX = B(blockVectorX)
-                aux = blockVectorBX * _lambda[np.newaxis, :]
-            else:
-                aux = blockVectorX * _lambda[np.newaxis, :]
-            blockVectorR = blockVectorAX - aux
-            if blockVectorY is not None:
-                _applyConstraints(blockVectorR, gramYBY, blockVectorY,
-                                  blockVectorBY)
-            aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
-            residualNorms = np.sqrt(np.abs(aux))
-            if retResidualNormsHistory:
-                residualNormsHistory[iterationNumber, :] = residualNorms
-            if bestIterationNumber == iterationNumber:
-                smallestResidualNorm = np.sum(np.abs(residualNorms)) / sizeX
-            activeBlockVectorR = _as2d(blockVectorR[:, activeMask])
-            if M is not None:
-                activeBlockVectorR = M(activeBlockVectorR)
-            if blockVectorY is not None:
-                _applyConstraints(activeBlockVectorR, gramYBY, blockVectorBY,
-                                  blockVectorY)
-            if B is not None:
-                activeBlockVectorR = activeBlockVectorR - (
-                    blockVectorX @ (blockVectorBX.T.conj() @ activeBlockVectorR)
-                )
-            else:
-                activeBlockVectorR = activeBlockVectorR - (
-                    blockVectorX @ (blockVectorX.T.conj() @ activeBlockVectorR)
-                )
-            aux = _b_orthonormalize(
-                B, activeBlockVectorR, verbosityLevel=verbosityLevel)
+        # B-orthonormalize the preconditioned residuals by Cholesky, unless it
+        # fails or its factor is too ill-conditioned, gh-27325. The residuals,
+        # computed from A X and B X updated by the recurrence, can be nearly
+        # dependent near attainable accuracy, more so in float32, while those
+        # of A and B times X are not: as in lobpcg.m, A X and B X, the
+        # residuals and their norms are then recomputed, P is dropped in this
+        # iteration, and the residuals are B-orthonormalized again. If they
+        # are still dependent, the iterations have run out of space, e.g.,
+        # in an invariant subspace of dimension less than twice the block
+        # size: they go on in the space that is left, with the independent
+        # directions of the residuals. A X and B X are not recomputed if they
+        # are fresh, nor after a recomputation that did not help, until the
+        # residuals are independent again; but they are recomputed before
+        # the iterations stop, if no direction is left.
+        constraintsR = (None if blockVectorY is None
+                        else (gramYBY, blockVectorBY, blockVectorY, None))
+        for residualPass in range(2):
+            if residualPass == 1:
+                if verbosityLevel:
+                    warnings.warn(
+                        f"Residuals not of full rank at iteration "
+                        f"{iterationNumber}; recomputing A X and B X.",
+                        UserWarning,
+                        skip_file_prefixes=(os.path.dirname(__file__),)
+                    )
+                forcedRestart = True
+                axFresh = True
+                blockVectorAX = A(blockVectorX)
+                if B is not None:
+                    blockVectorBX = B(blockVectorX)
+                    aux = blockVectorBX * _lambda[np.newaxis, :]
+                else:
+                    aux = blockVectorX * _lambda[np.newaxis, :]
+                blockVectorR = blockVectorAX - aux
+                if blockVectorY is not None:
+                    _applyConstraints(blockVectorR, gramYBY, blockVectorY,
+                                      blockVectorBY)
+                aux = np.sum(blockVectorR.conj() * blockVectorR, 0)
+                residualNorms = np.sqrt(np.abs(aux))
+                if retResidualNormsHistory:
+                    residualNormsHistory[iterationNumber, :] = residualNorms
+                if bestIterationNumber == iterationNumber:
+                    smallestResidualNorm = np.sum(np.abs(residualNorms)) / sizeX
+                # The recomputed residual norms also update the active set.
+                activeMask = activeMask & ~(residualNorms <= residualTolerance)
+                currentBlockSize = activeMask.sum()
+                if currentBlockSize == 0:
+                    break
+                activeBlockVectorR = _as2d(blockVectorR[:, activeMask])
+                if M is not None:
+                    activeBlockVectorR = M(activeBlockVectorR)
+                if blockVectorY is not None:
+                    _applyConstraints(activeBlockVectorR, gramYBY,
+                                      blockVectorBY, blockVectorY)
+                if B is not None:
+                    activeBlockVectorR = activeBlockVectorR - (
+                        blockVectorX @ (blockVectorBX.T.conj() @ activeBlockVectorR)
+                    )
+                else:
+                    activeBlockVectorR = activeBlockVectorR - (
+                        blockVectorX @ (blockVectorX.T.conj() @ activeBlockVectorR)
+                    )
+            aux = _b_orthonormalize(B, activeBlockVectorR,
+                                    verbosityLevel=verbosityLevel,
+                                    checkRank=True)
+            if aux[0] is not None:
+                activeBlockVectorR, activeBlockVectorBR, _ = aux
+                retryUseless = False
+                break
+            if residualPass == 0 and not (axFresh or retryUseless):
+                continue
+            aux = _b_orthonormalize_reduce(
+                B, activeBlockVectorR, aux[1], aux[2],
+                blockVectorX=blockVectorX, blockVectorBX=blockVectorBX,
+                constraints=constraintsR)
             activeBlockVectorR, activeBlockVectorBR, _ = aux
+            if activeBlockVectorR is not None:
+                if residualPass == 1:
+                    retryUseless = True
+                break
+            if axFresh:
+                break
 
+        if currentBlockSize == 0:
+            break
         if activeBlockVectorR is None:
             warnings.warn(
                 f"Failed at iteration {iterationNumber} with accuracies "
@@ -900,29 +1072,64 @@ def lobpcg(
             break
         activeBlockVectorAR = A(activeBlockVectorR)
 
-        if iterationNumber > 0:
+        if iterationNumber > 0 and forcedRestart:
+            # P is dropped in an iteration with A X recomputed, as it comes
+            # from the residuals of the updated A X, so it is not
+            # B-orthonormalized, gh-27325.
+            restart = True
+        elif iterationNumber > 0:
             if B is not None:
                 # B P is updated by the recurrence, as A P is (see the test
                 # of P^H A P below): drop P also once P^H B P is not
                 # Hermitian, as in lobpcg.m, gh-27325.
                 aux = _b_orthonormalize(
                     B, activeBlockVectorP, activeBlockVectorBP,
-                    verbosityLevel=verbosityLevel, checkHermitian=True
+                    verbosityLevel=verbosityLevel, checkHermitian=True,
+                    checkRank=True
                 )
-                activeBlockVectorP, activeBlockVectorBP, invR = aux
             else:
                 aux = _b_orthonormalize(B, activeBlockVectorP,
-                                        verbosityLevel=verbosityLevel)
-                activeBlockVectorP, _, invR = aux
+                                        verbosityLevel=verbosityLevel,
+                                        checkRank=True)
             # Function _b_orthonormalize returns None if Cholesky fails
-            if activeBlockVectorP is not None:
+            restart = aux[0] is None
+            if not restart:
+                activeBlockVectorP, bp, invR = aux
                 activeBlockVectorAP = _matmul_inplace(
                     activeBlockVectorAP, invR,
                     verbosityLevel=verbosityLevel
                 )
-                restart = forcedRestart
-            else:
-                restart = True
+            elif aux[2] is not None:
+                # P is numerically dependent, but has not drifted: keep its
+                # independent directions, gh-27325, with A Y to project A P
+                # onto the constraints with P.
+                constraintsP = None
+                if blockVectorY is not None:
+                    if blockVectorAY is None:
+                        blockVectorAY = A(blockVectorY)
+                        if blockVectorAY.shape != blockVectorY.shape:
+                            raise ValueError(
+                                f"The shape {blockVectorY.shape} "
+                                f"of the constraint not preserved\n"
+                                f"and changed to {blockVectorAY.shape} "
+                                f"after multiplying by the primary matrix.\n"
+                            )
+                    constraintsP = (gramYBY, blockVectorBY, blockVectorY,
+                                    blockVectorAY)
+                aux = _b_orthonormalize_reduce(
+                    B, activeBlockVectorP, aux[1], aux[2],
+                    blockVectorAV=activeBlockVectorAP,
+                    constraints=constraintsP, checkHermitian=B is not None)
+                restart = aux[0] is None
+                if not restart:
+                    activeBlockVectorP, bp, activeBlockVectorAP = aux
+            if B is not None and not restart:
+                activeBlockVectorBP = bp
+
+        # The R and P blocks have fewer columns than the active part of X if
+        # some were dependent, gh-27325.
+        rSize = activeBlockVectorR.shape[1]
+        pSize = 0 if restart else activeBlockVectorP.shape[1]
 
         # Mean of the recent condition estimates of gramB, as in lobpcg.m.
         recent = max(0, iterationNumber - 10 - int(np.log(currentBlockSize) + 0.5))
@@ -970,8 +1177,8 @@ def lobpcg(
         else:
             gramXAX = np.diag(_lambda).astype(gramDtype)
             gramXBX = np.eye(sizeX, dtype=gramDtype)
-            gramRBR = np.eye(currentBlockSize, dtype=gramDtype)
-            gramXBR = np.zeros((sizeX, currentBlockSize), dtype=gramDtype)
+            gramRBR = np.eye(rSize, dtype=gramDtype)
+            gramXBR = np.zeros((sizeX, rSize), dtype=gramDtype)
 
         if not restart:
             gramXAP = np.dot(blockVectorAX.T.conj(), activeBlockVectorP)
@@ -992,7 +1199,7 @@ def lobpcg(
                 gramPBP = np.dot(activeBlockVectorP.T.conj(),
                                  activeBlockVectorBP)
             else:
-                gramPBP = np.eye(currentBlockSize, dtype=gramDtype)
+                gramPBP = np.eye(pSize, dtype=gramDtype)
 
             gramA = np.block(
                 [
@@ -1085,9 +1292,8 @@ def lobpcg(
         if B is not None:
             if not restart:
                 eigBlockVectorX = eigBlockVector[:sizeX]
-                eigBlockVectorR = eigBlockVector[sizeX:
-                                                 sizeX + currentBlockSize]
-                eigBlockVectorP = eigBlockVector[sizeX + currentBlockSize:]
+                eigBlockVectorR = eigBlockVector[sizeX:sizeX + rSize]
+                eigBlockVectorP = eigBlockVector[sizeX + rSize:]
 
                 pp = np.dot(activeBlockVectorR, eigBlockVectorR)
                 pp += np.dot(activeBlockVectorP, eigBlockVectorP)
@@ -1114,9 +1320,8 @@ def lobpcg(
         else:
             if not restart:
                 eigBlockVectorX = eigBlockVector[:sizeX]
-                eigBlockVectorR = eigBlockVector[sizeX:
-                                                 sizeX + currentBlockSize]
-                eigBlockVectorP = eigBlockVector[sizeX + currentBlockSize:]
+                eigBlockVectorR = eigBlockVector[sizeX:sizeX + rSize]
+                eigBlockVectorP = eigBlockVector[sizeX + rSize:]
 
                 pp = np.dot(activeBlockVectorR, eigBlockVectorR)
                 pp += np.dot(activeBlockVectorP, eigBlockVectorP)
@@ -1134,6 +1339,8 @@ def lobpcg(
             blockVectorAX = np.dot(blockVectorAX, eigBlockVectorX) + app
 
             blockVectorP, blockVectorAP = pp, app
+        # A X and B X are now updated by the recurrence, gh-27325.
+        axFresh = False
 
     if B is not None:
         aux = blockVectorBX * _lambda[np.newaxis, :]

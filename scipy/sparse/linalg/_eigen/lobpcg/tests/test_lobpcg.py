@@ -793,7 +793,12 @@ def test_ritz_values_past_convergence(seed, monkeypatch):
 
     def recording_eigh(a, b=None, **kwargs):
         w, v = eigh_orig(a, b, **kwargs)
-        ritz.append(w.min())
+        # The Rayleigh-Ritz steps of the iterations, with b: lobpcg also
+        # calls eigh without b on the Gram matrix of numerically dependent
+        # residuals or directions, whose eigenvalues are no Ritz values,
+        # gh-27325.
+        if b is not None:
+            ritz.append(w.min())
         return w, v
 
     monkeypatch.setattr(module, "eigh", recording_eigh)
@@ -822,6 +827,83 @@ def test_ritz_values_float32(seed):
     assert not any("Failed" in str(w.message) for w in record)
     assert np.min(history) > exact[0] / 2
     assert_allclose(np.sort(eigvals), exact, rtol=1e-2)
+
+
+@pytest.mark.parametrize("m", [2, 3, 4])
+def test_laplacian_coordinate_start(m):
+    """Check that lobpcg goes on when it runs out of space. From the first
+    m coordinate vectors, the residuals of the 1-D Laplacian are all
+    multiples of the next coordinate vector, so not of full rank, and the
+    iterates gain one coordinate vector per step.
+    """
+    n = 100
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    exact = 2 - 2 * np.cos(np.pi * np.arange(1, m + 1) / (n + 1))
+    eigvals, _ = lobpcg(A, np.eye(n, m), tol=1e-6, maxiter=1000,
+                        largest=False)
+    assert_allclose(np.sort(eigvals), exact, rtol=1e-6)
+
+
+@pytest.mark.parametrize("eps, m, d, start", [(1e-4, 4, 5, "cluster"),
+                                              (1e-4, 4, 6, "cluster"),
+                                              (1e-6, 3, 5, "cluster"),
+                                              (1e-6, 4, 6, "generic")])
+def test_perturbed_projector(eps, m, d, start):
+    """Check that lobpcg goes on, and returns accurate eigenvalues, when it
+    runs out of space on an orthogonal projector with its spectrum spread
+    by eps: d eigenvalues in (0, eps] and n - d in (1, 1 + eps]. Once the
+    m iterates lie in the invariant subspace of the d smallest, so do the
+    residuals, orthogonal to the iterates: they span at most d - m < m
+    directions. From the "cluster" start, in that subspace, this holds at
+    the first step; from the "generic" start, a few steps later.
+    """
+    n = 100
+    i = np.arange(1, n + 1)
+    # The orthogonal matrix of the discrete sine transform DST-I.
+    V = np.sqrt(2 / (n + 1)) * np.sin(np.pi * np.outer(i, i) / (n + 1))
+    lam = np.concatenate([eps * np.arange(1, d + 1) / d,
+                          1 + eps * np.arange(1, n - d + 1) / (n - d)])
+    A = (V * lam) @ V.T
+    A = (A + A.T) / 2
+    if start == "cluster":
+        X = V[:, :d] @ np.sin(np.outer(np.arange(1, d + 1),
+                                       np.arange(1, m + 1)) + 3)
+    else:
+        X = np.sin(np.outer(i, np.arange(1, m + 1)) + 3)
+    eigvals, _ = lobpcg(A, X, tol=1e-10, maxiter=100, largest=False)
+    assert_allclose(np.sort(eigvals), lam[:m], rtol=1e-6)
+
+
+@pytest.mark.parametrize("generalized", [False, True])
+@pytest.mark.parametrize("eps, m, d, start", [(1e-4, 4, 5, "cluster"),
+                                              (1e-6, 4, 6, "generic")])
+def test_perturbed_projector_constraints(eps, m, d, start, generalized):
+    """Check that lobpcg goes on, and returns accurate eigenvalues, when it
+    runs out of space with constraints `Y`, as in test_perturbed_projector,
+    with or without ``B = 2 I``. `Y` holds two eigenvectors of the cluster
+    near 1, so the m smallest eigenvalues stay; the residuals and directions
+    that lobpcg keeps when they are numerically dependent are then projected
+    onto the B-orthogonal complement of `Y` again, gh-27325.
+    """
+    n = 100
+    i = np.arange(1, n + 1)
+    V = np.sqrt(2 / (n + 1)) * np.sin(np.pi * np.outer(i, i) / (n + 1))
+    lam = np.concatenate([eps * np.arange(1, d + 1) / d,
+                          1 + eps * np.arange(1, n - d + 1) / (n - d)])
+    A = (V * lam) @ V.T
+    A = (A + A.T) / 2
+    if start == "cluster":
+        X = V[:, :d] @ np.sin(np.outer(np.arange(1, d + 1),
+                                       np.arange(1, m + 1)) + 3)
+    else:
+        X = np.sin(np.outer(i, np.arange(1, m + 1)) + 3)
+    Y = V[:, d:d + 2]
+    B = 2 * np.eye(n) if generalized else None
+    eigvals, vecs = lobpcg(A, X, B=B, Y=Y, tol=1e-10, maxiter=100,
+                           largest=False)
+    scale = 2 if generalized else 1
+    assert_allclose(np.sort(eigvals), lam[:m] / scale, rtol=1e-6)
+    assert_allclose(Y.T @ (vecs if B is None else B @ vecs), 0, atol=1e-12)
 
 
 @pytest.mark.parametrize("verbosityLevel", [0, 1])
