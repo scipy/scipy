@@ -1813,15 +1813,28 @@ def ihfft2(x, s=None, axes=(-2, -1), norm=None, overwrite_x=False, workers=None,
     Examples
     --------
     >>> import numpy as np
-    >>> from scipy.fft import ihfft2
-    >>> x = np.ones((2, 2))
-    >>> ihfft2(x)
-    array([[1.+0.j, 0.+0.j],
-           [0.+0.j, 0.+0.j]])
-    >>> x = np.array([[1., 2., 3.], [4., 5., 6.]])
-    >>> ihfft2(x)
-    array([[ 3.5+0.j        , -0.5-0.28867513j],
-           [-1.5+0.j        ,  0. +0.j        ]])
+    >>> from scipy.fft import hfft2, ihfft2
+
+    Construct a 2-D real spectrum with a DC component and a single off-axis
+    frequency, then compute its 2-D inverse Hermitian FFT. Because the input
+    is real, the output is Hermitian-symmetric and only the non-negative
+    frequencies along the last axis are returned (shape ``(4, 3)``):
+
+    >>> spectrum = np.zeros((4, 4))
+    >>> spectrum[0, 0] = 4.0
+    >>> spectrum[1, 1] = 2.0
+    >>> out = ihfft2(spectrum)
+    >>> out
+    array([[0.375+0.j   , 0.25 +0.125j, 0.125+0.j   ],
+           [0.25 +0.125j, 0.125+0.j   , 0.25 -0.125j],
+           [0.125+0.j   , 0.25 -0.125j, 0.375+0.j   ],
+           [0.25 -0.125j, 0.375+0.j   , 0.25 +0.125j]])
+
+    The original real spectrum can be recovered with `hfft2` by specifying
+    the target shape ``s``:
+
+    >>> np.allclose(hfft2(out, s=spectrum.shape), spectrum)
+    True
 
     """
     return (Dispatchable(x, np.ndarray),)
