@@ -21,13 +21,14 @@ Result classes
    TtestResult
    ECDFResult
    EmpiricalDistributionFunction
+   GaffkeTestResult
 
 """
 
 __all__ = ['BinomTestResult', 'RelativeRiskResult', 'TukeyHSDResult',
            'PearsonRResult', 'FitResult', 'OddsRatioResult',
            'TtestResult', 'DunnettResult', 'ECDFResult',
-           'EmpiricalDistributionFunction']
+           'EmpiricalDistributionFunction', 'GaffkeTestResult']
 
 
 from ._binomtest import BinomTestResult
@@ -38,3 +39,4 @@ from ._multicomp import DunnettResult
 from ._stats_py import PearsonRResult, TtestResult
 from ._fit import FitResult
 from ._survival import ECDFResult, EmpiricalDistributionFunction
+from ._gaffke import GaffkeTestResult
