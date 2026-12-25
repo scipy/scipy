@@ -55,8 +55,9 @@ class FortranFile:
     the size to facilitate backwards seeking.
 
     This class only supports files written with both sizes for the record.
-    It also does not support the subrecords used in Intel and gfortran compilers
-    for records which are greater than 2GB with a 4-byte header.
+    Reading subrecords used in Intel and gfortran compilers for records greater
+    than 2GB with a 4-byte header is supported by `read_record`; `write_record`
+    writes single records only.
 
     An example of an unformatted sequential file in Fortran would be written as::
 
@@ -136,6 +137,117 @@ class FortranFile:
             raise FortranFormattingError(
                 "End of file in the middle of the record size")
         return int(np.frombuffer(b, dtype=self._header_dtype, count=1)[0])
+
+    def _read_signed_size(self, eof_ok=False):
+        size = self._read_size(eof_ok=eof_ok)
+        if self._header_dtype.kind == 'u':
+            sign_bit = 1 << (8 * self._header_dtype.itemsize - 1)
+            if size >= sign_bit:
+                size -= sign_bit << 1
+        return size
+
+    def _read_exact_into(self, mv):
+        total = len(mv)
+        pos = 0
+        if hasattr(self._fp, 'readinto'):
+            while pos < total:
+                n = self._fp.readinto(mv[pos:])
+                if not n:
+                    raise FortranFormattingError(
+                        "End of file in the middle of a record")
+                pos += n
+        else:
+            while pos < total:
+                chunk = self._fp.read(total - pos)
+                if not chunk:
+                    raise FortranFormattingError(
+                        "End of file in the middle of a record")
+                mv[pos:pos + len(chunk)] = chunk
+                pos += len(chunk)
+
+    def _read_subrecords(self, first_size, dtypes, block_size):
+        # gfortran / Intel subrecord convention:
+        # - Leading marker < 0 indicates another subrecord follows.
+        # - Trailing marker < 0 indicates a preceding subrecord exists.
+        # - abs(marker) is the payload size in bytes for that subrecord.
+        subrecords = []
+        total_size = 0
+        marker = first_size
+        has_prev = False
+
+        while True:
+            has_next = marker < 0
+            payload_size = -marker if has_next else marker
+            data_offset = self._fp.tell()
+            self._fp.seek(payload_size, 1)
+
+            trailing = self._read_signed_size()
+            expected_trailing = -payload_size if has_prev else payload_size
+            if trailing != expected_trailing:
+                raise ValueError(
+                    'Sizes do not agree in the header and footer for '
+                    'this record - check header dtype'
+                )
+
+            subrecords.append((data_offset, payload_size))
+            total_size += payload_size
+
+            if not has_next:
+                break
+            has_prev = True
+            marker = self._read_signed_size()
+
+        end_offset = self._fp.tell()
+
+        num_blocks, remainder = divmod(total_size, block_size)
+        if remainder != 0:
+            raise ValueError(
+                f'Size obtained ({total_size}) is not a multiple of the '
+                f'dtypes given ({block_size}).'
+            )
+
+        if len(dtypes) != 1 and total_size != block_size:
+            raise ValueError(
+                f'Size obtained ({total_size}) does not match with the '
+                f'expected size ({block_size}) of multi-item record'
+            )
+
+        data = [np.empty(num_blocks, dtype=dt) for dt in dtypes]
+        sub_idx = 0
+        sub_offset, sub_rem = subrecords[0]
+        if sub_rem > 0:
+            self._fp.seek(sub_offset)
+
+        for r in data:
+            nbytes = r.nbytes
+            if nbytes == 0:
+                continue
+            mv = memoryview(r).cast('B')
+            dst_pos = 0
+            while dst_pos < nbytes:
+                while sub_rem == 0:
+                    sub_idx += 1
+                    sub_offset, sub_rem = subrecords[sub_idx]
+                    if sub_rem > 0:
+                        self._fp.seek(sub_offset)
+                chunk_len = min(nbytes - dst_pos, sub_rem)
+                self._read_exact_into(mv[dst_pos:dst_pos + chunk_len])
+                dst_pos += chunk_len
+                sub_rem -= chunk_len
+
+        self._fp.seek(end_offset)
+
+        result = []
+        for r, dt in zip(data, dtypes):
+            if dt.shape != () and num_blocks == 1:
+                assert r.shape == (1,) + dt.shape
+                r = r[0]
+            result.append(r)
+
+        if len(dtypes) == 1:
+            return result[0]
+        else:
+            return tuple(result)
 
     def write_record(self, *items):
         """
@@ -253,10 +365,13 @@ class FortranFile:
         elif not dtypes:
             raise ValueError('Must specify at least one dtype')
 
-        first_size = self._read_size(eof_ok=True)
+        first_size = self._read_signed_size(eof_ok=True)
 
         dtypes = tuple(np.dtype(dtype) for dtype in dtypes)
         block_size = sum(dtype.itemsize for dtype in dtypes)
+
+        if first_size < 0:
+            return self._read_subrecords(first_size, dtypes, block_size)
 
         num_blocks, remainder = divmod(first_size, block_size)
         if remainder != 0:
@@ -284,7 +399,7 @@ class FortranFile:
 
             data.append(r)
 
-        second_size = self._read_size()
+        second_size = self._read_signed_size()
         if first_size != second_size:
             raise ValueError('Sizes do not agree in the header and footer for '
                              'this record - check header dtype')

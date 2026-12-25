@@ -6,6 +6,7 @@ import os
 from os import path
 from glob import iglob
 import threading
+import contextlib
 import re
 
 from numpy.testing import assert_equal, assert_allclose
@@ -342,3 +343,134 @@ def test_fortran_eof_multidimensional(tmpdir):
         assert len(f.read_record(dtype=dt)) == q
         with pytest.raises(FortranFormattingError):
             f.read_record(dtype=dt)
+
+
+def _write_subrecord_chunks(fp, chunks, header_dtype='<i4'):
+    """Write a logical record split into gfortran/Intel subrecords."""
+    dt = np.dtype(header_dtype)
+    n_chunks = len(chunks)
+    for i, chunk in enumerate(chunks):
+        size = len(chunk)
+        leading = -size if i < n_chunks - 1 else size
+        trailing = -size if i > 0 else size
+        fp.write(np.array([leading], dtype=dt).tobytes())
+        fp.write(chunk)
+        fp.write(np.array([trailing], dtype=dt).tobytes())
+
+
+@pytest.mark.parametrize("header_dtype", ["<u4", ">u4", "<i4", ">i4", "<u8"])
+def test_fortran_subrecords_basic(tmpdir, header_dtype):
+    # Regression test for gh-26252: 2-subrecord and 3-subrecord logical records
+    filename = path.join(str(tmpdir), str(threading.get_native_id()),
+                         "subrecords.dat")
+    os.makedirs(path.dirname(filename), exist_ok=True)
+
+    signed_hdr = np.dtype(header_dtype).str.replace('u', 'i', 1)
+    byteorder = '<' if '<' in signed_hdr else '>'
+    data_dt = np.dtype(f'{byteorder}f8')
+
+    rec1 = np.arange(5, dtype=data_dt)
+    rec2 = (np.arange(10) * 1.5).astype(data_dt)
+    rec3 = (np.arange(4) - 2.0).astype(data_dt)
+
+    b2 = rec2.tobytes()
+    # Split rec2 into 3 subrecords with unaligned boundaries (7, 19, rest)
+    # to mirror gfortran's 2**31 - 9 max subrecord length splitting elements
+    chunks = [b2[:7], b2[7:26], b2[26:]]
+
+    with open(filename, 'wb') as raw:
+        _write_subrecord_chunks(raw, [rec1.tobytes()], signed_hdr)
+        _write_subrecord_chunks(raw, chunks, signed_hdr)
+        _write_subrecord_chunks(raw, [rec3.tobytes()], signed_hdr)
+
+    warn_ctx = (
+        pytest.warns(UserWarning, match="not unsigned")
+        if np.dtype(header_dtype).kind != 'u'
+        else contextlib.nullcontext()
+    )
+    with warn_ctx, FortranFile(filename, 'r', header_dtype=header_dtype) as f:
+        assert_equal(f.read_record(data_dt), rec1)
+        assert_equal(f.read_record(data_dt), rec2)
+        assert_equal(f.read_record(data_dt), rec3)
+        with pytest.raises(FortranEOFError):
+            f.read_record(data_dt)
+
+
+def test_fortran_subrecords_mixed_and_multidim(tmpdir):
+    # Mixed-type and multidimensional records split across subrecords
+    filename = path.join(str(tmpdir), str(threading.get_native_id()),
+                         "subrecords_mixed.dat")
+    os.makedirs(path.dirname(filename), exist_ok=True)
+
+    a = np.arange(9, dtype='<f8').reshape(3, 3)
+    b = np.array([-1, -2], dtype='<i4')
+    raw_bytes = a.tobytes() + b.tobytes()
+    # Split right across the boundary between array a and array b
+    chunks = [raw_bytes[:20], raw_bytes[20:75], raw_bytes[75:]]
+
+    with open(filename, 'wb') as raw:
+        _write_subrecord_chunks(raw, chunks, '<i4')
+
+    with FortranFile(filename, 'r', header_dtype='<u4') as f:
+        ra, rb = f.read_record('(3,3)<f8', '2<i4')
+
+    assert_equal(ra, a)
+    assert_equal(rb, b)
+
+
+def test_fortran_subrecords_errors(tmpdir):
+    filename = path.join(str(tmpdir), str(threading.get_native_id()),
+                         "subrecords_err.dat")
+    os.makedirs(path.dirname(filename), exist_ok=True)
+    payload = np.arange(4, dtype='<f4').tobytes()  # 16 bytes
+
+    # 1. Wrong sign on first subrecord footer (-8 instead of +8)
+    with open(filename, 'wb') as raw:
+        raw.write(np.array([-8], dtype='<i4').tobytes())
+        raw.write(payload[:8])
+        raw.write(np.array([-8], dtype='<i4').tobytes())
+        raw.write(np.array([8], dtype='<i4').tobytes())
+        raw.write(payload[8:])
+        raw.write(np.array([-8], dtype='<i4').tobytes())
+    with FortranFile(filename, 'r', header_dtype='<u4') as f:
+        with pytest.raises(ValueError, match="Sizes do not agree"):
+            f.read_record('<f4')
+
+    # 2. Wrong sign on final subrecord footer (+8 instead of -8)
+    with open(filename, 'wb') as raw:
+        raw.write(np.array([-8], dtype='<i4').tobytes())
+        raw.write(payload[:8])
+        raw.write(np.array([8], dtype='<i4').tobytes())
+        raw.write(np.array([8], dtype='<i4').tobytes())
+        raw.write(payload[8:])
+        raw.write(np.array([8], dtype='<i4').tobytes())
+    with FortranFile(filename, 'r', header_dtype='<u4') as f:
+        with pytest.raises(ValueError, match="Sizes do not agree"):
+            f.read_record('<f4')
+
+    # 3. Missing continuation subrecord (EOF after negative-header subrecord)
+    with open(filename, 'wb') as raw:
+        raw.write(np.array([-8], dtype='<i4').tobytes())
+        raw.write(payload[:8])
+        raw.write(np.array([8], dtype='<i4').tobytes())
+    with FortranFile(filename, 'r', header_dtype='<u4') as f:
+        with pytest.raises(FortranFormattingError):
+            f.read_record('<f4')
+
+    # 4. Truncated payload in second subrecord
+    with open(filename, 'wb') as raw:
+        raw.write(np.array([-8], dtype='<i4').tobytes())
+        raw.write(payload[:8])
+        raw.write(np.array([8], dtype='<i4').tobytes())
+        raw.write(np.array([8], dtype='<i4').tobytes())
+        raw.write(payload[8:12])  # only 4 of 8 bytes
+    with FortranFile(filename, 'r', header_dtype='<u4') as f:
+        with pytest.raises(FortranFormattingError):
+            f.read_record('<f4')
+
+    # 5. Total size not a multiple of requested dtype
+    with open(filename, 'wb') as raw:
+        _write_subrecord_chunks(raw, [b'123', b'4567'], '<i4')  # 7 bytes
+    with FortranFile(filename, 'r', header_dtype='<u4') as f:
+        with pytest.raises(ValueError, match="not a multiple"):
+            f.read_record('<f4')
