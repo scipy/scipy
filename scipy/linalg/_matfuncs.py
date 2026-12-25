@@ -912,14 +912,6 @@ def khatri_rao(a, b):
     a = xp.asarray(a)
     b = xp.asarray(b)
 
-    if is_numpy and ((a.dtype.char not in _accepted_dtypes) or (
-        b.dtype.char not in _accepted_dtypes
-    )):
-        raise TypeError(
-            "Calling LAPACK functions with dtypes different from integers and "
-            "np.float{32,64} or np.complex{64,128} is no longer supported."
-        )
-
     if not (a.ndim == 2 and b.ndim == 2):
         raise ValueError("The both arrays should be 2-dimensional.")
 

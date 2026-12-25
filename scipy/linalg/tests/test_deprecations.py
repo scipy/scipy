@@ -23,7 +23,7 @@ _skip_names = [
     'block_diag',
     'toeplitz', 'circulant', 'hankel', 'hadamard', 'leslie', 'companion',
     'helmert', 'hilbert', 'invhilbert', 'pascal', 'invpascal', 'dft',
-    'fiedler', 'fiedler_companion', 'convolution_matrix',
+    'fiedler', 'fiedler_companion', 'convolution_matrix', 'khatri_rao',
     # _sketches does not use LAPACK
     'clarkson_woodruff_transform',
     # these did not accepted weird dtypes already
