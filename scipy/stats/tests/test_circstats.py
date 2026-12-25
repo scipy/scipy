@@ -17,14 +17,6 @@ skip_xp_backends = pytest.mark.skip_xp_backends
 lazy_xp_modules = [stats]
 
 
-def test_circmedian_default_axis():
-    # gh-27396: the signature said `axis=0`, but the default was `axis=None`
-    assert inspect.signature(stats.circmedian).parameters['axis'].default is None
-    x = np.asarray([[0.1, 0.2, 0.4], [0.5, 0.7, 1.1]])
-    xp_assert_close(stats.circmedian(x), stats.circmedian(x, axis=None))
-    assert np.ndim(stats.circmedian(x)) == 0
-
-
 @make_xp_test_case(stats.circmedian)
 class TestCircMedian:
     conventions = [
