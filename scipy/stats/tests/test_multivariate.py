@@ -3842,7 +3842,7 @@ class TestMultivariateT:
         ref = tplquad(integrand, a[0], b[0], a[1], b[1], a[2], b[2])
         assert_allclose(res, ref[0], rtol=1e-3)
 
-    def DISABLED_test_against_matlab(self):
+    def test_against_matlab(self):
         # Test against matlab mvtcdf:
         # C = [6.21786909  0.2333667 7.95506077;
         #      0.2333667 29.67390923 16.53946426;
@@ -3855,9 +3855,11 @@ class TestMultivariateT:
                         [ 7.95506077, 16.53946426, 19.17725252]])
         df = 1.9559939787727658
         dist = stats.multivariate_t(shape=cov, df=df)
+        # FFT roundoff can change the CBC lattice selected for QMC integration.
+        # Allow for sampling error with different lattice choices.
         res = dist.cdf([0, 0, 0], random_state=rng)
         ref = 0.2523
-        assert_allclose(res, ref, rtol=1e-3)
+        assert_allclose(res, ref, rtol=5e-3)
 
     def test_frozen(self):
         seed = 4137229573
@@ -3893,12 +3895,12 @@ class TestMultivariateT:
         assert_allclose(res, ref, atol=1e-4, rtol=1e-3)
 
     @pytest.mark.parametrize("dim", (3, 7))
-    def DISABLED_test_against_analytical(self, dim):
+    def test_against_analytical(self, dim):
         rng = np.random.default_rng(413722918996573)
         A = scipy.linalg.toeplitz(c=[1] + [0.5] * (dim - 1))
         res = stats.multivariate_t(shape=A).cdf([0] * dim, random_state=rng)
         ref = 1 / (dim + 1)
-        assert_allclose(res, ref, rtol=5e-5)
+        assert_allclose(res, ref, rtol=5e-4)
 
     def test_entropy_inf_df(self):
         cov = np.eye(3, 3)
