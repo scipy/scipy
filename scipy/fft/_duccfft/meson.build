@@ -1,4 +1,10 @@
 duccfft_args = []
+# GCC 15 reports a false positive for cfftpR's initialized runtime-radix
+# buffer in fft1d_impl.h. GCC 16 no longer emits the warning (see gh-26979).
+if cpp.get_id() == 'gcc' and cpp.version().version_compare('>=15', '<16')
+  duccfft_args += _cpp_Wno_maybe_uninitialized
+endif
+
 fft_deps = []
 if is_windows
   if is_mingw
