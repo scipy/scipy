@@ -40,19 +40,20 @@ class TestArrayTools:
         xp_assert_equal(r, a[:, ::-1])
 
     def test_odd_ext(self):
+        # int64, since odd_ext computes narrower integers in floating point
         a = np.array([[1, 2, 3, 4, 5],
-                      [9, 8, 7, 6, 5]])
+                      [9, 8, 7, 6, 5]], dtype=np.int64)
 
         odd = odd_ext(a, 2, axis=1)
         expected = np.array([[-1, 0, 1, 2, 3, 4, 5, 6, 7],
-                             [11, 10, 9, 8, 7, 6, 5, 4, 3]])
+                             [11, 10, 9, 8, 7, 6, 5, 4, 3]], dtype=np.int64)
         xp_assert_equal(odd, expected)
 
         odd = odd_ext(a, 1, axis=0)
         expected = np.array([[-7, -4, -1, 2, 5],
                              [1, 2, 3, 4, 5],
                              [9, 8, 7, 6, 5],
-                             [17, 14, 11, 8, 5]])
+                             [17, 14, 11, 8, 5]], dtype=np.int64)
         xp_assert_equal(odd, expected)
 
         assert_raises(ValueError, odd_ext, a, 2, axis=0)
