@@ -6,7 +6,7 @@ from numpy.testing import assert_, assert_equal
 
 from scipy.linalg import clarkson_woodruff_transform
 from scipy.linalg._sketches import _cwt_matrix
-from scipy.sparse import issparse, random_array
+from scipy.sparse import csc_array, issparse, random_array
 from scipy.sparse.linalg import norm
 
 
@@ -113,3 +113,20 @@ class TestClarksonWoodruffTransform:
             if np.abs(true_norm - sketch_norm) > 0.5 * true_norm:
                 n_errors += 1
         assert_(n_errors == 0)
+
+    @pytest.mark.parametrize("dtype", [np.bool_, np.int8, np.uint8, np.int32,
+                                       np.uint64, np.float16])
+    @pytest.mark.parametrize("shape", [(200, 2), (3, 200, 2)])
+    def test_small_dtypes(self, dtype, shape):
+        # gh-27396: small integers and bool overflowed, float16 raised
+        A = np.full(shape, 100).astype(dtype)
+        res = clarkson_woodruff_transform(A, 3, rng=1234)
+        ref = clarkson_woodruff_transform(A.astype(np.float64), 3, rng=1234)
+        assert_equal(res, ref)
+
+    def test_small_integer_sparse(self):
+        A = csc_array(np.full((200, 2), 100, dtype=np.uint8))
+        res = clarkson_woodruff_transform(A, 3, rng=1234)
+        ref = clarkson_woodruff_transform(A.astype(np.float64), 3, rng=1234)
+        assert issparse(res)
+        assert_equal(res.toarray(), ref.toarray())

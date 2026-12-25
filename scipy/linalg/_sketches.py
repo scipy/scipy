@@ -187,6 +187,15 @@ def clarkson_woodruff_transform(input_matrix, sketch_size, rng=None):
         message = "Batch support for sparse arrays is not available."
         raise NotImplementedError(message)
 
+    dtype = input_matrix.dtype
+    if dtype.kind in 'biu':
+        # The entries of the sketch are signed sums of the entries of
+        # `input_matrix`, which may not fit in its dtype
+        input_matrix = input_matrix.astype(np.result_type(dtype, np.int64))
+    elif dtype == np.float16:
+        # `scipy.sparse` does not support float16
+        input_matrix = input_matrix.astype(np.float32)
+
     S = _cwt_matrix(
         sketch_size, input_matrix.shape[-2], input_matrix.dtype, rng=rng
     )
