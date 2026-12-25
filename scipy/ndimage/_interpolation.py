@@ -1015,6 +1015,13 @@ def rotate(input, angle, axes=(1, 0), reshape=True, output=None, order=3,
     output = _ni_support._get_output(output, input_arr, shape=output_shape,
                                      complex_output=complex_output)
 
+    # Spline prefiltering copies each plane, which suffices in place.
+    # With overlapping views, a write can overwrite a later input plane.
+    if np.may_share_memory(input_arr, output) and not (
+        input_arr is output and prefilter and order > 1
+    ):
+        input_arr = input_arr.copy()
+
     if ndim <= 2:
         affine_transform(input_arr, rot_matrix, offset, output_shape, output,
                          order, mode, cval, prefilter)
