@@ -1846,6 +1846,19 @@ class Sobol(QMCEngine):
             ltm=ltm, sv=self._sv
         )
 
+    def _check_budget(self, n: int) -> None:
+        """Raise ValueError if advancing `n` more points exceeds `2**bits`."""
+        total_n = self.num_generated + n
+        if total_n > self.maxn:
+            msg = (
+                f"At most 2**{self.bits}={self.maxn} distinct points can be "
+                f"generated. {self.num_generated} points have been previously "
+                f"generated, then: n={self.num_generated}+{n}={total_n}. "
+            )
+            if self.bits != 64:
+                msg += "Consider increasing `bits`."
+            raise ValueError(msg)
+
     def _random(
         self, n: IntNumber = 1, *, workers: IntNumber = 1
     ) -> np.ndarray:
@@ -1867,16 +1880,7 @@ class Sobol(QMCEngine):
         if n == 0:
             return sample
 
-        total_n = self.num_generated + n
-        if total_n > self.maxn:
-            msg = (
-                f"At most 2**{self.bits}={self.maxn} distinct points can be "
-                f"generated. {self.num_generated} points have been previously "
-                f"generated, then: n={self.num_generated}+{n}={total_n}. "
-            )
-            if self.bits != 64:
-                msg += "Consider increasing `bits`."
-            raise ValueError(msg)
+        self._check_budget(n)
 
         if self.num_generated == 0:
             # verify n is 2**n
@@ -1962,7 +1966,10 @@ class Sobol(QMCEngine):
             The fast-forwarded engine.
 
         """
-        n = _validate_int(n, 'n')
+        n = _validate_int(n, 'n', minimum=0)
+        if n == 0:
+            return self
+        self._check_budget(n)
         if self.num_generated == 0:
             _fast_forward(
                 n=n - 1, num_gen=self.num_generated, dim=self.d,

@@ -968,6 +968,24 @@ class TestSobol(QMCEngineTests):
             engine.fast_forward(5.5)
         assert engine.num_generated == 0
 
+    @pytest.mark.parametrize(
+        "bits, pre_draw, n, match",
+        [
+            (3, 0, 9, r"At most 2\*\*3=8"),
+            (3, 4, 5, r"At most 2\*\*3=8"),
+            (3, 8, 1, r"At most 2\*\*3=8"),
+            (3, 0, -1, "not less than 0"),
+            (64, 0, 2**64 + 1, r"At most 2\*\*64="),
+        ],
+    )
+    def test_fast_forward_errors(self, bits, pre_draw, n, match):
+        # gh-27182: fast_forward enforces 2**bits budget and non-negative n
+        engine = qmc.Sobol(2, scramble=False, bits=bits)
+        if pre_draw:
+            engine.random(pre_draw)
+        with pytest.raises(ValueError, match=match):
+            engine.fast_forward(n)
+
 
 class TestLow0Bit:
     def test_examples(self):
