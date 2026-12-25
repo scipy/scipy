@@ -3,7 +3,7 @@ import numpy as np
 
 from scipy._lib._util import _apply_over_batch, HAS_ILP64
 from scipy._lib._array_api import (
-    array_namespace, enter_numpy_sandwich, exit_numpy_sandwich, is_numpy,
+    array_namespace, enter_numpy_sandwich, exit_numpy_sandwich,
     xp_capabilities, xp_device,
 )
 import scipy._external.array_api_extra as xpx
@@ -354,9 +354,6 @@ def diagsvd(s, M, N):
 
     """
     xp = array_namespace(s)
-
-    if is_numpy(xp):
-        s, = _ensure_dtype_cdsz(s)
 
     s = xp.asarray(s)
     part = xpx.create_diagonal(s, xp=xp)

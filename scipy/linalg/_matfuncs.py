@@ -9,7 +9,7 @@ from numpy import (dot, diag, prod, logical_not, ravel, transpose,
 
 from scipy._lib._util import _apply_over_batch
 from scipy._lib._array_api import (
-    array_namespace, xp_size, xp_capabilities, enter_numpy_sandwich, is_numpy,
+    array_namespace, xp_size, xp_capabilities, enter_numpy_sandwich,
     exit_numpy_sandwich,
 )
 
