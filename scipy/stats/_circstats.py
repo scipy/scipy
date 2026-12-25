@@ -84,7 +84,8 @@ def _circmeandev(sample, alpha, *, high=2*math.pi, low=0):
 @xp_capabilities(allow_dask_compute=True)
 @_axis_nan_policy_factory(lambda x: x, n_outputs=1, default_axis=None,
                           result_to_tuple=lambda x, _: (x,))
-def circmedian(sample, *, convention='arc-distance', high=2*math.pi, low=0, axis=0):
+def circmedian(sample, *, convention='arc-distance', high=2*math.pi, low=0,
+               axis=None):
     r"""Compute the circular median of an angular sample.
 
     According to [1]_ and [2]_, a *circular median* is an angle that bisects the data:
@@ -122,8 +123,9 @@ def circmedian(sample, *, convention='arc-distance', high=2*math.pi, low=0, axis
         Upper boundary of the principal value of an angle.  Default is ``2*pi``.
     low : float, optional
         Lower boundary of the principal value of an angle.  Default is ``0``.
-    axis : int, default: 0
-        Axis along which the circular median is computed.
+    axis : int or None, default: None
+        Axis along which the circular median is computed. If None, compute
+        over the whole array.
 
     Returns
     -------
@@ -274,7 +276,7 @@ def circmedian(sample, *, convention='arc-distance', high=2*math.pi, low=0, axis
     if convention == 'geometric':
         y = xp.mean(phi, axis=-1, keepdims=True)
         delta = xp.full_like(xp.real(y), xp.inf, device=xp_device(sample))
-        while xp.any(delta > tol*10) and phi.shape[axis] > 1:
+        while xp.any(delta > tol*10) and phi.shape[-1] > 1:
             distances = abs(phi - y)
             yk = (xp.sum(phi / distances, axis=-1, keepdims=True)
                   / xp.sum(1 / distances, axis=-1, keepdims=True))
