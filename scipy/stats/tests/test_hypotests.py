@@ -2064,6 +2064,47 @@ class TestPoissonMeansTest:
         res = stats.poisson_means_test(count1, nobs1, count2, nobs2)
         assert_allclose(res.pvalue, 1)
 
+    @pytest.mark.parametrize("diff", [4, 4.5, 6, 10])
+    @pytest.mark.parametrize("alternative", ["less", "two-sided"])
+    def test_nonpositive_lambda_hat2_less(self, diff, alternative):
+        # With k1=1, k2=3 and n1=n2=1 the estimate of lambda2 is 2 - diff/2,
+        # which is not positive for diff >= 4. The observed difference
+        # k1 - k2 = -2 then lies far below `diff`, which is evidence for the
+        # "less" alternative, and the p-value must not jump to 1. On the
+        # boundary lambda2 = 0 the second count is 0 and the first is
+        # Poisson(diff), so the p-value is the probability of the counts x1 of
+        # the first sample with a pivot statistic (x1 - diff) / sqrt(x1) at or
+        # below the observed one, (-2 - diff) / 2.
+        res = stats.poisson_means_test(1, 1, 3, 1, diff=diff,
+                                       alternative=alternative)
+        x1 = np.arange(100)
+        with np.errstate(divide='ignore'):
+            t_x1 = (x1 - diff) / np.sqrt(x1)
+        t_obs = (-2 - diff) / 2
+        if alternative == 'less':
+            ind = t_x1 <= t_obs
+        else:
+            ind = np.abs(t_x1) >= abs(t_obs)
+        p_expect = stats.poisson.pmf(x1[ind], diff).sum()
+        assert_allclose(res.statistic, t_obs, rtol=1e-15)
+        assert_allclose(res.pvalue, p_expect, rtol=1e-12)
+        assert res.pvalue < 0.1
+
+    def test_nonpositive_lambda_hat2_continuity(self):
+        # A larger `diff` lies further above the observed difference -2, so
+        # the evidence for the "less" alternative is stronger at diff=10,
+        # where the estimate of lambda2 is negative, than at diff=3.99, where
+        # it is positive.
+        res1 = stats.poisson_means_test(1, 1, 3, 1, diff=3.99,
+                                        alternative='less')
+        res2 = stats.poisson_means_test(1, 1, 3, 1, diff=10,
+                                        alternative='less')
+        assert res2.pvalue < res1.pvalue < 0.05
+        # the "greater" alternative cannot be rejected
+        res = stats.poisson_means_test(1, 1, 3, 1, diff=10,
+                                       alternative='greater')
+        assert_allclose(res.pvalue, 1)
+
     def test_input_validation(self):
         count1, count2 = 0, 0
         nobs1, nobs2 = 1, 1
