@@ -600,3 +600,34 @@ class TestBinnedStatistic:
         np.testing.assert_allclose(res[0], ref[0])
         np.testing.assert_allclose(res[1], ref[1])
         np.testing.assert_allclose(res[2], ref[2])
+
+    @pytest.mark.parametrize("dtype,a,b,expected", [
+        # int8: (100 + 100) overflows to -56 without cast to float64
+        (np.int8, 100, 100, 100.0),
+        # int8: (100 + 101) / 2 = 100.5
+        (np.int8, 100, 101, 100.5),
+        # uint8: (200 + 200) overflows to 144 without cast
+        (np.uint8, 200, 200, 200.0),
+        # int16: (30000 + 30001) overflows int16
+        (np.int16, 30000, 30001, 30000.5),
+        # complex128: imaginary part must be preserved
+        (np.complex128, 1 + 2j, 3 + 4j, 2 + 3j),
+        # int64 / uint64: must not lose low-order bits when > 2**53
+        (np.int64, -2**63, 2**63 - 1, -0.5),
+        (np.int64, -2**60, 2**60 + 1, 0.5),
+        (np.uint64, 2**63 + 1, 2**63 + 2048, float(2**63 + 2048)),
+    ])
+    def test_median_integer_dtype_no_overflow_gh26839(self, dtype, a, b, expected):
+        # gh-26839: median of integer-typed values overflowed when computing
+        # (mid_a + mid_b) / 2, and casting 64-bit ints to float64 early lost
+        # low-order precision.
+        values = np.array([a, b], dtype=dtype)
+        result = binned_statistic([0, 0.5], values, statistic='median',
+                                  bins=[-1, 1])
+        assert result.statistic[0] == expected
+
+        # Also verify via binned_statistic_2d
+        result2d = binned_statistic_2d([0, 0.5], [0, 0.5], values,
+                                       statistic='median',
+                                       bins=[[-1, 1], [-1, 1]])
+        assert result2d.statistic[0, 0] == expected
