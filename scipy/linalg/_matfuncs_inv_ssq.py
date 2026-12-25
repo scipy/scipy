@@ -14,8 +14,6 @@ from scipy.sparse.linalg._interface import LinearOperator
 from scipy.sparse.linalg import onenormest
 import scipy.special
 
-from .lapack import _normalize_lapack_dtype
-
 
 class LogmRankWarning(UserWarning):
     pass
