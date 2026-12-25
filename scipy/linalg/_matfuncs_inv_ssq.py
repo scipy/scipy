@@ -677,7 +677,6 @@ def _fractional_matrix_power(A, p):
 
     """
     A = np.asarray(A)
-    A, _ = _normalize_lapack_dtype(A, False)
     if len(A.shape) != 2 or A.shape[0] != A.shape[1]:
         raise ValueError('expected a square matrix')
     if p == int(p):
