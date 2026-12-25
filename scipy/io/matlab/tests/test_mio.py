@@ -2,7 +2,7 @@ import os
 from collections import OrderedDict
 from os.path import join as pjoin, dirname
 from glob import glob
-from io import BytesIO
+from io import BufferedWriter, BytesIO
 import re
 from tempfile import mkdtemp
 
@@ -1497,6 +1497,69 @@ def test_gh_17992(tmp_path):
             new_dict)
     assert_allclose(new_dict["data"][0][0], array_one)
     assert_allclose(new_dict["data"][0][1], array_two)
+
+
+def _matlab_objects():
+    data = loadmat(pjoin(test_data_path, 'testmatlabstring_7_WIN64.mat'))
+    objects = {name: data[name] for name in ('matstring1', 'matstring2')}
+    workspace = data['__function_workspace__']
+    return objects, {**objects, '__function_workspace__': workspace}
+
+
+@pytest.mark.parametrize('do_compression', [False, True])
+def test_write_subsystem_offset(tmp_path, do_compression):
+    # MATLAB finds the data of objects via the subsystem offset in the file
+    # header, which has to point to the function workspace
+    objects, workspace = _matlab_objects()
+    stream = BytesIO()
+    savemat(stream, objects, do_compression=do_compression)
+    expected = len(stream.getvalue())
+    assert stream.getvalue()[116:124] == bytes(8)
+    stream = BytesIO()
+    savemat(stream, workspace, do_compression=do_compression)
+    assert np.frombuffer(stream.getvalue()[116:124], np.int64)[0] == expected
+    savemat(tmp_path / 'file.mat', workspace, do_compression=do_compression)
+    raw = (tmp_path / 'file.mat').read_bytes()
+    assert np.frombuffer(raw[116:124], np.int64)[0] == expected
+
+
+def test_write_subsystem_last():
+    # Variables after the function workspace are not loaded by MATLAB, as
+    # when a key is added to the dict returned by loadmat
+    objects, workspace = _matlab_objects()
+    added, ordered = BytesIO(), BytesIO()
+    savemat(added, {**workspace, 'a': 1.0})
+    savemat(ordered, {**objects, 'a': 1.0, **workspace})
+    assert added.getvalue()[116:] == ordered.getvalue()[116:]
+
+
+def test_write_subsystem_offset_skipped(tmp_path):
+    # Without a header of its own, or where seeking back to the header is not
+    # safe, the offset is not written and the file stays as before
+    objects, workspace = _matlab_objects()
+    stream = BytesIO()
+    savemat(stream, {'a': 1.0})
+    header = stream.getvalue()[:128]
+    MatFile5Writer(stream, do_compression=True).put_variables(
+        workspace, write_header=False)
+    assert stream.getvalue()[:128] == header
+
+    gzip_buffer = BytesIO()
+    with open(tmp_path / 'append.mat', 'ab') as f:
+        savemat(f, workspace, do_compression=True)
+    with gzip.GzipFile(fileobj=gzip_buffer, mode='wb') as f:
+        savemat(f, workspace, do_compression=True)
+    with BufferedWriter(gzip.open(tmp_path / 'buffered.gz', 'wb')) as f:
+        savemat(f, workspace, do_compression=True)
+    fd = os.open(tmp_path / 'o_append.mat', os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+    with os.fdopen(fd, 'wb') as f:  # appends although the mode says 'wb'
+        savemat(f, workspace, do_compression=True)
+    for raw in ((tmp_path / 'append.mat').read_bytes(),
+                gzip.decompress(gzip_buffer.getvalue()),
+                gzip.decompress((tmp_path / 'buffered.gz').read_bytes()),
+                (tmp_path / 'o_append.mat').read_bytes()):
+        assert raw[116:124] == bytes(8)
+        assert set(objects) <= set(loadmat(BytesIO(raw)))
 
 
 def test_gh_19659(tmp_path):
