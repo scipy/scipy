@@ -4472,6 +4472,17 @@ def sparse_test_class(getset=True, slicing=True, slicing_assign=True,
 #------------------------------------------------------------------------------
 
 class _CompressedMixin:
+    def test_minor_index_overallocated(self):
+        # gh-23784: entries past `indptr[-1]` must be ignored. They used to be
+        # copied too, writing past the end of the output arrays.
+        A = self.spcreator(np.eye(10))
+        expected = A.toarray()
+        A.indices = np.append(A.indices, np.ones(1_000_000, dtype=A.indices.dtype))
+        A.data = np.append(A.data, np.full(1_000_000, 7.0))
+        idx = [3, 1, 1]
+        assert_equal(A[:, idx].toarray(), expected[:, idx])
+        assert_equal(A[idx, :].toarray(), expected[idx, :])
+
     def _test_setdiag_sorted(self, D):
         A = self.spcreator(D)
         # Force sorted indices

@@ -689,7 +689,8 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
         nnz = res_indptr[-1]
         res_indices = np.empty(nnz, dtype=idx_dtype)
         res_data = np.empty(nnz, dtype=self.dtype)
-        csr_column_index2(col_order, col_offsets, len(self.indices),
+        # `indices` and `data` may be longer than `indptr[-1]`, see `prune`
+        csr_column_index2(col_order, col_offsets, indptr[-1],
                           indices, self.data, res_indices, res_data)
         return self.__class__((res_data, res_indices, res_indptr),
                               shape=new_shape, copy=False)
