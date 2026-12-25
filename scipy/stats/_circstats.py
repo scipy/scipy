@@ -275,11 +275,13 @@ def circmedian(sample, *, convention='arc-distance', high=2*math.pi, low=0, axis
         y = xp.mean(phi, axis=-1, keepdims=True)
         delta = xp.full_like(xp.real(y), xp.inf, device=xp_device(sample))
         while xp.any(delta > tol*10) and phi.shape[axis] > 1:
+            active = delta > tol*10
             distances = abs(phi - y)
             yk = (xp.sum(phi / distances, axis=-1, keepdims=True)
                   / xp.sum(1 / distances, axis=-1, keepdims=True))
-            delta = abs(y - yk)
-            y = yk
+            # Stop each slice independently, as in separate one-dimensional calls.
+            delta = xp.where(active, abs(y - yk), 0)
+            y = xp.where(active, yk, y)
         median = xp.squeeze(y, axis=-1)
     else:
         # It's surprising that the typical way of defining a unique circular median
