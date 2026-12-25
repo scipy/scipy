@@ -1228,6 +1228,16 @@ def test_initial_state_finiteness(f0_fill):
         solve_ivp(fun_zero, [0, 10], np.full(3, f0_fill))
 
 
+@pytest.mark.parametrize('method', ['RK23', 'RK45', 'DOP853'])
+def test_nan_derivative_at_initial_state(method):
+    # regression test for gh-27304
+    def fun_nan(t, y):
+        return np.full_like(y, np.nan)
+
+    res = solve_ivp(fun_nan, [0, 1], np.ones(2), method=method)
+    assert_equal(res.status, -1)
+
+
 @pytest.mark.parametrize('method', ['RK23', 'RK45', 'DOP853', 'Radau', 'BDF'])
 def test_zero_interval(method):
     # Case where upper and lower limits of integration are the same
