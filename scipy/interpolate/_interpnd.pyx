@@ -335,7 +335,7 @@ class LinearNDInterpolator(NDInterpolatorBase):
         cdef double_or_complex[:,::1] out
         cdef const int[:,::1] simplices = self.tri.simplices
         cdef double_or_complex fill_value
-        cdef double c[NPY_MAXDIMS]
+        cdef double c[NPY_MAXDIMS+1]
         cdef int i, j, k, m, ndim, isimplex, start, nvalues
         cdef qhull.DelaunayInfo info
         cdef double eps, eps_broad
@@ -973,7 +973,7 @@ class CloughTocher2DInterpolator(NDInterpolatorBase):
         cdef const double_or_complex[:,:,:] grad = self.grad
         cdef double_or_complex[:,::1] out
         cdef const int[:,::1] simplices = self.tri.simplices
-        cdef double c[NPY_MAXDIMS]
+        cdef double c[NPY_MAXDIMS+1]
         cdef double_or_complex f[NPY_MAXDIMS+1]
         cdef double_or_complex df[2*NPY_MAXDIMS+2]
         cdef double_or_complex w
