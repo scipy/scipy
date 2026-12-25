@@ -477,6 +477,20 @@ class TestHamming:
                         xp.asarray([0.08, 0.31, 0.77, 1.0, 0.77, 0.31, 0.08],
                                    dtype=xp.float64))
 
+    @pytest.mark.parametrize('M', [6, 7, 64])
+    def test_fft_correctness(self, M, xp, device):
+        window = windows.hamming(M, sym=False, xp=xp, device=device)
+        spectrum = fft(window)
+
+        expected = xp.asarray(
+            [0.54 * M, -0.46 * M / 2]
+            + [0.] * (M - 3)
+            + [-0.46 * M / 2],
+            dtype=xp.complex128,
+            device=device,
+        )
+        xp_assert_close(spectrum, expected, rtol=1e-13, atol=1e-12)
+
 
 @make_xp_test_case(windows.hann)
 class TestHann:
