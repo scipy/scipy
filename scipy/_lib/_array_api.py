@@ -1255,7 +1255,9 @@ def xp_interp(x1, x, y, *, left=None, right=None, xp=None):
     x1, x, y = xp_promote(x1, x, y, force_floating=True, xp=xp)
     out_shape = x1.shape
 
-    if is_numpy(xp) and x.ndim <= 1 and y.ndim <= 1:
+    # `np.interp` does not support `longdouble`
+    if (is_numpy(xp) and x.ndim <= 1 and y.ndim <= 1
+            and x1.dtype != np.longdouble):
         res = np.interp(x1, x, y, left=left, right=right)
         return res.astype(x1.dtype)
 
