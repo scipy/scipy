@@ -650,21 +650,21 @@ class SHGO:
         # then add the ones unique to specific solvers
         solver_args = {
             '_custom': ['jac', 'hess', 'hessp', 'bounds', 'constraints'],
-            'nelder-mead': [],
-            'powell': [],
+            'nelder-mead': ['bounds'],
+            'powell': ['bounds'],
             'cg': ['jac'],
             'bfgs': ['jac'],
             'newton-cg': ['jac', 'hess', 'hessp'],
             'l-bfgs-b': ['jac', 'bounds'],
             'tnc': ['jac', 'bounds'],
-            'cobyla': ['constraints', 'catol'],
+            'cobyla': ['bounds', 'constraints', 'catol'],
             'cobyqa': ['bounds', 'constraints', 'feasibility_tol'],
             'slsqp': ['jac', 'bounds', 'constraints'],
             'dogleg': ['jac', 'hess'],
             'trust-ncg': ['jac', 'hess', 'hessp'],
             'trust-krylov': ['jac', 'hess', 'hessp'],
             'trust-exact': ['jac', 'hess'],
-            'trust-constr': ['jac', 'hess', 'hessp', 'constraints'],
+            'trust-constr': ['jac', 'hess', 'hessp', 'bounds', 'constraints'],
         }
         method = self.minimizer_kwargs['method']
         self.min_solver_args += solver_args[method.lower()]
