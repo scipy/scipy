@@ -39,7 +39,7 @@ from functools import partial
 
 import numpy as np
 
-from scipy._lib._array_api import (_asarray, array_namespace, is_array_api_obj,
+from scipy._lib._array_api import (array_namespace, is_array_api_obj,
                                    is_lazy_array, is_numpy, is_numpy_array, np_compat,
                                    xp_promote, xp_capabilities, xp_device,
                                    xp_result_type)
@@ -2010,7 +2010,8 @@ def pdist(X, metric='euclidean', *, out=None, **kwargs):
     # between all pairs of vectors in X using the distance metric 'abc' but
     # with a more succinct, verifiable, but less efficient implementation.
 
-    X = _asarray(X)
+    xp = array_namespace(X)
+    X = xp.asarray(X)
     if X.ndim != 2:
         raise ValueError('A 2-dimensional array must be passed. '
                          f'(Shape was {X.shape}).')
@@ -2330,7 +2331,7 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
 
     """
     xp = array_namespace(D)
-    D = _asarray(D, xp=xp)
+    D = xp.asarray(D)
     report_error = throw or warning
     if report_error and is_lazy_array(D):
         raise ValueError("`throw` and `warning` cannot be used with lazy arrays.")

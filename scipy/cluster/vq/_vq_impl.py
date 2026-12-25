@@ -753,7 +753,7 @@ def kmeans2(data, k, iter=10, thresh=1e-5, minit='random',
         xp = array_namespace(data, k)
     data = _asarray(data, xp=xp, check_finite=check_finite)
     device = xp_result_device(data)
-    code_book = _asarray(k, copy=True, xp=xp, device=device)
+    code_book = xp.asarray(k, copy=True, device=device)
     if data.ndim == 1:
         d = 1
     elif data.ndim == 2:
