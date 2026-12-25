@@ -1696,3 +1696,20 @@ def test_gh_19423(dt, xp):
     image = rng.integers(low=0, high=max_val, size=(10, 12)).astype(dtype=dt)
     val_idx = ndimage.value_indices(image)
     assert len(val_idx.keys()) == max_val
+
+
+@pytest.mark.parametrize("func", [
+    ndimage.sum, ndimage.sum_labels, ndimage.mean, ndimage.variance,
+    ndimage.standard_deviation, ndimage.minimum, ndimage.maximum, ndimage.median,
+])
+@pytest.mark.parametrize("kwargs", [{}, {"labels": [1, 1, 2]},
+                                    {"labels": [1, 1, 2], "index": 1}])
+def test_numpy_scalar_result(func, kwargs):
+    # gh-27396: these returned 0-D arrays instead of scalars
+    assert isinstance(func(np.asarray([1., 2., 4.]), **kwargs), np.float64)
+
+
+def test_extrema_numpy_scalar_result():
+    res = ndimage.extrema(np.asarray([1., 2., 4.]))
+    assert isinstance(res[0], np.float64)
+    assert isinstance(res[1], np.float64)
