@@ -1,4 +1,3 @@
-import inspect
 import math
 from math import pi
 import re
