@@ -393,3 +393,23 @@ def test_smallest_k_larger_than_invariant_subspace(dtype):
     A[0, 0] = 1
     with pytest.raises(LinAlgError, match="invariant subspace"):
         _svdp(A, 3, which='SM', kmax=4, rng=np.random.default_rng(0))
+
+
+@pytest.mark.parametrize('irl_mode, which', ((False, 'LM'), (True, 'LM'), (True, 'SM')))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_invariant_subspace_without_converged_values(dtype, irl_mode, which):
+    # The products with A and A^H disagree by a small multiple of eps. The second
+    # Lanczos vector is then small enough for PROPACK to stop at an invariant subspace,
+    # but too large for the first singular value to converge. PROPACK used to divide by
+    # the number of converged values, 0, which stops the interpreter on x86.
+    n = 100
+    e0 = np.zeros(n, dtype=dtype)
+    e0[0] = 1
+    mismatch = dtype(32 * np.finfo(dtype).eps)
+    op = LinearOperator((n, n), matvec=lambda x: x[0] * e0,
+                        rmatvec=lambda x: (x[0] + mismatch * x[1]) * e0, dtype=dtype)
+    v0 = np.zeros(n)
+    v0[:2] = 1
+    with pytest.raises(LinAlgError, match="invariant subspace"):
+        _svdp(op, 2, irl_mode=irl_mode, which=which, kmax=20, v0=v0, delta=1,
+              elr=False, rng=np.random.default_rng(0))

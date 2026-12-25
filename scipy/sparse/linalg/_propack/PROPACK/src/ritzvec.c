@@ -8,6 +8,9 @@ void sritzvec(const int which, const int jobu, const int jobv, const CBLAS_INT m
     CBLAS_INT lwrk, mstart, ip, iqt, imt, iwrk, id[1], info;
     float c1, c2, dd[1];
 
+    // No converged vectors; return before dividing by k.
+    if (k <= 0) { return; }
+
     // The bidiagonal SVD is computed in a two-stage procedure:
     //
     // 1. Compute a QR-factorization M^T*B = [R; 0] of the (k+1)-by-k lower bidiagonal matrix B.
@@ -50,6 +53,9 @@ void dritzvec(const int which, const int jobu, const int jobv, const CBLAS_INT m
 {
     CBLAS_INT lwrk, mstart, ip, iqt, imt, iwrk, id[1], info;
     double c1, c2, dd[1];
+
+    // No converged vectors; return before dividing by k.
+    if (k <= 0) { return; }
 
     // The bidiagonal SVD is computed in a two-stage procedure:
     //
@@ -94,6 +100,9 @@ void critzvec(const int which, const int jobu, const int jobv, const CBLAS_INT m
 {
     CBLAS_INT lwrk, mstart, ip, iqt, imt, iwrk, id[1], info;
     float c1, c2, dd[1];
+
+    // No converged vectors; return before dividing by k.
+    if (k <= 0) { return; }
 
     // The bidiagonal SVD is computed in a two-stage procedure:
     //
@@ -141,6 +150,9 @@ void zritzvec(const int which, const int jobu, const int jobv, const CBLAS_INT m
 {
     CBLAS_INT lwrk, mstart, ip, iqt, imt, iwrk, id[1], info;
     double c1, c2, dd[1];
+
+    // No converged vectors; return before dividing by k.
+    if (k <= 0) { return; }
 
     // The bidiagonal SVD is computed in a two-stage procedure:
     //
