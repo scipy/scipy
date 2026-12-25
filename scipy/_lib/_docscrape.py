@@ -139,7 +139,10 @@ class NumpyDocString(Mapping):
 
     def __init__(self, docstring, config=None):
         orig_docstring = docstring
-        docstring = textwrap.dedent(docstring).split("\n")
+        if type(docstring) is str:
+            docstring = dedent_lines(docstring.split("\n"))
+        else:
+            docstring = textwrap.dedent(docstring).split("\n")
 
         self._doc = Reader(docstring)
         self._parsed_data = copy.deepcopy(self.sections)
@@ -579,7 +582,38 @@ def dedent_lines(lines):
     """Deindent a list of lines maximally"""
     if not lines:
         return lines
-    return textwrap.dedent("\n".join(lines)).split("\n")
+    if type(lines) is not list:
+        return textwrap.dedent("\n".join(lines)).split("\n")
+    # The parser already operates on individual lines. Avoid joining and
+    # splitting them, and discovering indentation with regular expressions.
+    margin = None
+    cleaned = []
+    for line in lines:
+        if type(line) is not str or "\n" in line:
+            return textwrap.dedent("\n".join(lines)).split("\n")
+        stripped = line.lstrip(" \t")
+        if not stripped:
+            cleaned.append("")
+            continue
+        cleaned.append(line)
+        if margin == "":
+            continue
+        indent = line[:len(line) - len(stripped)]
+        if margin is None:
+            margin = indent
+        elif indent.startswith(margin):
+            continue
+        elif margin.startswith(indent):
+            margin = indent
+        else:
+            for i, (a, b) in enumerate(zip(margin, indent)):
+                if a != b:
+                    margin = margin[:i]
+                    break
+    if margin:
+        size = len(margin)
+        return [line[size:] for line in cleaned]
+    return cleaned
 
 
 class FunctionDoc(NumpyDocString):
