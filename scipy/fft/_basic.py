@@ -1810,5 +1810,18 @@ def ihfft2(x, s=None, axes=(-2, -1), norm=None, overwrite_x=False, workers=None,
     This is really `ihfftn` with different defaults.
     For more details see `ihfftn`.
 
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from scipy.fft import ihfft2
+    >>> x = np.ones((2, 2))
+    >>> ihfft2(x)
+    array([[1.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j]])
+    >>> x = np.array([[1., 2., 3.], [4., 5., 6.]])
+    >>> ihfft2(x)
+    array([[ 3.5+0.j        , -0.5-0.28867513j],
+           [-1.5+0.j        ,  0. +0.j        ]])
+
     """
     return (Dispatchable(x, np.ndarray),)
