@@ -6,7 +6,7 @@ import numpy as np
 from numpy import asarray
 from scipy._lib._array_api import xp_capabilities
 from scipy.sparse import (issparse, SparseEfficiencyWarning,
-                          csr_array, csc_array, eye_array, diags_array, hstack)
+                          csr_array, csc_array, eye_array, hstack)
 from scipy.sparse._sputils import (is_pydata_spmatrix, convert_pydata_sparse_to_scipy,
                                    safely_cast_index_arrays)
 from scipy.linalg import LinAlgError
@@ -287,6 +287,14 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_siz
         except umfpack.UMFPACKSingularMatrixError as e:
             raise LinAlgError("A is singular.") from e
     else:
+        if not b_is_sparse and trans == 'N' and A.nnz >= 1500 and N < 2**31:
+            lower, upper = is_sptriangular(A)
+            if lower or upper:
+                try:
+                    return spsolve_triangular(A, b, lower=lower)
+                except LinAlgError as e:
+                    raise LinAlgError("A is singular.") from e
+
         # Use SuperLU solver
         try:
             factor = splu(A, permc_spec=permc_spec)
@@ -741,24 +749,6 @@ def spsolve_triangular(A, b, lower=True, overwrite_A=False, overwrite_b=False,
         raise ValueError(
             f'A must be a square matrix but its shape is {A.shape}.')
 
-    if unit_diagonal:
-        with catch_warnings():
-            simplefilter('ignore', SparseEfficiencyWarning)
-            A.setdiag(1)
-    else:
-        diag = A.diagonal()
-        if np.any(diag == 0):
-            raise LinAlgError(
-                'A is singular: zero entry on diagonal.')
-        invdiag = 1/diag
-        if trans == "N":
-            A = A @ diags_array(invdiag)
-        else:
-            A = (A.T @ diags_array(invdiag)).T
-
-    # sum duplicates for non-canonical format
-    A.sum_duplicates()
-
     b = np.asanyarray(b)
 
     if b.ndim not in [1, 2]:
@@ -778,6 +768,24 @@ def spsolve_triangular(A, b, lower=True, overwrite_A=False, overwrite_b=False,
         b = b.astype(result_dtype)
     elif not overwrite_b:
         b = b.copy()
+
+    # sum duplicates for non-canonical format
+    A.sum_duplicates()
+
+    if unit_diagonal:
+        with catch_warnings():
+            simplefilter('ignore', SparseEfficiencyWarning)
+            A.setdiag(1)
+    else:
+        diag = A.diagonal()
+        if np.any(diag == 0):
+            raise LinAlgError(
+                'A is singular: zero entry on diagonal.')
+        invdiag = 1/diag
+        if trans == "N":
+            A.data = A.data * np.repeat(invdiag, np.diff(A.indptr))
+        else:
+            A.data = A.data * invdiag[A.indices]
 
     if lower:
         L = A
@@ -866,10 +874,12 @@ def is_sptriangular(A):
     # format in ("csc", "csr")
     indptr, indices = A.indptr, A.indices
     N = len(indptr) - 1
+    if N == 0:
+        return True, True
 
     lower, upper = True, True
     # check middle, 1st, last col (treat as CSC and switch at end if CSR)
-    for col in [N // 2, 0, -1]:
+    for col in (N // 2, 0, N - 1):
         rows = indices[indptr[col]:indptr[col + 1]]
         upper = upper and (col >= rows).all()
         lower = lower and (col <= rows).all()
