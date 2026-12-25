@@ -41,6 +41,10 @@ Highlights of this release
 - `scipy.optimize` has gained a new global optimizer, `scipy.optimize.biteopt`.
   `scipy.interpolate` has gained `scipy.interpolate.make_lsq_ndbspline` for
   least-squares tensor-product B-spline fits, as well as many spline improvements.
+- The optional ``scikit-sparse`` dependency, which enables usage of SuiteSparse in
+  `scipy.sparse.linalg.spsolve` and elsewhere, is upgraded to at minimum version 0.5.0.
+  Previous support for the ``scikit-umfpack`` module is replaced with support via
+  ``sksparse.umfpack``.
 - New functions include `scipy.signal.invfreqz`, `scipy.stats.circmedian`,
   `scipy.special.digammainv`, `scipy.special.log_gammainc`, and
   `scipy.special.poisson_binom_cdf`, and
@@ -161,6 +165,12 @@ New features
 
 ``scipy.sparse.linalg`` improvements
 ====================================
+- The optional ``scikit-sparse`` dependency has been upgraded and is now required to
+  be at least version 0.5.0. This brings a rewritten ``sksparse.cholmod`` submodule
+  which includes bugfixes and a more efficient Cython interface,
+  and a new ``sksparse.umfpack`` submodule, which replaces the previously supported
+  ``scikit-umfpack`` project. ``scikit-sparse`` can be installed via the new
+  ``scikit-sparse`` dependency group of ``scipy``.
 - The performance of `scipy.sparse.linalg.LaplacianNd.eigenvectors` has been improved
   by vectorization.
 - `scipy.sparse.linalg.LinearOperator` can now be initialized with only a ``matmat``
@@ -268,6 +278,11 @@ Deprecated features
   using `scipy.stats` functions with ``nan`` and ``nan_policy="omit"``, or passing
   ``MArray`` arrays (from the ``marray`` package) to `scipy.stats` functions that
   support them. See :ref:`missing_data` for more information.
+- `scipy.sparse.linalg.use_solver` is deprecated and will be removed in SciPy 2.2.0.
+  The ``use_umfpack`` argument of `scipy.sparse.linalg.spsolve` and
+  `scipy.sparse.linalg.factorized` should be used instead.
+  `scipy.sparse.linalg.MatrixRankWarning` is likewise deprecated, with
+  `scipy.linalg.LinAlgError` now being returned in its place.
 - The value ``spmatrix=True`` for the ``spmatrix`` argument of the `scipy.io`
   sparse readers (`scipy.io.loadmat`, `scipy.io.mmread`, `scipy.io.hb_read`) is
   deprecated and will no longer be supported in SciPy 2.2.0, when the return value
@@ -392,6 +407,18 @@ Backwards incompatible changes
   use NumPy's global random state (i.e., they are not affected by
   ``np.random.seed``). ``bootstrap`` gained an ``rng`` argument for
   reproducibility.
+- `scipy.sparse.linalg.spsolve` now raises `scipy.linalg.LinAlgError` for a singular matrix,
+  regardless of the RHS input type (sparse vs. dense, 1D vs. 2D).
+  Previously, a dense RHS would not raise, but return a vector of `numpy.nan`,
+  whereas a sparse RHS would raise a ``RuntimeError`` when ``use_umfpack=False``.
+  It also now consistently returns an output array that matches the input RHS
+  ``b`` in type and shape.
+- The ``assumeSortedIndices`` parameter of the newly deprecated
+  `scipy.sparse.linalg.use_solver` has been removed. When used,
+  ``sksparse.umfpack`` now automatically detects whether the input matrix has
+  sorted indices.
+- Functions which returned the newly deprecated `scipy.sparse.linalg.MatrixRankWarning`
+  now return `scipy.linalg.LinAlgError` instead.
 
 *************
 Other changes
@@ -421,6 +448,8 @@ Other changes
   ``nargs``, ``ntypes``, ``types``, and ``signature``) and the ``resolve_dtypes``
   method. Other ufunc attributes and methods, such as ``identity`` and ``reduce``,
   are no longer available.
+- `scipy.sparse.linalg.spsolve` now converts CSR-format input `A` to CSC format,
+  and issues a `scipy.sparse.SparseEfficiencyWarning`.
 - The vendored HiGHS library is now the upstream 1.16.1 release, used directly
   instead of via a SciPy fork.
 - Improper optional dependencies are now declared as ``dependency-groups`` in
