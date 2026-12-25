@@ -882,6 +882,9 @@ class SHGO:
 
         self.res.nit = self.iters_done  # + 1
         self.fn = self.HC.V.nfev
+        # Count sampling evaluations from every iteration, not only those
+        # before the last call to sort_result() (gh-27334).
+        self.res.nfev = self.fn + self.res.nlfev
 
     def find_minima(self):
         """

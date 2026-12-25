@@ -1280,3 +1280,17 @@ def test_minimizer_pool_ordering(sampling_method, local_iter, array_value,
         assert len(starts) == 1
     else:
         assert len(starts) > 3
+
+
+@pytest.mark.parametrize('iters', [1, 2, 3, 100])
+def test_nfev_counts_sampling_after_last_minimizer_pool(iters):
+    # gh-27334: nfev must include sampling evaluations made after the last
+    # iteration that found new minimizer candidates.
+    calls = []
+
+    def f(x):
+        calls.append(x[0])
+        return x[0]**2
+
+    res = shgo(f, [(0, 1)], iters=iters)
+    assert res.nfev == len(calls)
