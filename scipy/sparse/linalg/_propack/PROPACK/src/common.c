@@ -283,9 +283,8 @@ void scompute_int(float* restrict mu, const CBLAS_INT j, const float delta, cons
 void sset_mu(const CBLAS_INT k, float* restrict mu, CBLAS_INT* const restrict indices, const float val)
 {
     CBLAS_INT i = 0, p, q;
-    while (indices[i] <= k)
+    while ((indices[i] >= 0) && (indices[i] <= k))
     {
-        if ((i > 1) && (indices[i+1] == 0)) { break; }
         p = indices[i];
         q = indices[i+1];
         for (CBLAS_INT j = p; j <= q; j++) { mu[j] = val; }
@@ -577,9 +576,8 @@ void dcompute_int(double* restrict mu, const CBLAS_INT j, const double delta, co
 void dset_mu(const CBLAS_INT k, double* restrict mu, CBLAS_INT* const restrict indices, const double val)
 {
     CBLAS_INT i = 0, p, q;
-    while (indices[i] <= k)
+    while ((indices[i] >= 0) && (indices[i] <= k))
     {
-        if ((i > 1) && (indices[i+1] == 0)) { break; }
         p = indices[i];
         q = indices[i+1];
         for (CBLAS_INT j = p; j <= q; j++) { mu[j] = val; }

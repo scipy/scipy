@@ -11,16 +11,16 @@
  * Generate random vector in span(Op(A)) orthogonal to span(U) - Single precision
  *
  * Attempts to generate a pseudo-random vector in SPAN(Op(A)) orthogonal to
- * span(U(:,0:j-1)), where Op(A) = A if transa=0 and Op(A) = A^T if transa=1.
+ * span(U[:, 0:j+1]), where Op(A) = A if transa=0 and Op(A) = A^T if transa=1.
  *
  * @param transa     0 for A*x, 1 for A^T*x
  * @param m          Number of rows in A
  * @param n          Number of columns in A
- * @param j          Number of existing vectors in U to orthogonalize against
+ * @param j          Index of the last vector in U to orthogonalize against, or -1 for none
  * @param ntry       Maximum number of attempts
  * @param u0         Output vector (modified in-place)
  * @param u0norm     Pointer to norm of u0 (output)
- * @param U          Matrix of existing vectors (column-major, ldu x j)
+ * @param U          Matrix of existing vectors (column-major, ldu x (j+1))
  * @param ldu        Leading dimension of U
  * @param aprod      Matrix-vector operation callback function
  * @param dparm      Double parameters for aprod
@@ -38,16 +38,16 @@ void sgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, f
  * Generate random vector in span(Op(A)) orthogonal to span(U) - Double precision
  *
  * Attempts to generate a pseudo-random vector in SPAN(Op(A)) orthogonal to
- * span(U(:,0:j-1)), where Op(A) = A if transa=0 and Op(A) = A^T if transa=1.
+ * span(U[:, 0:j+1]), where Op(A) = A if transa=0 and Op(A) = A^T if transa=1.
  *
  * @param transa     0 for A*x, 1 for A^T*x
  * @param m          Number of rows in A
  * @param n          Number of columns in A
- * @param j          Number of existing vectors in U to orthogonalize against
+ * @param j          Index of the last vector in U to orthogonalize against, or -1 for none
  * @param ntry       Maximum number of attempts
  * @param u0         Output vector (modified in-place)
  * @param u0norm     Pointer to norm of u0 (output)
- * @param U          Matrix of existing vectors (column-major, ldu x j)
+ * @param U          Matrix of existing vectors (column-major, ldu x (j+1))
  * @param ldu        Leading dimension of U
  * @param aprod      Matrix-vector operation callback function
  * @param dparm      Double parameters for aprod
@@ -65,16 +65,16 @@ void dgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, d
  * Generate random vector in span(Op(A)) orthogonal to span(U) - Single precision complex
  *
  * Attempts to generate a pseudo-random vector in SPAN(Op(A)) orthogonal to
- * span(U(:,0:j-1)), where Op(A) = A if transa=0 and Op(A) = A^H if transa=1.
+ * span(U[:, 0:j+1]), where Op(A) = A if transa=0 and Op(A) = A^H if transa=1.
  *
  * @param transa     0 for A*x, 1 for A^H*x
  * @param m          Number of rows in A
  * @param n          Number of columns in A
- * @param j          Number of existing vectors in U to orthogonalize against
+ * @param j          Index of the last vector in U to orthogonalize against, or -1 for none
  * @param ntry       Maximum number of attempts
  * @param u0         Output vector (modified in-place)
  * @param u0norm     Pointer to norm of u0 (output)
- * @param U          Matrix of existing vectors (column-major, ldu x j)
+ * @param U          Matrix of existing vectors (column-major, ldu x (j+1))
  * @param ldu        Leading dimension of U
  * @param aprod      Matrix-vector operation callback function
  * @param cparm      Float complex parameters for aprod
@@ -93,16 +93,16 @@ void cgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, P
  * Generate random vector in span(Op(A)) orthogonal to span(U) - Double precision complex
  *
  * Attempts to generate a pseudo-random vector in SPAN(Op(A)) orthogonal to
- * span(U(:,0:j-1)), where Op(A) = A if transa=0 and Op(A) = A^H if transa=1.
+ * span(U[:, 0:j+1]), where Op(A) = A if transa=0 and Op(A) = A^H if transa=1.
  *
  * @param transa     0 for A*x, 1 for A^H*x
  * @param m          Number of rows in A
  * @param n          Number of columns in A
- * @param j          Number of existing vectors in U to orthogonalize against
+ * @param j          Index of the last vector in U to orthogonalize against, or -1 for none
  * @param ntry       Maximum number of attempts
  * @param u0         Output vector (modified in-place)
  * @param u0norm     Pointer to norm of u0 (output)
- * @param U          Matrix of existing vectors (column-major, ldu x j)
+ * @param U          Matrix of existing vectors (column-major, ldu x (j+1))
  * @param ldu        Leading dimension of U
  * @param aprod      Matrix-vector operation callback function
  * @param zparm      Double complex parameters for aprod

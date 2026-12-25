@@ -60,7 +60,7 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
     rnorm = BLAS_FUNC(snrm2)(&m, &U[0], &int1);
     if (rnorm == 0.0f)
     {
-        sgetu0(0, m, n, 0, 1, &U[0], &rnorm, U, ldu, aprod, dparm, iparm, &ierr, ioption[0], &anorm, &work[iwrk], rng_state);
+        sgetu0(0, m, n, -1, 1, &U[0], &rnorm, U, ldu, aprod, dparm, iparm, &ierr, ioption[0], &anorm, &work[iwrk], rng_state);
     }
 
     iter = 0;
@@ -116,7 +116,8 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // Determine the number of converged singular values
         if (which == 0)  // smallest singular values
         {
-            i = dim - *neig;
+            // An invariant subspace can have fewer than `neig` dimensions.
+            i = int_max(dim - *neig, 0);
             nconv = 0;
             while (i < dim)
             {
@@ -296,7 +297,7 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
     rnorm = BLAS_FUNC(dnrm2)(&m, &U[0], &int1);
     if (rnorm == 0.0)
     {
-        dgetu0(0, m, n, 0, 1, &U[0], &rnorm, U, ldu, aprod, dparm, iparm, &ierr, ioption[0], &anorm, &work[iwrk], rng_state);
+        dgetu0(0, m, n, -1, 1, &U[0], &rnorm, U, ldu, aprod, dparm, iparm, &ierr, ioption[0], &anorm, &work[iwrk], rng_state);
     }
 
     iter = 0;
@@ -349,7 +350,8 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // Determine the number of converged singular values
         if (which == 0)  // smallest singular values
         {
-            i = dim - *neig;
+            // An invariant subspace can have fewer than `neig` dimensions.
+            i = int_max(dim - *neig, 0);
             nconv = 0;
             while (i < dim)
             {
@@ -530,7 +532,7 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
     rnorm = BLAS_FUNC(scnrm2)(&m, U, &int1);
     if (rnorm == 0.0f)
     {
-        cgetu0(0, m, n, 0, 1, U, &rnorm, U, ldu, aprod, cparm, iparm, &ierr, ioption[0], &anorm, cwork, rng_state);
+        cgetu0(0, m, n, -1, 1, U, &rnorm, U, ldu, aprod, cparm, iparm, &ierr, ioption[0], &anorm, cwork, rng_state);
     }
 
     iter = 0;
@@ -580,7 +582,8 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // Determine the number of converged singular values
         if (which == 0)  // smallest singular values
         {
-            i = dim - *neig;
+            // An invariant subspace can have fewer than `neig` dimensions.
+            i = int_max(dim - *neig, 0);
             nconv = 0;
             while (i < dim)
             {
@@ -761,7 +764,7 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
     rnorm = BLAS_FUNC(dznrm2)(&m, U, &int1);
     if (rnorm == 0.0)
     {
-        zgetu0(0, m, n, 0, 1, U, &rnorm, U, ldu, aprod, zparm, iparm, &ierr, ioption[0], &anorm, zwork, rng_state);
+        zgetu0(0, m, n, -1, 1, U, &rnorm, U, ldu, aprod, zparm, iparm, &ierr, ioption[0], &anorm, zwork, rng_state);
     }
 
     iter = 0;
@@ -814,7 +817,8 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // Determine the number of converged singular values
         if (which == 0)  // smallest singular values
         {
-            i = dim - *neig;
+            // An invariant subspace can have fewer than `neig` dimensions.
+            i = int_max(dim - *neig, 0);
             nconv = 0;
             while (i < dim)
             {
