@@ -120,6 +120,8 @@ _array_api_skip_dict = {
     'svd' : 'mM',
     'svdvals' : 'mM',
     'norm': 'mM',
+    'matrix_norm' : 'mM',
+    'vector_norm' : 'mM',
 }
 
 
@@ -240,4 +242,3 @@ def test_deprecations(func_name, tcode):
 
     with pytest.warns(DeprecationWarning):
         func(*args)
-
