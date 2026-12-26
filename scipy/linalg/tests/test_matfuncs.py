@@ -282,6 +282,22 @@ class TestLogM:
               pytest.warns(LogmExactlySingularWarning)):
             logm(np.zeros((2, 2), dtype=dtype))
 
+    @pytest.mark.parametrize(
+        'dtype', [np.float32, np.float64, np.complex64, np.complex128]
+    )
+    @pytest.mark.parametrize('bad_val', [np.inf, -np.inf, np.nan])
+    def test_nonfinite_triangular(self, dtype, bad_val):
+        cases = [
+            np.array([[1.0, 0.0], [0.0, bad_val]], dtype=dtype),
+            np.array([[1.0, bad_val], [0.0, 2.0]], dtype=dtype),
+        ]
+        if np.issubdtype(dtype, np.complexfloating):
+            val = complex(0.0, bad_val)
+            cases.append(np.array([[1.0, val], [0.0, 2.0]], dtype=dtype))
+        for arr in cases:
+            with pytest.raises(ValueError, match="must not contain infs or NaNs"):
+                logm(arr)
+
 
 class TestSqrtM:
 
