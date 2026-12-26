@@ -2171,7 +2171,7 @@ class PoissonDisk(QMCEngine):
         # n-dim value for each grid cell
         self.sample_grid = np.empty(
             np.append(self.grid_size, self.d),
-            dtype=np.float32
+            dtype=np.float64
         )
         # Initialise empty cells with NaNs
         self.sample_grid.fill(np.nan)
