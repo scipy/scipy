@@ -8,7 +8,7 @@ from pytest import raises as assert_raises
 from scipy.linalg import LinAlgError
 from scipy.sparse.linalg import LinearOperator, _svdp as _svdp_module
 from scipy.sparse.linalg._svdp import _svdp
-from scipy.sparse import csr_array, csc_array
+from scipy.sparse import csr_array, csc_array, diags_array
 
 
 # dtype_flavour to tolerance
@@ -426,7 +426,8 @@ def test_invariant_subspace_without_converged_values(dtype, irl_mode, which):
     # Lanczos vector is then small enough for PROPACK to stop at an invariant subspace,
     # but too large for the first singular value to converge. PROPACK used to divide by
     # the number of converged values, 0, which stops the interpreter on x86.
-    n = 100
+    # The limit for "small enough" grows with the square root of n.
+    n = 10_000
     e0 = np.zeros(n, dtype=dtype)
     e0[0] = 1
     mismatch = dtype(32 * np.finfo(dtype).eps)
@@ -510,3 +511,26 @@ def test_restarted_not_converged(dtype, which):
     A = np.random.default_rng(0).standard_normal((50, 50)).astype(dtype)
     with pytest.raises(LinAlgError, match="did not converge"):
         _svdp(A, 3, which=which, kmax=6, maxiter=1, rng=np.random.default_rng(0))
+
+
+@pytest.mark.parametrize('irl_mode', (False, True))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_largest_fast_decay_long_vectors(dtype, irl_mode):
+    # In single precision, some Lanczos vectors are shorter than n * eps times the norm
+    # of A. They still matter here, so PROPACK must not treat them as zero.
+    sigma = 1 / np.arange(1, 10_001)**3
+    A = diags_array(sigma.astype(dtype)).tocsr()
+    rng = np.random.default_rng(0)
+    _, s, _, _ = _svdp(A, 10, irl_mode=irl_mode, rng=rng)
+    assert_allclose(s, sigma[:10], rtol=1e-4)
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+def test_smallest_tolerance(dtype):
+    # `tol` is relative to each singular value, not to the largest one.
+    sigma = np.r_[np.linspace(1, 0.1, 40), 3e-3, 2e-3]
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        A = _with_singular_values(sigma, (50, 42), dtype, rng)
+        _, s, _, _ = _svdp(A, 2, which='SM', tol=1e-2, rng=rng)
+        assert_allclose(s, sigma[-2:], rtol=1e-2)
