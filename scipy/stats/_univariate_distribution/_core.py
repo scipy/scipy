@@ -28,7 +28,8 @@ from scipy.stats._stats_py import _log1mexp
 from scipy.stats import qmc
 from scipy.stats._univariate_distribution._util import (
     _RealInterval, _RealParameter, _Parameterization,
-    _set_invalid_nan_property, _dispatch, _cdf2_input_validation, _SKIP_ALL, _NO_CACHE,
+    _set_invalid_nan_property, _dispatch, _cdf2_input_validation,
+    _cdf2_input_validation_helper, _SKIP_ALL, _NO_CACHE,
     _guess_bracket, _log_real_standardize, _generate_domain_support, _logexpxmexpy,
     rv_capabilities, _shift_scale_distribution_function_2arg,
     _shift_scale_distribution_function, _shift_scale_inverse_function
@@ -3336,6 +3337,56 @@ class ShiftedScaledDistribution(TransformedDistribution):
     @_shift_scale_distribution_function_2arg
     def _ccdf2_dispatch(self, x, y, *, method=None, **params):
         pass
+
+    def _call_two_bound_method(self, name, x, y, method):
+        params = self._parameters
+        loc, scale, sign = params["loc"], params["scale"], params["sign"]
+        base_params = {
+            key: value for key, value in params.items()
+            if key not in {"loc", "scale", "sign"}
+        }
+
+        xp = self._xp
+        xt = self._transform(x, loc, scale)
+        yt = self._transform(y, loc, scale)
+
+        # A negative scale reverses the standardized interval.
+        xt, yt = xp.where(sign, xt, yt), xp.where(sign, yt, xt)
+
+        dist = self._dist
+        dispatch = getattr(dist, f"{name}_dispatch")
+        support = dist._support(**base_params)
+
+        def call(x, y):
+            res = dispatch(x, y, method=method, **base_params)
+            if name == "_logcdf2":
+                xp = dist._xp
+                if not xp.isdtype(res.dtype, "complex floating"):
+                    res = res + 0j
+            return res
+
+        # Use the outer distribution for dtype handling, but the
+        # underlying distribution's support and current parameters.
+        res = _cdf2_input_validation_helper(
+            self, name, call, xt, yt, support
+        )
+
+        # Preserve the original NaN behavior for zero scale.
+        res = xp.where(scale == 0, xp.nan, res)
+        return res[()]
+
+    def _cdf2(self, x, y, *, method):
+        return self._call_two_bound_method("_cdf2", x, y, method)
+
+    def _logcdf2(self, x, y, *, method):
+        return self._call_two_bound_method("_logcdf2", x, y, method)
+
+    def _ccdf2(self, x, y, *, method):
+        return self._call_two_bound_method("_ccdf2", x, y, method)
+
+    def _logccdf2(self, x, y, *, method):
+        return self._call_two_bound_method("_logccdf2", x, y, method)
+
 
     @_shift_scale_inverse_function
     def _ilogcdf_dispatch(self, x, *, method=None, **params):
