@@ -45,7 +45,6 @@ from scipy._external.array_api_compat.common._helpers import _compat_module_name
 from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy._lib._array_api_override import array_namespace
 
-from scipy._lib._docscrape import FunctionDoc
 import scipy._external.array_api_extra as xpx
 import scipy._external.array_api_extra.testing as xpt
 
@@ -872,6 +871,108 @@ def _make_capabilities_note(fun_name, capabilities, extra_note=None):
     return textwrap.dedent(note)
 
 
+_FUN_NAME_PLACEHOLDER = "__SCIPY_XP_FUN_NAME__"
+_DOC_SECTION_BEFORE_NOTES = frozenset(("References", "Examples"))
+
+
+def _insert_capabilities_note(doc: str, note: str) -> str:
+    """Insert an Array API capabilities note into a NumPy-style docstring.
+
+    Appends ``note`` to an existing ``Notes`` section, or creates a new
+    ``Notes`` section before ``References``, ``Examples``, or ``.. index::``
+    (or at the end of the docstring) without parsing the full docstring.
+    """
+    note_lines = [ln.rstrip() for ln in note.strip().splitlines()]
+    while note_lines and not note_lines[-1]:
+        note_lines.pop()
+
+    if not doc or not doc.strip():
+        return "\n".join(["Notes", "-----", ""] + note_lines) + "\n"
+
+    lines = doc.splitlines()
+    while lines and not lines[-1].strip():
+        lines.pop()
+
+    # Match inspect.cleandoc indentation on lines[1:] so we can indent the
+    # inserted note without dedenting the rest of the docstring.
+    base_indent = ""
+    min_indent = None
+    for ln in lines[1:]:
+        stripped = ln.lstrip()
+        if stripped:
+            ind_len = len(ln) - len(stripped)
+            if min_indent is None or ind_len < min_indent:
+                min_indent = ind_len
+                base_indent = ln[:ind_len]
+
+    indented_note = [f"{base_indent}{ln}" if ln else "" for ln in note_lines]
+
+    sections = []
+    n = len(lines)
+    for i in range(n):
+        if i > 0 and lines[i - 1].strip():
+            continue
+        raw = lines[i]
+        stripped = raw.lstrip()
+        if not stripped:
+            continue
+        indent = raw[: len(raw) - len(stripped)]
+        if i > 0 and indent != base_indent:
+            continue
+        title = stripped.rstrip()
+        if title.startswith(".. index::"):
+            sections.append((".. index::", i))
+            continue
+        if i + 1 < n:
+            raw_next = lines[i + 1]
+            stripped_next = raw_next.lstrip()
+            indent_next = raw_next[: len(raw_next) - len(stripped_next)]
+            underline = stripped_next.rstrip()
+            if (
+                indent_next == indent
+                and len(underline) >= len(title)
+                and (
+                    underline.startswith("-" * len(title))
+                    or underline.startswith("=" * len(title))
+                )
+            ):
+                norm = " ".join(s.capitalize() for s in title.split(" "))
+                sections.append((norm, i))
+
+    for idx, (sec_name, sec_start) in enumerate(sections):
+        if sec_name == "Notes":
+            end_bound = sections[idx + 1][1] if idx + 1 < len(sections) else len(lines)
+            insert_after = sec_start
+            for k in range(end_bound - 1, -1, -1):
+                if lines[k].strip():
+                    insert_after = k
+                    break
+            prefix = lines[: insert_after + 1]
+            suffix = lines[end_bound:]
+            block = [""] + indented_note + ([""] if suffix else [])
+            return "\n".join(prefix + block + suffix) + "\n"
+
+    target_start = None
+    for sec_name, sec_start in sections:
+        if sec_name in _DOC_SECTION_BEFORE_NOTES or sec_name == ".. index::":
+            target_start = sec_start
+            break
+
+    notes_header = [f"{base_indent}Notes", f"{base_indent}-----", ""] + indented_note
+    if target_start is not None:
+        insert_after = -1
+        for k in range(target_start - 1, -1, -1):
+            if lines[k].strip():
+                insert_after = k
+                break
+        prefix = lines[: insert_after + 1] if insert_after >= 0 else []
+        suffix = lines[target_start:]
+        block = ([""] if prefix else []) + notes_header + [""]
+        return "\n".join(prefix + block + suffix) + "\n"
+
+    return "\n".join(lines + [""] + notes_header) + "\n"
+
+
 def xp_capabilities(
     *,
     # Alternative capabilities table.
@@ -973,19 +1074,25 @@ def xp_capabilities(
         marray=marray,
         mparray=mparray,
     )
-    sphinx_capabilities = _make_sphinx_capabilities(**capabilities)
+    add_note = update_docstring and (not np_only or out_of_scope)
+    note_template = (
+        _make_capabilities_note(
+            _FUN_NAME_PLACEHOLDER,
+            _make_sphinx_capabilities(**capabilities),
+            extra_note,
+        )
+        if add_note
+        else None
+    )
 
     def decorator(f):
         # Don't use a wrapper, as in some cases @xp_capabilities is
         # applied to a ufunc
         capabilities_table[f] = capabilities
-        if not update_docstring:
+        if not add_note:
             return f
-        doc = FunctionDoc(f)
-        if not np_only or out_of_scope:
-            note = _make_capabilities_note(f.__name__, sphinx_capabilities, extra_note)
-            doc['Notes'].append(note)
-        doc = str(doc).split("\n", 1)[1].lstrip(" \n")  # remove signature
+        note = note_template.replace(_FUN_NAME_PLACEHOLDER, f.__name__)
+        doc = _insert_capabilities_note(getattr(f, "__doc__", None) or "", note)
         try:
             f.__doc__ = doc
         except (AttributeError, TypeError):

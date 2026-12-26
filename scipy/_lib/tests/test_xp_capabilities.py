@@ -82,3 +82,60 @@ def test_extension_type():
     assert xp_capabilities(np_only=True, capabilities_table=table)(cKDTree) is cKDTree
     assert table[cKDTree]["np_only"] is True
     assert cKDTree.__doc__ == doc
+
+
+def test_docstring_note_insertion():
+    from scipy._lib._docscrape import FunctionDoc
+
+    def f_with_notes():
+        """Summary.
+
+        Parameters
+        ----------
+        x : array_like
+
+        Notes
+        -----
+        Existing note.
+
+        Examples
+        --------
+        >>> 1 + 1
+        2
+        """
+
+    def f_without_notes():
+        """Summary.
+
+        Examples
+        --------
+        >>> 1 + 1
+        2
+        """
+
+    def f_np_only():
+        """Summary.
+
+        Unmodified custom docstring.
+        """
+
+    table = {}
+    xp_capabilities(cpu_only=True, capabilities_table=table)(f_with_notes)
+    xp_capabilities(cpu_only=True, capabilities_table=table)(f_without_notes)
+    orig_np_doc = f_np_only.__doc__
+    xp_capabilities(np_only=True, capabilities_table=table)(f_np_only)
+
+    parsed_with = FunctionDoc(f_with_notes)
+    notes_with = "\n".join(parsed_with["Notes"])
+    assert "Existing note." in notes_with
+    assert "Array API Standard Support" in notes_with
+    assert "`f_with_notes`" in notes_with
+    assert ">>> 1 + 1" in "\n".join(parsed_with["Examples"])
+
+    parsed_without = FunctionDoc(f_without_notes)
+    notes_without = "\n".join(parsed_without["Notes"])
+    assert "Array API Standard Support" in notes_without
+    assert "`f_without_notes`" in notes_without
+    assert f_without_notes.__doc__.index("Notes") < f_without_notes.__doc__.index("Examples")
+
+    assert f_np_only.__doc__ == orig_np_doc
