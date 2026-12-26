@@ -314,7 +314,7 @@ def kstat(data, n=2, *, axis=None):
     i=8: m=-2.88e-06 k=-2.88e-06, (m-k)=8.63e-13
     """
     xp = array_namespace(data)
-    data = xp.asarray(data)
+    data = xp_promote(data, force_floating=True, xp=xp)
     if n > 4 or n < 1:
         raise ValueError("k-statistics only supported for 1<=n<=4")
     n = int(n)
@@ -324,10 +324,14 @@ def kstat(data, n=2, *, axis=None):
 
     N = _count_nonmasked(data, axis, xp=xp)
 
-    S = [None] + [xp.sum(data**k, axis=axis) for k in range(1, n + 1)]
     if n == 1:
-        return S[1] * 1.0/N
-    elif n == 2:
+        return xp.sum(data, axis=axis) * 1.0/N
+
+    # Center the data to avoid catastrophic cancellation; see gh-27022.
+    # The terms with `S[1]` correct for the rounding error of the mean.
+    data = data - xp.mean(data, axis=axis, keepdims=True)
+    S = [None] + [xp.sum(data**k, axis=axis) for k in range(1, n + 1)]
+    if n == 2:
         return (N*S[2] - S[1]**2.0) / (N*(N - 1.0))
     elif n == 3:
         return (2*S[1]**3 - 3*N*S[1]*S[2] + N*N*S[3]) / (N*(N - 1.0)*(N - 2.0))
