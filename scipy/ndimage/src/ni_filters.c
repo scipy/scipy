@@ -307,6 +307,30 @@ exit:
     return PyErr_Occurred() ? 0 : 1;
 }
 
+/* Neumaier's compensated summation: add value to *sum, keeping the
+   rounding error in *comp. Non-finite sums skip the compensation, so
+   inf and nan propagate as they did with a plain running sum. */
+static inline void
+_neumaier_add(double *sum, double *comp, double value)
+{
+    double t = *sum + value;
+    if (isfinite(t)) {
+        if (fabs(*sum) >= fabs(value)) {
+            *comp += (*sum - t) + value;
+        }
+        else {
+            *comp += (value - t) + *sum;
+        }
+    }
+    *sum = t;
+}
+
+static inline double
+_neumaier_value(double sum, double comp)
+{
+    return isfinite(sum) ? sum + comp : sum;
+}
+
 int
 NI_UniformFilter1D(PyArrayObject *input, npy_intp filter_size,
                    int axis, PyArrayObject *output, NI_ExtendMode mode,
@@ -348,17 +372,20 @@ NI_UniformFilter1D(PyArrayObject *input, npy_intp filter_size,
             /* get lines: */
             double *iline = NI_GET_LINE(iline_buffer, kk);
             double *oline = NI_GET_LINE(oline_buffer, kk);
-            /* do the uniform filter: */
-            double tmp = 0.0;
+            /* do the uniform filter, keeping a compensated running sum
+               so that small values are not lost after a large one leaves
+               the window (gh-27353): */
+            double tmp = 0.0, comp = 0.0;
             double *l1 = iline;
             double *l2 = iline + filter_size;
             for (ll = 0; ll < filter_size; ++ll) {
-                tmp += iline[ll];
+                _neumaier_add(&tmp, &comp, iline[ll]);
             }
-            oline[0] = tmp / filter_size;
+            oline[0] = _neumaier_value(tmp, comp) / filter_size;
             for (ll = 1; ll < length; ++ll) {
-                tmp += *l2++ - *l1++;
-                oline[ll] = tmp / filter_size;
+                _neumaier_add(&tmp, &comp, *l2++);
+                _neumaier_add(&tmp, &comp, -*l1++);
+                oline[ll] = _neumaier_value(tmp, comp) / filter_size;
             }
         }
         /* copy lines from buffer to array: */
