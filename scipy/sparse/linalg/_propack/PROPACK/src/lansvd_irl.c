@@ -1,6 +1,7 @@
 #include "../include/propack/propack.h"
 #include <float.h>
 #include <math.h>
+#include <string.h>
 
 #include "common.h"
 #include "getu0.h"
@@ -32,7 +33,8 @@
 //    its first `k` columns, and discard the rest. For the smallest singular values:
 //    - {s,d}num_keep chooses `k`, unless the caller gave the number of shifts;
 //    - if {s,d}is_split finds that shifts cannot work, start again from the one vector that
-//      {s,d}sum_smallest computes.
+//      {s,d}sum_smallest computes, unless {s,d}num_purge finds that it is enough to discard
+//      the first columns.
 
 static inline CBLAS_INT int_min(const CBLAS_INT a, const CBLAS_INT b) { return a < b ? a : b; }
 static inline CBLAS_INT int_max(const CBLAS_INT a, const CBLAS_INT b) { return a > b ? a : b; }
@@ -55,6 +57,61 @@ static int sis_split(const CBLAS_INT dim, const float* alpha, const float* beta,
         if ((fabsf(alpha[i]) <= tol) || (fabsf(beta[i]) <= tol)) { return 1; }
     }
     return 0;
+}
+
+
+// Move `count` columns of a matrix, from column `first` on, to its start.
+static void move_columns(void* X, const size_t itemsize, const CBLAS_INT ld, const CBLAS_INT first, const CBLAS_INT count)
+{
+    const size_t column = itemsize * (size_t)ld;
+    memmove(X, (char*)X + column * (size_t)first, column * (size_t)count);
+}
+
+
+/**
+ * @brief Count the leading columns of the factorization that a restart can discard.
+ *
+ * If beta[i] is negligible, the first i + 1 columns of U and V span a pair of invariant
+ * subspaces, and the singular values of the leading block of B are singular values of A. This
+ * happens, for example, when the largest singular value of A is far from the others. The
+ * columns that follow are then a Lanczos bidiagonalization of their own, so PROPACK can
+ * continue from them without the first i + 1. Lehoucq and Sorensen (1996, section 4) call this
+ * "purging".
+ *
+ * Purging is safe only if the block has none of the wanted values. The singular values of B
+ * are never below the corresponding smallest singular values of A. So if all the values of the
+ * block are above the `neig` smallest values of B, they are not wanted.
+ *
+ * @param dim    Number of columns of B.
+ * @param neig   Number of wanted singular values.
+ * @param alpha  Diagonal of B.
+ * @param beta   Subdiagonal of B.
+ * @param theta  Singular values of B, in descending order.
+ * @param tol    Elements up to this size are negligible.
+ * @param D      Workspace of size dim.
+ * @param E      Workspace of size dim.
+ * @param work   Workspace of size 4 * dim.
+ * @return       Number of columns to discard, or 0 if there are none.
+ */
+static CBLAS_INT snum_purge(const CBLAS_INT dim, const CBLAS_INT neig, const float* alpha, const float* beta,
+                            const float* theta, const float tol, float* D, float* E, float* work)
+{
+    CBLAS_INT int0 = 0, int1 = 1, lapinfo, size = 0;
+    float unused = 0.0f;
+
+    // Find the leading block. A negligible element of alpha makes a block of another form.
+    do
+    {
+        if (fabsf(alpha[size]) <= tol) { return 0; }
+        D[size] = alpha[size];
+        E[size] = beta[size];
+        size++;
+    } while ((size < dim) && (fabsf(beta[size - 1]) > tol));
+    if (size == dim) { return 0; }
+
+    BLAS_FUNC(sbdsqr)("L", &size, &int0, &int0, &int0, D, E, &unused, &int1, &unused, &int1, &unused, &int1, work, &lapinfo);
+    // The margin allows for rounding error, if theta contains the same value.
+    return ((lapinfo == 0) && (D[size - 1] > theta[dim - neig] + dim * tol)) ? size : 0;
 }
 
 
@@ -113,6 +170,53 @@ static int dis_split(const CBLAS_INT dim, const double* alpha, const double* bet
         if ((fabs(alpha[i]) <= tol) || (fabs(beta[i]) <= tol)) { return 1; }
     }
     return 0;
+}
+
+
+/**
+ * @brief Count the leading columns of the factorization that a restart can discard.
+ *
+ * If beta[i] is negligible, the first i + 1 columns of U and V span a pair of invariant
+ * subspaces, and the singular values of the leading block of B are singular values of A. This
+ * happens, for example, when the largest singular value of A is far from the others. The
+ * columns that follow are then a Lanczos bidiagonalization of their own, so PROPACK can
+ * continue from them without the first i + 1. Lehoucq and Sorensen (1996, section 4) call this
+ * "purging".
+ *
+ * Purging is safe only if the block has none of the wanted values. The singular values of B
+ * are never below the corresponding smallest singular values of A. So if all the values of the
+ * block are above the `neig` smallest values of B, they are not wanted.
+ *
+ * @param dim    Number of columns of B.
+ * @param neig   Number of wanted singular values.
+ * @param alpha  Diagonal of B.
+ * @param beta   Subdiagonal of B.
+ * @param theta  Singular values of B, in descending order.
+ * @param tol    Elements up to this size are negligible.
+ * @param D      Workspace of size dim.
+ * @param E      Workspace of size dim.
+ * @param work   Workspace of size 4 * dim.
+ * @return       Number of columns to discard, or 0 if there are none.
+ */
+static CBLAS_INT dnum_purge(const CBLAS_INT dim, const CBLAS_INT neig, const double* alpha, const double* beta,
+                            const double* theta, const double tol, double* D, double* E, double* work)
+{
+    CBLAS_INT int0 = 0, int1 = 1, lapinfo, size = 0;
+    double unused = 0.0;
+
+    // Find the leading block. A negligible element of alpha makes a block of another form.
+    do
+    {
+        if (fabs(alpha[size]) <= tol) { return 0; }
+        D[size] = alpha[size];
+        E[size] = beta[size];
+        size++;
+    } while ((size < dim) && (fabs(beta[size - 1]) > tol));
+    if (size == dim) { return 0; }
+
+    BLAS_FUNC(dbdsqr)("L", &size, &int0, &int0, &int0, D, E, &unused, &int1, &unused, &int1, &unused, &int1, work, &lapinfo);
+    // The margin allows for rounding error, if theta contains the same value.
+    return ((lapinfo == 0) && (D[size - 1] > theta[dim - neig] + dim * tol)) ? size : 0;
 }
 
 
@@ -404,9 +508,26 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         {
             // If a negligible element splits B, the shifts below act only on the first block
             // (Sorensen 1992, Remark 3; Lehoucq and Sorensen 1996, section 4.3), so restarts can
-            // keep the wrong vectors forever. Start again from one vector, the sum of the
-            // wanted left Ritz vectors. Exact shifts, if they worked, would also give a
-            // combination of these vectors (Morgan 1996).
+            // keep the wrong vectors forever. If the first block has no wanted values, discard
+            // it, and extend the rest of the factorization.
+            const CBLAS_INT purge = (which != 0) ? 0 : snum_purge(
+                dim, *neig, &work[ialpha], &work[ibeta], &work[ialpha1], eps * anorm, &work[ip], &work[iq], &work[iwrk]);
+            if (purge > 0)
+            {
+                kold = dim - purge;
+                move_columns(U, sizeof(*U), ldu, purge, kold + 1);
+                move_columns(V, sizeof(*V), ldv, purge, kold);
+                move_columns(&work[ialpha], sizeof(*work), 1, purge, kold);
+                move_columns(&work[ibeta], sizeof(*work), 1, purge, kold);
+                rnorm = work[ibeta + kold - 1];
+                doption[0] = 0.0f;  // Use full reorthogonalization, as after a restart below
+                iter++;
+                continue;
+            }
+
+            // Otherwise, start again from one vector, the sum of the wanted left Ritz vectors.
+            // Exact shifts, if they worked, would also give a combination of these vectors
+            // (Morgan 1996).
             if ((which == 0) && sis_split(dim, &work[ialpha], &work[ibeta], eps * anorm))
             {
                 BLAS_FUNC(scopy)(&dim, &work[ialpha], &int1, &work[ialpha1], &int1);
@@ -676,9 +797,26 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         {
             // If a negligible element splits B, the shifts below act only on the first block
             // (Sorensen 1992, Remark 3; Lehoucq and Sorensen 1996, section 4.3), so restarts can
-            // keep the wrong vectors forever. Start again from one vector, the sum of the
-            // wanted left Ritz vectors. Exact shifts, if they worked, would also give a
-            // combination of these vectors (Morgan 1996).
+            // keep the wrong vectors forever. If the first block has no wanted values, discard
+            // it, and extend the rest of the factorization.
+            const CBLAS_INT purge = (which != 0) ? 0 : dnum_purge(
+                dim, *neig, &work[ialpha], &work[ibeta], &work[ialpha1], eps * anorm, &work[ip], &work[iq], &work[iwrk]);
+            if (purge > 0)
+            {
+                kold = dim - purge;
+                move_columns(U, sizeof(*U), ldu, purge, kold + 1);
+                move_columns(V, sizeof(*V), ldv, purge, kold);
+                move_columns(&work[ialpha], sizeof(*work), 1, purge, kold);
+                move_columns(&work[ibeta], sizeof(*work), 1, purge, kold);
+                rnorm = work[ibeta + kold - 1];
+                doption[0] = 0.0;  // Use full reorthogonalization, as after a restart below
+                iter++;
+                continue;
+            }
+
+            // Otherwise, start again from one vector, the sum of the wanted left Ritz vectors.
+            // Exact shifts, if they worked, would also give a combination of these vectors
+            // (Morgan 1996).
             if ((which == 0) && dis_split(dim, &work[ialpha], &work[ibeta], eps * anorm))
             {
                 BLAS_FUNC(dcopy)(&dim, &work[ialpha], &int1, &work[ialpha1], &int1);
@@ -946,9 +1084,26 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         {
             // If a negligible element splits B, the shifts below act only on the first block
             // (Sorensen 1992, Remark 3; Lehoucq and Sorensen 1996, section 4.3), so restarts can
-            // keep the wrong vectors forever. Start again from one vector, the sum of the
-            // wanted left Ritz vectors. Exact shifts, if they worked, would also give a
-            // combination of these vectors (Morgan 1996).
+            // keep the wrong vectors forever. If the first block has no wanted values, discard
+            // it, and extend the rest of the factorization.
+            const CBLAS_INT purge = (which != 0) ? 0 : snum_purge(
+                dim, *neig, &work[ialpha], &work[ibeta], &work[ialpha1], eps * anorm, &work[ip], &work[iq], &work[iwrk]);
+            if (purge > 0)
+            {
+                kold = dim - purge;
+                move_columns(U, sizeof(*U), ldu, purge, kold + 1);
+                move_columns(V, sizeof(*V), ldv, purge, kold);
+                move_columns(&work[ialpha], sizeof(*work), 1, purge, kold);
+                move_columns(&work[ibeta], sizeof(*work), 1, purge, kold);
+                rnorm = work[ibeta + kold - 1];
+                soption[0] = 0.0f;  // Use full reorthogonalization, as after a restart below
+                iter++;
+                continue;
+            }
+
+            // Otherwise, start again from one vector, the sum of the wanted left Ritz vectors.
+            // Exact shifts, if they worked, would also give a combination of these vectors
+            // (Morgan 1996).
             if ((which == 0) && sis_split(dim, &work[ialpha], &work[ibeta], eps * anorm))
             {
                 BLAS_FUNC(scopy)(&dim, &work[ialpha], &int1, &work[ialpha1], &int1);
@@ -1219,9 +1374,26 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         {
             // If a negligible element splits B, the shifts below act only on the first block
             // (Sorensen 1992, Remark 3; Lehoucq and Sorensen 1996, section 4.3), so restarts can
-            // keep the wrong vectors forever. Start again from one vector, the sum of the
-            // wanted left Ritz vectors. Exact shifts, if they worked, would also give a
-            // combination of these vectors (Morgan 1996).
+            // keep the wrong vectors forever. If the first block has no wanted values, discard
+            // it, and extend the rest of the factorization.
+            const CBLAS_INT purge = (which != 0) ? 0 : dnum_purge(
+                dim, *neig, &work[ialpha], &work[ibeta], &work[ialpha1], eps * anorm, &work[ip], &work[iq], &work[iwrk]);
+            if (purge > 0)
+            {
+                kold = dim - purge;
+                move_columns(U, sizeof(*U), ldu, purge, kold + 1);
+                move_columns(V, sizeof(*V), ldv, purge, kold);
+                move_columns(&work[ialpha], sizeof(*work), 1, purge, kold);
+                move_columns(&work[ibeta], sizeof(*work), 1, purge, kold);
+                rnorm = work[ibeta + kold - 1];
+                doption[0] = 0.0;  // Use full reorthogonalization, as after a restart below
+                iter++;
+                continue;
+            }
+
+            // Otherwise, start again from one vector, the sum of the wanted left Ritz vectors.
+            // Exact shifts, if they worked, would also give a combination of these vectors
+            // (Morgan 1996).
             if ((which == 0) && dis_split(dim, &work[ialpha], &work[ibeta], eps * anorm))
             {
                 BLAS_FUNC(dcopy)(&dim, &work[ialpha], &int1, &work[ialpha1], &int1);

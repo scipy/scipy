@@ -6,7 +6,7 @@ import pytest
 import numpy as np
 from numpy.testing import assert_allclose, assert_equal
 from pytest import raises as assert_raises
-from scipy.linalg import LinAlgError
+from scipy.linalg import LinAlgError, hilbert
 from scipy.sparse.linalg import LinearOperator, svds, _svdp as _svdp_module
 from scipy.sparse.linalg._svdp import _svdp
 from scipy.sparse import csr_array, csc_array, diags_array, eye_array, kron
@@ -552,18 +552,38 @@ def test_orthogonal_after_restart(dtype):
 
 
 @pytest.mark.parametrize('dtype', TOLS)
-def test_restart_after_new_vector(dtype):
-    # The starting vector contains only the three largest singular vectors, so PROPACK
-    # soon needs a random vector. This splits the bidiagonal matrix into two blocks, and
-    # the shifts of a restart act only on the first. PROPACK must then restart in
-    # another way. It used to keep the wrong vectors at every restart.
-    n, k = 40, 2
+@pytest.mark.parametrize('start', (slice(-3, None), slice(0, 2)))
+def test_restart_after_new_vector(start, dtype):
+    # The starting vector contains only a few singular vectors, so PROPACK soon needs a
+    # random vector. This splits the bidiagonal matrix into two blocks, and the shifts
+    # of a restart act only on the first. PROPACK used to keep the same vectors at every
+    # restart. If the first block has only unwanted values, here the three largest,
+    # PROPACK can discard it. If it has some of the wanted values, here two of the three
+    # smallest, PROPACK must restart in another way.
+    n, k = 40, 3
     sigma = np.arange(1., n + 1)
     A = np.diag(sigma).astype(dtype)
     v0 = np.zeros(n)
-    v0[-3:] = 1
+    v0[start] = 1
     u, s, vt, _ = _svdp(A, k, which='SM', kmax=20, v0=v0, rng=np.random.default_rng(0))
-    _check_triplets(A, u, s, vt, [2, 1], TOLS[dtype])
+    _check_triplets(A, u, s, vt, [3, 2, 1], TOLS[dtype])
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+def test_smallest_with_isolated_largest(dtype):
+    # The largest singular value is far from the others, so its vectors separate from
+    # the rest of the subspace after a few restarts. PROPACK must discard only these
+    # vectors. If it starts again instead, it loses the progress towards the smallest
+    # values, and then fails, or returns wrong values, after more than 10,000 products.
+    k = 3
+    sigma = np.arange(1., 201)
+    sigma[-1] = 1000
+    A, calls = _counting_operator(sigma, dtype)
+    for seed in range(3):
+        calls.clear()
+        s = _svdp(A, k, which='SM', kmax=60, rng=np.random.default_rng(seed))[1]
+        assert_allclose(s, [3, 2, 1], atol=TOLS[dtype] * sigma[-1])
+        assert len(calls) < 1000
 
 
 @pytest.mark.parametrize('dtype', TOLS)
@@ -671,3 +691,74 @@ def test_smallest_exact_zero(k, kmax, dtype):
     A = np.diag(sigma).astype(dtype)
     u, s, vt, _ = _svdp(A, k, which='SM', kmax=kmax, rng=np.random.default_rng(0))
     _check_triplets(A, u, s, vt, sigma[:k][::-1], TOLS[dtype])
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('m, n', ((40, 40), (60, 40), (40, 60)))
+def test_smallest_zero_right_vector(m, n, dtype):
+    # With `kmax = min(m, n)`, V is complete, so PROPACK can find a zero. A^H @ u has no
+    # part along the last right vector. PROPACK used to return zeros for that vector.
+    # `eta=0` makes each reorthogonalization use all of the vectors.
+    sigma = np.arange(40.)
+    A = np.zeros((m, n), dtype=dtype)
+    np.fill_diagonal(A, sigma)
+    for seed in range(3):
+        rng = np.random.default_rng(seed)
+        u, s, vt, _ = _svdp(A, 4, which='SM', kmax=40, eta=0, rng=rng)
+        _check_triplets(A, u, s, vt, sigma[:4][::-1], TOLS[dtype])
+
+
+@pytest.mark.parametrize('dtype', (np.float64, np.complex128))
+def test_smallest_zero_left_vector(dtype):
+    # As above, but the last left vector was rounding error, and not orthogonal to the
+    # others. This needs the default partial reorthogonalization, which itself fails for
+    # a few of these matrices. At least 17 of the 20 pass; before the fix, at most 9.
+    m, n = 60, 40
+    sigma = np.r_[0, np.linspace(1, 20, n - 1)]
+    n_right = 0
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        U = _random_orthonormal(m, n, dtype, rng)
+        V = _random_orthonormal(n, n, dtype, rng)
+        A = (U * sigma) @ V.conj().T
+        u, s, vt, _ = _svdp(A, 4, which='SM', kmax=n, rng=rng)
+        assert_allclose(s, sigma[:4][::-1], atol=1e-7)
+        n_right += np.allclose(u.conj().T @ u, np.eye(4), atol=1e-7)
+    assert n_right >= 13
+
+
+def _published_matrix(name):
+    """Return a matrix that is a known hard case for the smallest singular values."""
+    if name == 'illc1850':
+        # Least squares problem from surveying; Kokiopoulou, Bekas and Gallopoulos
+        # (2004), Appl. Numer. Math. 49(1), section 8.2. `test_examples` also uses it.
+        path = os.path.join(os.path.dirname(__file__), 'propack_test_data.npz')
+        with np.load(path, allow_pickle=True) as data:
+            return data['A_real'].item().toarray()
+    if name == 'clustered':
+        # The ten smallest values are close together; the same paper, equation 22.
+        return np.diag(np.r_[1 + np.arange(10) / 100, 2:101])
+    if name == 'hilbert':
+        # Most of the singular values are smaller than the rounding error.
+        return hilbert(50)
+    # Clement matrix. The singular values are in equal pairs; the smallest pair is 0.
+    # Lehoucq and Sorensen (1996), SIAM J. Matrix Anal. Appl. 17(4), section 10.3.
+    i = np.arange(1., 300)
+    return np.diag(i[::-1], -1) + np.diag(i, 1)
+
+
+@pytest.mark.parametrize('dtype', (np.float64, np.complex128))
+@pytest.mark.parametrize('name, k, seeds', (
+    pytest.param('illc1850', 6, 1, marks=pytest.mark.slow),
+    ('clustered', 6, 5), ('hilbert', 6, 5), ('clement', 4, 5)))
+def test_smallest_published(name, k, seeds, dtype):
+    A = _published_matrix(name)
+    if is_complex_type(dtype):
+        # Make a complex matrix with the same singular values.
+        A = A * np.exp(1j * np.arange(A.shape[1]))
+    sigma = np.linalg.svd(A, compute_uv=False)
+    # With so many tiny values, the length of a vector can have an error of about 1e-6.
+    tol = 1e-4 if name == 'hilbert' else TOLS[dtype]
+    for seed in range(seeds):
+        u, s, vt, _ = _svdp(A, k, which='SM', kmax=60, rng=np.random.default_rng(seed))
+        _check_triplets(A, u, s, vt, sigma[-k:], tol)

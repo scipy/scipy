@@ -1,5 +1,6 @@
 #include <math.h>
 #include <float.h>
+#include <stddef.h>
 #include "lanbpro.h"
 
 // References for the comments below:
@@ -356,14 +357,19 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found
-        if ((alpha < anorm * epsn2) && (j < *k - 1))
+        // Check whether an invariant subspace was found.
+        // The last column also needs a new vector: rounding error is not orthogonal to the
+        // others, and the Ritz vectors include it. No later column depends on this one, so
+        // any orthogonal vector will do (the NULL). Unlike A^T * x, it can have a part in the
+        // null space of A.
+        const int last = (j == *k - 1);
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0f;
 
             // Try to build an orthogonal subspace starting with a random vector
-            sgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            sgetu0(1, last ? n : m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, last ? NULL : aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
 
             if (alpha == 0.0f)
             {
@@ -474,13 +480,14 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found
-        if ((beta < anorm * epsn2) && (j < *k - 1))
+        // Check whether an invariant subspace was found, for the last column too.
+        // If U already has m columns, there is no other vector, and B does not use this one.
+        if ((beta < anorm * epsn2) && (j < m - 1))
         {
             *rnorm = beta;
             beta = 0.0f;
             // Try to build an orthogonal subspace starting with a random vector
-            sgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            sgetu0(0, m, last ? m : n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, last ? NULL : aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
 
             if (beta == 0.0f)
             {
@@ -758,14 +765,19 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found
-        if ((alpha < anorm * epsn2) && (j < *k - 1))
+        // Check whether an invariant subspace was found.
+        // The last column also needs a new vector: rounding error is not orthogonal to the
+        // others, and the Ritz vectors include it. No later column depends on this one, so
+        // any orthogonal vector will do (the NULL). Unlike A^T * x, it can have a part in the
+        // null space of A.
+        const int last = (j == *k - 1);
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0;
 
             // Try to build an orthogonal subspace starting with a random vector
-            dgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            dgetu0(1, last ? n : m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, last ? NULL : aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
 
             if (alpha == 0.0)
             {
@@ -877,13 +889,14 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found
-        if ((beta < anorm * epsn2) && (j < *k - 1))
+        // Check whether an invariant subspace was found, for the last column too.
+        // If U already has m columns, there is no other vector, and B does not use this one.
+        if ((beta < anorm * epsn2) && (j < m - 1))
         {
             *rnorm = beta;
             beta = 0.0;
             // Try to build an orthogonal subspace starting with a random vector
-            dgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            dgetu0(0, m, last ? m : n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, last ? NULL : aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
 
             if (beta == 0.0)
             {
@@ -1162,14 +1175,19 @@ void clanbpro(
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found
-        if ((alpha < anorm * epsn2) && (j < *k - 1))
+        // Check whether an invariant subspace was found.
+        // The last column also needs a new vector: rounding error is not orthogonal to the
+        // others, and the Ritz vectors include it. No later column depends on this one, so
+        // any orthogonal vector will do (the NULL). Unlike A^T * x, it can have a part in the
+        // null space of A.
+        const int last = (j == *k - 1);
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0f;
 
             // Try to build an orthogonal subspace starting with a random vector
-            cgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
+            cgetu0(1, last ? n : m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, last ? NULL : aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
 
             if (alpha == 0.0f)
             {
@@ -1277,14 +1295,15 @@ void clanbpro(
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found
-        if ((beta < anorm * epsn2) && (j < *k - 1))
+        // Check whether an invariant subspace was found, for the last column too.
+        // If U already has m columns, there is no other vector, and B does not use this one.
+        if ((beta < anorm * epsn2) && (j < m - 1))
         {
             *rnorm = beta;
             beta = 0.0f;
 
             // Try to build an orthogonal subspace starting with a random vector
-            cgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
+            cgetu0(0, m, last ? m : n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, last ? NULL : aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
 
             if (beta == 0.0f)
             {
@@ -1563,14 +1582,19 @@ void zlanbpro(
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found
-        if ((alpha < anorm * epsn2) && (j < *k - 1))
+        // Check whether an invariant subspace was found.
+        // The last column also needs a new vector: rounding error is not orthogonal to the
+        // others, and the Ritz vectors include it. No later column depends on this one, so
+        // any orthogonal vector will do (the NULL). Unlike A^T * x, it can have a part in the
+        // null space of A.
+        const int last = (j == *k - 1);
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0;
 
             // Try to build an orthogonal subspace starting with a random vector
-            zgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
+            zgetu0(1, last ? n : m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, last ? NULL : aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
 
             if (alpha == 0.0)
             {
@@ -1678,14 +1702,15 @@ void zlanbpro(
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found
-        if ((beta < anorm * epsn2) && (j < *k - 1))
+        // Check whether an invariant subspace was found, for the last column too.
+        // If U already has m columns, there is no other vector, and B does not use this one.
+        if ((beta < anorm * epsn2) && (j < m - 1))
         {
             *rnorm = beta;
             beta = 0.0;
 
             // Try to build an orthogonal subspace starting with a random vector
-            zgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
+            zgetu0(0, m, last ? m : n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, last ? NULL : aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
 
             if (beta == 0.0)
             {

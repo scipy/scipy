@@ -1,5 +1,8 @@
+#include <stddef.h>
 #include "getu0.h"
 
+// These functions make u0 = Op(A) * x, for a random x, and orthogonalize it against the
+// columns 0..j of U. If `aprod` is NULL, they use u0 = x; this needs m == n.
 
 void sgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, float* u0, float* u0norm, float* U, CBLAS_INT ldu,
            PROPACK_aprod_s aprod, float* dparm, CBLAS_INT* iparm, CBLAS_INT* ierr, CBLAS_INT icgs, float* anormest, float* work, uint64_t* rng_state) {
@@ -27,7 +30,11 @@ void sgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, f
         float nrm = BLAS_FUNC(snrm2)(&rsize, work, &ione);
 
         // Apply matrix operation: u0 = Op(A) * work
-        aprod(transa, m, n, work, u0, dparm, iparm);
+        if (aprod != NULL) {
+            aprod(transa, m, n, work, u0, dparm, iparm);
+        } else {
+            for (CBLAS_INT i = 0; i < usize; i++) { u0[i] = work[i]; }
+        }
 
         // Compute norm of result and estimate operator norm
         *u0norm = BLAS_FUNC(snrm2)(&usize, u0, &ione);
@@ -79,7 +86,11 @@ void dgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, d
         double nrm = BLAS_FUNC(dnrm2)(&rsize, work, &ione);
 
         // Apply matrix operation: u0 = Op(A) * work
-        aprod(transa, m, n, work, u0, dparm, iparm);
+        if (aprod != NULL) {
+            aprod(transa, m, n, work, u0, dparm, iparm);
+        } else {
+            for (CBLAS_INT i = 0; i < usize; i++) { u0[i] = work[i]; }
+        }
 
         // Compute norm of result and estimate operator norm
         *u0norm = BLAS_FUNC(dnrm2)(&usize, u0, &ione);
@@ -134,7 +145,11 @@ void cgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, P
         float nrm = BLAS_FUNC(scnrm2)(&rsize, work, &ione);
 
         // Apply matrix operation: u0 = Op(A) * work
-        aprod(transa, m, n, work, u0, cparm, iparm);
+        if (aprod != NULL) {
+            aprod(transa, m, n, work, u0, cparm, iparm);
+        } else {
+            for (CBLAS_INT i = 0; i < usize; i++) { u0[i] = work[i]; }
+        }
 
         // Compute norm of result and estimate operator norm
         *u0norm = BLAS_FUNC(scnrm2)(&usize, u0, &ione);
@@ -189,7 +204,11 @@ void zgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, P
         double nrm = BLAS_FUNC(dznrm2)(&rsize, work, &ione);
 
         // Apply matrix operation: u0 = Op(A) * work
-        aprod(transa, m, n, work, u0, zparm, iparm);
+        if (aprod != NULL) {
+            aprod(transa, m, n, work, u0, zparm, iparm);
+        } else {
+            for (CBLAS_INT i = 0; i < usize; i++) { u0[i] = work[i]; }
+        }
 
         // Compute norm of result and estimate operator norm
         *u0norm = BLAS_FUNC(dznrm2)(&usize, u0, &ione);
