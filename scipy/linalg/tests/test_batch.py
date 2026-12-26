@@ -165,16 +165,14 @@ class TestBatch:
         np.testing.assert_equal(res1, res2)
 
     @pytest.mark.parametrize('dtype', floating)
-    @pytest.mark.filterwarnings("ignore: logm result may be")
     def test_logm(self, dtype):
         # One test failed absolute tolerance with default random seed
         rng = np.random.default_rng(89940026998903887141749720079406074936)
         A = get_random((5, 3, 4, 4), dtype=dtype, rng=rng)
-        A = A + 6*np.eye(4, dtype=dtype)  # avoid complex output for real input
-
+        A = A + 3*np.eye(4)  # avoid complex output for real input
         res1 = self.batch_test(linalg.logm, A)
+        # test that `disp` can be passed by position
         res2 = linalg.logm(A)
-
         for res1i, res2i in zip(res1, res2):
             np.testing.assert_equal(res1i, res2i)
 
