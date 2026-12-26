@@ -194,6 +194,16 @@ static void do_pinning(int /*ithread*/)
   { return; }
 #endif
 
+static void set_worker_name() noexcept
+  {
+  // Best-effort for diagnostics only; no portable pthreads function for this.
+#if defined(__linux__) && defined(_GNU_SOURCE) && __has_include(<pthread.h>)
+  (void)pthread_setname_np(pthread_self(), "ducc0");
+#elif defined(__APPLE__)
+  (void)pthread_setname_np("ducc0");
+#endif
+  }
+
 class ducc_thread_pool: public thread_pool
   {
   private:
@@ -213,6 +223,7 @@ class ducc_thread_pool: public thread_pool
         std::atomic<size_t> &unscheduled_tasks,
         concurrent_queue<std::function<void()>> &overflow_work, size_t ithread)
         {
+        set_worker_name();
         in_parallel_region = true;
         do_pinning(ithread);
         using lock_t = UniqueLock;
