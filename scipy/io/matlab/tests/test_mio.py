@@ -1,3 +1,4 @@
+import struct
 import os
 from collections import OrderedDict
 from os.path import join as pjoin, dirname
@@ -1561,3 +1562,40 @@ def test_corrupt_files():
     with pytest.raises(MatReadError,
                        match="Mat file appears to be corrupt"):
         loadmat(BytesIO(b'\x00' * 20))
+
+
+def _v6_char_mat(values, rows=1, endian='<'):
+    # Build a small v6 MAT file with one char array stored as miUINT16.
+    def elem(mdtype, payload):
+        out = struct.pack(endian + "II", mdtype, len(payload)) + payload
+        return out + b'\0' * (-len(payload) % 8)
+
+    cols = len(values) // rows if rows else 0
+    body = elem(6, struct.pack(endian + "II", 4, 0))
+    body += elem(5, struct.pack(endian + "II", rows, cols))
+    body += elem(1, b'x')
+    body += elem(4, struct.pack(endian + f"{len(values)}H", *values))
+    header = b"MATLAB 5.0 MAT-file, test".ljust(116, b" ") + b'\0' * 8
+    header += struct.pack(endian + "H", 0x0100)
+    header += b"IM" if endian == '<' else b"MI"
+    return BytesIO(header + struct.pack(endian + "II", 14, len(body)) + body)
+
+
+@pytest.mark.parametrize('endian', ['<', '>'])
+def test_v6_uint16_chars_default_codec(endian):
+    # gh-26499: MATLAB writes -v6 char data as miUINT16 in two ways.
+    # Windows builds store one cp1252 code per character.
+    windows = [0x61, 0xE4, 0xB0, 0xB5, 0x80, 0x89]  # 'a' plus non-ASCII
+    res = loadmat(_v6_char_mat(windows, endian=endian))
+    assert_array_equal(res['x'], ['a\xe4\xb0\xb5\u20ac\u2030'])
+    # Other builds pack the UTF-8 bytes of each character into one value.
+    packed_utf8 = [0x74, 0x68, 0xC3A9]  # 'th' plus e-acute
+    res = loadmat(_v6_char_mat(packed_utf8, endian=endian))
+    assert_array_equal(res['x'], ['th\xe9'])
+
+
+def test_v6_uint16_chars_explicit_codec():
+    # An explicit uint16_codec still decodes the low bytes with that codec.
+    stream = _v6_char_mat([0x61, 0x80, 0x62])
+    res = loadmat(stream, uint16_codec='latin1')
+    assert_array_equal(res['x'], ['a\x80b'])

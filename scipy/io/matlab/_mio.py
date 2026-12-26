@@ -155,10 +155,12 @@ def loadmat(file_name, mdict=None, appendmat=True, *, spmatrix=_NoValue, **kwarg
             False and `squeeze_me` to True, which is required to simplify cells.
         uint16_codec : str, optional
             The codec to use for decoding characters, which are stored as uint16
-            values. The default uses the system encoding, but this can be manually
-            set to other values such as 'ascii', 'latin1', and 'utf-8'. This
-            parameter is relevant only for files stored as v6 and above, and not
-            for files stored as v4.
+            values. By default, the decoding is chosen from the stored values:
+            if every value fits in one byte they are read as cp1252, otherwise
+            each value is read as the UTF-8 bytes of one character. Set this to
+            decode the values with a specific codec such as 'latin1' or 'utf-8'
+            instead. This parameter is relevant only for files stored as v6 and
+            above, and not for files stored as v4.
 
     Returns
     -------

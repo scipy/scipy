@@ -155,6 +155,7 @@ cdef class VarReader5:
     cdef public int is_swapped, little_endian
     cdef int struct_as_record
     cdef object codecs, uint16_codec
+    cdef object uint16_codec_is_default
     # c-optimized version of reading stream
     cdef _streams.GenericStream cstream
     # pointers to stuff in preader.dtypes
@@ -179,6 +180,8 @@ cdef class VarReader5:
         # store codecs for text matrix reading
         self.codecs = mio5p.MDTYPES[byte_order]['codecs'].copy()
         self.uint16_codec = preader.uint16_codec
+        self.uint16_codec_is_default = getattr(
+            preader, 'uint16_codec_is_default', False)
         uint16_codec = self.uint16_codec
         # Set length of miUINT16 char encoding
         self.codecs['uint16_len'] = len("  ".encode(uint16_codec)) \
@@ -868,6 +871,13 @@ cdef class VarReader5:
                 arr = np.ndarray(shape=(length,),
                                   dtype=dt,
                                   buffer=data)
+                if self.uint16_codec_is_default:
+                    uc_str = decode_uint16_chars_default(arr)
+                    arr = np.array(uc_str, dtype='U')
+                    return np.ndarray(shape=header.dims,
+                                      dtype='U1',
+                                      buffer=arr,
+                                      order='F')
                 data = arr.astype(np.uint8).tobytes()
         elif mdtype == miINT8 or mdtype == miUINT8:
             codec = 'ascii'
@@ -1000,3 +1010,22 @@ cdef class VarReader5:
         res0['_Class'] = PyUnicode_FromString(self.read_int8_string())
         res0['_ObjectMetadata'] = self.read_mi_matrix()
         return res
+
+
+def decode_uint16_chars_default(arr):
+    """Decode miUINT16 char data when no uint16_codec was given.
+
+    MATLAB does not use one encoding for this data. If every value fits in
+    a byte, Windows builds store the ANSI code page, cp1252 in Western
+    locales. Otherwise each value holds the UTF-8 bytes of one character.
+    See gh-26499.
+    """
+    vals = np.asarray(arr)
+    if vals.size == 0:
+        return ''
+    if int(vals.max()) <= 255:
+        return vals.astype(np.uint8).tobytes().decode('cp1252', 'replace')
+    raw = bytearray()
+    for v in vals.flat:
+        raw += int(v).to_bytes(2, 'big').lstrip(b'\x00') or b'\x00'
+    return raw.decode('utf-8', 'replace')
