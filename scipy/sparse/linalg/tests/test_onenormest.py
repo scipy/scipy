@@ -141,9 +141,7 @@ class TestOnenormest:
 
     @pytest.mark.xslow
     def test_onenormest_table_6_t_2(self):
-        #TODO this test seems to give estimates that match the table,
-        #TODO even though no attempt has been made to deal with
-        #TODO complex numbers in the one-norm estimation.
+        # Table 6 uses the full complex adjoint product, not its real part.
         # This will take multiple seconds if your computer is slow like mine.
         # It is stochastic, so the tolerance could be too strict.
         np.random.seed(1234)
@@ -158,7 +156,7 @@ class TestOnenormest:
         for i in range(nsamples):
             A_inv = np.random.rand(n, n) + 1j * np.random.rand(n, n)
             A = scipy.linalg.inv(A_inv)
-            est, v, w, nmults, nresamples = _onenormest_core(A, A.T, t, itmax)
+            est, v, w, nmults, nresamples = _onenormest_core(A, A.conj().T, t, itmax)
             observed.append(est)
             expected.append(scipy.linalg.norm(A, 1))
             nmult_list.append(nmults)
@@ -170,7 +168,7 @@ class TestOnenormest:
         # check the mean underestimation ratio
         underestimation_ratio = observed / expected
         underestimation_ratio_mean = np.mean(underestimation_ratio)
-        assert_(0.90 < underestimation_ratio_mean < 0.99)
+        assert_(0.985 < underestimation_ratio_mean <= 1.0)
 
         # check the required column resamples
         max_nresamples = np.max(nresample_list)
@@ -179,7 +177,8 @@ class TestOnenormest:
         # check the proportion of norms computed exactly correctly
         nexact = np.count_nonzero(relative_errors < 1e-14)
         proportion_exact = nexact / float(nsamples)
-        assert_(0.7 < proportion_exact < 0.8)
+        # Table 6 reports 89.92% for t=2; use a broad sampling tolerance.
+        assert_(0.85 < proportion_exact < 0.95)
 
         # check the average number of matrix*vector multiplications
         mean_nmult = np.mean(nmult_list)
@@ -227,3 +226,19 @@ class TestOnenormest:
         assert_allclose(s1, s0, rtol=1e-9)
         assert_allclose(np.linalg.norm(A.dot(v), 1), s0*np.linalg.norm(v, 1), rtol=1e-9)
         assert_allclose(A.dot(v), w, rtol=1e-9)
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+@pytest.mark.parametrize("conjugated", [False, True])
+def test_complex_phase_is_not_a_real_sign_cycle(dtype, conjugated):
+    # The second column is tried first. Its signs are the complex conjugates
+    # of the initial signs, not a parallel real sign vector. The next adjoint
+    # product selects the first column, which attains the exact norm.
+    A = np.array([[-2, 3, 1], [-3, 2, 2], [4j, -1j, -2j]], dtype=dtype)
+    if conjugated:
+        A = A.conj()
+    est, v, w = scipy.sparse.linalg.onenormest(A, t=1, compute_v=True, compute_w=True)
+    assert_equal(est, 9)
+    assert_allclose(w, A @ v)
+    assert_allclose(est, np.abs(w).sum())
+    assert_equal(v, [1, 0, 0])

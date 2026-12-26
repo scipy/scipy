@@ -193,11 +193,17 @@ class MatrixPowerOperator(LinearOperator):
         return x
 
     def _rmatvec(self, x):
+        return self._rmatmat(x.reshape(-1, 1)).ravel()
+
+    def _rmatmat(self, X):
+        # Apply A^H without conjugating or copying the whole sparse matrix.
         A_T = self._A.T
-        x = x.ravel()
-        for i in range(self._p):
-            x = A_T.dot(x)
-        return x
+        complex_dtype = self.dtype.kind == 'c'
+        if complex_dtype:
+            X = X.conj()
+        for _ in range(self._p):
+            X = A_T.dot(X)
+        return X.conj() if complex_dtype else X
 
     def _matmat(self, X):
         for i in range(self._p):
@@ -241,10 +247,15 @@ class ProductOperator(LinearOperator):
         return x
 
     def _rmatvec(self, x):
-        x = x.ravel()
+        return self._rmatmat(x.reshape(-1, 1)).ravel()
+
+    def _rmatmat(self, X):
+        complex_dtype = self.dtype.kind == 'c'
+        if complex_dtype:
+            X = X.conj()
         for A in self._operator_sequence:
-            x = A.T.dot(x)
-        return x
+            X = A.T.dot(X)
+        return X.conj() if complex_dtype else X
 
     def _matmat(self, X):
         for A in reversed(self._operator_sequence):
