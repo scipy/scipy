@@ -643,3 +643,20 @@ class TestProjectCG(TestCase):
         assert_equal(info["stop_cond"], 3)
         assert_equal(info["hits_boundary"], True)
         assert_array_almost_equal(x[2], 100)
+
+    def test_small_and_zero_gradient(self):
+        # Regression test for gh-26130: default tolerance should not drop
+        # steps when the squared gradient norm is below 1e-25.
+        H = np.array([[2.0]])
+        A = np.empty((0, 1))
+        b = np.empty(0)
+        Z, _, Y = projections(A)
+
+        x, info = projected_cg(H, np.array([2e-14]), Z, Y, b, trust_radius=1.0)
+        np.testing.assert_allclose(x, [-1e-14], rtol=1e-12, atol=0)
+        assert_equal(info["niter"], 1)
+
+        x0, info0 = projected_cg(H, np.array([0.0]), Z, Y, b, trust_radius=1.0)
+        assert_equal(x0, [0.0])
+        assert_equal(info0["niter"], 0)
+        assert_equal(info0["stop_cond"], 4)
