@@ -476,7 +476,19 @@ def shgo(
         shc.res.tnev = shc.n_sampled
     else:
         # Test that the optimal solutions do not violate any constraints
-        pass  # TODO
+        # TODO
+
+        # A sampled vertex can be lower than every local minimum, e.g., when
+        # tied neighbours are not selected as minimizers (gh-27308). Vertices
+        # are only checked against inequality constraints given to `shgo`.
+        only_ineq = all(c['type'] == 'ineq' for c in shc.constraints or ())
+        local_cons = (shc.constraints is None
+                      and shc.minimizer_kwargs.get('constraints'))
+        if only_ineq and not local_cons:
+            shc.find_lowest_vertex()
+            if shc.f_lowest is not None and shc.f_lowest < shc.res.fun:
+                shc.res.fun = np.ravel(shc.f_lowest)[0]
+                shc.res.x = shc.x_lowest.copy()
 
     # Confirm the routine ran successfully
     if not shc.break_routine:

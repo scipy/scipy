@@ -1280,3 +1280,56 @@ def test_minimizer_pool_ordering(sampling_method, local_iter, array_value,
         assert len(starts) == 1
     else:
         assert len(starts) > 3
+
+
+@pytest.mark.parametrize('iters', [1, 2])
+def test_best_sampled_point_not_discarded_gh27308(iters):
+    # gh-27308: tied neighbouring global minima at (1, 0, 0) and (1, 1, 0)
+    # should not be discarded in favour of a worse local minimum.
+    evals = []
+
+    def fun(t):
+        x, y, z = t
+        val = 2 * (1 - x) * (1 - z) + z * (1 + x + y)
+        evals.append((float(val), t.copy()))
+        return val
+
+    res = shgo(fun, [(0, 1)] * 3, iters=iters)
+
+    assert res.success
+    assert_allclose(res.fun, 0.0, atol=1e-15)
+    assert_allclose(fun(res.x), res.fun, atol=1e-15)
+    assert np.all((res.x >= 0.0) & (res.x <= 1.0))
+    assert res.fun <= min(val for val, _ in evals)
+
+
+def test_best_eval_respects_ineq_and_eq_constraints_gh27308():
+    # gh-27308: infeasible vertices must not override feasible results, and
+    # equality-constrained problems must still satisfy equality constraints.
+    def fun_ineq(t):
+        x, y, z = t
+        # Lower at (0, 0, 0), which violates the inequality constraint below.
+        if x == 0 and y == 0 and z == 0:
+            return -5.0
+        return 2 * (1 - x) * (1 - z) + z * (1 + x + y)
+
+    cons_ineq = {'type': 'ineq', 'fun': lambda t: np.sum(t) - 0.5}
+    res_ineq = shgo(fun_ineq, [(0, 1)] * 3, constraints=cons_ineq)
+
+    assert res_ineq.success
+    assert np.sum(res_ineq.x) >= 0.5 - 1e-12
+    assert_allclose(res_ineq.fun, 0.0, atol=1e-12)
+
+    # Equality constraint: Sobol samples infeasible points with f < -0.25**4
+    # (e.g. > 0.25 in every coordinate) that must not override sum(x) == 1.
+    cons_eq = {'type': 'eq', 'fun': lambda x: np.sum(x) - 1.0}
+    res_eq = shgo(
+        lambda x: -np.prod(x),
+        [(0, 1.0)] * 4,
+        constraints=cons_eq,
+        sampling_method='sobol',
+    )
+
+    assert res_eq.success
+    assert_allclose(np.sum(res_eq.x), 1.0, atol=1e-8)
+    assert_allclose(res_eq.fun, -0.25**4, atol=1e-8)
