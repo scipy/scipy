@@ -1027,7 +1027,11 @@ def approx_fprime(xk, f, epsilon=_epsilon, *args):
                              args=args, f0=f0)
 
 
-@_transition_to_rng("seed")
+def _check_grad_uses_global_rng(args):
+    return args['direction'] == 'random'
+
+
+@_transition_to_rng("seed", uses_global_rng=_check_grad_uses_global_rng)
 def check_grad(func, grad, x0, *args, epsilon=_epsilon, direction='all', rng=None):
     r"""Check the correctness of a gradient function by comparing it against a
     (forward) finite-difference approximation of the gradient.
