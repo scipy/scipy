@@ -348,7 +348,13 @@ class Metropolis:
         return bool(self.accept_reject(res_new, res_old))
 
 
-@_transition_to_rng("seed", position_num=12, replace_doc=True)
+# The PRNG is only used to take, and to accept or reject, basin-hopping steps.
+def _basinhopping_uses_global_rng(args):
+    return args['niter'] > 0
+
+
+@_transition_to_rng("seed", position_num=12, replace_doc=True,
+                    uses_global_rng=_basinhopping_uses_global_rng)
 def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5,
                  minimizer_kwargs=None, take_step=None, accept_test=None,
                  callback=None, interval=50, disp=False, niter_success=None,
