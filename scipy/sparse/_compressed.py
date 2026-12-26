@@ -583,23 +583,32 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
     def _major_index_fancy(self, idx):
         """Index along the major axis where idx is an array of ints.
         """
-        idx_dtype = self._get_index_dtype((self.indptr, self.indices))
-        indices = np.asarray(idx, dtype=idx_dtype).ravel()
-
+        idx_arr = np.asarray(idx).ravel()
         N = self._swap(self._shape_as_2d)[1]
-        M = len(indices)
+        M = len(idx_arr)
         new_shape = self._swap((M, N)) if self.ndim == 2 else (M,)
         if M == 0:
             return self.__class__(new_shape, dtype=self.dtype)
 
+        idx_dtype = self._get_index_dtype((self.indptr, self.indices),
+                                          maxval=max(M, N))
+        indices = idx_arr.astype(idx_dtype, copy=False)
         self_indptr = self.indptr.astype(idx_dtype, copy=False)
-        self_indices = self.indices.astype(idx_dtype, copy=False)
 
         row_nnz = self_indptr[indices + 1] - self_indptr[indices]
+        if idx_dtype == np.int32 and M * int(self_indptr[-1]) > np.iinfo(np.int32).max:
+            nnz = int(np.sum(row_nnz, dtype=np.int64))
+            res_idx_dtype = self._get_index_dtype(maxval=nnz)
+            if res_idx_dtype != idx_dtype:
+                idx_dtype = res_idx_dtype
+                indices = idx_arr.astype(idx_dtype, copy=False)
+                self_indptr = self_indptr.astype(idx_dtype, copy=False)
+
         res_indptr = np.zeros(M + 1, dtype=idx_dtype)
-        np.cumsum(row_nnz, out=res_indptr[1:])
+        np.cumsum(row_nnz, dtype=idx_dtype, out=res_indptr[1:])
 
         nnz = res_indptr[-1]
+        self_indices = self.indices.astype(idx_dtype, copy=False)
         res_indices = np.empty(nnz, dtype=idx_dtype)
         res_data = np.empty(nnz, dtype=self.dtype)
         csr_row_index(
@@ -658,17 +667,35 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
     def _minor_index_fancy(self, idx):
         """Index along the minor axis where idx is an array of ints.
         """
-        idx_dtype = self._get_index_dtype((self.indices, self.indptr))
-        indices = self.indices.astype(idx_dtype, copy=False)
-        indptr = self.indptr.astype(idx_dtype, copy=False)
-
-        idx = np.asarray(idx, dtype=idx_dtype).ravel()
-
         M, N = self._swap(self._shape_as_2d)
-        k = len(idx)
+        idx_arr = np.asarray(idx).ravel()
+        k = len(idx_arr)
         new_shape = self._swap((M, k)) if self.ndim == 2 else (k,)
         if k == 0:
             return self.__class__(new_shape, dtype=self.dtype)
+
+        idx_dtype = self._get_index_dtype((self.indices, self.indptr),
+                                          maxval=max(M, N, k))
+        idx = idx_arr.astype(idx_dtype, copy=False)
+        if idx_dtype == np.int32 and k * len(self.indices) > np.iinfo(np.int32).max:
+            col_counts = np.bincount(idx, minlength=N)
+            if N <= len(self.indices):
+                idx_counts = np.bincount(self.indices, minlength=N)
+                total_nnz = int(
+                    np.dot(
+                        col_counts.astype(np.int64, copy=False),
+                        idx_counts.astype(np.int64, copy=False),
+                    )
+                )
+            else:
+                total_nnz = int(np.sum(col_counts[self.indices], dtype=np.int64))
+            res_idx_dtype = self._get_index_dtype(maxval=total_nnz)
+            if res_idx_dtype != idx_dtype:
+                idx_dtype = res_idx_dtype
+                idx = idx_arr.astype(idx_dtype, copy=False)
+
+        indices = self.indices.astype(idx_dtype, copy=False)
+        indptr = self.indptr.astype(idx_dtype, copy=False)
 
         # pass 1: count idx entries and compute new indptr
         col_offsets = np.zeros(N, dtype=idx_dtype)
