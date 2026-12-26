@@ -464,11 +464,12 @@ class _lil_base(_spbase, IndexMixin):
 
     def __truediv__(self, other):           # self / other
         if isscalarlike(other):
-            new = self.copy()
-            new.dtype = np.result_type(self, other)
-            # Divide every element by this scalar
+            res_dtype = np.true_divide(np.empty(0, dtype=self.dtype), other).dtype
+            new = self.astype(res_dtype, copy=True)
+            # astype can return Python scalars after converting through CSR.
+            scalar_type = res_dtype.type
             for j, rowvals in enumerate(new.data):
-                new.data[j] = [val/other for val in rowvals]
+                new.data[j] = [scalar_type(val) / other for val in rowvals]
             return new
         else:
             return self.tocsr() / other
