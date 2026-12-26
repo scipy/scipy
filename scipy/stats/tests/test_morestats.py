@@ -520,6 +520,16 @@ class TestAndersonMethod:
 
 @make_xp_test_case(stats.anderson_ksamp)
 class TestAndersonKSamp:
+    @pytest.mark.parametrize("variant", ["midrank", "right", "continuous"])
+    def test_longdouble(self, variant):
+        # gh-27396: raised a TypeError for longdouble samples
+        x, y = np.arange(9.), np.arange(8.) + 3.5
+        ref = stats.anderson_ksamp([x, y], variant=variant)
+        res = stats.anderson_ksamp([x.astype(np.longdouble),
+                                    y.astype(np.longdouble)], variant=variant)
+        xp_assert_close(res.statistic, np.longdouble(ref.statistic), rtol=1e-14)
+        xp_assert_close(res.pvalue, np.longdouble(ref.pvalue), rtol=1e-14)
+
     @pytest.mark.parametrize('variant, Tk, p', [('right', 4.449, 0.0021),
                                                 ('midrank', 4.480, 0.002),
                                                 # 'continuous' reference: SciPy 1.18
