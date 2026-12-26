@@ -906,10 +906,7 @@ All functions
 #
 
 import numpy as np
-from .blas import (
-    _get_funcs, _memoize_get_funcs,
-    find_best_blas_type as find_best_lapack_type   # to appease the name test
-)
+from .blas import _get_funcs, _memoize_get_funcs
 
 from scipy._lib._array_api import xp_capabilities as _xp_capabilities
 from scipy._lib._util import HAS_LP64, HAS_ILP64
@@ -1135,45 +1132,24 @@ def _check_work_float(value, dtype, int_dtype):
 _lapack_cast_dict = {x: ''.join([y for y in 'fdFD' if np.can_cast(x, y)])
                     for x in np.typecodes['All']}
 
-def _normalize_lapack_dtype(a, overwrite_a):
-    """Make sure an input array has a LAPACK-compatible dtype, cast and copy otherwise.
-    """
-    _, dtyp, _ = find_best_lapack_type((a,))
-    needs_copy = dtyp.char != a.dtype.char  # .char to tell 'g' from 'd' on arm
-    if needs_copy:
-        a = a.astype(dtyp)   # makes a copy, free to scratch
-    return a, overwrite_a or needs_copy
-
-
-def _normalize_lapack_dtype1(a, overwrite_a):
-    if a.dtype.char not in 'fdFD':
-        dtype_char = _lapack_cast_dict[a.dtype.char]
-        if not dtype_char:  # No casting possible
-            raise TypeError(f'The dtype {a.dtype} cannot be cast '
-                            'to float(32, 64) or complex(64, 128).')
-
-        a = a.astype(dtype_char[0])  # makes a copy, free to scratch
-        overwrite_a = True
-    return a, overwrite_a
-
-
 def _ensure_dtype_cdsz(*arrays):
     # Ensure that the dtype of arrays is one of the standard types
     # compatible with LAPACK functions (single or double precision
     # real or complex).
+    if any(
+        array.dtype.char not in np.typecodes['AllInteger'] + 'fdFD' for array in arrays
+    ):
+        raise TypeError(
+            "Calling LAPACK functions with dtypes different from integers and "
+            "np.float{32,64} or np.complex{64,128} is no longer supported."
+        )
+
     dtype = np.result_type(*arrays)
-    if not np.issubdtype(dtype, np.inexact):
-        return (array.astype(np.float64) for array in arrays)
-    complex = np.issubdtype(dtype, np.complexfloating)
-    if np.finfo(dtype).bits <= 32:
-        dtype = np.complex64 if complex else np.float32
-    elif np.finfo(dtype).bits >= 64:
-        dtype = np.complex128 if complex else np.float64
-    # .char to tell 'g' from 'd' (and 'G' from 'D') where long double is double: there
-    # astype(copy=False) returns the long double array itself, which is not 'd'
-    dtype = np.dtype(dtype)
-    return (array.astype(dtype, copy=array.dtype.char != dtype.char)
-            for array in arrays)
+    dtype_char = _lapack_cast_dict[dtype.char][0]
+    return (
+        array.astype(dtype_char, copy=array.dtype.char != dtype_char) for
+        array in arrays
+    )
 
 
 def _ensure_aligned_and_native(a, overwrite_a):

@@ -9,10 +9,9 @@ import numpy as np
 from scipy._lib._array_api import (
     enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
-from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
+from scipy._lib._util import _apply_over_batch, HAS_ILP64
 from .lapack import (
-    get_lapack_funcs, _normalize_lapack_dtype, _normalize_lapack_dtype1,
-    _ensure_aligned_and_native, _ensure_dtype_cdsz, _broadcast_batch
+    get_lapack_funcs, _ensure_aligned_and_native, _ensure_dtype_cdsz, _broadcast_batch
 )
 from ._misc import LinAlgError, _datacopied, LinAlgWarning
 from ._decomp import _asarray_validated
@@ -206,10 +205,8 @@ def solve(a, b, lower=False, overwrite_a=False,
     (a, b), xp, device = enter_numpy_sandwich(a, b)
     a1 = np.atleast_2d(_asarray_validated(a, check_finite=check_finite))
     b1 = np.atleast_1d(_asarray_validated(b, check_finite=check_finite))
-    _deprecate_dtypes("linalg.solve", a1, b1)
 
     a1, b1 = _ensure_dtype_cdsz(a1, b1)   # XXX; b upcasts a?
-    a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
     b1, overwrite_b = _ensure_aligned_and_native(b1, overwrite_b)
 
@@ -362,6 +359,7 @@ def solve_triangular(a, b, trans=0, lower=False, unit_diagonal=False,
 
     a1 = _asarray_validated(a, check_finite=check_finite)
     b1 = _asarray_validated(b, check_finite=check_finite)
+    a1, b1 = _ensure_dtype_cdsz(a1, b1)
 
     if len(a1.shape) != 2 or a1.shape[0] != a1.shape[1]:
         raise ValueError('expected square matrix')
@@ -371,10 +369,7 @@ def solve_triangular(a, b, trans=0, lower=False, unit_diagonal=False,
 
     # accommodate empty arrays
     if b1.size == 0:
-        dt_nonempty = solve_triangular(
-            np.eye(2, dtype=a1.dtype), np.ones(2, dtype=b1.dtype)
-        ).dtype
-        return np.empty_like(b1, dtype=dt_nonempty)
+        return np.empty_like(b1)
 
     overwrite_b = overwrite_b or _datacopied(b1, b)
 
@@ -513,8 +508,7 @@ def _solve_banded(nlower, nupper, ab, b, overwrite_ab, overwrite_b, check_finite
 
     # accommodate empty arrays
     if b1.size == 0:
-        dt = solve(np.eye(1, dtype=a1.dtype), np.ones(1, dtype=b1.dtype)).dtype
-        return np.empty_like(b1, dtype=dt)
+        return np.empty_like(b1)
 
     if a1.shape[-1] == 1:
         b2 = np.array(b1, copy=(not overwrite_b))
@@ -663,6 +657,7 @@ def solveh_banded(ab, b, overwrite_ab=False, overwrite_b=False, lower=False,
     """
     a1 = _asarray_validated(ab, check_finite=check_finite)
     b1 = _asarray_validated(b, check_finite=check_finite)
+    a1, b1 = _ensure_dtype_cdsz(a1, b1)
 
     # Validate shapes.
     if a1.shape[-1] != b1.shape[0]:
@@ -670,8 +665,7 @@ def solveh_banded(ab, b, overwrite_ab=False, overwrite_b=False, lower=False,
 
     # accommodate empty arrays
     if b1.size == 0:
-        dt = solve(np.eye(1, dtype=a1.dtype), np.ones(1, dtype=b1.dtype)).dtype
-        return np.empty_like(b1, dtype=dt)
+        return np.empty_like(b1)
 
     overwrite_b = overwrite_b or _datacopied(b1, b)
     overwrite_ab = overwrite_ab or _datacopied(a1, ab)
@@ -967,13 +961,11 @@ def solve_circulant(c, b, singular='raise', tol=None,
     if nc != nb:
         raise ValueError(f'Shapes of c {c.shape} and b {b.shape} are incompatible')
 
-    _deprecate_dtypes('solve_circulant', c, b)
+    c, b = _ensure_dtype_cdsz(c, b)
 
     # accommodate empty arrays
     if b.size == 0:
-        dt = solve_circulant(np.arange(3, dtype=c.dtype),
-                             np.ones(3, dtype=b.dtype)).dtype
-        return exit_numpy_sandwich(np.empty_like(b, dtype=dt), xp, device)
+        return exit_numpy_sandwich(np.empty_like(b), xp, device)
 
     fc = np.fft.fft(np.moveaxis(c, caxis, -1), axis=-1)
     abs_fc = np.abs(fc)
@@ -1123,7 +1115,7 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     """
     (a,), xp, device = enter_numpy_sandwich(a)
     a1 = _asarray_validated(a, check_finite=check_finite)
-    _deprecate_dtypes("linalg.inv", a1)
+    a1, = _ensure_dtype_cdsz(a1)
 
     if a1.ndim < 2:
         raise ValueError(f"Expected at least ndim=2, got {a1.ndim=}")
@@ -1132,11 +1124,10 @@ def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
 
     # accommodate empty matrices
     if a1.size == 0:
-        dt = inv(np.eye(2, dtype=a1.dtype)).dtype
-        return exit_numpy_sandwich(np.empty_like(a1, dtype=dt), xp, device)
+        return exit_numpy_sandwich(np.empty_like(a1), xp, device)
 
     # Also check if dtype is LAPACK compatible
-    a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
+    a1, = _ensure_dtype_cdsz(a1)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
 
     # XXX can relax a1.ndim == 2?
@@ -1235,8 +1226,7 @@ def det(a, overwrite_a=False, check_finite=True):
     # The goal is to end up with a writable contiguous array to pass to Cython
 
     # First we check and make arrays.
-    a1 = np.asarray_chkfinite(a) if check_finite else np.asarray(a)
-    _deprecate_dtypes("linalg.det", a1)
+    a1 = _asarray_validated(a, check_finite=check_finite)
 
     if a1.ndim < 2:
         raise ValueError('The input array must be at least two-dimensional.')
@@ -1245,8 +1235,9 @@ def det(a, overwrite_a=False, check_finite=True):
                          f' but received shape {a1.shape}.')
 
     # Also check if dtype is LAPACK compatible
-    a1, overwrite_a = _normalize_lapack_dtype1(a1, overwrite_a)
+    a1, = _ensure_dtype_cdsz(a1)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
+    overwrite_a = overwrite_a or _datacopied(a1, a)
 
     # Empty array has determinant 1 because math.
     if min(*a1.shape) == 0:
@@ -1433,11 +1424,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
             f'Input array a should be at least 2D, got a.shape = {a1.shape}'
         )
 
-    _deprecate_dtypes("linalg.lstsq", a1, b1)
-
     a1, b1 = _ensure_dtype_cdsz(a1, b1)   # NB: makes a1.dtype == b1.dtype, if needed
-    a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
-
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
     b1, overwrite_b = _ensure_aligned_and_native(b1, overwrite_b)
 
@@ -1445,7 +1432,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
 
     # Zero-sized problem, confuses LAPACK; bail out straight away
     if m == 0 or n == 0:
-        x = np.zeros((n,) + b1.shape[1:], dtype=np.common_type(a1, b1))
+        x = np.zeros((n,) + b1.shape[1:], dtype=b1.dtype)
         if n == 0:
             residues = np.linalg.norm(b1, axis=0)**2
         else:
@@ -1866,6 +1853,7 @@ def matrix_balance(A, permute=True, scale=True, separate=False,
 @_apply_over_batch(('A', 2), signature=_matrix_balance_signature, as_numpy=True)
 def _matrix_balance(A, permute, scale, separate, overwrite_a):
     A = np.atleast_2d(_asarray_validated(A, check_finite=True))
+    A, = _ensure_dtype_cdsz(A)
     dtype_int = np.int64 if HAS_ILP64 else np.int32
 
     if not np.equal(*A.shape):

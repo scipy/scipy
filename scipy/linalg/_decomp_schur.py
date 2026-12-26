@@ -1,10 +1,10 @@
 """Schur decomposition functions."""
 import numpy as np
-from numpy import asarray_chkfinite, single, asarray, array
+from numpy import single, array
 from numpy.linalg import norm
 
 from scipy._lib._array_api import xp_capabilities
-from scipy._lib._util import _apply_over_batch
+from scipy._lib._util import _apply_over_batch, _asarray_validated
 from scipy._lib.deprecation import _NoValue
 
 import os
@@ -12,7 +12,7 @@ import warnings
 
 # Local imports.
 from ._misc import LinAlgError, _datacopied
-from .lapack import get_lapack_funcs
+from .lapack import get_lapack_funcs, _ensure_dtype_cdsz
 from ._decomp import eigvals
 
 __all__ = ['schur', 'rsf2csf']
@@ -159,12 +159,9 @@ def schur(a, output='real', lwork=_NoValue, overwrite_a=False, sort=None,
     """
     if output not in ['real', 'complex', 'r', 'c']:
         raise ValueError("argument must be 'real', or 'complex'")
-    if check_finite:
-        a1 = asarray_chkfinite(a)
-    else:
-        a1 = asarray(a)
-    if np.issubdtype(a1.dtype, np.integer):
-        a1 = asarray(a, dtype=np.dtype("long"))
+    a1 = _asarray_validated(a, check_finite=check_finite)
+    a1, = _ensure_dtype_cdsz(a1)
+
     if len(a1.shape) != 2 or (a1.shape[0] != a1.shape[1]):
         raise ValueError('expected square matrix')
 
@@ -336,10 +333,9 @@ def rsf2csf(T, Z, check_finite=True):
            [0.43829436+0.j, -0.76618703+0.01873251j, -0.03063006+0.46857912j]])
 
     """
-    if check_finite:
-        Z, T = map(asarray_chkfinite, (Z, T))
-    else:
-        Z, T = map(asarray, (Z, T))
+    Z = _asarray_validated(Z, check_finite=check_finite)
+    T = _asarray_validated(T, check_finite=check_finite)
+    Z, T = _ensure_dtype_cdsz(Z, T)
 
     for ind, X in enumerate([Z, T]):
         if X.ndim != 2 or X.shape[0] != X.shape[1]:

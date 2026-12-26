@@ -19,8 +19,8 @@ from scipy.sparse.linalg._expm_multiply import (_theta, _compute_p_max,
 
 IMPRECISE = {np.single, np.csingle}
 REAL_DTYPES = (np.intc, np.long, np.longlong,
-               np.float32, np.float64, np.longdouble)
-COMPLEX_DTYPES = (np.complex64, np.complex128, np.clongdouble)
+               np.float32, np.float64)
+COMPLEX_DTYPES = (np.complex64, np.complex128)
 DTYPES = REAL_DTYPES + COMPLEX_DTYPES
 
 
@@ -345,7 +345,6 @@ class TestExpmActionInterval:
             raise Exception(msg)
 
 
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 @pytest.mark.parametrize("dtype_a", DTYPES)
 @pytest.mark.parametrize("dtype_b", DTYPES)
 @pytest.mark.parametrize("b_is_matrix", [False, True])

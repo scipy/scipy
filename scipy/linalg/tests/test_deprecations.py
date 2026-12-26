@@ -23,7 +23,7 @@ _skip_names = [
     'block_diag',
     'toeplitz', 'circulant', 'hankel', 'hadamard', 'leslie', 'companion',
     'helmert', 'hilbert', 'invhilbert', 'pascal', 'invpascal', 'dft',
-    'fiedler', 'fiedler_companion', 'convolution_matrix',
+    'fiedler', 'fiedler_companion', 'convolution_matrix', 'khatri_rao', 'diagsvd',
     # _sketches does not use LAPACK
     'clarkson_woodruff_transform',
     # these did not accepted weird dtypes already
@@ -39,8 +39,8 @@ _skip_dict = {
     'eigh_tridiagonal': 'G',
     'eigvalsh_tridiagonal': 'G',
     # TypeError: No matching signature found
-    'issymmetric': 'eGmM',
-    'ishermitian': 'eGmM',
+    'issymmetric': 'egGmM',
+    'ishermitian': 'egGmM',
     'bandwidth': 'egGmM',
     # already raise
     'det': 'gGmM',
@@ -52,7 +52,6 @@ _skip_dict = {
     'pinv': 'mM',
     'signm': 'mM',
     'fractional_matrix_power' : 'mM' + 'e',
-    'khatri_rao' : 'mM',
     'logm' : 'mM' + 'e',
     'orthogonal_procrustes' : 'mM' + 'e',
     'solve_circulant' : 'mM',
@@ -76,7 +75,6 @@ _array_api_skip_dict = {
     'coshm' : 'mM',
     'cosm' : 'mM',
     'cossin' : 'mM',
-    'diagsvd' : 'mM',
     'eig_banded' : 'mM',
     'eigh' : 'mM',
     'eigh_tridiagonal' : 'mM',
@@ -238,6 +236,5 @@ def test_deprecations(func_name, tcode):
 
     args = _patch_args(func_name, args)
 
-    with pytest.warns(DeprecationWarning):
+    with pytest.raises(TypeError, match="Calling LAPACK functions"):
         func(*args)
-

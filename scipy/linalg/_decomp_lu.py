@@ -2,18 +2,17 @@
 
 from warnings import warn
 
-from numpy import asarray, asarray_chkfinite
 import numpy as np
 
 from scipy._lib._array_api import (
     enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
-from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
+from scipy._lib._util import _apply_over_batch, _asarray_validated, HAS_ILP64
 
 # Local imports
 from ._misc import _datacopied, LinAlgWarning
 from .lapack import (
-    get_lapack_funcs, _normalize_lapack_dtype, _ensure_aligned_and_native
+    get_lapack_funcs, _ensure_dtype_cdsz, _ensure_aligned_and_native
 )
 from ._batched_linalg import _lu as _linalg_lu
 
@@ -115,10 +114,8 @@ def lu_factor(a, overwrite_a=False, check_finite=True):
     >>> np.allclose(A - P @ L @ U, np.zeros((4, 4)))
     True
     """
-    if check_finite:
-        a1 = asarray_chkfinite(a)
-    else:
-        a1 = asarray(a)
+    a1 = _asarray_validated(a, check_finite=check_finite)
+    a1, = _ensure_dtype_cdsz(a1)
 
     # accommodate empty arrays
     if a1.size == 0:
@@ -210,12 +207,9 @@ def _lu_solve_signature(piv, lu, b, trans, overwrite_b, check_finite):
 @_apply_over_batch(('piv', 1), ('lu', 2), ('b', '1|2'), signature=_lu_solve_signature,
                    ignore_dtypes=1, as_numpy=True)
 def _lu_solve(piv, lu, b, trans, overwrite_b, check_finite):
-    if check_finite:
-        b1 = asarray_chkfinite(b)
-    else:
-        b1 = asarray(b)
-
-    _deprecate_dtypes("lu_solve", lu, b)
+    lu = _asarray_validated(lu, check_finite=check_finite)
+    b1 = _asarray_validated(b, check_finite=check_finite)
+    lu, b1 = _ensure_dtype_cdsz(lu, b1)
 
     overwrite_b = overwrite_b or _datacopied(b1, b)
 
@@ -224,8 +218,7 @@ def _lu_solve(piv, lu, b, trans, overwrite_b, check_finite):
 
     # accommodate empty arrays
     if b1.size == 0:
-        m = lu_solve((np.eye(2, dtype=lu.dtype), [0, 1]), np.ones(2, dtype=b.dtype))
-        return np.empty_like(b1, dtype=m.dtype)
+        return np.empty_like(b1)
 
     getrs, = get_lapack_funcs(('getrs',), (lu, b1))
     x, info = getrs(lu, piv, b1, trans=trans, overwrite_b=overwrite_b)
@@ -333,14 +326,16 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True,
 
     """
     (a,), xp, device = enter_numpy_sandwich(a)
-    a1 = np.asarray_chkfinite(a) if check_finite else np.asarray(a)
-    _deprecate_dtypes("lu", a1)
+    a1 = _asarray_validated(a, check_finite=check_finite)
+
     if a1.ndim < 2:
         raise ValueError('The input array must be at least two-dimensional.')
 
     # Also check if dtype is LAPACK compatible
-    a1, overwrite_a = _normalize_lapack_dtype(a1, overwrite_a)
+    a1, = _ensure_dtype_cdsz(a1)
     a1, overwrite_a = _ensure_aligned_and_native(a1, overwrite_a)
+
+    overwrite_a = overwrite_a or _datacopied(a1, a)
 
     *nd, m, n = a1.shape
     k = min(m, n)
