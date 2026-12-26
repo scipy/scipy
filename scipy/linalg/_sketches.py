@@ -7,6 +7,7 @@ import numpy as np
 
 from scipy._lib._util import (check_random_state, rng_integers,
                               _transition_to_rng, _apply_over_batch)
+from .lapack import _ensure_dtype_cdsz
 
 __all__ = ['clarkson_woodruff_transform']
 
@@ -186,6 +187,8 @@ def clarkson_woodruff_transform(input_matrix, sketch_size, rng=None):
     if issparse(input_matrix) and input_matrix.ndim > 2:
         message = "Batch support for sparse arrays is not available."
         raise NotImplementedError(message)
+
+    input_matrix, = _ensure_dtype_cdsz(input_matrix)
 
     S = _cwt_matrix(
         sketch_size, input_matrix.shape[-2], input_matrix.dtype, rng=rng
