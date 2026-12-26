@@ -106,6 +106,126 @@ directed_negative_weighted_SP = np.array([[0, np.inf, np.inf],
 methods = ['auto', 'FW', 'D', 'BF', 'J']
 
 
+@pytest.mark.parametrize("dtype", [None, np.float64, np.float32, "float32",
+                                   np.dtype("float32")])
+@pytest.mark.parametrize("indices", [None, 0, [0, 2], [[0, 2], [3, 4]], []])
+@pytest.mark.parametrize("min_only", [False, True])
+def test_dijkstra_dtype(dtype, indices, min_only):
+    # Include a stored zero-weight edge and unreachable nodes.
+    graph = directed_sparse_zero_G
+    kwargs = {"indices": indices, "min_only": min_only}
+    expected = dijkstra(graph, **kwargs)
+    result = dijkstra(graph, dtype=dtype, **kwargs)
+    assert result.dtype == (np.float64 if dtype is None else np.dtype(dtype))
+    assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("unweighted", [False, True])
+@pytest.mark.parametrize("min_only", [False, True])
+@pytest.mark.parametrize("return_predecessors", [False, True])
+def test_dijkstra_float32_paths(directed, unweighted, min_only, return_predecessors):
+    rng = np.random.default_rng(18090)
+    graph = scipy.sparse.random_array((20, 20), density=0.2, format="csr", rng=rng)
+    graph.data[:] = rng.integers(1, 100, size=graph.nnz)
+    kwargs = {"directed": directed, "indices": [0, 2], "unweighted": unweighted,
+              "min_only": min_only, "return_predecessors": return_predecessors}
+    result = dijkstra(graph, dtype=np.float32, **kwargs)
+    expected = dijkstra(graph, dtype=np.float64, **kwargs)
+    if return_predecessors:
+        for actual, reference in zip(result[1:], expected[1:]):
+            assert actual.dtype == reference.dtype
+            assert_array_equal(actual, reference)
+        result, expected = result[0], expected[0]
+    assert result.dtype == np.float32
+    assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("input_dtype", [np.float32, np.float64, np.int32])
+@pytest.mark.parametrize("convert", [np.asarray, scipy.sparse.csr_array,
+                                     scipy.sparse.csc_array])
+def test_dijkstra_float32_input(input_dtype, convert):
+    graph = directed_G.astype(input_dtype)
+    graph[0, 0] = 1
+    graph = convert(graph)
+    result = dijkstra(graph, dtype=np.float32)
+    assert result.dtype == np.float32
+    assert_array_equal(result, directed_SP)
+    assert dijkstra(graph).dtype == np.float64
+
+
+def test_dijkstra_float32_missing_edges():
+    graph = np.array([[0, 1, np.nan], [0, 0, np.inf], [0, 0, 0]])
+    masked = np.ma.masked_invalid(graph)
+    # Unlike dense zeros, unmasked zeros are edges.
+    dense_result = dijkstra(graph, indices=1, dtype=np.float32)
+    masked_result = dijkstra(masked, indices=1, dtype=np.float32)
+    assert_array_equal(dense_result, [np.inf, 0, np.inf])
+    assert_array_equal(masked_result, [0, 0, np.inf])
+
+
+@pytest.mark.parametrize("limit", [0, 2, np.inf, 1e40, np.nan])
+def test_dijkstra_float32_limit(limit):
+    result = dijkstra(undirected_G, directed=False, limit=limit, dtype=np.float32)
+    assert result.dtype == np.float32
+    expected = np.where(undirected_SP <= limit, undirected_SP, np.inf)
+    np.fill_diagonal(expected, 0)
+    assert_array_equal(result, expected)
+
+
+def test_dijkstra_float32_limit_rounding():
+    # The edge and limit round up to the same float32 value.
+    graph = np.array([[0, 0.1], [0, 0]])
+    result = dijkstra(graph, indices=0, limit=0.1, dtype=np.float32)
+    assert_array_equal(result, np.array([0, 0.1], dtype=np.float32))
+
+
+@pytest.mark.parametrize("dtype", [None, np.float64, np.float32])
+@pytest.mark.parametrize("min_only", [False, True])
+def test_dijkstra_empty_graph_dtype(dtype, min_only):
+    graph = scipy.sparse.csr_array((0, 0))
+    result = dijkstra(graph, min_only=min_only, dtype=dtype)
+    assert result.dtype == (np.float64 if dtype is None else dtype)
+    assert result.shape == ((0,) if min_only else (0, 0))
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_dijkstra_dtype_negative_values(dtype):
+    with pytest.raises(ValueError, match="limit must be >= 0"):
+        dijkstra(directed_G, limit=-1, dtype=dtype)
+    with pytest.warns(UserWarning, match="Graph has negative weights"):
+        result = dijkstra(directed_negative_weighted_G, dtype=dtype)
+    assert_array_equal(result, directed_negative_weighted_SP)
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.int64, bool, np.float16, np.complex128,
+                                   object, str, "invalid",
+                                   np.dtype("f4").newbyteorder()])
+def test_dijkstra_invalid_dtype(dtype):
+    with pytest.raises(ValueError, match="dtype must be np.float32 or np.float64"):
+        dijkstra(directed_G, dtype=dtype)
+
+
+def test_dijkstra_float32_parallel_edges():
+    graph = scipy.sparse.csr_array(([3., 1.], [1, 1], [0, 2, 2]), shape=(2, 2))
+    assert_array_equal(dijkstra(graph, indices=0, dtype=np.float32), [0, 1])
+
+
+def test_dijkstra_float32_csr_no_copy(monkeypatch):
+    from scipy.sparse.csgraph import _shortest_path
+
+    graph = scipy.sparse.csr_array(directed_G, dtype=np.float32)
+    validate = _shortest_path.validate_graph
+
+    def check_data(*args, **kwargs):
+        result = validate(*args, **kwargs)
+        assert np.shares_memory(result.data, graph.data)
+        return result
+
+    monkeypatch.setattr(_shortest_path, "validate_graph", check_data)
+    assert_array_equal(dijkstra(graph, dtype=np.float32), directed_SP)
+
+
 def test_dijkstra_limit():
     limits = [0, 2, np.inf]
     results = [undirected_SP_limit_0,
