@@ -1223,6 +1223,26 @@ def test_newaxis_set():
     assert_equal(A.toarray(), D)
 
 
+@pytest.mark.parametrize("container", [np.asarray, coo_array])
+@pytest.mark.parametrize(("key", "x_shape"), [
+    # All targets are square, so using the wrong axis of `x` would not raise.
+    (0, (3, 1)),
+    ((slice(None), slice(None), 0), (3, 1)),
+    (Ellipsis, (3, 1)),
+    (Ellipsis, (3, 1, 1)),
+    (Ellipsis, (1, 1, 3, 1)),
+    ((slice(None), None, 0), (3, 1, 1)),
+    ((0, Ellipsis, None), (3, 1)),
+])
+def test_setitem_broadcast(container, key, x_shape):
+    D = np.zeros((3, 3, 3), dtype=int)
+    A = coo_array(D)
+    x = np.arange(1, 4).reshape(x_shape)
+    A[key] = container(x)
+    D[key] = x
+    assert_equal(A.toarray(), D)
+
+
 def test_setitem_sparse_rhs_broadcast_prepend_dim():
     # gh-25965: assigning a lower-dimensional *sparse* array into a
     # higher-dimensional target must broadcast by prepending leading axes.

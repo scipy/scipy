@@ -647,14 +647,6 @@ class _coo_base(_data_matrix, _minmax_mixin):
             key, self.shape, self.format
         )
 
-        # remove None's at beginning of index. Should not impact indexing coords
-        # and will mistakenly align with x_coord columns if not removed.
-        if none_pos:
-            new_shape = list(new_shape)
-            for j in none_pos[::-1]:
-                new_shape.pop(j)
-            new_shape = tuple(new_shape)
-
         # broadcast arrays
         if arr_int_pos:
             index = list(index)
@@ -673,6 +665,10 @@ class _coo_base(_data_matrix, _minmax_mixin):
             if x.size == 0:
                 return  # Nothing to set.
             x_data, x_coords = _get_dense_data_and_coords(x, new_shape)
+
+        # `x` is broadcast to the full indexed shape, including any newaxis.
+        # Those axes have no counterpart in `self`, so drop them afterwards.
+        x_coords = [co for i, co in enumerate(x_coords) if i not in none_pos]
 
         # Approach:
         # Set indexed values to zero (drop from `self.coords` and `self.data`)
@@ -1527,9 +1523,15 @@ def _extract_block_diag(self, shape):
     return coo_array((data, tuple(new_coords)), shape=shape)
 
 
+def _drop_ones(shape):
+    return tuple(n for n in shape if n != 1)
+
+
 def _get_sparse_data_and_coords(x, new_shape, dtype):
     x = x.tocoo()
     x.sum_duplicates()
+    if new_shape and _drop_ones(x.shape) == _drop_ones(new_shape):
+        x = x.reshape(new_shape)
 
     x_coords = list(x.coords)
     x_data = x.data.astype(dtype, copy=False)
@@ -1577,8 +1579,12 @@ def _get_sparse_data_and_coords(x, new_shape, dtype):
 
 
 def _get_dense_data_and_coords(x, new_shape):
-    if x.shape != new_shape:
-        x = np.broadcast_to(x.squeeze(), new_shape)
+    if _drop_ones(x.shape) == _drop_ones(new_shape):
+        x = x.reshape(new_shape)
+    else:
+        # like NumPy, ignore extra leading axes of length 1 in `x`
+        n_extra = max(x.ndim - len(new_shape), 0)
+        x = np.broadcast_to(x, (1,) * n_extra + new_shape).reshape(new_shape)
     # shift scalar input to 1d so has coords
     if new_shape == ():
         x_coords = tuple([np.array([0])] * len(new_shape))
