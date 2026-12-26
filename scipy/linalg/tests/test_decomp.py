@@ -4075,6 +4075,40 @@ def test_subspace_angles():
     assert_equal(subspace_angles(a, b), np.asarray([np.nan, np.nan]))
 
 
+def test_subspace_angles_mixed_large_and_small():
+    # Regression test for gh-27417: mask must align with descending angles
+    def subspaces(angles):
+        k = len(angles)
+        a = np.eye(2 * k)[:, :k]
+        b = np.vstack([np.diag(np.cos(angles)), np.diag(np.sin(angles))])
+        return a, b
+
+    cases = [
+        [1.4, 1e-10],
+        [1.4, 1e-5],
+        [np.pi / 2 - 1e-10, 1e-5],
+        [np.pi / 2 - 1e-10, 1.0, 1e-10],
+        [1e-10],
+    ]
+    for expected in cases:
+        a, b = subspaces(expected)
+        assert_allclose(subspace_angles(a, b), expected, rtol=1e-12, atol=1e-14)
+
+        # Complex inputs with unit-magnitude column phases
+        k = len(expected)
+        phases = np.exp(1j * np.linspace(0.3, 1.1, k))
+        assert_allclose(subspace_angles(a.astype(np.complex128), b * phases),
+                        expected, rtol=1e-12, atol=1e-14)
+
+        # Unequal subspace dimensions (exercises both branches in step 3)
+        a_wide = np.eye(2 * k + 1)[:, list(range(k)) + [2 * k]]
+        b_tall = np.vstack([b, np.zeros((1, k))])
+        assert_allclose(subspace_angles(a_wide, b_tall), expected,
+                        rtol=1e-12, atol=1e-14)
+        assert_allclose(subspace_angles(b_tall, a_wide), expected,
+                        rtol=1e-12, atol=1e-14)
+
+
 class TestCDF2RDF:
 
     def matmul(self, a, b):
