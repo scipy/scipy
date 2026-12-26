@@ -2369,7 +2369,7 @@ def distance_transform_cdt(input, metric='chessboard', return_distances=True,
             raise ValueError('invalid metric provided')
     else:
         try:
-            metric = np.asarray(metric)
+            metric = np.asarray(metric, dtype=bool)
         except Exception as e:
             raise ValueError('invalid metric provided') from e
         for s in metric.shape:
