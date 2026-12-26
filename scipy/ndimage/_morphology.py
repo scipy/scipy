@@ -1796,6 +1796,9 @@ def morphological_laplace(input, size=None, footprint=None, structure=None,
 
     """
     input = np.asarray(input)
+    if np.may_share_memory(input, output):
+        # `input` is still read after `output` has been written to
+        input = input.copy()
     tmp1 = grey_dilation(input, size, footprint, structure, None, mode,
                          cval, origin, axes=axes)
     if isinstance(output, np.ndarray):
@@ -1881,6 +1884,9 @@ def white_tophat(input, size=None, footprint=None, structure=None,
 
     """
     input = np.asarray(input)
+    if np.may_share_memory(input, output):
+        # `input` is still read after `output` has been written to
+        input = input.copy()
 
     if (size is not None) and (footprint is not None):
         warnings.warn("ignoring size because footprint is set",
@@ -1966,6 +1972,9 @@ def black_tophat(input, size=None, footprint=None, structure=None, output=None,
 
     """
     input = np.asarray(input)
+    if np.may_share_memory(input, output):
+        # `input` is still read after `output` has been written to
+        input = input.copy()
 
     if (size is not None) and (footprint is not None):
         warnings.warn("ignoring size because footprint is set",
