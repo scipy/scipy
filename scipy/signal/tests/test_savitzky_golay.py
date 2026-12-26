@@ -409,3 +409,44 @@ def test_sg_filter_valid_window_length_3d(xp):
     with pytest.raises(ValueError, match='window_length must be less than'):
         # window_length is more than x.shape[0].
         savgol_filter(x, window_length=11, polyorder=3, axis=0, mode='interp')
+
+#--------------------------------------------------------------------
+# savgol_filter complex tests
+#--------------------------------------------------------------------
+
+@make_xp_test_case(savgol_filter)
+@pytest.mark.parametrize('dtype', ['complex64', 'complex128'])
+@pytest.mark.parametrize('mode', ['mirror', 'constant', 'nearest', 'wrap', 'interp'])
+@pytest.mark.parametrize('deriv', [0, 1, 2])
+@pytest.mark.parametrize('axis', [0, -1])
+def test_sg_filter_complex(xp, dtype, mode, deriv, axis):
+    # The filter coefficients are real, so filtering a complex signal must give
+    # the same result as filtering its real and imaginary parts separately.
+    rng = np.random.default_rng(seed=0)
+    z_np = rng.standard_normal((10, 18)) + 1j * rng.standard_normal((10, 18))
+    z_np = z_np.astype(dtype)
+    z = xp.asarray(z_np)
+    cval = 1.5 - 2j
+
+    kwds = dict(window_length=7, polyorder=3, deriv=deriv, delta=0.5,
+                axis=axis, mode=mode)
+    result = savgol_filter(z, **kwds, cval=cval)
+    expected_result = (savgol_filter(z_np.real, **kwds, cval=cval.real)
+                       + 1j * savgol_filter(z_np.imag, **kwds, cval=cval.imag))
+    xp_assert_close(result, xp.asarray(expected_result), atol=1e-12)
+
+
+@make_xp_test_case(savgol_filter)
+@pytest.mark.parametrize('dtype, expected', [
+    ('float16', 'float64'), ('float32', 'float32'), ('float64', 'float64'),
+    ('int64', 'float64')])
+def test_sg_filter_output_dtype(xp, dtype, expected):
+    # Check that input dtypes are kept or converted correctly.
+    if not hasattr(xp, dtype):
+        pytest.skip(f"{dtype} is not available in this backend")
+    rng = np.random.default_rng(seed=0)
+    x_np = rng.standard_normal(20).astype(dtype)
+    x = xp.asarray(x_np)
+
+    y = savgol_filter(x, 5, 2)
+    assert y.dtype == getattr(xp, expected)
