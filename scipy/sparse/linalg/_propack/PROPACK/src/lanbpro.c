@@ -121,7 +121,6 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
     // Machine constants
     const float eps = FLT_EPSILON*0.5f;
     const float eps34 = powf(eps, 0.75f);
-    const float epsn = (float)int_max(m, n) * eps;
     const float epsn2 = sqrtf((float)int_max(m, n)) * eps;
 
     // Local variables
@@ -343,7 +342,7 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
 
         // Check whether an invariant subspace was found. This includes the last step, because
         // normalizing a negligible vector would only leave rounding errors.
-        if (alpha < anorm * epsn)
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0f;
@@ -470,7 +469,7 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
 
         // Check whether an invariant subspace was found. In the last step, a new vector exists
         // only if U is not square yet.
-        if ((beta < anorm * epsn) && ((j < *k - 1) || (j < m - 1)))
+        if ((beta < anorm * epsn2) && ((j < *k - 1) || (j < m - 1)))
         {
             *rnorm = beta;
             beta = 0.0f;
@@ -531,7 +530,6 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
     // Machine constants
     const double eps = DBL_EPSILON*0.5;
     const double eps34 = pow(eps, 0.75);
-    const double epsn = (double)int_max(m, n) * eps;
     const double epsn2 = sqrt((double)int_max(m, n)) * eps;
 
     // Local variables
@@ -751,7 +749,7 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
 
         // Check whether an invariant subspace was found. This includes the last step, because
         // normalizing a negligible vector would only leave rounding errors.
-        if (alpha < anorm * epsn)
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0;
@@ -879,7 +877,7 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
 
         // Check whether an invariant subspace was found. In the last step, a new vector exists
         // only if U is not square yet.
-        if ((beta < anorm * epsn) && ((j < *k - 1) || (j < m - 1)))
+        if ((beta < anorm * epsn2) && ((j < *k - 1) || (j < m - 1)))
         {
             *rnorm = beta;
             beta = 0.0;
@@ -941,7 +939,6 @@ void clanbpro(
     // Machine constants
     const float eps = FLT_EPSILON*0.5;
     const float eps34 = powf(eps, 0.75f);
-    const float epsn = (float)int_max(m, n) * eps;
     const float epsn2 = sqrtf((float)int_max(m, n)) * eps;
 
     // Local variables
@@ -1161,7 +1158,7 @@ void clanbpro(
 
         // Check whether an invariant subspace was found. This includes the last step, because
         // normalizing a negligible vector would only leave rounding errors.
-        if (alpha < anorm * epsn)
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0f;
@@ -1285,7 +1282,7 @@ void clanbpro(
 
         // Check whether an invariant subspace was found. In the last step, a new vector exists
         // only if U is not square yet.
-        if ((beta < anorm * epsn) && ((j < *k - 1) || (j < m - 1)))
+        if ((beta < anorm * epsn2) && ((j < *k - 1) || (j < m - 1)))
         {
             *rnorm = beta;
             beta = 0.0f;
@@ -1348,7 +1345,6 @@ void zlanbpro(
     // Machine constants
     const double eps = DBL_EPSILON*0.5;
     const double eps34 = pow(eps, 0.75);
-    const double epsn = (double)int_max(m, n) * eps;
     const double epsn2 = sqrt((double)int_max(m, n)) * eps;
 
     // Local variables
@@ -1568,7 +1564,7 @@ void zlanbpro(
 
         // Check whether an invariant subspace was found. This includes the last step, because
         // normalizing a negligible vector would only leave rounding errors.
-        if (alpha < anorm * epsn)
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0;
@@ -1692,7 +1688,7 @@ void zlanbpro(
 
         // Check whether an invariant subspace was found. In the last step, a new vector exists
         // only if U is not square yet.
-        if ((beta < anorm * epsn) && ((j < *k - 1) || (j < m - 1)))
+        if ((beta < anorm * epsn2) && ((j < *k - 1) || (j < m - 1)))
         {
             *rnorm = beta;
             beta = 0.0;

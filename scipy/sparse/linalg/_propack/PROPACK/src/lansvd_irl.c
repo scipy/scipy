@@ -275,8 +275,9 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         BLAS_FUNC(sbdsqr)("U", &dim, &int0, &int1, &int0, &work[ialpha1], &work[ibeta1], work, &int1,
                 &work[ibnd], &int1, work, &int1, &work[iwrk], &lapinfo);
 
-        // Update anorm estimate
-        if (dim > 5)
+        // Update anorm estimate. For the smallest values, keep the maximum, because a restart
+        // removes the largest values from B.
+        if ((dim > 5) && (which != 0))
         {
             anorm = work[ialpha1];
         } else {
@@ -305,7 +306,7 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             nconv = 0;
             while (i < dim)
             {
-                if (work[ibnd + i] <= tol * work[ialpha1])
+                if (work[ibnd + i] <= fmaxf(tol * work[ialpha1 + i], 16.0f * eps * anorm))
                 {
                     nconv++;
                     sigma[nconv - 1] = work[ialpha1 + i];
@@ -444,8 +445,9 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // SVD of bidiagonal matrix
         BLAS_FUNC(dbdsqr)("U", &dim, &int0, &int1, &int0, &work[ialpha1], &work[ibeta1], work, &int1, &work[ibnd], &int1, work, &int1, &work[iwrk], &lapinfo);
 
-        // Update anorm estimate
-        if (dim > 5)
+        // Update anorm estimate. For the smallest values, keep the maximum, because a restart
+        // removes the largest values from B.
+        if ((dim > 5) && (which != 0))
         {
             anorm = work[ialpha1];
         } else {
@@ -474,7 +476,7 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             nconv = 0;
             while (i < dim)
             {
-                if (work[ibnd + i] <= tol * work[ialpha1])
+                if (work[ibnd + i] <= fmax(tol * work[ialpha1 + i], 16.0 * eps * anorm))
                 {
                     nconv++;
                     sigma[nconv - 1] = work[ialpha1 + i];
@@ -614,8 +616,9 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // SVD of bidiagonal matrix
         BLAS_FUNC(sbdsqr)("U", &dim, &int0, &int1, &int0, &work[ialpha1], &work[ibeta1], work, &int1, &work[ibnd], &int1, work, &int1, &work[iwrk], &lapinfo);
 
-        // Update anorm estimate
-        if (dim > 5)
+        // Update anorm estimate. For the smallest values, keep the maximum, because a restart
+        // removes the largest values from B.
+        if ((dim > 5) && (which != 0))
         {
             anorm = work[ialpha1];
         } else {
@@ -644,7 +647,7 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             nconv = 0;
             while (i < dim)
             {
-                if (work[ibnd + i] <= tol * work[ialpha1])
+                if (work[ibnd + i] <= fmaxf(tol * work[ialpha1 + i], 16.0f * eps * anorm))
                 {
                     nconv++;
                     sigma[nconv - 1] = work[ialpha1 + i];
@@ -784,8 +787,9 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // SVD of bidiagonal matrix
         BLAS_FUNC(dbdsqr)("U", &dim, &int0, &int1, &int0, &work[ialpha1], &work[ibeta1], work, &int1, &work[ibnd], &int1, work, &int1, &work[iwrk], &lapinfo);
 
-        // Update anorm estimate
-        if (dim > 5)
+        // Update anorm estimate. For the smallest values, keep the maximum, because a restart
+        // removes the largest values from B.
+        if ((dim > 5) && (which != 0))
         {
             anorm = work[ialpha1];
         } else {
@@ -814,7 +818,7 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             nconv = 0;
             while (i < dim)
             {
-                if (work[ibnd + i] <= tol * work[ialpha1])
+                if (work[ibnd + i] <= fmax(tol * work[ialpha1 + i], 16.0 * eps * anorm))
                 {
                     nconv++;
                     sigma[nconv - 1] = work[ialpha1 + i];
