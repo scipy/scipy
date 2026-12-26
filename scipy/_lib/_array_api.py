@@ -874,6 +874,8 @@ def _make_capabilities_note(fun_name, capabilities, extra_note=None):
 _FUN_NAME_PLACEHOLDER = "__SCIPY_XP_FUN_NAME__"
 _DOC_SECTION_BEFORE_NOTES = frozenset(("References", "Examples"))
 _CANONICAL_TAIL_ORDER = {
+    "Attributes": -2,
+    "Methods": -1,
     "Warnings": 0,
     "See Also": 1,
     "Notes": 2,
