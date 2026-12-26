@@ -534,3 +534,16 @@ def test_smallest_tolerance(dtype):
         A = _with_singular_values(sigma, (50, 42), dtype, rng)
         _, s, _, _ = _svdp(A, 2, which='SM', tol=1e-2, rng=rng)
         assert_allclose(s, sigma[-2:], rtol=1e-2)
+
+
+@pytest.mark.parametrize('dtype', (np.float64, np.complex128))
+def test_orthogonality_of_complete_basis(dtype):
+    # PROPACK can estimate the loss of orthogonality too low in restarted mode, so the
+    # default `delta` has to be small enough to correct the vectors anyway.
+    errors = []
+    for seed in range(15):
+        rng = np.random.default_rng(seed)
+        A = _with_singular_values(np.linspace(1, 0.05, 120), (300, 120), dtype, rng)
+        _, _, vt, _ = _svdp(A, 120, irl_mode=True, kmax=120, rng=rng)
+        errors.append(abs(vt @ vt.conj().T - np.eye(120)).max())
+    assert np.median(errors) < 2.5e-11
