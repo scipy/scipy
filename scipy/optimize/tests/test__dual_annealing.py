@@ -422,3 +422,60 @@ class TestDualAnnealing:
         assert_allclose(res1.fun, res2.fun, rtol=1e-6)
         assert_allclose(res3.fun, res2.fun, rtol=1e-6)
         assert_allclose(res4.fun, res2.fun, rtol=1e-6)
+
+    def test_reannealing_restart_preserves_better_point(self):
+        # Regression test for gh-27310
+        values = []
+
+        def f(x):
+            values.append(float(x[0] ** 2))
+            return values[-1]
+
+        res = dual_annealing(
+            f,
+            [(-1, 1)],
+            rng=7,
+            maxiter=2,
+            restart_temp_ratio=0.9,
+            no_local_search=True,
+        )
+        assert_allclose(res.fun, min(values))
+
+    def test_non_finite_initial_point_recovers_ebest(self):
+        # Regression test for gh-27310
+        def g(x):
+            return np.nan if x[0] == 0 else x[0] ** 2
+
+        res = dual_annealing(
+            g, [(-1, 1)], x0=[0.0], rng=7, maxiter=2, no_local_search=True
+        )
+        assert np.isfinite(res.fun)
+        assert_allclose(res.fun, g(res.x))
+
+    def test_reannealing_restart_callback_early_stop(self):
+        # Regression test for gh-27310 callback handling on restart
+        calls = []
+        events = []
+
+        def f(x):
+            calls.append(float(x[0] ** 2))
+            return calls[-1]
+
+        def callback(x, y, context):
+            stop = y < 0.01
+            events.append((len(calls), float(y), stop))
+            return stop
+
+        res = dual_annealing(
+            f,
+            [(-1, 1)],
+            rng=7,
+            maxiter=2,
+            restart_temp_ratio=0.9,
+            no_local_search=True,
+            callback=callback,
+        )
+        assert not res.success
+        assert res.nfev == 4
+        assert events[-1][2] is True
+        assert_allclose(res.fun, min(calls))
