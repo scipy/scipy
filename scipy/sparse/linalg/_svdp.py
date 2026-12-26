@@ -214,6 +214,8 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
     # process options for the fit
     if delta is None:
         delta = np.sqrt(np.finfo(typ).eps)
+        if irl_mode:
+            delta /= 5
     if eta is None:
         eta = np.finfo(typ).eps ** 0.75
 
