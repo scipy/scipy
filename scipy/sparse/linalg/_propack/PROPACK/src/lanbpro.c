@@ -5,12 +5,16 @@
 
 // References for the comments below:
 //
+// - J. L. Barlow (2013), "Reorthogonalization for the Golub-Kahan-Lanczos bidiagonal
+//   reduction", Numer. Math. 124(2), 237-278.
 // - R. M. Larsen (1998), "Lanczos bidiagonalization with partial reorthogonalization",
 //   DAIMI Report Series 27(537), Aarhus University.
 // - R. B. Lehoucq and D. C. Sorensen (1996), "Deflation techniques for an implicitly restarted
 //   Arnoldi iteration", SIAM J. Matrix Anal. Appl. 17(4), 789-821.
 // - H. Li, G. Tan and T. Zhao (2025), "Backward error analysis of the Lanczos
 //   bidiagonalization with reorthogonalization", J. Comput. Appl. Math. 460, 116414.
+// - H. D. Simon (1984), "The Lanczos algorithm with partial reorthogonalization",
+//   Math. Comp. 42(165), 115-142.
 
 static inline CBLAS_INT int_min(const CBLAS_INT a, const CBLAS_INT b) { return a < b ? a : b; }
 static inline CBLAS_INT int_max(const CBLAS_INT a, const CBLAS_INT b) { return a > b ? a : b; }
@@ -339,7 +343,11 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize if necessary
         if ((full_reorth || numax > delta || force_reorth) && alpha != 0.0f)
         {
-            if ((full_reorth) || (eta == 0.0f) || deflated)
+            // Reorthogonalization has two passes, and the second uses the columns of the first
+            // (Simon 1984, section 7). That assumes a slow loss of orthogonality. A tiny alpha or
+            // beta can affect the other columns in one step, so if the estimate is too large
+            // again at the second pass, use all of the columns.
+            if (full_reorth || (eta == 0.0f) || deflated || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -357,36 +365,30 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found.
-        // The last column also needs a new vector: rounding error is not orthogonal to the
-        // others, and the Ritz vectors include it. No later column depends on this one, so
-        // any orthogonal vector will do (the NULL). Unlike A^T * x, it can have a part in the
-        // null space of A.
+        // Check whether an invariant subspace was found. If so, continue from a new vector.
         const int last = (j == *k - 1);
         if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0f;
 
-            // Try to build an orthogonal subspace starting with a random vector
-            sgetu0(1, last ? n : m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, last ? NULL : aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            // Prefer A^T * x, for a random x. If it has no part orthogonal to V, use x itself,
+            // which can have a part in the null space of A. The last column can use x at once,
+            // because no later column depends on it. It cannot stay as it is: rounding error is
+            // not orthogonal to V. Barlow (2013, section 3.1) also restarts from such a vector.
+            if (!last) { sgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state); }
+            if (alpha == 0.0f) { sgetu0(1, n, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, NULL, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state); }
 
             if (alpha == 0.0f)
             {
-                // We failed to generate a new random vector
-                // in span(A^T) orthogonal to span(V(:,1:j-1)).
-                // Most likely span(V(:,1:j-1)) is an invariant
-                // subspace.
+                // There is no new vector. This is not expected, because V has fewer than n columns.
                 *k = j;
                 *ierr = -j-1;
                 doption[2] = anorm;
                 return;
             } else {
-                // We have managed to generate a random vector
-                // in span(A^T) orthogonal to V(:,1:j-1), so we
-                // can continue the LBD and "deflate" the subspace
-                // by setting alpha_{j} = 0.
-
+                // Continue the LBD with the new vector, and "deflate" the subspace by setting
+                // alpha_{j} = 0.
                 ssafescal(n, alpha, &V[j * ldv]);
                 alpha = 0.0f;
                 force_reorth = 1;
@@ -453,7 +455,8 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize u_{j+1} if necessary
         if ((full_reorth || (mumax > delta) || force_reorth) && beta != 0.0f)
         {
-            if ((full_reorth) || (eta == 0.0f) || deflated)
+            // Use all of the columns if the second pass is not enough; see the nu recurrence above.
+            if (full_reorth || (eta == 0.0f) || deflated || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -486,24 +489,20 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         {
             *rnorm = beta;
             beta = 0.0f;
-            // Try to build an orthogonal subspace starting with a random vector
-            sgetu0(0, m, last ? m : n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, last ? NULL : aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            // As for alpha above, but with A * x and U
+            if (!last) { sgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state); }
+            if (beta == 0.0f) { sgetu0(0, m, m, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, NULL, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state); }
 
             if (beta == 0.0f)
             {
-                // We failed to generate a new random vector
-                // in span(A) orthogonal to span(U(:,1:j)).
-                // Most likely span(U(:,1:j)) is an invariant
-                // subspace.
+                // There is no new vector. This is not expected, because U has fewer than m columns.
                 *k = j+1;
                 *ierr = -j-1;
                 doption[2] = anorm;
                 return;
             } else {
-                // We have managed to generate a random vector
-                // in span(A) orthogonal to U(:,1:j), so we can
-                // continue the LBD and "deflate" the subspace by
-                // setting beta_{j+1} = 0.
+                // Continue the LBD with the new vector, and "deflate" the subspace by setting
+                // beta_{j+1} = 0.
                 ssafescal(m, beta, &U[(j + 1) * ldu]);
                 beta = 0.0f;
                 force_reorth = 1;
@@ -748,7 +747,11 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize if necessary
         if ((full_reorth || numax > delta || force_reorth) && alpha != 0.0)
         {
-            if ((full_reorth) || (eta == 0.0) || deflated)
+            // Reorthogonalization has two passes, and the second uses the columns of the first
+            // (Simon 1984, section 7). That assumes a slow loss of orthogonality. A tiny alpha or
+            // beta can affect the other columns in one step, so if the estimate is too large
+            // again at the second pass, use all of the columns.
+            if (full_reorth || (eta == 0.0) || deflated || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -765,36 +768,30 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found.
-        // The last column also needs a new vector: rounding error is not orthogonal to the
-        // others, and the Ritz vectors include it. No later column depends on this one, so
-        // any orthogonal vector will do (the NULL). Unlike A^T * x, it can have a part in the
-        // null space of A.
+        // Check whether an invariant subspace was found. If so, continue from a new vector.
         const int last = (j == *k - 1);
         if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0;
 
-            // Try to build an orthogonal subspace starting with a random vector
-            dgetu0(1, last ? n : m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, last ? NULL : aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            // Prefer A^T * x, for a random x. If it has no part orthogonal to V, use x itself,
+            // which can have a part in the null space of A. The last column can use x at once,
+            // because no later column depends on it. It cannot stay as it is: rounding error is
+            // not orthogonal to V. Barlow (2013, section 3.1) also restarts from such a vector.
+            if (!last) { dgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state); }
+            if (alpha == 0.0) { dgetu0(1, n, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, NULL, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state); }
 
             if (alpha == 0.0)
             {
-                // We failed to generate a new random vector
-                // in span(A^T) orthogonal to span(V(:,1:j-1)).
-                // Most likely span(V(:,1:j-1)) is an invariant
-                // subspace.
+                // There is no new vector. This is not expected, because V has fewer than n columns.
                 *k = j;
                 *ierr = -j-1;
                 doption[2] = anorm;
                 return;
             } else {
-                // We have managed to generate a random vector
-                // in span(A^T) orthogonal to V(:,1:j-1), so we
-                // can continue the LBD and "deflate" the subspace
-                // by setting alpha_{j} = 0.
-
+                // Continue the LBD with the new vector, and "deflate" the subspace by setting
+                // alpha_{j} = 0.
                 dsafescal(n, alpha, &V[j * ldv]);
                 alpha = 0.0;
                 force_reorth = 1;
@@ -861,7 +858,8 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize u_{j+1} if necessary
         if ((full_reorth || (mumax > delta) || force_reorth) && (beta != 0.0))
         {
-            if ((full_reorth) || (eta == 0.0) || deflated)
+            // Use all of the columns if the second pass is not enough; see the nu recurrence above.
+            if (full_reorth || (eta == 0.0) || deflated || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -895,24 +893,20 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         {
             *rnorm = beta;
             beta = 0.0;
-            // Try to build an orthogonal subspace starting with a random vector
-            dgetu0(0, m, last ? m : n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, last ? NULL : aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            // As for alpha above, but with A * x and U
+            if (!last) { dgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state); }
+            if (beta == 0.0) { dgetu0(0, m, m, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, NULL, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state); }
 
             if (beta == 0.0)
             {
-                // We failed to generate a new random vector
-                // in span(A) orthogonal to span(U(:,1:j)).
-                // Most likely span(U(:,1:j)) is an invariant
-                // subspace.
+                // There is no new vector. This is not expected, because U has fewer than m columns.
                 *k = j+1;
                 *ierr = -j-1;
                 doption[2] = anorm;
                 return;
             } else {
-                // We have managed to generate a random vector
-                // in span(A) orthogonal to U(:,1:j), so we can
-                // continue the LBD and "deflate" the subspace by
-                // setting beta_{j+1} = 0.
+                // Continue the LBD with the new vector, and "deflate" the subspace by setting
+                // beta_{j+1} = 0.
                 dsafescal(m, beta, &U[(j + 1) * ldu]);
                 beta = 0.0;
                 force_reorth = 1;
@@ -1157,7 +1151,11 @@ void clanbpro(
         // Reorthogonalize if necessary
         if ((full_reorth || (numax > delta) || force_reorth) && alpha != 0.0f)
         {
-            if ((full_reorth) || (eta == 0.0f) || deflated)
+            // Reorthogonalization has two passes, and the second uses the columns of the first
+            // (Simon 1984, section 7). That assumes a slow loss of orthogonality. A tiny alpha or
+            // beta can affect the other columns in one step, so if the estimate is too large
+            // again at the second pass, use all of the columns.
+            if (full_reorth || (eta == 0.0f) || deflated || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -1175,36 +1173,30 @@ void clanbpro(
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found.
-        // The last column also needs a new vector: rounding error is not orthogonal to the
-        // others, and the Ritz vectors include it. No later column depends on this one, so
-        // any orthogonal vector will do (the NULL). Unlike A^T * x, it can have a part in the
-        // null space of A.
+        // Check whether an invariant subspace was found. If so, continue from a new vector.
         const int last = (j == *k - 1);
         if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0f;
 
-            // Try to build an orthogonal subspace starting with a random vector
-            cgetu0(1, last ? n : m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, last ? NULL : aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
+            // Prefer A^T * x, for a random x. If it has no part orthogonal to V, use x itself,
+            // which can have a part in the null space of A. The last column can use x at once,
+            // because no later column depends on it. It cannot stay as it is: rounding error is
+            // not orthogonal to V. Barlow (2013, section 3.1) also restarts from such a vector.
+            if (!last) { cgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state); }
+            if (alpha == 0.0f) { cgetu0(1, n, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, NULL, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state); }
 
             if (alpha == 0.0f)
             {
-                // We failed to generate a new random vector
-                // in span(A^H) orthogonal to span(V(:,1:j-1)).
-                // Most likely span(V(:,1:j-1)) is an invariant
-                // subspace.
+                // There is no new vector. This is not expected, because V has fewer than n columns.
                 *k = j;
                 *ierr = -j-1;
                 soption[2] = anorm;
                 return;
             } else {
-                // We have managed to generate a random vector
-                // in span(A^H) orthogonal to V(:,1:j-1), so we
-                // can continue the LBD and "deflate" the subspace
-                // by setting alpha_{j} = 0.
-
+                // Continue the LBD with the new vector, and "deflate" the subspace by setting
+                // alpha_{j} = 0.
                 csafescal(n, alpha, &V[j * ldv]);
                 alpha = 0.0f;
                 force_reorth = 1;
@@ -1267,7 +1259,8 @@ void clanbpro(
         // Reorthogonalize u_{j+1} if necessary
         if ((full_reorth || mumax > delta || force_reorth) && beta != 0.0f)
         {
-            if ((full_reorth) || (eta == 0.0f) || deflated)
+            // Use all of the columns if the second pass is not enough; see the nu recurrence above.
+            if (full_reorth || (eta == 0.0f) || deflated || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -1302,24 +1295,20 @@ void clanbpro(
             *rnorm = beta;
             beta = 0.0f;
 
-            // Try to build an orthogonal subspace starting with a random vector
-            cgetu0(0, m, last ? m : n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, last ? NULL : aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
+            // As for alpha above, but with A * x and U
+            if (!last) { cgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state); }
+            if (beta == 0.0f) { cgetu0(0, m, m, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, NULL, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state); }
 
             if (beta == 0.0f)
             {
-                // We failed to generate a new random vector
-                // in span(A) orthogonal to span(U(:,1:j)).
-                // Most likely span(U(:,1:j)) is an invariant
-                // subspace.
+                // There is no new vector. This is not expected, because U has fewer than m columns.
                 *k = j+1;
                 *ierr = -j-1;
                 soption[2] = anorm;
                 return;
             } else {
-                // We have managed to generate a random vector
-                // in span(A) orthogonal to U(:,1:j), so we can
-                // continue the LBD and "deflate" the subspace by
-                // setting beta_{j+1} = 0.
+                // Continue the LBD with the new vector, and "deflate" the subspace by setting
+                // beta_{j+1} = 0.
                 csafescal(m, beta, &U[(j + 1) * ldu]);
                 beta = 0.0f;
                 force_reorth = 1;
@@ -1564,7 +1553,11 @@ void zlanbpro(
         // Reorthogonalize if necessary
         if ((full_reorth || numax > delta || force_reorth) && alpha != 0.0)
         {
-            if ((full_reorth) || (eta == 0.0) || deflated)
+            // Reorthogonalization has two passes, and the second uses the columns of the first
+            // (Simon 1984, section 7). That assumes a slow loss of orthogonality. A tiny alpha or
+            // beta can affect the other columns in one step, so if the estimate is too large
+            // again at the second pass, use all of the columns.
+            if (full_reorth || (eta == 0.0) || deflated || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -1582,36 +1575,30 @@ void zlanbpro(
             force_reorth = (force_reorth ? 0 : 1);
         }
 
-        // Check whether an invariant subspace was found.
-        // The last column also needs a new vector: rounding error is not orthogonal to the
-        // others, and the Ritz vectors include it. No later column depends on this one, so
-        // any orthogonal vector will do (the NULL). Unlike A^T * x, it can have a part in the
-        // null space of A.
+        // Check whether an invariant subspace was found. If so, continue from a new vector.
         const int last = (j == *k - 1);
         if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0;
 
-            // Try to build an orthogonal subspace starting with a random vector
-            zgetu0(1, last ? n : m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, last ? NULL : aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
+            // Prefer A^T * x, for a random x. If it has no part orthogonal to V, use x itself,
+            // which can have a part in the null space of A. The last column can use x at once,
+            // because no later column depends on it. It cannot stay as it is: rounding error is
+            // not orthogonal to V. Barlow (2013, section 3.1) also restarts from such a vector.
+            if (!last) { zgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state); }
+            if (alpha == 0.0) { zgetu0(1, n, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, NULL, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state); }
 
             if (alpha == 0.0)
             {
-                // We failed to generate a new random vector
-                // in span(A^H) orthogonal to span(V(:,1:j-1)).
-                // Most likely span(V(:,1:j-1)) is an invariant
-                // subspace.
+                // There is no new vector. This is not expected, because V has fewer than n columns.
                 *k = j;
                 *ierr = -j-1;
                 doption[2] = anorm;
                 return;
             } else {
-                // We have managed to generate a random vector
-                // in span(A^H) orthogonal to V(:,1:j-1), so we
-                // can continue the LBD and "deflate" the subspace
-                // by setting alpha_{j} = 0.
-
+                // Continue the LBD with the new vector, and "deflate" the subspace by setting
+                // alpha_{j} = 0.
                 zsafescal(n, alpha, &V[j * ldv]);
                 alpha = 0.0;
                 force_reorth = 1;
@@ -1674,7 +1661,8 @@ void zlanbpro(
         // Reorthogonalize u_{j+1} if necessary
         if ((full_reorth || (mumax > delta) || force_reorth) && (beta != 0.0))
         {
-            if ((full_reorth) || (eta == 0.0) || deflated)
+            // Use all of the columns if the second pass is not enough; see the nu recurrence above.
+            if (full_reorth || (eta == 0.0) || deflated || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -1709,24 +1697,20 @@ void zlanbpro(
             *rnorm = beta;
             beta = 0.0;
 
-            // Try to build an orthogonal subspace starting with a random vector
-            zgetu0(0, m, last ? m : n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, last ? NULL : aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
+            // As for alpha above, but with A * x and U
+            if (!last) { zgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state); }
+            if (beta == 0.0) { zgetu0(0, m, m, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, NULL, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state); }
 
             if (beta == 0.0)
             {
-                // We failed to generate a new random vector
-                // in span(A) orthogonal to span(U(:,1:j)).
-                // Most likely span(U(:,1:j)) is an invariant
-                // subspace.
+                // There is no new vector. This is not expected, because U has fewer than m columns.
                 *k = j+1;
                 *ierr = -j-1;
                 doption[2] = anorm;
                 return;
             } else {
-                // We have managed to generate a random vector
-                // in span(A) orthogonal to U(:,1:j), so we can
-                // continue the LBD and "deflate" the subspace by
-                // setting beta_{j+1} = 0.
+                // Continue the LBD with the new vector, and "deflate" the subspace by setting
+                // beta_{j+1} = 0.
                 zsafescal(m, beta, &U[(j + 1) * ldu]);
                 beta = 0.0;
                 force_reorth = 1;

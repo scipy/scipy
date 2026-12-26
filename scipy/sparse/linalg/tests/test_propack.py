@@ -395,36 +395,6 @@ def test_start_from_singular_vector(dtype, kmax):
     assert_allclose(s, [n], rtol=TOLS[dtype])
 
 
-@pytest.mark.parametrize('dtype', TOLS)
-def test_smallest_k_larger_than_invariant_subspace(dtype):
-    # The subspace cannot grow to `k` vectors, because A has rank 1. Without a
-    # bounds check, BLAS gets invalid sizes, which can stop the interpreter.
-    A = np.zeros((30, 30), dtype=dtype)
-    A[0, 0] = 1
-    with pytest.raises(LinAlgError, match="invariant subspace"):
-        _svdp(A, 3, which='SM', kmax=4, rng=np.random.default_rng(0))
-
-
-@pytest.mark.parametrize('irl_mode, which', ((False, 'LM'), (True, 'LM'), (True, 'SM')))
-@pytest.mark.parametrize('dtype', TOLS)
-def test_invariant_subspace_without_converged_values(dtype, irl_mode, which):
-    # The products with A and A^H disagree by a small multiple of eps. The second
-    # Lanczos vector is then small enough for PROPACK to stop at an invariant subspace,
-    # but too large for the first singular value to converge. PROPACK used to divide by
-    # the number of converged values, 0, which stops the interpreter on x86.
-    n = 100
-    e0 = np.zeros(n, dtype=dtype)
-    e0[0] = 1
-    mismatch = dtype(3 * np.finfo(dtype).eps)
-    op = LinearOperator((n, n), matvec=lambda x: x[0] * e0,
-                        rmatvec=lambda x: (x[0] + mismatch * x[1]) * e0, dtype=dtype)
-    v0 = np.zeros(n)
-    v0[:2] = 1
-    with pytest.raises(LinAlgError, match="invariant subspace"):
-        _svdp(op, 2, irl_mode=irl_mode, which=which, kmax=20, v0=v0, delta=1,
-              elr=False, rng=np.random.default_rng(0))
-
-
 def _check_triplets(A, u, s, vt, expected, tol):
     """Check that u, s, vt are singular triplets of A, with values `expected`.
 
@@ -437,6 +407,62 @@ def _check_triplets(A, u, s, vt, expected, tol):
     assert_allclose(A.conj().T @ u, vt.conj().T * s, atol=tol * scale)
     assert_allclose(u.conj().T @ u, np.eye(k), atol=tol)
     assert_allclose(vt @ vt.conj().T, np.eye(k), atol=tol)
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+def test_smallest_k_larger_than_rank_small_kmax(dtype):
+    # A has rank 1, so the products with A and A^H soon give no new vectors. PROPACK
+    # used to stop there, with fewer than `k` vectors, and, without a bounds check,
+    # give BLAS invalid sizes, which can stop the interpreter. It now continues from
+    # random vectors, which have a part in the null space of A.
+    A = np.zeros((30, 30), dtype=dtype)
+    A[0, 0] = 1
+    u, s, vt, _ = _svdp(A, 3, which='SM', kmax=4, rng=np.random.default_rng(0))
+    _check_triplets(A, u, s, vt, np.zeros(3), TOLS[dtype])
+
+
+@pytest.mark.parametrize('irl_mode, which', ((False, 'LM'), (True, 'LM'), (True, 'SM')))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_mismatched_products(dtype, irl_mode, which):
+    # The products with A and A^H disagree by a small multiple of eps. The second
+    # Lanczos vector is then small enough for PROPACK to find an invariant subspace,
+    # but the error bound is larger than the tolerance. PROPACK used to stop, and
+    # divide by the number of converged values, 0, which stops the interpreter on x86.
+    # It now continues from a random vector.
+    n = 100
+    e0 = np.zeros(n, dtype=dtype)
+    e0[0] = 1
+    mismatch = dtype(3 * np.finfo(dtype).eps)
+    op = LinearOperator((n, n), matvec=lambda x: x[0] * e0,
+                        rmatvec=lambda x: (x[0] + mismatch * x[1]) * e0, dtype=dtype)
+    v0 = np.zeros(n)
+    v0[:2] = 1
+    u, s, vt, _ = _svdp(op, 2, irl_mode=irl_mode, which=which, kmax=20, v0=v0,
+                        delta=1, elr=False, rng=np.random.default_rng(0))
+    expected = [1, 0] if which == 'LM' else [0, 0]
+    _check_triplets(np.outer(e0, e0), u, s, vt, expected, TOLS[dtype])
+
+
+@pytest.mark.parametrize('irl_mode, which', ((False, 'LM'), (True, 'LM'), (True, 'SM')))
+@pytest.mark.parametrize('shape', ((30, 20), (20, 30)))
+@pytest.mark.parametrize('rank', (1, 2, 4))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_new_vectors_outside_range(dtype, rank, shape, irl_mode, which):
+    # The starting vector is in the range of A, so U and V soon span the ranges of A
+    # and A^H. The products then give no new vectors, and both U and V need vectors
+    # from outside the ranges. Without those, PROPACK raised an error, or returned
+    # nonzero values as the smallest.
+    values = np.arange(1, rank + 1)
+    A = np.zeros(shape, dtype=dtype)
+    A[range(rank), range(rank)] = values
+    v0 = np.zeros(shape[0], dtype=dtype)
+    v0[:rank] = 1
+    sigma = np.r_[values[::-1], np.zeros(20 - rank)]
+    k = 5
+    expected = sigma[:k] if which == 'LM' else sigma[-k:]
+    u, s, vt, _ = _svdp(A, k, irl_mode=irl_mode, which=which, kmax=20, v0=v0,
+                        rng=np.random.default_rng(0))
+    _check_triplets(A, u, s, vt, expected, TOLS[dtype])
 
 
 def _counting_operator(sigma, dtype):
@@ -711,20 +737,49 @@ def test_smallest_zero_right_vector(m, n, dtype):
 @pytest.mark.parametrize('dtype', (np.float64, np.complex128))
 def test_smallest_zero_left_vector(dtype):
     # As above, but the last left vector was rounding error, and not orthogonal to the
-    # others. This needs the default partial reorthogonalization, which itself fails for
-    # a few of these matrices. At least 17 of the 20 pass; before the fix, at most 9.
+    # others. This happens only with the default partial reorthogonalization.
     m, n = 60, 40
     sigma = np.r_[0, np.linspace(1, 20, n - 1)]
-    n_right = 0
     for seed in range(20):
         rng = np.random.default_rng(seed)
         U = _random_orthonormal(m, n, dtype, rng)
         V = _random_orthonormal(n, n, dtype, rng)
         A = (U * sigma) @ V.conj().T
         u, s, vt, _ = _svdp(A, 4, which='SM', kmax=n, rng=rng)
-        assert_allclose(s, sigma[:4][::-1], atol=1e-7)
-        n_right += np.allclose(u.conj().T @ u, np.eye(4), atol=1e-7)
-    assert n_right >= 13
+        _check_triplets(A, u, s, vt, sigma[:4][::-1], TOLS[dtype])
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('m, n', ((40, 40), (60, 40), (40, 60)))
+def test_more_values_than_rank_small_kmax(m, n, dtype):
+    # The last left vector is only rounding error. PROPACK used to keep its small
+    # coefficient, so the zeros never converged, and the search raised an error.
+    sigma = np.array([20, 10.5, 1])
+    for seed in range(3):
+        rng = np.random.default_rng(seed)
+        U = _random_orthonormal(m, 3, dtype, rng)
+        V = _random_orthonormal(n, 3, dtype, rng)
+        A = ((U * sigma) @ V.conj().T).astype(dtype)
+        u, s, vt, _ = _svdp(A, 5, which='LM', irl_mode=False, kmax=12, rng=rng)
+        _check_triplets(A, u, s, vt, np.r_[sigma, 0, 0], TOLS[dtype])
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('rank', (10, 20))
+def test_largest_low_rank(rank, dtype):
+    # When the subspace reaches the rank, orthogonality to most vectors is lost in one
+    # step. PROPACK then reorthogonalized against too few vectors, and returned
+    # values that A does not have, such as 19.99 as well as 20, without an error. See
+    # Simon (1984), Math. Comp. 42(165), section 7, for the choice of vectors.
+    n, k = 40, 4
+    sigma = np.linspace(1, 20, rank)
+    for seed in range(40):
+        rng = np.random.default_rng(seed)
+        U = _random_orthonormal(n, rank, dtype, rng)
+        V = _random_orthonormal(n, rank, dtype, rng)
+        A = ((U * sigma) @ V.conj().T).astype(dtype)
+        u, s, vt, _ = _svdp(A, k, which='LM', irl_mode=False, kmax=n, rng=rng)
+        _check_triplets(A, u, s, vt, sigma[-k:][::-1], TOLS[dtype])
 
 
 def _published_matrix(name):
@@ -757,8 +812,6 @@ def test_smallest_published(name, k, seeds, dtype):
         # Make a complex matrix with the same singular values.
         A = A * np.exp(1j * np.arange(A.shape[1]))
     sigma = np.linalg.svd(A, compute_uv=False)
-    # With so many tiny values, the length of a vector can have an error of about 1e-6.
-    tol = 1e-4 if name == 'hilbert' else TOLS[dtype]
     for seed in range(seeds):
         u, s, vt, _ = _svdp(A, k, which='SM', kmax=60, rng=np.random.default_rng(seed))
-        _check_triplets(A, u, s, vt, sigma[-k:], tol)
+        _check_triplets(A, u, s, vt, sigma[-k:], TOLS[dtype])
