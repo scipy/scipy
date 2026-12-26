@@ -14,7 +14,7 @@ from scipy.integrate import (romb, newton_cotes,
 from scipy.integrate._quadrature import _cumulative_simpson_unequal_intervals
 
 from scipy import stats, special, integrate
-from scipy._lib._array_api import make_xp_test_case, is_numpy
+from scipy._lib._array_api import make_xp_test_case, is_numpy, xp_device
 from scipy._lib._array_api_no_0d import xp_assert_close, xp_assert_equal
 from scipy._external import array_api_extra as xpx
 
@@ -130,6 +130,13 @@ class TestNewtonCotes:
         expected = xp.asarray([1.0, 4.0, 1.0], dtype=xp.float64) / 3.0
         xp_assert_close(wts, expected)
         assert_allclose(errcoff, -1 / 90)
+
+    @pytest.mark.parametrize("equal", [0, 1])
+    def test_newton_cotes_device(self, equal, xp, devices):
+        for device in devices:
+            x = xp.asarray([0.0, 1.0, 2.0], device=device)
+            wts, _ = newton_cotes(x, equal)
+            assert xp_device(wts) == xp_device(x)
 
 
 @make_xp_test_case(simpson)
