@@ -30,7 +30,12 @@ __all__ = ['use_solver', 'spsolve', 'splu', 'spilu', 'factorized',
 
 
 class MatrixRankWarning(UserWarning):
-    """Warning for exactly singular matrices."""
+    """Warning for exactly singular matrices.
+
+    .. deprecated:: 2.0.0
+        This class is deprecated and will be removed in SciPy 2.2.0.
+        Functions now return `scipy.linalg.LinAlgError` instead.
+    """
     pass
 
 
