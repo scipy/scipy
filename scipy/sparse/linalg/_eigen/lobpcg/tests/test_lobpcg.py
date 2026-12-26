@@ -12,11 +12,13 @@ from numpy.testing import (assert_almost_equal, assert_equal,
 
 from scipy import sparse
 from scipy.linalg import (eigh, toeplitz, cho_factor, cho_solve, null_space,
-                          subspace_angles, cholesky_banded, cho_solve_banded)
+                          subspace_angles, cholesky_banded, cho_solve_banded,
+                          LinAlgError)
 from scipy.sparse import dia_array, eye_array, csr_array
 from scipy.sparse.linalg import eigsh, LinearOperator
 from scipy.sparse.linalg._eigen.lobpcg import lobpcg
-from scipy.sparse.linalg._eigen.lobpcg.lobpcg import _b_orthonormalize
+from scipy.sparse.linalg._eigen.lobpcg.lobpcg import (_b_orthonormalize,
+                                                      _add_product_inplace)
 from scipy.sparse.linalg._special_sparse_arrays import (Sakurai,
                                                         MikotaPair)
 
@@ -793,7 +795,12 @@ def test_ritz_values_past_convergence(seed, monkeypatch):
 
     def recording_eigh(a, b=None, **kwargs):
         w, v = eigh_orig(a, b, **kwargs)
-        ritz.append(w.min())
+        # The Rayleigh-Ritz steps of the iterations, with b: lobpcg also
+        # calls eigh without b on the Gram matrix of numerically dependent
+        # residuals or directions, whose eigenvalues are no Ritz values,
+        # gh-27325.
+        if b is not None:
+            ritz.append(w.min())
         return w, v
 
     monkeypatch.setattr(module, "eigh", recording_eigh)
@@ -802,6 +809,226 @@ def test_ritz_values_past_convergence(seed, monkeypatch):
         lobpcg(A, X, M=lambda r: cho_solve(c, r), tol=1e-300, maxiter=120,
                largest=False)
     assert min(ritz) > smallest - 1e-8
+
+
+@pytest.mark.parametrize("seed", [52, 81])
+def test_ritz_values_float32(seed):
+    """Check that in float32 the Ritz values up to the returned iterate stay
+    near or above the smallest eigenvalue of a positive definite matrix,
+    that the iterations do not stop early, and that the returned eigenvalues
+    are accurate, gh-27325.
+    """
+    n, m = 50, 3
+    sakurai = Sakurai(n)
+    A = sakurai.tosparse().toarray().astype(np.float32)
+    exact = np.sort(sakurai.eigenvalues(m))
+    X = np.random.default_rng(seed).standard_normal((n, m)).astype(np.float32)
+    with pytest.warns(UserWarning, match="Exited") as record:
+        eigvals, _, history = lobpcg(A, X, tol=1e-9, maxiter=1999,
+                                     largest=False, retLambdaHistory=True)
+    assert not any("Failed" in str(w.message) for w in record)
+    assert np.min(history) > exact[0] / 2
+    assert_allclose(np.sort(eigvals), exact, rtol=1e-2)
+
+
+@pytest.mark.parametrize("m", [2, 3, 4])
+def test_laplacian_coordinate_start(m):
+    """Check that lobpcg goes on when it runs out of space. From the first
+    m coordinate vectors, the residuals of the 1-D Laplacian are all
+    multiples of the next coordinate vector, so not of full rank, and the
+    iterates gain one coordinate vector per step.
+    """
+    n = 100
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    exact = 2 - 2 * np.cos(np.pi * np.arange(1, m + 1) / (n + 1))
+    eigvals, _ = lobpcg(A, np.eye(n, m), tol=1e-6, maxiter=1000,
+                        largest=False)
+    assert_allclose(np.sort(eigvals), exact, rtol=1e-6)
+
+
+@pytest.mark.parametrize("eps, m, d, start", [(1e-4, 4, 5, "cluster"),
+                                              (1e-4, 4, 6, "cluster"),
+                                              (1e-6, 3, 5, "cluster"),
+                                              (1e-6, 4, 6, "generic")])
+def test_perturbed_projector(eps, m, d, start):
+    """Check that lobpcg goes on, and returns accurate eigenvalues, when it
+    runs out of space on an orthogonal projector with its spectrum spread
+    by eps: d eigenvalues in (0, eps] and n - d in (1, 1 + eps]. Once the
+    m iterates lie in the invariant subspace of the d smallest, so do the
+    residuals, orthogonal to the iterates: they span at most d - m < m
+    directions. From the "cluster" start, in that subspace, this holds at
+    the first step; from the "generic" start, a few steps later.
+    """
+    n = 100
+    i = np.arange(1, n + 1)
+    # The orthogonal matrix of the discrete sine transform DST-I.
+    V = np.sqrt(2 / (n + 1)) * np.sin(np.pi * np.outer(i, i) / (n + 1))
+    lam = np.concatenate([eps * np.arange(1, d + 1) / d,
+                          1 + eps * np.arange(1, n - d + 1) / (n - d)])
+    A = (V * lam) @ V.T
+    A = (A + A.T) / 2
+    if start == "cluster":
+        X = V[:, :d] @ np.sin(np.outer(np.arange(1, d + 1),
+                                       np.arange(1, m + 1)) + 3)
+    else:
+        X = np.sin(np.outer(i, np.arange(1, m + 1)) + 3)
+    eigvals, _ = lobpcg(A, X, tol=1e-10, maxiter=100, largest=False)
+    assert_allclose(np.sort(eigvals), lam[:m], rtol=1e-6)
+
+
+@pytest.mark.parametrize("generalized", [False, True])
+@pytest.mark.parametrize("eps, m, d, start", [(1e-4, 4, 5, "cluster"),
+                                              (1e-6, 4, 6, "generic")])
+def test_perturbed_projector_constraints(eps, m, d, start, generalized):
+    """Check that lobpcg goes on, and returns accurate eigenvalues, when it
+    runs out of space with constraints `Y`, as in test_perturbed_projector,
+    with or without ``B = 2 I``. `Y` holds two eigenvectors of the cluster
+    near 1, so the m smallest eigenvalues stay; the residuals and directions
+    that lobpcg keeps when they are numerically dependent are then projected
+    onto the B-orthogonal complement of `Y` again, gh-27325.
+    """
+    n = 100
+    i = np.arange(1, n + 1)
+    V = np.sqrt(2 / (n + 1)) * np.sin(np.pi * np.outer(i, i) / (n + 1))
+    lam = np.concatenate([eps * np.arange(1, d + 1) / d,
+                          1 + eps * np.arange(1, n - d + 1) / (n - d)])
+    A = (V * lam) @ V.T
+    A = (A + A.T) / 2
+    if start == "cluster":
+        X = V[:, :d] @ np.sin(np.outer(np.arange(1, d + 1),
+                                       np.arange(1, m + 1)) + 3)
+    else:
+        X = np.sin(np.outer(i, np.arange(1, m + 1)) + 3)
+    Y = V[:, d:d + 2]
+    B = 2 * np.eye(n) if generalized else None
+    eigvals, vecs = lobpcg(A, X, B=B, Y=Y, tol=1e-10, maxiter=100,
+                           largest=False)
+    scale = 2 if generalized else 1
+    assert_allclose(np.sort(eigvals), lam[:m] / scale, rtol=1e-6)
+    assert_allclose(Y.T @ (vecs if B is None else B @ vecs), 0, atol=1e-12)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("generalized, peak", [(False, 8), (True, 11)])
+def test_memory_monitor(generalized, peak, capsys):
+    """Check that with verbosityLevel > 1 every multivector and small block
+    allocated is reported released, apart from the returned eigenvectors,
+    that at most `peak` named multivectors are referenced at once, and that
+    a lower verbosityLevel reports nothing, gh-27362.
+    """
+    n, m = 100, 3
+    A = diag(np.arange(1.0, n + 1))
+    B = 2 * np.eye(n) if generalized else None
+    X = np.random.default_rng(0).standard_normal((n, m))
+    lobpcg(A, X, B=B, largest=False, maxiter=8, verbosityLevel=2)
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    allocated = sum(": + " in s for s in lines)
+    released = sum(": - " in s for s in lines)
+    assert lines[-1].endswith("still referenced at return: blockVectorX")
+    assert allocated == released + 1
+    assert max(int(s.split("active: ")[1].split()[0])
+               for s in lines[:-1]) <= peak
+    lobpcg(A, X, B=B, largest=False, maxiter=8, verbosityLevel=1)
+    assert "lobpcg memory" not in capsys.readouterr().out
+
+
+def test_rayleigh_ritz_eigh_failure(monkeypatch):
+    """Check that eigh gets the Gram matrices of each Rayleigh-Ritz step in
+    Fortran order, to overwrite them in place, and that if eigh fails in a
+    step with P, the restart without P recomputes the Gram blocks of [X R],
+    which are released before eigh, gh-27362.
+    """
+    n, m = 100, 3
+    A = diag(np.arange(1.0, n + 1))
+    B = diag(np.linspace(1.0, 2.0, n))
+    X = np.random.default_rng(0).standard_normal((n, m))
+    module = sys.modules[lobpcg.__module__]
+    eigh_orig = module.eigh
+    steps_with_P = []
+
+    def failing_eigh(a, b=None, **kwargs):
+        # The steps of the iterations, not the final m-by-m step.
+        if b is not None and a.shape[0] > m:
+            assert a.flags.f_contiguous and b.flags.f_contiguous
+            assert kwargs.get("overwrite_a") and kwargs.get("overwrite_b")
+            if a.shape[0] > 2 * m:
+                steps_with_P.append(a.shape[0])
+                if len(steps_with_P) in (2, 4):
+                    raise LinAlgError("forced failure")
+        return eigh_orig(a, b, **kwargs)
+
+    monkeypatch.setattr(module, "eigh", failing_eigh)
+    with pytest.warns(UserWarning, match="eigh failed at iteration"):
+        eigvals, _ = lobpcg(A, X, B=B, tol=1e-8, maxiter=200, largest=False,
+                            verbosityLevel=1)
+    assert len(steps_with_P) > 4
+    assert_allclose(eigvals, eigh(A, B, eigvals_only=True)[:m], rtol=1e-7)
+
+
+@pytest.mark.parametrize("generalized", [False, True])
+def test_restart_on_drifted_AP(generalized, monkeypatch, capsys):
+    """Check that a drifted A P, forced in every step with P, restarts the
+    step without P, with a warning that names the drift rather than a failure
+    of eigh, which is not called, and without making the other Gram blocks
+    of P, and that only the eigenvectors are referenced at return, gh-27362.
+    """
+    n, m, maxiter = 100, 3, 8
+    A = diag(np.arange(1.0, n + 1))
+    B = 2 * np.eye(n) if generalized else None
+    X = np.random.default_rng(0).standard_normal((n, m))
+    module = sys.modules[lobpcg.__module__]
+    is_skewed_orig = module._is_skewed
+
+    def drifted(gram, track=module._untracked):
+        # Only the test of P^H A P in lobpcg itself drifts, not the tests of
+        # P^H B P in the B-orthonormalization of P.
+        return (sys._getframe(1).f_code.co_name == "lobpcg"
+                or is_skewed_orig(gram, track))
+
+    monkeypatch.setattr(module, "_is_skewed", drifted)
+    with pytest.warns(UserWarning) as record:
+        lobpcg(A, X, B=B, tol=1e-300, maxiter=maxiter, largest=False,
+               verbosityLevel=2)
+    messages = [str(w.message) for w in record]
+    # Every step but the first has P, and drifts.
+    assert sum(s.startswith("Restart at iteration") and "A P drifted" in s
+               for s in messages) == maxiter
+    assert not any("eigh failed" in s for s in messages)
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    assert not any(" gramXAP " in s or " gramRAP " in s for s in lines)
+    assert lines[-1].endswith("still referenced at return: blockVectorX")
+    assert sum(": + " in s for s in lines) == sum(": - " in s for s in lines) + 1
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64,
+                                   np.complex64, np.complex128])
+@pytest.mark.parametrize("orders", ["CFC", "CCF", "FFF", "FCC"])
+def test_add_product_inplace(dtype, orders):
+    """Check that `_add_product_inplace` adds ``A @ B`` to `C` and returns
+    `C`, for C- and F-ordered arrays, and with mixed dtypes, gh-27362.
+    """
+    rng = np.random.default_rng(0)
+
+    def random(shape, order, dt=dtype):
+        a = rng.standard_normal(shape)
+        if np.dtype(dt).kind == "c":
+            a = a + 1j * rng.standard_normal(shape)
+        return np.asarray(a, dtype=dt, order=order)
+
+    tol = 1e-12 if np.finfo(dtype).bits == 64 else 1e-5
+    C, A, B = (random((40, 5), orders[0]), random((40, 3), orders[1]),
+               random((3, 5), orders[2]))
+    expected = C + A @ B
+    assert _add_product_inplace(C, A, B) is C
+    assert_allclose(C, expected, rtol=tol, atol=tol)
+    # With A of another dtype, C += A @ B.
+    C = random((40, 5), orders[0], np.complex128)
+    A = random((40, 3), orders[1])
+    expected = C + A @ B
+    assert _add_product_inplace(C, A, B) is C
+    assert_allclose(C, expected, rtol=tol, atol=tol)
 
 
 @pytest.mark.parametrize("verbosityLevel", [0, 1])
