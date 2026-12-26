@@ -25,3 +25,5 @@ The major differences between the original PROPACK and this rewrite are;
  - some changes in the main function signatures
  - the randomization is changed to xoshiro256+ and seeds are externalized to the user
  - many routines are cleaned up from antiquated GOTO-based flows
+ - a restart keeps the wanted singular triplets explicitly, instead of filtering out the
+   others with implicit QR sweeps
