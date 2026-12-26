@@ -6,7 +6,7 @@ set -o nounset
 set -o errexit
 
 REPO_URL="https://gitlab.mpcdf.mpg.de/mtr/ducc.git"
-COMMIT_HASH="701c96a0446238a78f842e51a88eacae528368dc"
+COMMIT_HASH="a9085b390300e8eb6e8722167787e505512a0205"
 
 # XXX: run this from the repo top level like `./tools/vendoring/vendor_duccfft.sh`
 ROOT_DIR="subprojects/duccfft/ducc0"
@@ -25,6 +25,8 @@ git checkout $COMMIT_HASH
 git grep -l "SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0-or-later" | xargs tar cf ducc_bsd.tar
 popd
 tar xf $ROOT_DIR/.tmp/ducc_bsd.tar -C $ROOT_DIR/.tmpBSD
+# remove unrelated files, just to be tidy
+rm -f $ROOT_DIR/.tmpBSD/src/ducc0/math/pswf_rokhlin.h
 # vendor code into the final location
 mv -v $ROOT_DIR/.tmpBSD/src/ducc0/* $ROOT_DIR/
 # tidy up

@@ -1,6 +1,6 @@
 /** \file ducc0/infra/threading.cc
  *
- *  \copyright Copyright (C) 2019-2023 Peter Bell, Max-Planck-Society
+ *  \copyright Copyright (C) 2019-2026 Peter Bell, Max-Planck-Society
  *  \authors Peter Bell, Martin Reinecke
  */
 
@@ -49,6 +49,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+#include "ducc0/infra/cpp17_compat.h"
 #include "ducc0/infra/threading.h"
 #include "ducc0/infra/error_handling.h"
 #include "ducc0/infra/misc_utils.h"
@@ -64,9 +65,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <thread>
 #include <queue>
 #include <vector>
-#include <errno.h>
 #include <string>
-#include <string.h>
 #if __has_include(<pthread.h>)
 #include <pthread.h>
 #if __has_include(<pthread.h>) && defined(__linux__) && defined(_GNU_SOURCE)
@@ -79,31 +78,7 @@ namespace DUCC0_NAMESPACE {
 
 namespace detail_threading {
 
-class latch
-  {
-    std::atomic<size_t> num_left_;
-    Mutex mut_;
-    CondVar completed_;
-    using lock_t = UniqueLock;
-
-  public:
-    explicit latch(size_t n): num_left_(n) {}
-
-    void count_down()
-      {
-      lock_t lock(mut_);
-      if (--num_left_)
-        return;
-      completed_.notify_all();
-      }
-
-    void wait()
-      {
-      lock_t lock(mut_);
-      completed_.wait(lock, [this]{ return is_ready(); });
-      }
-    bool is_ready() { return num_left_ == 0; }
-  };
+using namespace std;
 
 #ifdef DUCC0_STDCXX_LOWLEVEL_THREADING
 
@@ -219,6 +194,16 @@ static void do_pinning(int /*ithread*/)
   { return; }
 #endif
 
+static void set_worker_name() noexcept
+  {
+  // Best-effort for diagnostics only; no portable pthreads function for this.
+#if defined(__linux__) && defined(_GNU_SOURCE) && __has_include(<pthread.h>)
+  (void)pthread_setname_np(pthread_self(), "ducc0");
+#elif defined(__APPLE__)
+  (void)pthread_setname_np("ducc0");
+#endif
+  }
+
 class ducc_thread_pool: public thread_pool
   {
   private:
@@ -238,6 +223,7 @@ class ducc_thread_pool: public thread_pool
         std::atomic<size_t> &unscheduled_tasks,
         concurrent_queue<std::function<void()>> &overflow_work, size_t ithread)
         {
+        set_worker_name();
         in_parallel_region = true;
         do_pinning(ithread);
         using lock_t = UniqueLock;
@@ -410,7 +396,8 @@ inline ducc_thread_pool *get_master_pool()
   return master_pool;
   }
 
-thread_local thread_pool *active_pool = get_master_pool();
+// thread_local initialization is different from static initialization
+thread_local thread_pool *active_pool = nullptr;
 
 thread_pool *set_active_pool(thread_pool *new_pool)
   { return std::exchange(active_pool, new_pool); }
@@ -473,6 +460,8 @@ void resize_thread_pool(size_t nthreads_new)
   }
 size_t adjust_nthreads(size_t nthreads_in)
   { return get_active_pool()->adjust_nthreads(nthreads_in); }
+double parallel_region_cost_ns(size_t nthreads)
+  { return get_active_pool()->region_cost_ns(nthreads); }
 
 class Distribution
   {

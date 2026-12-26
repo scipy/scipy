@@ -6,7 +6,7 @@
 /*
  *  Python interface.
  *
- *  Copyright (C) 2019-2025 Max-Planck-Society
+ *  Copyright (C) 2019-2026 Max-Planck-Society
  *  Copyright (C) 2019 Peter Bell
  *  \author Martin Reinecke
  *  \author Peter Bell
@@ -15,7 +15,6 @@
 // Note: do not reorder, pybind_utils.h must come first (it indirectly includes Python.h)
 #include "ducc0/bindings/pybind_utils.h"
 #include "ducc0/fft/fft.h"
-#include "ducc0/fft/fftnd_impl.h"
 // Keep convolution in this translation unit to share ducc's template
 // instantiations, plan caches, and thread pool with the FFT bindings.
 // The private _fftconv bindings implement scipy.signal.oaconvolve. Their tests

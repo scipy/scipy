@@ -3869,9 +3869,11 @@ class TestMultivariateT:
                         [ 7.95506077, 16.53946426, 19.17725252]])
         df = 1.9559939787727658
         dist = stats.multivariate_t(shape=cov, df=df)
+        # FFT roundoff can change the CBC lattice selected for QMC integration.
+        # Allow for sampling error with different lattice choices.
         res = dist.cdf([0, 0, 0], random_state=rng)
         ref = 0.2523
-        assert_allclose(res, ref, rtol=1e-3)
+        assert_allclose(res, ref, rtol=5e-3)
 
     def test_frozen(self):
         seed = 4137229573
@@ -3912,7 +3914,7 @@ class TestMultivariateT:
         A = scipy.linalg.toeplitz(c=[1] + [0.5] * (dim - 1))
         res = stats.multivariate_t(shape=A).cdf([0] * dim, random_state=rng)
         ref = 1 / (dim + 1)
-        assert_allclose(res, ref, rtol=5e-5)
+        assert_allclose(res, ref, rtol=5e-4)
 
     def test_entropy_inf_df(self):
         cov = np.eye(3, 3)
