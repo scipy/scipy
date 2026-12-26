@@ -883,39 +883,8 @@ _CANONICAL_TAIL_ORDER = {
 }
 
 
-def _insert_capabilities_note(doc: str, note: str) -> str:
-    """Insert an Array API capabilities note into a NumPy-style docstring.
-
-    Appends ``note`` to an existing ``Notes`` section, or creates a new
-    ``Notes`` section before ``References``, ``Examples``, or ``.. index::``
-    (or at the end of the docstring) without parsing the full docstring, while
-    keeping tail sections in canonical NumPyDoc order.
-    """
-    note_lines = [ln.rstrip() for ln in note.strip().splitlines()]
-    while note_lines and not note_lines[-1]:
-        note_lines.pop()
-
-    if not doc or not doc.strip():
-        return "\n".join(["Notes", "-----", ""] + note_lines) + "\n"
-
-    lines = doc.splitlines()
-    while lines and not lines[-1].strip():
-        lines.pop()
-
-    # Match inspect.cleandoc indentation on lines[1:] so we can indent the
-    # inserted note without dedenting the rest of the docstring.
-    base_indent = ""
-    min_indent = None
-    for ln in lines[1:]:
-        stripped = ln.lstrip()
-        if stripped:
-            ind_len = len(ln) - len(stripped)
-            if min_indent is None or ind_len < min_indent:
-                min_indent = ind_len
-                base_indent = ln[:ind_len]
-
-    indented_note = [f"{base_indent}{ln}" if ln else "" for ln in note_lines]
-
+def _find_docstring_sections(lines: list[str], base_indent: str) -> list[tuple[str, int]]:
+    """Locate top-level NumPyDoc section headers as ``(normalized_name, line_idx)``."""
     sections = []
     n = len(lines)
     for i in range(n):
@@ -947,43 +916,104 @@ def _insert_capabilities_note(doc: str, note: str) -> str:
             ):
                 norm = " ".join(s.capitalize() for s in title.split(" "))
                 sections.append((norm, i))
+    return sections
 
-    # Build section blocks for tail-section canonicalization (Warnings, See Also, Notes, References, Examples, .. index::)
+
+def _canonicalize_tail_sections(
+    lines: list[str], sections: list[tuple[str, int]]
+) -> tuple[list[str], list[tuple[str, int]], bool]:
+    """Ensure tail sections (Warnings, See Also, Notes, References, Examples, .. index::)
+    follow canonical NumPyDoc order when out of order.
+    """
     first_tail_idx = next(
         (idx for idx, (name, _) in enumerate(sections) if name in _CANONICAL_TAIL_ORDER),
         None,
     )
-    if first_tail_idx is not None:
-        tail_sections = sections[first_tail_idx:]
-        tail_ranks = [_CANONICAL_TAIL_ORDER.get(name, 99) for name, _ in tail_sections]
-        if tail_ranks != sorted(tail_ranks):
-            # Reorder tail section slices into canonical NumPyDoc order
-            prefix_end = tail_sections[0][1]
-            while prefix_end > 0 and not lines[prefix_end - 1].strip():
-                prefix_end -= 1
-            blocks = []
-            for idx, (sec_name, sec_start) in enumerate(tail_sections):
-                sec_end = (
-                    tail_sections[idx + 1][1]
-                    if idx + 1 < len(tail_sections)
-                    else len(lines)
-                )
-                while sec_end > sec_start and not lines[sec_end - 1].strip():
-                    sec_end -= 1
-                blocks.append((_CANONICAL_TAIL_ORDER.get(sec_name, 99), sec_name, lines[sec_start:sec_end]))
-            blocks.sort(key=lambda item: item[0])
-            rebuilt = lines[:prefix_end]
-            for _, _, blk in blocks:
-                if rebuilt:
-                    rebuilt.append("")
-                rebuilt.extend(blk)
-            lines = rebuilt
-            # Recompute sections cleanly on rebuilt lines (only tail changed)
-            sections = sections[:first_tail_idx]
-            offset = prefix_end + (1 if prefix_end > 0 else 0)
-            for _, sec_name, blk in blocks:
-                sections.append((sec_name, offset))
-                offset += len(blk) + 1
+    if first_tail_idx is None:
+        return lines, sections, False
+
+    tail_sections = sections[first_tail_idx:]
+    tail_ranks = [_CANONICAL_TAIL_ORDER.get(name, 99) for name, _ in tail_sections]
+    if tail_ranks == sorted(tail_ranks):
+        return lines, sections, False
+
+    prefix_end = tail_sections[0][1]
+    while prefix_end > 0 and not lines[prefix_end - 1].strip():
+        prefix_end -= 1
+    blocks = []
+    for idx, (sec_name, sec_start) in enumerate(tail_sections):
+        sec_end = (
+            tail_sections[idx + 1][1]
+            if idx + 1 < len(tail_sections)
+            else len(lines)
+        )
+        while sec_end > sec_start and not lines[sec_end - 1].strip():
+            sec_end -= 1
+        blocks.append((_CANONICAL_TAIL_ORDER.get(sec_name, 99), sec_name, lines[sec_start:sec_end]))
+    blocks.sort(key=lambda item: item[0])
+    rebuilt = lines[:prefix_end]
+    for _, _, blk in blocks:
+        if rebuilt:
+            rebuilt.append("")
+        rebuilt.extend(blk)
+
+    new_sections = sections[:first_tail_idx]
+    offset = prefix_end + (1 if prefix_end > 0 else 0)
+    for _, sec_name, blk in blocks:
+        new_sections.append((sec_name, offset))
+        offset += len(blk) + 1
+    return rebuilt, new_sections, True
+
+
+def _base_docstring_indent(lines: list[str]) -> str:
+    base_indent = ""
+    min_indent = None
+    for ln in lines[1:]:
+        stripped = ln.lstrip()
+        if stripped:
+            ind_len = len(ln) - len(stripped)
+            if min_indent is None or ind_len < min_indent:
+                min_indent = ind_len
+                base_indent = ln[:ind_len]
+    return base_indent
+
+
+def _insert_capabilities_note(doc: str, note: str | None) -> str | None:
+    """Insert an Array API capabilities note into a NumPy-style docstring.
+
+    Appends ``note`` to an existing ``Notes`` section, or creates a new
+    ``Notes`` section before ``References``, ``Examples``, or ``.. index::``
+    (or at the end of the docstring) without parsing the full docstring, while
+    keeping tail sections in canonical NumPyDoc order. If ``note`` is ``None``
+    and sections are already in order, returns ``None`` so ``__doc__`` is left
+    untouched.
+    """
+    if note is None:
+        if not doc or not doc.strip():
+            return None
+        lines = doc.splitlines()
+        while lines and not lines[-1].strip():
+            lines.pop()
+        base_indent = _base_docstring_indent(lines)
+        sections = _find_docstring_sections(lines, base_indent)
+        lines, _, changed = _canonicalize_tail_sections(lines, sections)
+        return ("\n".join(lines) + "\n") if changed else None
+
+    note_lines = [ln.rstrip() for ln in note.strip().splitlines()]
+    while note_lines and not note_lines[-1]:
+        note_lines.pop()
+
+    if not doc or not doc.strip():
+        return "\n".join(["Notes", "-----", ""] + note_lines) + "\n"
+
+    lines = doc.splitlines()
+    while lines and not lines[-1].strip():
+        lines.pop()
+
+    base_indent = _base_docstring_indent(lines)
+    indented_note = [f"{base_indent}{ln}" if ln else "" for ln in note_lines]
+    sections = _find_docstring_sections(lines, base_indent)
+    lines, sections, _ = _canonicalize_tail_sections(lines, sections)
 
     for idx, (sec_name, sec_start) in enumerate(sections):
         if sec_name == "Notes":
@@ -1135,18 +1165,19 @@ def xp_capabilities(
         # Don't use a wrapper, as in some cases @xp_capabilities is
         # applied to a ufunc
         capabilities_table[f] = capabilities
-        if not add_note:
+        if not update_docstring:
             return f
-        note = note_template.replace(_FUN_NAME_PLACEHOLDER, f.__name__)
+        note = note_template.replace(_FUN_NAME_PLACEHOLDER, f.__name__) if note_template else None
         doc = _insert_capabilities_note(getattr(f, "__doc__", None) or "", note)
-        try:
-            f.__doc__ = doc
-        except (AttributeError, TypeError):
-            # Can't update __doc__ on ufuncs if SciPy was compiled against
-            # NumPy < 2.2 (AttributeError), nor on extension types such as
-            # Cython ``cdef class``es (TypeError: immutable type). The
-            # capabilities are still recorded in the table.
-            pass
+        if doc is not None:
+            try:
+                f.__doc__ = doc
+            except (AttributeError, TypeError):
+                # Can't update __doc__ on ufuncs if SciPy was compiled against
+                # NumPy < 2.2 (AttributeError), nor on extension types such as
+                # Cython ``cdef class``es (TypeError: immutable type). The
+                # capabilities are still recorded in the table.
+                pass
 
         return f
     return decorator
