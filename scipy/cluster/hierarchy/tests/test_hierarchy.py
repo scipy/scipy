@@ -939,6 +939,33 @@ class TestMaxRStat:
 
 @make_xp_test_case(dendrogram)
 class TestDendrogram:
+    @pytest.mark.parametrize("contracted", [False, True])
+    def test_dendrogram_deep_tree(self, xp, contracted):
+        # Regression test for gh-7271.
+        # Construct a highly unbalanced tree whose depth exceeds the
+        # default Python recursion limit.
+        n = 1500
+        Z = np.zeros((n - 1, 4))
+        Z[0] = [0, 1, 1, 2]
+
+        for i in range(1, n - 1):
+            Z[i] = [n + i - 1, i + 1, i + 1, i + 2]
+
+        Z = xp.asarray(Z)
+
+        if contracted:
+            R = dendrogram(Z, p=2, truncate_mode="lastp",
+                           show_contracted=True, no_plot=True)
+            assert_equal(R["leaves"], [2*n - 3, n - 1])
+            assert_equal(R["ivl"], [f"({n - 1})", str(n - 1)])
+            assert_equal(R["icoord"], [[5., 5., 15., 15.]])
+            dcoord = [[float(v) for v in row] for row in R["dcoord"]]
+            assert_equal(dcoord, [[0., n - 1, n - 1, 0.]])
+        else:
+            R = dendrogram(Z, no_plot=True)
+            assert_equal(R["leaves"], list(range(n)))
+            assert_equal(len(R["icoord"]), n - 1)
+            assert_equal(len(R["dcoord"]), n - 1)
 
     def test_dendrogram_single_linkage_tdist(self, xp):
         # Tests dendrogram calculation on single linkage of the tdist data set.
