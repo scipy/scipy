@@ -379,6 +379,24 @@ def test_streams():
             assert_equal(data2, data3)
 
 
+def test_read_gzip_file(tmp_path):
+    # gh-27425: a file object with a fileno() that is not the data itself,
+    # such as gzip.GzipFile, returned the compressed bytes as samples.
+    import gzip
+    rate = 8000
+    data = np.arange(-500, 500, dtype=np.int16)
+    raw = BytesIO()
+    wavfile.write(raw, rate, data)
+    path = tmp_path / "test.wav.gz"
+    with gzip.open(path, "wb") as f:
+        f.write(raw.getvalue())
+
+    with gzip.open(path, "rb") as f:
+        rate_read, data_read = wavfile.read(f)
+    assert rate_read == rate
+    assert_array_equal(data_read, data)
+
+
 def test_read_unknown_filetype_fail():
     # Not an RIFF
     for mmap in [False, True]:
