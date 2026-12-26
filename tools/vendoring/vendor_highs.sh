@@ -26,6 +26,8 @@ git -C "$ROOT_DIR/.tmp" apply "$PWD/tools/vendoring/patches/highs-catch-test-onl
 git -C "$ROOT_DIR/.tmp" apply "$PWD/tools/vendoring/patches/highs-no-git-version.patch"
 # Disable automatic loading of highspy-extras in the Python bindings.
 git -C "$ROOT_DIR/.tmp" apply "$PWD/tools/vendoring/patches/highs-no-python-extras.patch"
+# Keep the CPU baseline chosen by the toolchain for distributed binaries.
+git -C "$ROOT_DIR/.tmp" apply "$PWD/tools/vendoring/patches/highs-no-forced-popcnt.patch"
 # vendor only what is needed for the Meson build, plus licenses
 mv -v $ROOT_DIR/.tmp/LICENSE.txt $ROOT_DIR/
 mv -v $ROOT_DIR/.tmp/README.md $ROOT_DIR/
