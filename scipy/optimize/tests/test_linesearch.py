@@ -169,6 +169,22 @@ class TestLineSearch:
 
         assert c > 3  # check that the iterator really works...
 
+    @pytest.mark.parametrize("old_phi0", [None, 1.75])
+    def test_scalar_search_wolfe1_with_low_amax(self, old_phi0):
+        # gh-9812: both initial step estimates exceed amax.
+        def phi(s):
+            return (s - 1)**2
+
+        def derphi(s):
+            return 2 * (s - 1)
+
+        # The curvature condition requires s >= 0.5, so only amax works.
+        s, _, _ = ls.scalar_search_wolfe1(
+            phi, derphi, old_phi0=old_phi0, c2=0.5, amax=0.5
+        )
+        assert s == 0.5
+        assert_wolfe(s, phi, derphi, c2=0.5)
+
     def test_scalar_search_wolfe2(self):
         for name, phi, derphi, old_phi0 in self.scalar_iter():
             s, phi1, phi0, derphi1 = ls.scalar_search_wolfe2(
