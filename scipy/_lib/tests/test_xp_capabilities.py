@@ -139,3 +139,32 @@ def test_docstring_note_insertion():
     assert f_without_notes.__doc__.index("Notes") < f_without_notes.__doc__.index("Examples")
 
     assert f_np_only.__doc__ == orig_np_doc
+
+
+def test_docstring_tail_section_ordering():
+    def f_out_of_order():
+        """Summary.
+
+        Notes
+        -----
+        Existing note.
+
+        References
+        ----------
+        .. [1] Ref
+
+        See Also
+        --------
+        other_fn
+
+        Examples
+        --------
+        >>> 1 + 1
+        2
+        """
+
+    table = {}
+    xp_capabilities(cpu_only=True, capabilities_table=table)(f_out_of_order)
+    doc = f_out_of_order.__doc__
+    assert doc.index("See Also") < doc.index("Notes") < doc.index("References") < doc.index("Examples")
+    assert "Array API Standard Support" in doc

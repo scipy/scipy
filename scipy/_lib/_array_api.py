@@ -873,6 +873,14 @@ def _make_capabilities_note(fun_name, capabilities, extra_note=None):
 
 _FUN_NAME_PLACEHOLDER = "__SCIPY_XP_FUN_NAME__"
 _DOC_SECTION_BEFORE_NOTES = frozenset(("References", "Examples"))
+_CANONICAL_TAIL_ORDER = {
+    "Warnings": 0,
+    "See Also": 1,
+    "Notes": 2,
+    "References": 3,
+    "Examples": 4,
+    ".. index::": 5,
+}
 
 
 def _insert_capabilities_note(doc: str, note: str) -> str:
@@ -880,7 +888,8 @@ def _insert_capabilities_note(doc: str, note: str) -> str:
 
     Appends ``note`` to an existing ``Notes`` section, or creates a new
     ``Notes`` section before ``References``, ``Examples``, or ``.. index::``
-    (or at the end of the docstring) without parsing the full docstring.
+    (or at the end of the docstring) without parsing the full docstring, while
+    keeping tail sections in canonical NumPyDoc order.
     """
     note_lines = [ln.rstrip() for ln in note.strip().splitlines()]
     while note_lines and not note_lines[-1]:
@@ -938,6 +947,43 @@ def _insert_capabilities_note(doc: str, note: str) -> str:
             ):
                 norm = " ".join(s.capitalize() for s in title.split(" "))
                 sections.append((norm, i))
+
+    # Build section blocks for tail-section canonicalization (Warnings, See Also, Notes, References, Examples, .. index::)
+    first_tail_idx = next(
+        (idx for idx, (name, _) in enumerate(sections) if name in _CANONICAL_TAIL_ORDER),
+        None,
+    )
+    if first_tail_idx is not None:
+        tail_sections = sections[first_tail_idx:]
+        tail_ranks = [_CANONICAL_TAIL_ORDER.get(name, 99) for name, _ in tail_sections]
+        if tail_ranks != sorted(tail_ranks):
+            # Reorder tail section slices into canonical NumPyDoc order
+            prefix_end = tail_sections[0][1]
+            while prefix_end > 0 and not lines[prefix_end - 1].strip():
+                prefix_end -= 1
+            blocks = []
+            for idx, (sec_name, sec_start) in enumerate(tail_sections):
+                sec_end = (
+                    tail_sections[idx + 1][1]
+                    if idx + 1 < len(tail_sections)
+                    else len(lines)
+                )
+                while sec_end > sec_start and not lines[sec_end - 1].strip():
+                    sec_end -= 1
+                blocks.append((_CANONICAL_TAIL_ORDER.get(sec_name, 99), sec_name, lines[sec_start:sec_end]))
+            blocks.sort(key=lambda item: item[0])
+            rebuilt = lines[:prefix_end]
+            for _, _, blk in blocks:
+                if rebuilt:
+                    rebuilt.append("")
+                rebuilt.extend(blk)
+            lines = rebuilt
+            # Recompute sections cleanly on rebuilt lines (only tail changed)
+            sections = sections[:first_tail_idx]
+            offset = prefix_end + (1 if prefix_end > 0 else 0)
+            for _, sec_name, blk in blocks:
+                sections.append((sec_name, offset))
+                offset += len(blk) + 1
 
     for idx, (sec_name, sec_start) in enumerate(sections):
         if sec_name == "Notes":
