@@ -33,6 +33,12 @@ HAS_LP64 = not CONFIG['Build Dependencies']['blas']['cython blas ilp64']
 HAS_ILP64 = CONFIG['Build Dependencies']['lapack']['has ilp64']
 del CONFIG
 
+# Pass as `skip_file_prefixes` to attribute a warning to the first caller outside SciPy,
+# however many decorators and internal functions are in between. This is a directory
+# because Python < 3.14 does not skip a file whose full name is given as the prefix; the
+# trailing separator avoids matching siblings such as `scipy_foo`.
+_SCIPY_FILE_PREFIXES = (os.path.join(os.path.dirname(os.path.dirname(__file__)), ""),)
+
 type IntNumber = int | np.integer
 type DecimalNumber = float | np.floating | np.integer
 
@@ -630,7 +636,7 @@ def _item_for_scalar_function(x, *, xp):
                 "Returning arrays with more than one dimension is deprecated when using"
                 " ScalarFunction.",
                 DeprecationWarning,
-                skip_file_prefixes=(os.path.dirname(__file__),)
+                skip_file_prefixes=_SCIPY_FILE_PREFIXES,
             )
         dtype = x.dtype if isinstance(dtype, np.dtype) else np.dtype(np.float64)
         return dtype.type(x.item())
@@ -1173,7 +1179,8 @@ def _deprecate_dtypes(func_name, *arrays):
                     "one of np.float{32,64} or np.complex{64,128} manually."
             )
             import warnings
-            warnings.warn(msg, category=DeprecationWarning, stacklevel=3)
+            warnings.warn(msg, category=DeprecationWarning,
+                          skip_file_prefixes=_SCIPY_FILE_PREFIXES)
             return
 
 

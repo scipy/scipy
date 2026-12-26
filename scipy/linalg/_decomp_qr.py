@@ -4,10 +4,11 @@ import numpy as np
 from scipy._lib._array_api import (
     enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
-from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
+from scipy._lib._util import (
+    _apply_over_batch, _deprecate_dtypes, HAS_ILP64, _SCIPY_FILE_PREFIXES
+)
 from scipy._lib.deprecation import _NoValue
 
-import os
 import warnings
 
 # Local imports
@@ -185,7 +186,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
                 "scipy.linalg.qr: the `lwork` keyword is deprecated and no longer in"
                 "use as of SciPy 1.18.0 and will be removed in SciPy 2.1.0",
                 DeprecationWarning,
-                skip_file_prefixes=(os.path.dirname(__file__),)
+                skip_file_prefixes=_SCIPY_FILE_PREFIXES,
             )
 
     # First normalize dtypes to ensure consistent return types
@@ -509,7 +510,7 @@ def rq(a, overwrite_a=False, lwork=_NoValue, mode='full', check_finite=True):
             "scipy.linalg.rq: the `lwork` keyword is deprecated and no longer in use"
             " as of SciPy 2.0.0 and will be removed in SciPy 2.2.0",
             DeprecationWarning,
-            skip_file_prefixes=(os.path.dirname(__file__),)
+            skip_file_prefixes=_SCIPY_FILE_PREFIXES,
         )
 
     lwork = None
