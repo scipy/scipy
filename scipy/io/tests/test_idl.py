@@ -43,6 +43,14 @@ class TestIdict:
         assert_identical(s['a'], np.int16(999))
         assert_identical(s['i8u'], np.uint8(234))
 
+    def test_empty_idict(self):
+        # An empty dict is still filled and returned (gh-27425).
+        custom_dict = {}
+        s = readsav(path.join(DATA_PATH, 'scalar_byte.sav'),
+                    idict=custom_dict, verbose=False)
+        assert s is custom_dict
+        assert_identical(s['i8u'], np.uint8(234))
+
 
 class TestScalars:
     # Test that scalar values are read in with the correct value and type
