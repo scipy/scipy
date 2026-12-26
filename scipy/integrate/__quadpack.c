@@ -3229,6 +3229,7 @@ dqc25c(double(*fcn)(double* x), const double a, const double b, const double c,
     //
     int i, isym, k, kp;
     double ak22, amom0, amom1, amom2, cc, centr, hlgth, resabs, resasc, res12, res24, u;
+    double abs_bmc, abs_cma, bmc, cma, ratio;
     double fval[25], cheb12[13], cheb24[25];
     double mut_D;
 
@@ -3246,7 +3247,9 @@ dqc25c(double(*fcn)(double* x), const double a, const double b, const double c,
        0.130526192220051591548406227895489
     };
 
-    cc = (2.0*c - b - a)/(b - a);
+    cma = c - a;
+    bmc = b - c;
+    cc = (cma - bmc) / (b - a);
     kp = 0;  // Not used in dqwgtc, hence value is irrelevant, just initialized.
     if (fabs(cc) >= 1.1)
     {
@@ -3284,8 +3287,18 @@ dqc25c(double(*fcn)(double* x), const double a, const double b, const double c,
     dqcheb(x, fval, cheb12, cheb24);
 
     // The modified Chebyshev moments are computed by forward recursion, using
-    // amom0 and amom1 as starting values.
-    amom0 = log(fabs((1.0 - cc) / (1.0 + cc)));
+    // amom0 and amom1 as starting values. Compute (1 - cc) / (1 + cc) directly
+    // as (b - c) / (c - a) to avoid catastrophic cancellation near endpoints.
+    abs_bmc = fabs(bmc);
+    abs_cma = fabs(cma);
+    ratio = abs_bmc / abs_cma;
+    if (ratio > 0.5 && ratio < 2.0) {
+        amom0 = log1p((abs_bmc - abs_cma) / abs_cma);
+    } else if (isfinite(ratio) && ratio >= uflow) {
+        amom0 = log(ratio);
+    } else {
+        amom0 = log(abs_bmc) - log(abs_cma);
+    }
     amom1 = 2.0 + (cc * amom0);
     res12 = cheb12[0]*amom0 + cheb12[1]*amom1;
     res24 = cheb24[0]*amom0 + cheb24[1]*amom1;
