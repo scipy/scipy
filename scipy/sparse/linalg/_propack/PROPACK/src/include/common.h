@@ -20,48 +20,6 @@ float random_float(uint64_t* state);
 double random_double(uint64_t* state);
 
 /**
- * Perform an implicit LQ SVD sweep with shift sigma (single precision).
- *
- * Applies Givens rotations to chase a bulge down a lower bidiagonal matrix,
- * performing one step of the implicit QR algorithm for SVD computation.
- *
- * @param jobu If nonzero, update left singular vectors U
- * @param jobv If nonzero, update right singular vectors V
- * @param m Number of rows in U matrix
- * @param n Number of rows in V matrix
- * @param k Size of the bidiagonal submatrix to process
- * @param sigma Shift value for the implicit QR step
- * @param D Diagonal elements of the bidiagonal matrix (length k)
- * @param E Superdiagonal elements of the bidiagonal matrix (length k-1)
- * @param U Left singular vectors matrix (m x ldu), updated if jobu != 0
- * @param ldu Leading dimension of U
- * @param V Right singular vectors matrix (n x ldv), updated if jobv != 0
- * @param ldv Leading dimension of V
- */
-void sbsvdstep(const int jobu, const int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, float sigma, float* D, float* E, float* U, CBLAS_INT ldu, float* V, CBLAS_INT ldv);
-
-/**
- * Perform an implicit LQ SVD sweep with shift sigma (double precision).
- *
- * Applies Givens rotations to chase a bulge down a lower bidiagonal matrix,
- * performing one step of the implicit QR algorithm for SVD computation.
- *
- * @param jobu If nonzero, update left singular vectors U
- * @param jobv If nonzero, update right singular vectors V
- * @param m Number of rows in U matrix
- * @param n Number of rows in V matrix
- * @param k Size of the bidiagonal submatrix to process
- * @param sigma Shift value for the implicit QR step
- * @param D Diagonal elements of the bidiagonal matrix (length k)
- * @param E Superdiagonal elements of the bidiagonal matrix (length k-1)
- * @param U Left singular vectors matrix (m x ldu), updated if jobu != 0
- * @param ldu Leading dimension of U
- * @param V Right singular vectors matrix (n x ldv), updated if jobv != 0
- * @param ldv Leading dimension of V
- */
-void dbsvdstep(const int jobu, const int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, double sigma, double* D, double* E, double* U, CBLAS_INT ldu, double* V, CBLAS_INT ldv);
-
-/**
  * QR factorization of a lower bidiagonal matrix using Givens rotations (single precision).
  *
  * Computes the QR factorization of a lower bidiagonal matrix, optionally

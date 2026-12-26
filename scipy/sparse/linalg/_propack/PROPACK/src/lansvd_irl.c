@@ -13,6 +13,192 @@ static inline CBLAS_INT int_min(const CBLAS_INT a, const CBLAS_INT b) { return a
 static inline CBLAS_INT int_max(const CBLAS_INT a, const CBLAS_INT b) { return a > b ? a : b; }
 
 
+/**
+ * @brief Keep k singular triplets of the lower bidiagonal matrix B for a restart.
+ *
+ * Computes P and Q with orthonormal columns such that P^T * B * Q is lower bidiagonal, of size
+ * (k + 1, k), and its singular values are the k largest or smallest ones of B. The last row of P
+ * is zero except in the last column, so the Lanczos process can continue with that vector.
+ *
+ * In exact arithmetic, dim - k implicit QR sweeps with the other singular values as shifts give
+ * the same result. With rounding errors, a sweep can fail to remove a value that has converged.
+ * See M. Stoll, "A Krylov-Schur approach to the truncated SVD", Linear Algebra and its
+ * Applications 436 (2012).
+ *
+ * @param which   Which singular values to keep, 0 for the smallest, 1 for the largest
+ * @param dim     Number of columns of B
+ * @param k       Number of singular triplets to keep
+ * @param alpha   Diagonal of B, of size dim. Overwritten with the new one, of size k
+ * @param beta    Subdiagonal of B, of size dim. Overwritten with the new one, of size k
+ * @param Pt      Output array of size (dim + 1, dim + 1). The first k + 1 rows are P^T
+ * @param Qt      Output array of size (dim, dim). The first k rows are Q^T
+ * @param work    Real workspace array
+ * @param lwork   Length of work, at least (k + 1) * (k + 5) + 4 * dim
+ * @return        0 if successful, otherwise the error code of the LAPACK routine for the SVD
+ */
+static CBLAS_INT srestart(
+    const int which, CBLAS_INT dim, CBLAS_INT k, float* alpha, float* beta, float* Pt, float* Qt,
+    float* work, CBLAS_INT lwork)
+{
+    CBLAS_INT i, j, info, int0 = 0, int1 = 1, dimp1 = dim + 1, kp1 = k + 1;
+    const CBLAS_INT first = (which == 0 ? dim - k : 0);
+    float c1, c2, tmp, zero = 0.0f, one = 1.0f, minus_one = -1.0f;
+
+    // Set pointers into work array
+    float* G = work;
+    float* d = &G[kp1 * kp1];
+    float* e = &d[kp1];
+    float* tauq = &e[kp1];
+    float* taup = &tauq[kp1];
+    float* wrk = &taup[kp1];
+    CBLAS_INT lwrk = lwork - kp1 * (kp1 + 4);
+
+    // B = P * diag(sigma) * Q^T, and the last row of Pt is the left null vector of B.
+    BLAS_FUNC(slaset)("A", &dim, &dim, &zero, &one, Qt, &dim);
+    sbdqr(0, 1, dim, alpha, beta, &c1, &c2, Pt, dimp1);
+    BLAS_FUNC(sbdsqr)("U", &dim, &dim, &int0, &dimp1, alpha, beta, Qt, &dim, work, &int1, Pt, &dimp1, wrk, &info);
+    if (info != 0) { return info; }
+
+    // Move the wanted triplets to the first k rows, followed by the null vector.
+    for (j = 0; j < dimp1; j++)
+    {
+        for (i = 0; i < k; i++) { Pt[i + j * dimp1] = Pt[first + i + j * dimp1]; }
+        Pt[k + j * dimp1] = Pt[dim + j * dimp1];
+    }
+    for (j = 0; j < dim; j++)
+    {
+        for (i = 0; i < k; i++) { Qt[i + j * dim] = Qt[first + i + j * dim]; }
+    }
+
+    // Reduce G = [g, diag(sigma)] to upper bidiagonal form, where g is the last row of P.
+    // This makes all entries of g zero except the first, and does not mix g with sigma.
+    BLAS_FUNC(slaset)("A", &kp1, &kp1, &zero, &zero, G, &kp1);
+    for (i = 0; i < kp1; i++) { G[i] = Pt[i + dim * dimp1]; }
+    for (i = 0; i < k; i++) { G[i + (i + 1) * kp1] = alpha[first + i]; }
+    BLAS_FUNC(sgebrd)(&kp1, &kp1, G, &kp1, d, e, tauq, taup, wrk, &lwrk, &info);
+    BLAS_FUNC(sormbr)("Q", "L", "T", &kp1, &dimp1, &kp1, G, &kp1, tauq, Pt, &dimp1, wrk, &lwrk, &info);
+    BLAS_FUNC(sormlq)("L", "N", &k, &dim, &k, &G[kp1], &kp1, taup, Qt, &dim, wrk, &lwrk, &info);
+
+    // Reverse the order of the vectors to get a lower bidiagonal matrix.
+    for (j = 0; j < dimp1; j++)
+    {
+        for (i = 0; i < k - i; i++)
+        {
+            tmp = Pt[i + j * dimp1];
+            Pt[i + j * dimp1] = Pt[k - i + j * dimp1];
+            Pt[k - i + j * dimp1] = tmp;
+        }
+    }
+    for (j = 0; j < dim; j++)
+    {
+        for (i = 0; i < k - 1 - i; i++)
+        {
+            tmp = Qt[i + j * dim];
+            Qt[i + j * dim] = Qt[k - 1 - i + j * dim];
+            Qt[k - 1 - i + j * dim] = tmp;
+        }
+    }
+
+    // Change the signs of the vectors such that alpha and beta are nonnegative, as they are
+    // in the Lanczos process.
+    int flip = 0;
+    for (i = 0; i < k; i++)
+    {
+        j = k - 1 - i;
+        if (e[i] < 0.0f) { flip = !flip; }
+        if (flip) { BLAS_FUNC(sscal)(&dim, &minus_one, &Qt[j], &dim); }
+        beta[j] = fabsf(e[i]);
+        if (d[i + 1] < 0.0f) { flip = !flip; }
+        if (flip) { BLAS_FUNC(sscal)(&dimp1, &minus_one, &Pt[j], &dimp1); }
+        alpha[j] = fabsf(d[i + 1]);
+    }
+
+    return 0;
+}
+
+
+// See srestart.
+static CBLAS_INT drestart(
+    const int which, CBLAS_INT dim, CBLAS_INT k, double* alpha, double* beta, double* Pt, double* Qt,
+    double* work, CBLAS_INT lwork)
+{
+    CBLAS_INT i, j, info, int0 = 0, int1 = 1, dimp1 = dim + 1, kp1 = k + 1;
+    const CBLAS_INT first = (which == 0 ? dim - k : 0);
+    double c1, c2, tmp, zero = 0.0, one = 1.0, minus_one = -1.0;
+
+    // Set pointers into work array
+    double* G = work;
+    double* d = &G[kp1 * kp1];
+    double* e = &d[kp1];
+    double* tauq = &e[kp1];
+    double* taup = &tauq[kp1];
+    double* wrk = &taup[kp1];
+    CBLAS_INT lwrk = lwork - kp1 * (kp1 + 4);
+
+    // B = P * diag(sigma) * Q^T, and the last row of Pt is the left null vector of B.
+    BLAS_FUNC(dlaset)("A", &dim, &dim, &zero, &one, Qt, &dim);
+    dbdqr(0, 1, dim, alpha, beta, &c1, &c2, Pt, dimp1);
+    BLAS_FUNC(dbdsqr)("U", &dim, &dim, &int0, &dimp1, alpha, beta, Qt, &dim, work, &int1, Pt, &dimp1, wrk, &info);
+    if (info != 0) { return info; }
+
+    // Move the wanted triplets to the first k rows, followed by the null vector.
+    for (j = 0; j < dimp1; j++)
+    {
+        for (i = 0; i < k; i++) { Pt[i + j * dimp1] = Pt[first + i + j * dimp1]; }
+        Pt[k + j * dimp1] = Pt[dim + j * dimp1];
+    }
+    for (j = 0; j < dim; j++)
+    {
+        for (i = 0; i < k; i++) { Qt[i + j * dim] = Qt[first + i + j * dim]; }
+    }
+
+    // Reduce G = [g, diag(sigma)] to upper bidiagonal form, where g is the last row of P.
+    // This makes all entries of g zero except the first, and does not mix g with sigma.
+    BLAS_FUNC(dlaset)("A", &kp1, &kp1, &zero, &zero, G, &kp1);
+    for (i = 0; i < kp1; i++) { G[i] = Pt[i + dim * dimp1]; }
+    for (i = 0; i < k; i++) { G[i + (i + 1) * kp1] = alpha[first + i]; }
+    BLAS_FUNC(dgebrd)(&kp1, &kp1, G, &kp1, d, e, tauq, taup, wrk, &lwrk, &info);
+    BLAS_FUNC(dormbr)("Q", "L", "T", &kp1, &dimp1, &kp1, G, &kp1, tauq, Pt, &dimp1, wrk, &lwrk, &info);
+    BLAS_FUNC(dormlq)("L", "N", &k, &dim, &k, &G[kp1], &kp1, taup, Qt, &dim, wrk, &lwrk, &info);
+
+    // Reverse the order of the vectors to get a lower bidiagonal matrix.
+    for (j = 0; j < dimp1; j++)
+    {
+        for (i = 0; i < k - i; i++)
+        {
+            tmp = Pt[i + j * dimp1];
+            Pt[i + j * dimp1] = Pt[k - i + j * dimp1];
+            Pt[k - i + j * dimp1] = tmp;
+        }
+    }
+    for (j = 0; j < dim; j++)
+    {
+        for (i = 0; i < k - 1 - i; i++)
+        {
+            tmp = Qt[i + j * dim];
+            Qt[i + j * dim] = Qt[k - 1 - i + j * dim];
+            Qt[k - 1 - i + j * dim] = tmp;
+        }
+    }
+
+    // Change the signs of the vectors such that alpha and beta are nonnegative, as they are
+    // in the Lanczos process.
+    int flip = 0;
+    for (i = 0; i < k; i++)
+    {
+        j = k - 1 - i;
+        if (e[i] < 0.0) { flip = !flip; }
+        if (flip) { BLAS_FUNC(dscal)(&dim, &minus_one, &Qt[j], &dim); }
+        beta[j] = fabs(e[i]);
+        if (d[i + 1] < 0.0) { flip = !flip; }
+        if (flip) { BLAS_FUNC(dscal)(&dimp1, &minus_one, &Pt[j], &dimp1); }
+        alpha[j] = fabs(d[i + 1]);
+    }
+
+    return 0;
+}
+
+
 void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT dim, CBLAS_INT p, CBLAS_INT *neig, CBLAS_INT maxiter,
                  PROPACK_aprod_s aprod, float* U, CBLAS_INT ldu, float* sigma, float* bnd, float* V, CBLAS_INT ldv,
                  float tolin, float* work, CBLAS_INT lwork, CBLAS_INT* iwork, float* doption, CBLAS_INT* ioption,
@@ -23,9 +209,8 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
     // Local variables
     CBLAS_INT k, i, ibnd, iwrk, ierr, ip, iq, nconv, lwrk, kold;
-    CBLAS_INT ialpha, ibeta, ialpha1, ibeta1, ishift, nshft, lapinfo;
+    CBLAS_INT ialpha, ibeta, ialpha1, ibeta1, lapinfo;
     float eps, eps34, epsn2, epsn, sfmin, anorm, rnorm, tol;
-    float shift, relgap;
     CBLAS_INT iter;
 
     // Set machine dependent constants
@@ -47,14 +232,13 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
     ibeta = ialpha + dim;
     ialpha1 = ibeta + dim;
     ibeta1 = ialpha1 + dim;
-    ishift = ibeta1 + dim;
-    ip = ishift + dim;
+    ip = ibeta1 + dim;
     iq = ip + (dim + 1) * (dim + 1);
     iwrk = iq + dim * dim;
     lwrk = lwork - iwrk;
 
     // Zero out work array sections
-    for (i = 0; i < 8 * dim + 3 + 2 * dim * dim; i++) { work[i] = 0.0f; }
+    for (i = 0; i < iwrk; i++) { work[i] = 0.0f; }
 
     // Set up random starting vector if none is provided by the user
     rnorm = BLAS_FUNC(snrm2)(&m, &U[0], &int1);
@@ -83,26 +267,27 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // Zero out bounds array
         for (i = 0; i < dim + 1; i++) { work[ibnd + i] = 0.0f; }
 
-        // QR factorization of bidiagonal matrix
-        sbdqr((dim == int_min(m, n)), 0, dim, &work[ialpha1], &work[ibeta1],
+        // QR factorization of bidiagonal matrix. Its last row is zero only if U is square.
+        sbdqr((dim == m), 0, dim, &work[ialpha1], &work[ibeta1],
               &work[ibnd + dim - 1], &work[ibnd + dim], &work[ip], dim + 1);
 
         // SVD of bidiagonal matrix
         BLAS_FUNC(sbdsqr)("U", &dim, &int0, &int1, &int0, &work[ialpha1], &work[ibeta1], work, &int1,
                 &work[ibnd], &int1, work, &int1, &work[iwrk], &lapinfo);
 
-        // Update anorm estimate
-        if (dim > 5)
+        // Update anorm estimate. For the smallest values, keep the maximum, because a restart
+        // removes the largest values from B.
+        if ((dim > 5) && (which != 0))
         {
             anorm = work[ialpha1];
         } else {
             anorm = fmaxf(anorm, work[ialpha1]);
         }
 
-        // Scale error bounds by rnorm
+        // Scale error bounds by rnorm. If V is square, then the singular values are exact.
         for (i = 0; i < dim; i++)
         {
-            work[ibnd + i] = fabsf(rnorm * work[ibnd + i]);
+            work[ibnd + i] = (dim == n) ? 0.0f : fabsf(rnorm * work[ibnd + i]);
         }
 
         // Refine error bounds using the "Gap theorem"
@@ -121,7 +306,7 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             nconv = 0;
             while (i < dim)
             {
-                if (work[ibnd + i] <= tol * work[ialpha1])
+                if (work[ibnd + i] <= fmaxf(tol * work[ialpha1 + i], 16.0f * eps * anorm))
                 {
                     nconv++;
                     sigma[nconv - 1] = work[ialpha1 + i];
@@ -158,84 +343,21 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
         if (nconv < *neig)
         {
-            // Implicit restart:
-            // Apply shifts mu_1, mu_2,...,mu_p to "back up" the
-            // bidiagonalization (dim-k) steps to
-            //
-            //      A V_{k}^{+} = U_{k+1}^{+} B_{k}^{+}
-            // corresponding to starting vector
-            //      u_1^{+} = \prod_{i=1}^{p} (A A^T - mu_i^2) u_1
-            //
-            // We use exact shifts mu_i for which the relative gap between mu_i
-            // and the lower bound on the k'th Ritzvalue is larger than doption[3]
+            // Restart: replace the basis by U_{dim+1} * P and V_{dim} * Q, which keeps the k
+            // wanted singular triplets of B.
+            lapinfo = srestart(which, dim, k, &work[ialpha], &work[ibeta], &work[ip], &work[iq], &work[iwrk], lwrk);
+            if (lapinfo != 0) { break; }
 
-            // Zero out shift array
-            for (i = 0; i < dim - k; i++) { work[ishift + i] = 0.0f; }
-
-            nshft = 0;
-            if (which == 0)  // smallest
-            {
-                for (i = 0; i < k; i++)
-                {
-                    relgap = (work[ialpha1 + i] - work[ibnd + i] - work[ialpha1 + dim - *neig - 1]);
-                    if (relgap > doption[3] * work[ialpha1 + dim - *neig - 1])
-                    {
-                        work[ishift + nshft] = work[ialpha1 + i];
-                    } else {
-                        work[ishift + nshft] = work[ialpha1];
-                    }
-                    nshft++;
-                }
-            } else {  // largest
-                for (i = dim - 1; i >= k; i--)
-                {
-                    relgap = work[ialpha1 + k - 1] - (work[ialpha1 + i] + work[ibnd + i]);
-                    if (relgap > doption[3] * work[ialpha1 + k - 1])
-                    {
-                        work[ishift + nshft] = work[ialpha1 + i];
-                    } else {
-                        work[ishift + nshft] = 0.0f;
-                    }
-                    nshft++;
-                }
-            }
-
-            // Apply shifts and accumulate rotations such that
-            //   B_{dim}^{+} = P * B_{dim} * Q^T
-
-            // Zero out rotation matrices and set to identity
-            for (i = 0; i < (dim + 1) * (dim + 1); i++) { work[ip + i] = 0.0f; }
-            for (i = 0; i < dim * dim; i++) { work[iq + i] = 0.0f; }
-
-            // Set diagonal elements to 1 (identity matrices)
-            for (i = 0; i < dim + 1; i++)
-            {
-                work[ip + i * (dim + 2)] = 1.0f;
-            }
-            for (i = 0; i < dim; i++)
-            {
-                work[iq + i * (dim + 1)] = 1.0f;
-            }
-
-            // Apply shifts
-            for (i = dim - 1; i >= k; i--)
-            {
-                shift = work[ishift + dim - 1 - i];
-                sbsvdstep(1, 1, dim + 1, dim, i + 1, shift, &work[ialpha], &work[ibeta],
-                         &work[ip], dim + 1, &work[iq], dim);
-            }
-
-            // Compute first k+1 left and first k right updated Lanczos vectors
-            //   U_{dim+1}^{+} = U_{dim+1} * P(:,1:k+1)
-            //   V_{dim}^{+} = V_{dim} * Q(:,1:k)
-
-            sgemm_ovwr_left(0, m, k + 1, dim + 1, 1.0f, U, ldu, &work[ip], dim + 1, &work[iwrk], lwrk / (k + 1));
-            sgemm_ovwr_left(0, n, k, dim, 1.0f, V, ldv, &work[iq], dim, &work[iwrk], lwrk / k);
+            sgemm_ovwr_left(1, m, k + 1, dim + 1, 1.0f, U, ldu, &work[ip], dim + 1, &work[iwrk], lwrk / (k + 1));
+            sgemm_ovwr_left(1, n, k, dim, 1.0f, V, ldv, &work[iq], dim, &work[iwrk], lwrk / k);
 
             rnorm = work[ibeta + k - 1];
         }
         iter++;
     }
+
+    // Report values that did not converge within maxiter restarts.
+    if ((nconv < *neig) && (*info == 0)) { *info = -1; }
 
     // Calculate singular vectors if requested
     if ((nconv >= *neig || *info > 0) && (jobu || jobv))
@@ -260,9 +382,8 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
     // Local variables
     CBLAS_INT k, i, ibnd, iwrk, ierr, ip, iq, nconv, lwrk, kold;
-    CBLAS_INT ialpha, ibeta, ialpha1, ibeta1, ishift, nshft, lapinfo;
+    CBLAS_INT ialpha, ibeta, ialpha1, ibeta1, lapinfo;
     double eps, eps34, epsn2, epsn, sfmin, anorm, rnorm, tol;
-    double shift, relgap;
     CBLAS_INT iter;
 
     // Set machine dependent constants
@@ -284,14 +405,13 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
     ibeta = ialpha + dim;
     ialpha1 = ibeta + dim;
     ibeta1 = ialpha1 + dim;
-    ishift = ibeta1 + dim;
-    ip = ishift + dim;
+    ip = ibeta1 + dim;
     iq = ip + (dim + 1) * (dim + 1);
     iwrk = iq + dim * dim;
     lwrk = lwork - iwrk;
 
     // Zero out work array sections
-    for (i = 0; i < 8 * dim + 3 + 2 * dim * dim; i++) { work[i] = 0.0; }
+    for (i = 0; i < iwrk; i++) { work[i] = 0.0; }
 
     // Set up random starting vector if none is provided by the user
     rnorm = BLAS_FUNC(dnrm2)(&m, &U[0], &int1);
@@ -319,24 +439,25 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // Zero out bounds array
         for (i = 0; i < dim + 1; i++) { work[ibnd + i] = 0.0; }
 
-        // QR factorization of bidiagonal matrix
-        dbdqr((dim == int_min(m, n)), 0, dim, &work[ialpha1], &work[ibeta1], &work[ibnd + dim - 1], &work[ibnd + dim], &work[ip], dim + 1);
+        // QR factorization of bidiagonal matrix. Its last row is zero only if U is square.
+        dbdqr((dim == m), 0, dim, &work[ialpha1], &work[ibeta1], &work[ibnd + dim - 1], &work[ibnd + dim], &work[ip], dim + 1);
 
         // SVD of bidiagonal matrix
         BLAS_FUNC(dbdsqr)("U", &dim, &int0, &int1, &int0, &work[ialpha1], &work[ibeta1], work, &int1, &work[ibnd], &int1, work, &int1, &work[iwrk], &lapinfo);
 
-        // Update anorm estimate
-        if (dim > 5)
+        // Update anorm estimate. For the smallest values, keep the maximum, because a restart
+        // removes the largest values from B.
+        if ((dim > 5) && (which != 0))
         {
             anorm = work[ialpha1];
         } else {
             anorm = fmax(anorm, work[ialpha1]);
         }
 
-        // Scale error bounds by rnorm
+        // Scale error bounds by rnorm. If V is square, then the singular values are exact.
         for (i = 0; i < dim; i++)
         {
-            work[ibnd + i] = fabs(rnorm * work[ibnd + i]);
+            work[ibnd + i] = (dim == n) ? 0.0 : fabs(rnorm * work[ibnd + i]);
         }
 
         // Refine error bounds using the "Gap theorem"
@@ -355,7 +476,7 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             nconv = 0;
             while (i < dim)
             {
-                if (work[ibnd + i] <= tol * work[ialpha1])
+                if (work[ibnd + i] <= fmax(tol * work[ialpha1 + i], 16.0 * eps * anorm))
                 {
                     nconv++;
                     sigma[nconv - 1] = work[ialpha1 + i];
@@ -392,84 +513,21 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
         if (nconv < *neig)
         {
-            // Implicit restart:
-            // Apply shifts mu_1, mu_2,...,mu_p to "back up" the
-            // bidiagonalization (dim-k) steps to
-            //
-            //      A V_{k}^{+} = U_{k+1}^{+} B_{k}^{+}
-            // corresponding to starting vector
-            //      u_1^{+} = \prod_{i=1}^{p} (A A^T - mu_i^2) u_1
-            //
-            // We use exact shifts mu_i for which the relative gap between mu_i
-            // and the lower bound on the k'th Ritzvalue is larger than doption[3]
+            // Restart: replace the basis by U_{dim+1} * P and V_{dim} * Q, which keeps the k
+            // wanted singular triplets of B.
+            lapinfo = drestart(which, dim, k, &work[ialpha], &work[ibeta], &work[ip], &work[iq], &work[iwrk], lwrk);
+            if (lapinfo != 0) { break; }
 
-            // Zero out shift array
-            for (i = 0; i < dim - k; i++) { work[ishift + i] = 0.0; }
-
-            nshft = 0;
-            if (which == 0)  // smallest
-            {
-                for (i = 0; i < k; i++)
-                {
-                    relgap = (work[ialpha1 + i] - work[ibnd + i] - work[ialpha1 + dim - *neig - 1]);
-                    if (relgap > doption[3] * work[ialpha1 + dim - *neig - 1])
-                    {
-                        work[ishift + nshft] = work[ialpha1 + i];
-                    } else {
-                        work[ishift + nshft] = work[ialpha1];
-                    }
-                    nshft++;
-                }
-            } else {  // largest
-                for (i = dim - 1; i >= k; i--)
-                {
-                    relgap = work[ialpha1 + k - 1] - (work[ialpha1 + i] + work[ibnd + i]);
-                    if (relgap > doption[3] * work[ialpha1 + k - 1])
-                    {
-                        work[ishift + nshft] = work[ialpha1 + i];
-                    } else {
-                        work[ishift + nshft] = 0.0;
-                    }
-                    nshft++;
-                }
-            }
-
-            // Apply shifts and accumulate rotations such that
-            //   B_{dim}^{+} = P * B_{dim} * Q^T
-
-            // Zero out rotation matrices and set to identity
-            for (i = 0; i < (dim + 1) * (dim + 1); i++) { work[ip + i] = 0.0; }
-            for (i = 0; i < dim * dim; i++) { work[iq + i] = 0.0; }
-
-            // Set diagonal elements to 1 (identity matrices)
-            for (i = 0; i < dim + 1; i++)
-            {
-                work[ip + i * (dim + 2)] = 1.0;
-            }
-            for (i = 0; i < dim; i++)
-            {
-                work[iq + i * (dim + 1)] = 1.0;
-            }
-
-            // Apply shifts
-            for (i = dim - 1; i >= k; i--)
-            {
-                shift = work[ishift + dim - 1 - i];
-                dbsvdstep(1, 1, dim + 1, dim, i + 1, shift, &work[ialpha], &work[ibeta],
-                         &work[ip], dim + 1, &work[iq], dim);
-            }
-
-            // Compute first k+1 left and first k right updated Lanczos vectors
-            //   U_{dim+1}^{+} = U_{dim+1} * P(:,1:k+1)
-            //   V_{dim}^{+} = V_{dim} * Q(:,1:k)
-
-            dgemm_ovwr_left(0, m, k + 1, dim + 1, 1.0, U, ldu, &work[ip], dim + 1, &work[iwrk], lwrk / (k + 1));
-            dgemm_ovwr_left(0, n, k, dim, 1.0, V, ldv, &work[iq], dim, &work[iwrk], lwrk / k);
+            dgemm_ovwr_left(1, m, k + 1, dim + 1, 1.0, U, ldu, &work[ip], dim + 1, &work[iwrk], lwrk / (k + 1));
+            dgemm_ovwr_left(1, n, k, dim, 1.0, V, ldv, &work[iq], dim, &work[iwrk], lwrk / k);
 
             rnorm = work[ibeta + k - 1];
         }
         iter++;
     }
+
+    // Report values that did not converge within maxiter restarts.
+    if ((nconv < *neig) && (*info == 0)) { *info = -1; }
 
     // Calculate singular vectors if requested
     if ((nconv >= *neig || *info > 0) && (jobu || jobv))
@@ -495,9 +553,8 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
     // Local variables
     CBLAS_INT k, i, ibnd, iwrk, ierr, ip, iq, nconv, lwrk, kold;
-    CBLAS_INT ialpha, ibeta, ialpha1, ibeta1, ishift, nshft, lapinfo;
+    CBLAS_INT ialpha, ibeta, ialpha1, ibeta1, lapinfo;
     float eps, eps34, epsn2, epsn, sfmin, anorm, rnorm, tol;
-    float shift, relgap;
     CBLAS_INT iter;
 
     // Set machine dependent constants
@@ -519,14 +576,13 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
     ibeta = ialpha + dim;
     ialpha1 = ibeta + dim;
     ibeta1 = ialpha1 + dim;
-    ishift = ibeta1 + dim;
-    ip = ishift + dim;
+    ip = ibeta1 + dim;
     iq = ip + (dim + 1) * (dim + 1);
     iwrk = iq + dim * dim;
     lwrk = lwork - iwrk;
 
     // Zero out work array sections
-    for (i = 0; i < 8 * dim + 3 + 2 * dim * dim; i++) { work[i] = 0.0f; }
+    for (i = 0; i < iwrk; i++) { work[i] = 0.0f; }
 
     // Set up random starting vector if none is provided by the user
     rnorm = BLAS_FUNC(scnrm2)(&m, U, &int1);
@@ -554,22 +610,26 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // Zero out bounds array
         for (i = 0; i < dim + 1; i++) { work[ibnd + i] = 0.0f; }
 
-        // QR factorization of bidiagonal matrix
-        sbdqr((dim == int_min(m, n)), 0, dim, &work[ialpha1], &work[ibeta1], &work[ibnd + dim - 1], &work[ibnd + dim], &work[ip], dim + 1);
+        // QR factorization of bidiagonal matrix. Its last row is zero only if U is square.
+        sbdqr((dim == m), 0, dim, &work[ialpha1], &work[ibeta1], &work[ibnd + dim - 1], &work[ibnd + dim], &work[ip], dim + 1);
 
         // SVD of bidiagonal matrix
         BLAS_FUNC(sbdsqr)("U", &dim, &int0, &int1, &int0, &work[ialpha1], &work[ibeta1], work, &int1, &work[ibnd], &int1, work, &int1, &work[iwrk], &lapinfo);
 
-        // Update anorm estimate
-        if (dim > 5)
+        // Update anorm estimate. For the smallest values, keep the maximum, because a restart
+        // removes the largest values from B.
+        if ((dim > 5) && (which != 0))
         {
             anorm = work[ialpha1];
         } else {
             anorm = fmaxf(anorm, work[ialpha1]);
         }
 
-        // Scale error bounds by rnorm
-        for (i = 0; i < dim; i++) { work[ibnd + i] = fabsf(rnorm * work[ibnd + i]); }
+        // Scale error bounds by rnorm. If V is square, then the singular values are exact.
+        for (i = 0; i < dim; i++)
+        {
+            work[ibnd + i] = (dim == n) ? 0.0f : fabsf(rnorm * work[ibnd + i]);
+        }
 
         // Refine error bounds using the "Gap theorem"
         if (which == 0)  // which == 'S' (smallest)
@@ -587,7 +647,7 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             nconv = 0;
             while (i < dim)
             {
-                if (work[ibnd + i] <= tol * work[ialpha1])
+                if (work[ibnd + i] <= fmaxf(tol * work[ialpha1 + i], 16.0f * eps * anorm))
                 {
                     nconv++;
                     sigma[nconv - 1] = work[ialpha1 + i];
@@ -624,84 +684,21 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
         if (nconv < *neig)
         {
-            // Implicit restart:
-            // Apply shifts mu_1, mu_2,...,mu_p to "back up" the
-            // bidiagonalization (dim-k) steps to
-            //
-            //      A V_{k}^{+} = U_{k+1}^{+} B_{k}^{+}
-            // corresponding to starting vector
-            //      u_1^{+} = \prod_{i=1}^{p} (A A^T - mu_i^2) u_1
-            //
-            // We use exact shifts mu_i for which the relative gap between mu_i
-            // and the lower bound on the k'th Ritzvalue is larger than soption[3]
+            // Restart: replace the basis by U_{dim+1} * P and V_{dim} * Q, which keeps the k
+            // wanted singular triplets of B.
+            lapinfo = srestart(which, dim, k, &work[ialpha], &work[ibeta], &work[ip], &work[iq], &work[iwrk], lwrk);
+            if (lapinfo != 0) { break; }
 
-            // Zero out shift array
-            for (i = 0; i < dim - k; i++) { work[ishift + i] = 0.0f; }
-
-            nshft = 0;
-            if (which == 0)  // smallest
-            {
-                for (i = 0; i < k; i++)
-                {
-                    relgap = (work[ialpha1 + i] - work[ibnd + i] - work[ialpha1 + dim - *neig - 1]);
-                    if (relgap > soption[3] * work[ialpha1 + dim - *neig - 1])
-                    {
-                        work[ishift + nshft] = work[ialpha1 + i];
-                    } else {
-                        work[ishift + nshft] = work[ialpha1];
-                    }
-                    nshft++;
-                }
-            } else {  // largest
-                for (i = dim - 1; i >= k; i--)
-                {
-                    relgap = work[ialpha1 + k - 1] - (work[ialpha1 + i] + work[ibnd + i]);
-                    if (relgap > soption[3] * work[ialpha1 + k - 1])
-                    {
-                        work[ishift + nshft] = work[ialpha1 + i];
-                    } else {
-                        work[ishift + nshft] = 0.0f;
-                    }
-                    nshft++;
-                }
-            }
-
-            // Apply shifts and accumulate rotations such that
-            //   B_{dim}^{+} = P * B_{dim} * Q^T
-
-            // Zero out rotation matrices and set to identity
-            for (i = 0; i < (dim + 1) * (dim + 1); i++) { work[ip + i] = 0.0f; }
-            for (i = 0; i < dim * dim; i++) { work[iq + i] = 0.0f; }
-
-            // Set diagonal elements to 1 (identity matrices)
-            for (i = 0; i < dim + 1; i++)
-            {
-                work[ip + i * (dim + 2)] = 1.0f;
-            }
-            for (i = 0; i < dim; i++)
-            {
-                work[iq + i * (dim + 1)] = 1.0f;
-            }
-
-            // Apply shifts
-            for (i = dim - 1; i >= k; i--)
-            {
-                shift = work[ishift + dim - 1 - i];
-                sbsvdstep(1, 1, dim + 1, dim, i + 1, shift, &work[ialpha], &work[ibeta],
-                         &work[ip], dim + 1, &work[iq], dim);
-            }
-
-            // Compute first k+1 left and first k right updated Lanczos vectors
-            //   U_{dim+1}^{+} = U_{dim+1} * P(:,1:k+1)
-            //   V_{dim}^{+} = V_{dim} * Q(:,1:k)
-
-            csgemm_ovwr_left(0, m, k + 1, dim + 1, U, ldu, &work[ip], dim + 1, cwork, lcwork / (k + 1));
-            csgemm_ovwr_left(0, n, k, dim, V, ldv, &work[iq], dim, cwork, lcwork / k);
+            csgemm_ovwr_left(1, m, k + 1, dim + 1, U, ldu, &work[ip], dim + 1, cwork, lcwork / (k + 1));
+            csgemm_ovwr_left(1, n, k, dim, V, ldv, &work[iq], dim, cwork, lcwork / k);
 
             rnorm = work[ibeta + k - 1];
         }
         iter++;
     }
+
+    // Report values that did not converge within maxiter restarts.
+    if ((nconv < *neig) && (*info == 0)) { *info = -1; }
 
     // Calculate singular vectors if requested
     if ((nconv >= *neig || *info > 0) && (jobu || jobv))
@@ -727,9 +724,8 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
     // Local variables
     CBLAS_INT k, i, ibnd, iwrk, ierr, ip, iq, nconv, lwrk, kold;
-    CBLAS_INT ialpha, ibeta, ialpha1, ibeta1, ishift, nshft, lapinfo;
+    CBLAS_INT ialpha, ibeta, ialpha1, ibeta1, lapinfo;
     double eps, eps34, epsn2, epsn, sfmin, anorm, rnorm, tol;
-    double shift, relgap;
     CBLAS_INT iter;
 
     // Set machine dependent constants
@@ -751,14 +747,13 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
     ibeta = ialpha + dim;
     ialpha1 = ibeta + dim;
     ibeta1 = ialpha1 + dim;
-    ishift = ibeta1 + dim;
-    ip = ishift + dim;
+    ip = ibeta1 + dim;
     iq = ip + (dim + 1) * (dim + 1);
     iwrk = iq + dim * dim;
     lwrk = lwork - iwrk;
 
     // Zero out work array sections
-    for (i = 0; i < 8 * dim + 3 + 2 * dim * dim; i++) { work[i] = 0.0; }
+    for (i = 0; i < iwrk; i++) { work[i] = 0.0; }
 
     // Set up random starting vector if none is provided by the user
     rnorm = BLAS_FUNC(dznrm2)(&m, U, &int1);
@@ -786,24 +781,25 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
         // Zero out bounds array
         for (i = 0; i < dim + 1; i++) { work[ibnd + i] = 0.0; }
 
-        // QR factorization of bidiagonal matrix
-        dbdqr((dim == int_min(m, n)), 0, dim, &work[ialpha1], &work[ibeta1], &work[ibnd + dim - 1], &work[ibnd + dim], &work[ip], dim + 1);
+        // QR factorization of bidiagonal matrix. Its last row is zero only if U is square.
+        dbdqr((dim == m), 0, dim, &work[ialpha1], &work[ibeta1], &work[ibnd + dim - 1], &work[ibnd + dim], &work[ip], dim + 1);
 
         // SVD of bidiagonal matrix
         BLAS_FUNC(dbdsqr)("U", &dim, &int0, &int1, &int0, &work[ialpha1], &work[ibeta1], work, &int1, &work[ibnd], &int1, work, &int1, &work[iwrk], &lapinfo);
 
-        // Update anorm estimate
-        if (dim > 5)
+        // Update anorm estimate. For the smallest values, keep the maximum, because a restart
+        // removes the largest values from B.
+        if ((dim > 5) && (which != 0))
         {
             anorm = work[ialpha1];
         } else {
             anorm = fmax(anorm, work[ialpha1]);
         }
 
-        // Scale error bounds by rnorm
+        // Scale error bounds by rnorm. If V is square, then the singular values are exact.
         for (i = 0; i < dim; i++)
         {
-            work[ibnd + i] = fabs(rnorm * work[ibnd + i]);
+            work[ibnd + i] = (dim == n) ? 0.0 : fabs(rnorm * work[ibnd + i]);
         }
 
         // Refine error bounds using the "Gap theorem"
@@ -822,7 +818,7 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             nconv = 0;
             while (i < dim)
             {
-                if (work[ibnd + i] <= tol * work[ialpha1])
+                if (work[ibnd + i] <= fmax(tol * work[ialpha1 + i], 16.0 * eps * anorm))
                 {
                     nconv++;
                     sigma[nconv - 1] = work[ialpha1 + i];
@@ -859,84 +855,21 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
         if (nconv < *neig)
         {
-            // Implicit restart:
-            // Apply shifts mu_1, mu_2,...,mu_p to "back up" the
-            // bidiagonalization (dim-k) steps to
-            //
-            //      A V_{k}^{+} = U_{k+1}^{+} B_{k}^{+}
-            // corresponding to starting vector
-            //      u_1^{+} = \prod_{i=1}^{p} (A A^T - mu_i^2) u_1
-            //
-            // We use exact shifts mu_i for which the relative gap between mu_i
-            // and the lower bound on the k'th Ritzvalue is larger than doption[3]
+            // Restart: replace the basis by U_{dim+1} * P and V_{dim} * Q, which keeps the k
+            // wanted singular triplets of B.
+            lapinfo = drestart(which, dim, k, &work[ialpha], &work[ibeta], &work[ip], &work[iq], &work[iwrk], lwrk);
+            if (lapinfo != 0) { break; }
 
-            // Zero out shift array
-            for (i = 0; i < dim - k; i++) { work[ishift + i] = 0.0; }
-
-            nshft = 0;
-            if (which == 0)  // smallest
-            {
-                for (i = 0; i < k; i++)
-                {
-                    relgap = (work[ialpha1 + i] - work[ibnd + i] - work[ialpha1 + dim - *neig - 1]);
-                    if (relgap > doption[3] * work[ialpha1 + dim - *neig - 1])
-                    {
-                        work[ishift + nshft] = work[ialpha1 + i];
-                    } else {
-                        work[ishift + nshft] = work[ialpha1];
-                    }
-                    nshft++;
-                }
-            } else {  // largest
-                for (i = dim - 1; i >= k; i--)
-                {
-                    relgap = work[ialpha1 + k - 1] - (work[ialpha1 + i] + work[ibnd + i]);
-                    if (relgap > doption[3] * work[ialpha1 + k - 1])
-                    {
-                        work[ishift + nshft] = work[ialpha1 + i];
-                    } else {
-                        work[ishift + nshft] = 0.0;
-                    }
-                    nshft++;
-                }
-            }
-
-            // Apply shifts and accumulate rotations such that
-            //   B_{dim}^{+} = P * B_{dim} * Q^T
-
-            // Zero out rotation matrices and set to identity
-            for (i = 0; i < (dim + 1) * (dim + 1); i++) { work[ip + i] = 0.0; }
-            for (i = 0; i < dim * dim; i++) { work[iq + i] = 0.0; }
-
-            // Set diagonal elements to 1 (identity matrices)
-            for (i = 0; i < dim + 1; i++)
-            {
-                work[ip + i * (dim + 2)] = 1.0;
-            }
-            for (i = 0; i < dim; i++)
-            {
-                work[iq + i * (dim + 1)] = 1.0;
-            }
-
-            // Apply shifts
-            for (i = dim - 1; i >= k; i--)
-            {
-                shift = work[ishift + dim - 1 - i];
-                dbsvdstep(1, 1, dim + 1, dim, i + 1, shift, &work[ialpha], &work[ibeta],
-                         &work[ip], dim + 1, &work[iq], dim);
-            }
-
-            // Compute first k+1 left and first k right updated Lanczos vectors
-            //   U_{dim+1}^{+} = U_{dim+1} * P(:,1:k+1)
-            //   V_{dim}^{+} = V_{dim} * Q(:,1:k)
-
-            zdgemm_ovwr_left(0, m, k + 1, dim + 1, U, ldu, &work[ip], dim + 1, zwork, lzwork / (k + 1));
-            zdgemm_ovwr_left(0, n, k, dim, V, ldv, &work[iq], dim, zwork, lzwork / k);
+            zdgemm_ovwr_left(1, m, k + 1, dim + 1, U, ldu, &work[ip], dim + 1, zwork, lzwork / (k + 1));
+            zdgemm_ovwr_left(1, n, k, dim, V, ldv, &work[iq], dim, zwork, lzwork / k);
 
             rnorm = work[ibeta + k - 1];
         }
         iter++;
     }
+
+    // Report values that did not converge within maxiter restarts.
+    if ((nconv < *neig) && (*info == 0)) { *info = -1; }
 
     // Calculate singular vectors if requested
     if ((nconv >= *neig || *info > 0) && (jobu || jobv))

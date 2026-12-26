@@ -322,9 +322,13 @@ def _svds_propack_doc(A, k=6, ncv=None, tol=0, which='LM', v0=None,
 
     Notes
     -----
-    This is an interface to the Fortran library PROPACK [1]_.
+    This is an interface to a C port of the Fortran library PROPACK [1]_.
     The current default is to run with IRL mode disabled unless seeking the
     smallest singular values/vectors (``which='SM'``).
+
+    With ``which='SM'``, zero singular values and copies of repeated singular
+    values may be missed. The next larger singular values are then returned
+    instead. This is a shortcoming of the algorithm, not a deliberate choice.
 
     References
     ----------

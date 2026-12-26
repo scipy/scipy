@@ -263,54 +263,28 @@ void dgemm_ovwr_left(const CBLAS_INT transb, CBLAS_INT m, CBLAS_INT n, CBLAS_INT
 
 
 /**
- * @brief Naive (complex float) x (float) GEMM kernel.
+ * @brief (complex float) x (float) GEMM kernel, C = A * op(B).
  *
- * @param transb Whether to transpose B (ignored, always A * B^T)
+ * @param transb 0 for op(B) = B, 1 for op(B) = B^T
  * @param m Number of rows of A and C
- * @param n Number of columns of B and C
- * @param k Number of columns of A and rows of B
+ * @param n Number of columns of op(B) and C
+ * @param k Number of columns of A and rows of op(B)
  * @param A complex float matrix A of size (m, k)
  * @param lda Leading dimension of A
- * @param B float matrix B of size (n, k)
+ * @param B float matrix B, op(B) is of size (k, n)
  * @param ldb Leading dimension of B
  * @param C complex float output matrix C of size (m, n)
  * @param ldc Leading dimension of C
- *
- * @note Fortran code is a bit confusing over this kernel since they also provide a
- *       blocked version however left a note that the performance is not promising.
- *
  */
 static void csgemm_kernel(
     const CBLAS_INT transb, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, const PROPACK_CPLXF_TYPE* restrict A, CBLAS_INT lda,
     const float* restrict B, CBLAS_INT ldb, PROPACK_CPLXF_TYPE* restrict C, CBLAS_INT ldc)
 {
-    (void)transb;  // Unused parameter
-    // Initialize C to zero
-    for (CBLAS_INT j = 0; j < n; j++)
-    {
-        for (CBLAS_INT i = 0; i < m; i++)
-        {
-            C[i + j * ldc] = PROPACK_cplxf(0.0f, 0.0f );
-        }
-    }
-    // Always compute C = A * B^T
-    for (CBLAS_INT l = 0; l < k; l++)
-    {
-        for (CBLAS_INT j = 0; j < n; j++)
-        {
-            float b_val = B[j + l * ldb];
-            for (CBLAS_INT i = 0; i < m; i++)
-            {
-#ifdef _MSC_VER
-                PROPACK_CPLXF_TYPE tmp1 = _FCmulcr(A[i + l * lda], b_val);
-                PROPACK_CPLXF_TYPE tmp2 = C[i + j * ldc];
-                C[i + j * ldc] = PROPACK_cplxf(crealf(tmp2) + crealf(tmp1), cimagf(tmp2) + cimagf(tmp1));
-#else
-                C[i + j * ldc] += A[i + l * lda] * b_val;
-#endif
-            }
-        }
-    }
+    // B is real, so A and C can be treated as real matrices with twice as many rows.
+    char transcharb = (transb ? 'T' : 'N');
+    CBLAS_INT m2 = 2 * m, lda2 = 2 * lda, ldc2 = 2 * ldc;
+    float one = 1.0f, zero = 0.0f;
+    BLAS_FUNC(sgemm)("N", &transcharb, &m2, &n, &k, &one, (float*)A, &lda2, (float*)B, &ldb, &zero, (float*)C, &ldc2);
 }
 
 
@@ -358,54 +332,28 @@ void csgemm_ovwr_left(
 
 
 /**
- * @brief Naive (complex double) x (double) GEMM kernel.
+ * @brief (complex double) x (double) GEMM kernel, C = A * op(B).
  *
- * @param transb Whether to transpose B (ignored, always A * B^T)
+ * @param transb 0 for op(B) = B, 1 for op(B) = B^T
  * @param m Number of rows of A and C
- * @param n Number of columns of B and C
- * @param k Number of columns of A and rows of B
+ * @param n Number of columns of op(B) and C
+ * @param k Number of columns of A and rows of op(B)
  * @param A Complex double matrix A of size (m, k)
  * @param lda Leading dimension of A
- * @param B Double matrix B of size (n, k)
+ * @param B Double matrix B, op(B) is of size (k, n)
  * @param ldb Leading dimension of B
  * @param C Complex double output matrix C of size (m, n)
  * @param ldc Leading dimension of C
- *
- * @note Fortran code is a bit confusing over this kernel since they also provide a
- *       blocked version however left a note that the performance is not promising.
- *
  */
 static void zdgemm_kernel(
     const CBLAS_INT transb, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, const PROPACK_CPLX_TYPE* restrict A, CBLAS_INT lda,
     const double* restrict B, CBLAS_INT ldb, PROPACK_CPLX_TYPE* restrict C, CBLAS_INT ldc)
 {
-    (void)transb;  // Unused parameter
-    // Initialize C to zero
-    for (CBLAS_INT j = 0; j < n; j++)
-    {
-        for (CBLAS_INT i = 0; i < m; i++)
-        {
-            C[i + j * ldc] = PROPACK_cplx(0.0, 0.0);
-        }
-    }
-    // Always compute C = A * B^T
-    for (CBLAS_INT l = 0; l < k; l++)
-    {
-        for (CBLAS_INT j = 0; j < n; j++)
-        {
-            double b_val = B[j + l * ldb];
-            for (CBLAS_INT i = 0; i < m; i++)
-            {
-#ifdef _MSC_VER
-                PROPACK_CPLX_TYPE tmp1 = _Cmulcr(A[i + l * lda], b_val);
-                PROPACK_CPLX_TYPE tmp2 = C[i + j * ldc];
-                C[i + j * ldc] = PROPACK_cplx(creal(tmp2) + creal(tmp1), cimag(tmp2) + cimag(tmp1));
-#else
-                C[i + j * ldc] += A[i + l * lda] * b_val;
-#endif
-            }
-        }
-    }
+    // B is real, so A and C can be treated as real matrices with twice as many rows.
+    char transcharb = (transb ? 'T' : 'N');
+    CBLAS_INT m2 = 2 * m, lda2 = 2 * lda, ldc2 = 2 * ldc;
+    double one = 1.0, zero = 0.0;
+    BLAS_FUNC(dgemm)("N", &transcharb, &m2, &n, &k, &one, (double*)A, &lda2, (double*)B, &ldb, &zero, (double*)C, &ldc2);
 }
 
 
