@@ -602,6 +602,37 @@ class TestNCH:
         assert_allclose(nchypergeom_wallenius.var(M, n, N, odds),
                         var, rtol=1e-11)
 
+    def test_sf_small_upper_tail(self):
+        # gh-27080: `sf` was the generic `1 - cdf`, which collapses to zero as
+        # soon as the cdf rounds to one, long before the tail itself reaches
+        # the smallest float. Here the whole upper tail is pmf(22), whose
+        # exact value `fractions.Fraction` puts at 1.1843550261922526e-16.
+        M, n, N, odds = 44, 22, 22, 0.5
+        ref = 1.1843550261922526e-16
+        assert_allclose(nchypergeom_fisher.sf(21, M, n, N, odds), ref,
+                        rtol=1e-13)
+        assert_allclose(nchypergeom_fisher.logsf(21, M, n, N, odds),
+                        np.log(ref), rtol=1e-13)
+
+    @pytest.mark.parametrize('dist_name',
+                             ['nchypergeom_fisher', 'nchypergeom_wallenius'])
+    def test_sf_cdf_consistent(self, dist_name):
+        dists = {'nchypergeom_fisher': nchypergeom_fisher,
+                 'nchypergeom_wallenius': nchypergeom_wallenius}
+        dist = dists[dist_name]
+        M, n, N, odds = 44, 22, 22, 0.5
+        x_min, x_max = 0, 22
+
+        x = np.arange(x_min, x_max + 1)
+        assert_allclose(dist.cdf(x, M, n, N, odds) + dist.sf(x, M, n, N, odds),
+                        1, rtol=1e-12)
+
+        # Nothing is left above the last point of the support, and the single
+        # largest point is all that is left above the one before it.
+        assert dist.sf(x_max, M, n, N, odds) == 0
+        assert_allclose(dist.sf(x_max - 1, M, n, N, odds),
+                        dist.pmf(x_max, M, n, N, odds), rtol=1e-13)
+
     @pytest.mark.parametrize('dist_name',
                              ['nchypergeom_fisher', 'nchypergeom_wallenius'])
     def test_rvs_shape(self, dist_name):
