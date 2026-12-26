@@ -27,6 +27,7 @@ from scipy.linalg._matfuncs_inv_ssq import LogmExactlySingularWarning
 import scipy.linalg._expm_frechet
 from scipy.linalg import LinAlgWarning
 from scipy.linalg.blas import HAS_ILP64
+from scipy.linalg.lapack import _normalize_lapack_dtype
 from scipy._lib._testutils import IS_WASM, check_free_memory
 from scipy.optimize import minimize
 
@@ -281,6 +282,32 @@ class TestLogM:
         with (pytest.warns(RuntimeWarning, match="logm result may be inaccurate"),
               pytest.warns(LogmExactlySingularWarning)):
             logm(np.zeros((2, 2), dtype=dtype))
+
+    @pytest.mark.filterwarnings(
+        "ignore::DeprecationWarning", "ignore::RuntimeWarning"
+    )
+    @pytest.mark.parametrize('dtype', [
+        np.bool_, np.int_, np.float32, np.float64, np.complex64, np.complex128
+    ])
+    @pytest.mark.parametrize('n', [0, 2])
+    def test_shape_dtype(self, dtype, n):
+        rng = np.random.default_rng(seed=261226215900)
+
+        if dtype not in [np.bool_, np.int_]:
+            a = rng.normal(size=(n, n))
+            if np.isdtype(dtype, "complex floating"):
+                a = a + 1j * rng.normal(size=(n, n))
+            a = a.astype(dtype)
+        else:
+            a = np.eye(n, dtype=dtype)
+
+        a_upcast, _ = _normalize_lapack_dtype(a, False)
+        res_dtype = a_upcast.dtype
+
+        x = logm(a)
+        assert x.shape == (n, n)
+        xp_assert_close(expm(x), a_upcast, atol=10 * np.finfo(res_dtype).eps)
+
 
 
 class TestSqrtM:

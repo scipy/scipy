@@ -767,7 +767,7 @@ def _logm_triu(T):
     if keep_it_real:
         T0 = T
     else:
-        T0 = T.astype(complex)
+        T0 = T.astype(np.result_type(T.dtype, 0j))
 
     # Define bounds given in Table (2.1).
     theta = (None,
@@ -789,7 +789,7 @@ def _logm_triu(T):
         raise Exception('internal error')
     nodes = 0.5 + 0.5 * nodes
     weights = 0.5 * weights
-    ident = np.identity(n)
+    ident = np.identity(n, dtype=R.dtype)
     U = np.zeros_like(R)
     for alpha, beta in zip(weights, nodes):
         U += solve_triangular(ident + beta*R, alpha*R)
@@ -860,16 +860,12 @@ def _logm(A):
     if len(A.shape) != 2 or A.shape[0] != A.shape[1]:
         raise ValueError('expected a square matrix')
 
-    # If the input matrix dtype is integer then copy to a float dtype matrix.
-    if issubclass(A.dtype.type, np.integer):
-        A = np.asarray(A, dtype=float)
-
     keep_it_real = np.isrealobj(A)
     try:
         if np.array_equal(A, np.triu(A)):
             A = _logm_force_nonsingular_triangular_matrix(A)
             if np.min(np.diag(A), initial=0.) < 0:
-                A = A.astype(complex)
+                A = A.astype(np.result_type(A.dtype, 0j))
             return _logm_triu(A)
         else:
             if keep_it_real:
