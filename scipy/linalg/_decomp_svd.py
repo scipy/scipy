@@ -254,7 +254,7 @@ def svdvals(a, overwrite_a=False, check_finite=True):
 
     Notes
     -----
-    Array argument of this function, `a`, may have additional
+    The array argument of this function, `a`, may have additional
     "batch" dimensions prepended to the core shape. In this case, the array is treated
     as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
 
@@ -582,7 +582,7 @@ def subspace_angles(A, B):
 
     Examples
     --------
-    A Hadamard matrix, which has orthogonal columns, so we expect that
+    A Hadamard matrix has orthogonal columns, so we expect
     the subspace angle to be :math:`\frac{\pi}{2}`:
 
     >>> import numpy as np

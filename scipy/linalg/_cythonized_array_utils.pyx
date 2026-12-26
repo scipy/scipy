@@ -59,7 +59,7 @@ def issymmetric(a, atol=None, rtol=None):
     Returns
     -------
     sym : bool
-        Returns True if the array symmetric.
+        Returns True if the array is symmetric.
 
     Raises
     ------
@@ -73,7 +73,7 @@ def issymmetric(a, atol=None, rtol=None):
 
     Notes
     -----
-    For square empty arrays the result is returned True by convention. Complex
+    For square empty arrays the result is ``True`` by convention. Complex
     valued arrays are tested for symmetricity and not for being Hermitian (see
     examples)
 
@@ -83,11 +83,11 @@ def issymmetric(a, atol=None, rtol=None):
     [inf, 2]]`` will return ``True``. On the other hand `numpy.nan` is never
     symmetric, say, ``[[1, nan], [nan, 2]]`` will return ``False``.
 
-    When ``atol`` and/or ``rtol`` are set to , then the comparison is performed
+    When ``atol`` and/or ``rtol`` are set, then the comparison is performed
     by `numpy.allclose` and the tolerance values are passed to it. Otherwise an
     exact comparison against zero is performed by internal functions. Hence
     performance can improve or degrade depending on the size and dtype of the
-    array. If one of ``atol`` or ``rtol`` given the other one is automatically
+    array. If one of ``atol`` or ``rtol`` is given, the other one is automatically
     set to zero.
 
     Examples
@@ -193,7 +193,7 @@ def ishermitian(a, atol=None, rtol=None):
     Returns
     -------
     her : bool
-        Returns True if the array Hermitian.
+        Returns True if the array is Hermitian.
 
     Raises
     ------
@@ -207,17 +207,17 @@ def ishermitian(a, atol=None, rtol=None):
 
     Notes
     -----
-    For square empty arrays the result is returned True by convention.
+    For square empty arrays the result is ``True`` by convention.
 
     `numpy.inf` will be treated as a number, that is to say ``[[1, inf],
     [inf, 2]]`` will return ``True``. On the other hand `numpy.nan` is never
     symmetric, say, ``[[1, nan], [nan, 2]]`` will return ``False``.
 
-    When ``atol`` and/or ``rtol`` are set to , then the comparison is performed
+    When ``atol`` and/or ``rtol`` are set, then the comparison is performed
     by `numpy.allclose` and the tolerance values are passed to it. Otherwise an
     exact comparison against zero is performed by internal functions. Hence
     performance can improve or degrade depending on the size and dtype of the
-    array. If one of ``atol`` or ``rtol`` given the other one is automatically
+    array. If one of ``atol`` or ``rtol`` is given, the other one is automatically
     set to zero.
 
     Examples

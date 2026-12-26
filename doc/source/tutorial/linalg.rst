@@ -43,7 +43,7 @@ matrix multiplications and transpose are a part of ``numpy``.
 For convenience, we summarize the differences between :class:`numpy.matrix`
 and :class:`numpy.ndarray` here.
 
-``numpy.matrix`` is matrix class that has a more convenient interface
+``numpy.matrix`` is a matrix class that has a more convenient interface
 than ``numpy.ndarray`` for matrix operations. This class supports, for
 example, MATLAB-like creation syntax via the semicolon, has matrix
 multiplication as default for the ``*`` operator, and contains ``I``
@@ -69,7 +69,7 @@ and ``T`` members that serve as shortcuts for inverse and transpose:
 
 Despite its convenience, the use of the ``numpy.matrix`` class is
 discouraged, since it adds nothing that cannot be accomplished
-with 2-D ``numpy.ndarray`` objects, and may lead to a confusion of which class
+with 2-D ``numpy.ndarray`` objects, and may lead to confusion about which class
 is being used. For example, the above code can be rewritten as:
 
     >>> import numpy as np
@@ -268,11 +268,11 @@ For vector *x*, the order parameter can be any real number including
 
 
 
-For matrix :math:`\mathbf{A}`, the only valid values for norm are :math:`\pm2,\pm1,` :math:`\pm` inf, and 'fro' (or 'f') Thus,
+For matrix :math:`\mathbf{A}`, the only valid values for norm are :math:`\pm2,\pm1,` :math:`\pm` inf, 'fro' (or 'f'), and 'nuc'. Thus,
 
 .. math::
 
-    \left\Vert \mathbf{A}\right\Vert =\left\{ \begin{array}{cc} \max_{i}\sum_{j}\left|a_{ij}\right| & \textrm{ord}=\textrm{inf}\\ \min_{i}\sum_{j}\left|a_{ij}\right| & \textrm{ord}=-\textrm{inf}\\ \max_{j}\sum_{i}\left|a_{ij}\right| & \textrm{ord}=1\\ \min_{j}\sum_{i}\left|a_{ij}\right| & \textrm{ord}=-1\\ \max\sigma_{i} & \textrm{ord}=2\\ \min\sigma_{i} & \textrm{ord}=-2\\ \sqrt{\textrm{trace}\left(\mathbf{A}^{H}\mathbf{A}\right)} & \textrm{ord}=\textrm{'fro'}\end{array}\right.
+    \left\Vert \mathbf{A}\right\Vert =\left\{ \begin{array}{cc} \max_{i}\sum_{j}\left|a_{ij}\right| & \textrm{ord}=\textrm{inf}\\ \min_{i}\sum_{j}\left|a_{ij}\right| & \textrm{ord}=-\textrm{inf}\\ \max_{j}\sum_{i}\left|a_{ij}\right| & \textrm{ord}=1\\ \min_{j}\sum_{i}\left|a_{ij}\right| & \textrm{ord}=-1\\ \max\sigma_{i} & \textrm{ord}=2\\ \min\sigma_{i} & \textrm{ord}=-2\\ \sqrt{\textrm{trace}\left(\mathbf{A}^{H}\mathbf{A}\right)} & \textrm{ord}=\textrm{'fro'}\\ \sum_{i}\sigma_{i} & \textrm{ord}=\textrm{'nuc'}\end{array}\right.
 
 where :math:`\sigma_{i}` are the singular values of :math:`\mathbf{A}`.
 
@@ -411,7 +411,7 @@ inverse is
 
     \mathbf{A}^{\dagger}=\left(\mathbf{A}^{H}\mathbf{A}\right)^{-1}\mathbf{A}^{H},
 
-while if :math:`M<N` matrix, the generalized inverse is
+while if :math:`M<N`, the generalized inverse is
 
 .. math::
 
@@ -619,7 +619,7 @@ matrix :math:`\mathbf{A}` as
 
 where :math:`\mathbf{P}` is an :math:`M\times M` permutation matrix (a
 permutation of the rows of the identity matrix), :math:`\mathbf{L}` is
-in :math:`M\times K` lower triangular or trapezoidal matrix (
+an :math:`M\times K` lower triangular or trapezoidal matrix (
 :math:`K=\min\left(M,N\right)`) with unit-diagonal, and
 :math:`\mathbf{U}` is an upper triangular or trapezoidal matrix. The
 SciPy command for this decomposition is :obj:`linalg.lu`.
@@ -710,7 +710,7 @@ decomposition finds (not necessarily unique) matrices
 
 where :math:`\mathbf{Z}` is a unitary matrix and :math:`\mathbf{T}` is
 either upper triangular or quasi upper triangular, depending on whether
-or not a real Schur form or complex Schur form is requested.  For a
+a complex or a real Schur form is requested.  For a
 real Schur form both :math:`\mathbf{T}` and :math:`\mathbf{Z}` are
 real-valued when :math:`\mathbf{A}` is real-valued. When
 :math:`\mathbf{A}` is a real-valued matrix, the real Schur form is only
@@ -953,7 +953,7 @@ Inverse Pascal        `scipy.linalg.invpascal`           Create the inverse of a
 --------------------  ---------------------------------  ---------------------------------------------------------
 Toeplitz              `scipy.linalg.toeplitz`            Create a Toeplitz matrix.
 --------------------  ---------------------------------  ---------------------------------------------------------
-Van der Monde         `numpy.vander`                     Create a Van der Monde matrix.
+Vandermonde           `numpy.vander`                     Create a Vandermonde matrix.
 ====================  =================================  =========================================================
 
 
@@ -968,7 +968,7 @@ Some of SciPy's linear algebra functions can process batches of scalars, 1D-, or
 2D-arrays given N-d array input.
 For example, a linear algebra function that typically accepts a (2D) matrix may accept
 an array of shape ``(4, 3, 2)``, which it would interpret as a batch of four 3-by-2
-matrices. In this case, we say that the the *core shape* of the input is (3, 2) and the
+matrices. In this case, we say that the *core shape* of the input is (3, 2) and the
 *batch shape* is ``(4,)``. Likewise, a linear algebra function that typically accepts
 a (1D) vector would treat a ``(4, 3, 2)`` array as a ``(4, 3)`` batch of vectors,
 in which case the *core shape* of the input is ``(2,)`` and the *batch shape* is
@@ -1028,7 +1028,7 @@ array([[2, 1],
        [0, 1]])
 
 Since ``a`` is of integer dtype, the `scipy.linalg.inv` function internally makes a
-floating-point copy, which it feeds into the LAPACK's inversion routine. Thus setting
+floating-point copy, which it feeds into LAPACK's inversion routine. Thus setting
 ``overwrite_a`` to ``True`` makes no difference:
 
 >>> a_inv = inv(a, overwrite_a=True)
@@ -1039,7 +1039,7 @@ array([[ 0.5, -0.5],
 array([[2, 1],
        [0, 1]])
 
-To force it work in-place, we need to manually convert the ``a`` array to be
+To force it to work in-place, we need to manually convert the ``a`` array to be
 Fortran-ordered and dtype-compatible:
 
 >>> af = np.asarray(a, order='F', dtype=np.float64)

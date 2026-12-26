@@ -70,7 +70,7 @@ def expm_frechet(A, E, method=None, compute_expm=True, check_finite=True):
     .. [1] Awad H. Al-Mohy and Nicholas J. Higham (2009)
            Computing the Frechet Derivative of the Matrix Exponential,
            with an application to Condition Number Estimation.
-           SIAM Journal On Matrix Analysis and Applications.,
+           SIAM Journal On Matrix Analysis and Applications,
            30 (4). pp. 1639-1657. ISSN 1095-7162
 
     Examples

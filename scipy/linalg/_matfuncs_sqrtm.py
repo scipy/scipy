@@ -39,7 +39,7 @@ def _sqrtm_triu(T, blocksize=64):
     References
     ----------
     .. [1] Edvin Deadman, Nicholas J. Higham, Rui Ralha (2013)
-           "Blocked Schur Algorithms for Computing the Matrix Square Root,
+           "Blocked Schur Algorithms for Computing the Matrix Square Root",
            Lecture Notes in Computer Science, 7782. pp. 171-182.
 
     """
