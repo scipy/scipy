@@ -55,8 +55,11 @@ def _quantile_iv(x, p, method, axis, nan_policy, keepdims, weights, fun='quantil
         raise ValueError("`weights` must contain only finite, non-negative values.")
 
     axis_none = axis is None
-    ndim = max(x.ndim, p.ndim)
+    ndim = max(x.ndim, p.ndim, 0 if weights is None else weights.ndim)
     if axis_none:
+        if weights is not None:
+            x, weights = xp.broadcast_arrays(x, weights)
+            weights = xp_ravel(weights)
         x = xp_ravel(x)
         p = xp_ravel(p)
         axis = 0
@@ -122,14 +125,15 @@ def _quantile_iv(x, p, method, axis, nan_policy, keepdims, weights, fun='quantil
     n = _count_nonmasked(y, -1, xp=xp, keepdims=True)
     n = n if n_zero_weight is None else n - n_zero_weight
 
-    nan_out = None
+    nan_out = None if n_zero_weight is None else (n == 0)
     if is_lazy_array(y) or contains_nans:
         nans = xp.isnan(y)
 
         # Note that if length along `axis` were 0 to begin with,
         # it is now length 1 and filled with NaNs.
         if nan_policy == 'propagate':
-            nan_out = xp.any(nans, axis=-1, keepdims=True)
+            nans_any = xp.any(nans, axis=-1, keepdims=True)
+            nan_out = nans_any if nan_out is None else (nan_out | nans_any)
         else:  # 'omit'
             n_int = n - xp.count_nonzero(nans, axis=-1, keepdims=True)
             n = xp.astype(n_int, dtype)
@@ -140,9 +144,10 @@ def _quantile_iv(x, p, method, axis, nan_policy, keepdims, weights, fun='quantil
         if (is_lazy_array(nans) or xp.any(nans)) and (method == 'harrell-davis'):
             y = xp.asarray(y, copy=True)  # ensure writable
             y = xpx.at(y, nans).set(0)  # any non-nan will prevent NaN from propagating
-        if is_lazy_array(nan_out) or xp.any(nan_out):
-            y = xp.asarray(y, copy=True)  # ensure writable
-            y = xpx.at(y, xp.broadcast_to(nan_out, y.shape)).set(xp.nan)
+
+    if nan_out is not None and (is_lazy_array(nan_out) or xp.any(nan_out)):
+        y = xp.asarray(y, copy=True)  # ensure writable
+        y = xpx.at(y, xp.broadcast_to(nan_out, y.shape)).set(xp.nan)
 
     n = xp.asarray(n, dtype=dtype, device=xp_device(y))
 
