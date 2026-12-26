@@ -985,7 +985,7 @@ def monte_carlo_test(data, rvs, statistic, *, vectorized=None,
     # theoretically equal values in the null distribution
     eps =  (0 if not xp.isdtype(observed.dtype, ('real floating'))
             else xp.finfo(observed.dtype).eps*100)
-    gamma = xp.abs(eps * observed)
+    gamma = xp.where(xp.isfinite(observed), xp.abs(eps * observed), 0)
 
     def less(null_distribution, observed):
         cmps = null_distribution <= observed + gamma
@@ -2124,7 +2124,7 @@ def permutation_test(data, statistic, *, permutation_type='independent',
     # theoretically equal values in the null distribution
     eps =  (0 if not xp.isdtype(observed.dtype, 'real floating')
             else xp.finfo(observed.dtype).eps*100)
-    gamma = xp.abs(eps * observed)
+    gamma = xp.where(xp.isfinite(observed), xp.abs(eps * observed), 0)
 
     def less(null_distribution, observed):
         cmps = null_distribution <= observed + gamma
