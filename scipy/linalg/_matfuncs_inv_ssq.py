@@ -859,7 +859,7 @@ def _logm(A):
 
     # If the input matrix dtype is integer then copy to a float dtype matrix.
     if issubclass(A.dtype.type, np.integer):
-        A = np.asarray(A, dtype=float)
+        A = np.asarray(A)
 
     keep_it_real = np.isrealobj(A)
     try:
