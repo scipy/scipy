@@ -1,6 +1,7 @@
 import functools
 from scipy._lib._array_api import (
-    xp_result_device, is_cupy, is_jax, scipy_namespace_for, xp_capabilities,
+    xp_result_device, is_cupy, is_jax, is_numpy, scipy_namespace_for,
+    xp_capabilities,
 )
 
 import numpy as np
@@ -15,7 +16,9 @@ MODULE_NAME = 'ndimage'
 
 def _maybe_convert_arg(arg, xp, device=None):
     """Convert arrays/scalars hiding in the sequence `arg`."""
-    if isinstance(arg, np.ndarray | np.generic):
+    if isinstance(arg, np.generic) and is_numpy(xp):
+        return arg
+    elif isinstance(arg, np.ndarray | np.generic):
         return xp.asarray(arg, device=device)
     elif isinstance(arg, list | tuple):
         return type(arg)(_maybe_convert_arg(x, xp, device) for x in arg)
@@ -60,7 +63,10 @@ def delegate_xp(delegator, module_name):
                 device = xp_result_device(*args, *kwds.values())
                 result = func(*args, **kwds)
 
-                if isinstance(result, np.ndarray | np.generic):
+                if isinstance(result, np.generic) and is_numpy(xp):
+                    # keep NumPy scalars as scalars, not 0-D arrays
+                    return result
+                elif isinstance(result, np.ndarray | np.generic):
                     # XXX: np.int32->np.array_0D
                     return xp.asarray(result, device=device)
                 elif isinstance(result, int):
