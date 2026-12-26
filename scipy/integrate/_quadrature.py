@@ -1036,7 +1036,8 @@ def newton_cotes(rn, equal=0):
         rn = xp.arange(N + 1)  # skip device check
         equal = 1
     else:
-        N = xp.asarray(rn).shape[0] - 1
+        rn = xp.asarray(rn)
+        N = rn.shape[0] - 1
         if equal:
             rn = xp.arange(N + 1, device=xp_device(rn))
         elif xp.all(xp.diff(rn) == 1):

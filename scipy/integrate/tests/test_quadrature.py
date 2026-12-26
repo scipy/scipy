@@ -117,6 +117,13 @@ class TestNewtonCotes:
         numeric_integral = wts @ y
         assert math.isclose(numeric_integral, exact_integral, abs_tol=1e-14)
 
+    @pytest.mark.parametrize("equal", [0, 1])
+    @pytest.mark.parametrize("container", [list, tuple])
+    def test_newton_cotes_sequence_input(self, container, equal):
+        wts, errcoff = newton_cotes(container([0, 1, 2]), equal)
+        xp_assert_close(wts, np.asarray([1.0, 4.0, 1.0]) / 3.0)
+        assert_allclose(errcoff, -1 / 90)
+
 
 @make_xp_test_case(simpson)
 class TestSimpson:

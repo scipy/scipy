@@ -33,8 +33,8 @@ void sgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, f
         *u0norm = BLAS_FUNC(snrm2)(&usize, u0, &ione);
         *anormest = *u0norm / nrm;
 
-        // Orthogonalize against existing vectors if j >= 1
-        if (j >= 1) {
+        // Orthogonalize against existing vectors 0..j; j is -1 if there are none
+        if (j >= 0) {
             CBLAS_INT indices[4];
             indices[0] = 0;      // start index (0-based)
             indices[1] = j;  // end index (0-based, inclusive)
@@ -85,8 +85,8 @@ void dgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, d
         *u0norm = BLAS_FUNC(dnrm2)(&usize, u0, &ione);
         *anormest = *u0norm / nrm;
 
-        // Orthogonalize against existing vectors if j >= 1
-        if (j >= 1) {
+        // Orthogonalize against existing vectors 0..j; j is -1 if there are none
+        if (j >= 0) {
             CBLAS_INT indices[4];
             indices[0] = 0;      // start index (0-based)
             indices[1] = j;      // end index (0-based, inclusive)
@@ -140,8 +140,8 @@ void cgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, P
         *u0norm = BLAS_FUNC(scnrm2)(&usize, u0, &ione);
         *anormest = *u0norm / nrm;
 
-        // Orthogonalize against existing vectors if j >= 1
-        if (j >= 1) {
+        // Orthogonalize against existing vectors 0..j; j is -1 if there are none
+        if (j >= 0) {
             CBLAS_INT indices[4];
             indices[0] = 0;      // start index (0-based)
             indices[1] = j;      // end index (0-based, inclusive)
@@ -195,8 +195,8 @@ void zgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, P
         *u0norm = BLAS_FUNC(dznrm2)(&usize, u0, &ione);
         *anormest = *u0norm / nrm;
 
-        // Orthogonalize against existing vectors if j >= 1
-        if (j >= 1) {
+        // Orthogonalize against existing vectors 0..j; j is -1 if there are none
+        if (j >= 0) {
             CBLAS_INT indices[4];
             indices[0] = 0;      // start index (0-based)
             indices[1] = j;      // end index (0-based, inclusive)

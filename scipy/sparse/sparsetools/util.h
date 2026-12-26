@@ -1,8 +1,8 @@
 #ifndef __SPTOOLS_UTIL_H__
 #define __SPTOOLS_UTIL_H__
 
-#include <algorithm>
 #include <numpy/ndarrayobject.h>
+#include <algorithm>
 
 #include "bool_ops.h"
 #include "complex_ops.h"

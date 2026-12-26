@@ -21,4 +21,8 @@ if [[ $FREE_THREADED_BUILD == "True" ]]; then
 
 fi
 
-python -c "import sys; import scipy; sys.exit(not scipy.test())"
+if [[ "${2:-}" == "--warnings-as-errors" ]]; then
+    python -c "import sys; import scipy; sys.exit(not scipy.test(extra_argv=['-o', 'filterwarnings=error']))"
+else
+    python -c "import sys; import scipy; sys.exit(not scipy.test())"
+fi
