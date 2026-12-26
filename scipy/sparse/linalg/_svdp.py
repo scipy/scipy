@@ -65,7 +65,7 @@ class _AProd:
 def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
           compute_u=True, compute_v=True, v0=None, full_output=False, tol=0,
           delta=None, eta=None, anorm=0, cgs=False, elr=True,
-          min_relgap=0.002, shifts=None, maxiter=None, rng=None):
+          shifts=None, maxiter=None, rng=None):
     """
     Compute the singular value decomposition of a linear operator using PROPACK
 
@@ -117,13 +117,10 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
     elr : bool, optional
         If `True` (default), then extended local orthogonality is enforced
         when obtaining singular vectors.
-    min_relgap : float, optional
-        The smallest relative gap allowed between any shift in IRL mode.
-        Default is ``0.001``.  Accessed only if ``irl_mode=True``.
     shifts : int, optional
-        Number of shifts per restart in IRL mode.  Default is determined
-        to satisfy ``k <= min(kmax-shifts, m, n)``.  Must be
-        >= 0, but choosing 0 might lead to performance degradation.
+        Number of singular values to filter out at each restart in IRL mode.
+        Default is ``kmax - k``.  Must satisfy ``k <= min(kmax-shifts, m, n)``
+        and be >= 0, but a restart makes no progress with 0.
         Accessed only if ``irl_mode=True``.
     maxiter : int, optional
         Maximum number of restarts in IRL mode.  Default is ``1000``.
@@ -221,8 +218,6 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         eta = np.finfo(typ).eps ** 0.75
 
     if irl_mode:
-        doption = np.array((delta, eta, anorm, min_relgap), dtype=typ.lower())
-
         # validate or find default shifts
         if shifts is None:
             shifts = kmax - k
@@ -232,8 +227,7 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         elif shifts < 0:
             raise ValueError('shifts must be >= 0!')
 
-    else:
-        doption = np.array((delta, eta, anorm), dtype=typ.lower())
+    doption = np.array((delta, eta, anorm), dtype=typ.lower())
 
     int_dtype = np.int64 if HAS_ILP64 else np.int32
     ioption = np.array((int(bool(cgs)), int(bool(elr))), dtype=int_dtype)
@@ -251,7 +245,7 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         lwork += max(3*kmax**2 + 4*kmax + 4, NB*max(m, n))
         liwork = 8*kmax
     else:
-        lwork = m + n + 9*kmax + 2*kmax**2 + 4 + max(m + n, 4*kmax + 4)
+        lwork = m + n + 9*kmax + 2*kmax**2 + 4 + max(m + n, kmax**2 + 11*kmax + 4)
         liwork = 2*kmax + 2
     work = np.empty(lwork, dtype=typ.lower())
     iwork = np.empty(liwork, dtype=int_dtype)

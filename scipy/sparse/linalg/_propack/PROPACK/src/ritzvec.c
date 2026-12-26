@@ -26,7 +26,8 @@ void sritzvec(const int which, const int jobu, const int jobv, const CBLAS_INT m
 
     // Compute QR-factorization
     //   B = M * [R; 0]
-    sbdqr((dim == (m < n ? m : n)), jobu, dim, D, E, &c1, &c2, &work[imt], dim+1);
+    // The last row of B is zero only if U is square.
+    sbdqr((dim == m), jobu, dim, D, E, &c1, &c2, &work[imt], dim+1);
     // Compute SVD of R using the Divide-and-conquer SVD: R = P * S * Q^T,
     BLAS_FUNC(sbdsdc)("U", "I", &dim, D, E, &work[ip], &dim, &work[iqt], &dim, dd, id, &work[iwrk], iwork, &info);
     // Compute left singular vectors for B, X = P^T * M^T
@@ -72,7 +73,8 @@ void dritzvec(const int which, const int jobu, const int jobv, const CBLAS_INT m
 
     // Compute QR-factorization
     //   B = M * [R; 0]
-    dbdqr((dim == (m < n ? m : n)), jobu, dim, D, E, &c1, &c2, &work[imt], dim+1);
+    // The last row of B is zero only if U is square.
+    dbdqr((dim == m), jobu, dim, D, E, &c1, &c2, &work[imt], dim+1);
     // Compute SVD of R using the Divide-and-conquer SVD: R = P * S * Q^T,
     BLAS_FUNC(dbdsdc)("U", "I", &dim, D, E, &work[ip], &dim, &work[iqt], &dim, dd, id, &work[iwrk], iwork, &info);
     // Compute left singular vectors for B, X = P^T * M^T
@@ -119,7 +121,8 @@ void critzvec(const int which, const int jobu, const int jobv, const CBLAS_INT m
 
     // Compute QR-factorization
     //   B = M * [R; 0]
-    sbdqr((dim == (m < n ? m : n)), jobu, dim, D, E, &c1, &c2, &work[imt], dim+1);
+    // The last row of B is zero only if U is square.
+    sbdqr((dim == m), jobu, dim, D, E, &c1, &c2, &work[imt], dim+1);
 
     // Compute SVD of R using the Divide-and-conquer SVD: R = P * S * Q^T,
     BLAS_FUNC(sbdsdc)("U", "I", &dim, D, E, &work[ip], &dim, &work[iqt], &dim, dd, id, &work[iwrk], iwork, &info);
@@ -169,7 +172,8 @@ void zritzvec(const int which, const int jobu, const int jobv, const CBLAS_INT m
 
     // Compute QR-factorization
     //   B = M * [R; 0]
-    dbdqr((dim == (m < n ? m : n)), jobu, dim, D, E, &c1, &c2, &work[imt], dim+1);
+    // The last row of B is zero only if U is square.
+    dbdqr((dim == m), jobu, dim, D, E, &c1, &c2, &work[imt], dim+1);
     // Compute SVD of R using the Divide-and-conquer SVD: R = P * S * Q^T,
     BLAS_FUNC(dbdsdc)("U", "I", &dim, D, E, &work[ip], &dim, &work[iqt], &dim, dd, id, &work[iwrk], iwork, &info);
     // Compute left singular vectors for B, X = P^T * M^T

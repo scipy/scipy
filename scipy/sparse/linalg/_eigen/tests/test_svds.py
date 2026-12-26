@@ -565,13 +565,13 @@ class SVDSCommonTests:
     @pytest.mark.filterwarnings("ignore:k >= N - 1") # needed to demonstrate #16725
     @pytest.mark.parametrize('A', (A1, A2))
     @pytest.mark.parametrize('k', range(1, 5))
-    # PROPACK fails a lot if @pytest.mark.parametrize('which', ("SM", "LM"))
+    @pytest.mark.parametrize('which', ("SM", "LM"))
     @pytest.mark.parametrize('real', (True, False))
     @pytest.mark.parametrize('transpose', (False, True))
     # In gh-14299, it was suggested the `svds` should _not_ work with lists
     @pytest.mark.parametrize('lo_type', (np.asarray, csc_array,
                                          aslinearoperator))
-    def test_svd_simple(self, A, k, real, transpose, lo_type):
+    def test_svd_simple(self, A, k, which, real, transpose, lo_type):
 
         A = np.asarray(A)
         A = np.real(A) if real else A
@@ -592,10 +592,10 @@ class SVDSCommonTests:
 
         if self.solver == 'lobpcg':
             with pytest.warns(UserWarning, match="The problem size"):
-                u, s, vh = svds(A2, k, solver=self.solver, rng=0)
+                u, s, vh = svds(A2, k, which=which, solver=self.solver, rng=0)
         else:
-            u, s, vh = svds(A2, k, solver=self.solver, rng=0)
-        _check_svds(A, k, u, s, vh, atol=atol)
+            u, s, vh = svds(A2, k, which=which, solver=self.solver, rng=0)
+        _check_svds(A, k, u, s, vh, which=which, atol=atol)
 
     def test_svd_linop(self):
         solver = self.solver

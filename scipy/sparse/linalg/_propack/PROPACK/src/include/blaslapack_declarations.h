@@ -42,12 +42,18 @@ void BLAS_FUNC(sbdsqr)(char* uplo, CBLAS_INT* n, CBLAS_INT* ncvt, CBLAS_INT* nru
 void BLAS_FUNC(slartg)(float* f, float* g, float* c, float* s, float* r);
 void BLAS_FUNC(slascl)(char* mtype, CBLAS_INT* kl, CBLAS_INT* ku, float* cfrom, float* cto, CBLAS_INT* m, CBLAS_INT* n, float* a, CBLAS_INT* lda, CBLAS_INT* info);
 void BLAS_FUNC(slaset)(char* uplo, CBLAS_INT* m, CBLAS_INT* n, float* alpha, float* beta, float* a, CBLAS_INT* lda);
+void BLAS_FUNC(sgebrd)(CBLAS_INT* m, CBLAS_INT* n, float* a, CBLAS_INT* lda, float* d, float* e, float* tauq, float* taup, float* work, CBLAS_INT* lwork, CBLAS_INT* info);
+void BLAS_FUNC(sormbr)(char* vect, char* side, char* trans, CBLAS_INT* m, CBLAS_INT* n, CBLAS_INT* k, float* a, CBLAS_INT* lda, float* tau, float* c, CBLAS_INT* ldc, float* work, CBLAS_INT* lwork, CBLAS_INT* info);
+void BLAS_FUNC(sormlq)(char* side, char* trans, CBLAS_INT* m, CBLAS_INT* n, CBLAS_INT* k, float* a, CBLAS_INT* lda, float* tau, float* c, CBLAS_INT* ldc, float* work, CBLAS_INT* lwork, CBLAS_INT* info);
 
 void BLAS_FUNC(dbdsdc)(char* uplo, char* compq, CBLAS_INT* n, double* d, double* e, double* u, CBLAS_INT* ldu, double* vt, CBLAS_INT* ldvt, double* q, CBLAS_INT* iq, double* work, CBLAS_INT* iwork, CBLAS_INT* info);
 void BLAS_FUNC(dbdsqr)(char* uplo, CBLAS_INT* n, CBLAS_INT* ncvt, CBLAS_INT* nru, CBLAS_INT* ncc, double* d, double* e, double* vt, CBLAS_INT* ldvt, double* u, CBLAS_INT* ldu, double* c, CBLAS_INT* ldc, double* work, CBLAS_INT* info);
 void BLAS_FUNC(dlartg)(double* f, double* g, double* c, double* s, double* r);
 void BLAS_FUNC(dlascl)(char* mtype, CBLAS_INT* kl, CBLAS_INT* ku, double* cfrom, double* cto, CBLAS_INT* m, CBLAS_INT* n, double* a, CBLAS_INT* lda, CBLAS_INT* info);
 void BLAS_FUNC(dlaset)(char* uplo, CBLAS_INT* m, CBLAS_INT* n, double* alpha, double* beta, double* a, CBLAS_INT* lda);
+void BLAS_FUNC(dgebrd)(CBLAS_INT* m, CBLAS_INT* n, double* a, CBLAS_INT* lda, double* d, double* e, double* tauq, double* taup, double* work, CBLAS_INT* lwork, CBLAS_INT* info);
+void BLAS_FUNC(dormbr)(char* vect, char* side, char* trans, CBLAS_INT* m, CBLAS_INT* n, CBLAS_INT* k, double* a, CBLAS_INT* lda, double* tau, double* c, CBLAS_INT* ldc, double* work, CBLAS_INT* lwork, CBLAS_INT* info);
+void BLAS_FUNC(dormlq)(char* side, char* trans, CBLAS_INT* m, CBLAS_INT* n, CBLAS_INT* k, double* a, CBLAS_INT* lda, double* tau, double* c, CBLAS_INT* ldc, double* work, CBLAS_INT* lwork, CBLAS_INT* info);
 
 void BLAS_FUNC(clarfg)(CBLAS_INT* n, PROPACK_CPLXF_TYPE* alpha, PROPACK_CPLXF_TYPE* x, CBLAS_INT* incx, PROPACK_CPLXF_TYPE* tau);
 void BLAS_FUNC(clascl)(char* mtype, CBLAS_INT* kl, CBLAS_INT* ku, float* cfrom, float* cto, CBLAS_INT* m, CBLAS_INT* n, PROPACK_CPLXF_TYPE* a, CBLAS_INT* lda, CBLAS_INT* info);
