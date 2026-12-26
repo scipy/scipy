@@ -188,7 +188,8 @@ class MatFile5Reader(MatFileReader):
     %(struct_arg)s
     uint16_codec : {None, string}
         Set codec to use for uint16 char arrays (e.g., 'utf-8').
-        Use system default codec if None
+        If None, cp1252 is used when every value fits in one byte,
+        otherwise each value is read as the UTF-8 bytes of one character
         '''
         super().__init__(
             mat_stream,
@@ -201,6 +202,7 @@ class MatFile5Reader(MatFileReader):
             verify_compressed_data_integrity,
             simplify_cells)
         # Set uint16 codec
+        self.uint16_codec_is_default = not uint16_codec
         if not uint16_codec:
             uint16_codec = sys.getdefaultencoding()
         self.uint16_codec = uint16_codec
