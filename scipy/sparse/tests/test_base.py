@@ -1335,6 +1335,29 @@ class _TestCommon:
         with assert_raises(ValueError, match="output parameter.*wrong.*dimension"):
             datsp.mean(out=array([[0]] if self.is_array_test else 0))
 
+    def test_mean_empty(self):
+        # gh-27424: mean over an empty axis matches NumPy instead of
+        # raising ZeroDivisionError
+        keep = not self.is_array_test
+        for shape, axis in [((0, 3), 0), ((3, 0), 1),
+                            ((0, 3), None), ((0, 0), 0)]:
+            dat = np.zeros(shape)
+            datsp = self.spcreator(dat)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                expected = dat.mean(axis=axis, keepdims=keep)
+                result = datsp.mean(axis=axis)
+            assert_array_equal(result, expected)
+            assert_equal(np.asarray(result).dtype, expected.dtype)
+
+        datsp = self.spcreator(np.zeros((0, 3)))
+        out = np.zeros((3,)) if self.is_array_test else matrix(np.zeros((1, 3)))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            result = datsp.mean(axis=0, out=out)
+        assert_(np.isnan(np.asarray(result)).all())
+        assert_(np.isnan(np.asarray(out)).all())
+
     def test_numpy_mean(self):
         # See gh-5987
         dat = array([[0, 1, 2],
