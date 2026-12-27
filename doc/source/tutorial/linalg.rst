@@ -655,7 +655,7 @@ Cholesky decomposition
 Cholesky decomposition is a special case of LU decomposition
 applicable to Hermitian positive definite matrices. When
 :math:`\mathbf{A}=\mathbf{A}^{H}` and
-:math:`\mathbf{x}^{H}\mathbf{Ax}>0` for all nonzero :math:`\mathbf{x}`,
+:math:`\mathbf{x}^{H}\mathbf{Ax}>0` for all :math:`\mathbf{x} \neq \mathbf{0}`,
 then decompositions of :math:`\mathbf{A}` can be found so that
 
 .. math::
@@ -684,17 +684,7 @@ matrix :math:`\mathbf{R}`, such that
 
     \mathbf{A=QR}.
 
-Notice that if the SVD of :math:`\mathbf{A}` is known, a QR decomposition of
-:math:`\mathbf{A}` can be obtained from one of
-:math:`\boldsymbol{\Sigma}\mathbf{V}^{H}=\mathbf{Q}_{1}\mathbf{R}`:
-
-.. math::
-
-    \mathbf{A}=\mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^{H}=\left(\mathbf{U}\mathbf{Q}_{1}\right)\mathbf{R},
-
-so that :math:`\mathbf{Q}=\mathbf{U}\mathbf{Q}_{1}.` Note, however,
-that in SciPy independent algorithms are used to find QR and SVD
-decompositions. The command for QR decomposition is :obj:`linalg.qr`.
+The command for QR decomposition is :obj:`linalg.qr`.
 
 
 Schur decomposition
@@ -713,10 +703,10 @@ either upper triangular or quasi upper triangular, depending on whether
 a complex Schur form or a real Schur form is requested. For a
 real Schur form both :math:`\mathbf{T}` and :math:`\mathbf{Z}` are
 real-valued when :math:`\mathbf{A}` is real-valued. When
-:math:`\mathbf{A}` is a real-valued matrix, the real Schur form is only
-quasi upper triangular because :math:`2\times2` blocks extrude from
-the main diagonal corresponding to any complex-valued
-eigenvalues. The command :obj:`linalg.schur` finds the Schur
+:math:`\mathbf{A}` is a real-valued matrix, the matrix :math:`\mathbf{T}`
+of the real Schur form is only quasi upper triangular because
+:math:`2\times2` blocks appear on the main diagonal, corresponding to any
+complex-valued eigenvalues. The command :obj:`linalg.schur` finds the Schur
 decomposition, while the command :obj:`linalg.rsf2csf` converts
 :math:`\mathbf{T}` and :math:`\mathbf{Z}` from a real Schur form to a
 complex Schur form. The Schur form is especially useful in calculating
