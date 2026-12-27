@@ -68,3 +68,103 @@ def test_graph_structural_rank():
 
     #Test tall matrix
     assert_equal(structural_rank(C.T), 2)
+
+
+def test_graph_reverse_cuthill_mckee_large_neighborhood():
+    # A unique degree-one seed leads to a hub whose neighbors occur
+    # in descending degree order, with many ties in each degree group.
+    k = 128
+    high = np.arange(3, k + 3)
+    low = np.arange(k + 3, 2*k + 3)
+    seed = 2*k + 3
+    rows = np.repeat([0, 1, 2], [2*k + 1, 2*k, k])
+    cols = np.concatenate([high, low, [seed], high, low, high])
+    graph = csr_array((np.ones(rows.size), (rows, cols)),
+                      shape=(seed + 1, seed + 1))
+    graph = graph + graph.T
+    expected = np.concatenate([[2, 1], high[::-1], low[::-1], [0, seed]])
+
+    for dtype in (np.int32, np.int64):
+        for fmt in ('csr', 'csc'):
+            g = graph.asformat(fmt).copy()
+            g.indices = g.indices.astype(dtype)
+            g.indptr = g.indptr.astype(dtype)
+            perm = reverse_cuthill_mckee(g, symmetric_mode=True)
+            assert_equal(perm, expected)
+
+
+def test_graph_reverse_cuthill_mckee_empty():
+    for dtype in (np.int32, np.int64):
+        g = csr_array((0, 0))
+        g.indices = g.indices.astype(dtype)
+        g.indptr = g.indptr.astype(dtype)
+        perm = reverse_cuthill_mckee(g, symmetric_mode=True)
+        assert_equal(perm, np.empty(0, dtype=dtype))
+        assert perm.dtype == dtype
+
+
+def test_graph_reverse_cuthill_mckee_dense_neighborhood():
+    # A full graph discovers every node on the first expansion.
+    n = 64
+    rows = np.repeat(np.arange(n), n)
+    cols = np.tile(np.arange(n), n)
+    g = csr_array((np.ones(rows.size), (rows, cols)), shape=(n, n))
+    seed = np.argsort(np.full(n, n + 1, dtype=g.indices.dtype))[0]
+    expected = np.r_[seed, np.delete(np.arange(n), seed)][::-1]
+    assert_equal(reverse_cuthill_mckee(g, symmetric_mode=True), expected)
+
+    # Diagonal holes force a miss in the direct probe.
+    g = csr_array(np.ones((n, n)) - np.eye(n))
+    seed = np.argsort(np.full(n, n - 1, dtype=g.indices.dtype))[0]
+    expected = np.r_[seed, np.delete(np.arange(n), seed)][::-1]
+    assert_equal(reverse_cuthill_mckee(g, symmetric_mode=True), expected)
+
+
+def test_graph_reverse_cuthill_mckee_unique_seed_wide_degree_range():
+    n = 8192
+    low = np.arange(2, 35)
+    leaves = np.arange(35, n - 1)
+    rows = np.concatenate(([1, 1], np.ones(low.size, dtype=int),
+                           np.zeros(low.size + leaves.size, dtype=int),
+                           leaves))
+    cols = np.concatenate(([0, n - 1], low, low, leaves,
+                           np.roll(leaves, -1)))
+    g = csr_array((np.ones(rows.size), (rows, cols)), shape=(n, n))
+    g = g + g.T
+    expected = np.concatenate((leaves[::-1], [0], low[::-1], [1, n - 1]))
+    assert_equal(reverse_cuthill_mckee(g, symmetric_mode=True), expected)
+
+
+def test_graph_reverse_cuthill_mckee_unique_seed_disconnected():
+    # Vertex zero is isolated; the remaining component is a path with
+    # self-loops. After visiting zero, the original seed tie order matters.
+    n = 4096
+    rows = np.concatenate((np.arange(1, n - 1), np.arange(1, n)))
+    cols = np.concatenate((np.arange(2, n), np.arange(1, n)))
+    g = csr_array((np.ones(rows.size), (rows, cols)), shape=(n, n))
+    g = g + g.T
+    degree = np.diff(g.indptr) + (g.diagonal() != 0)
+    seed = np.argsort(degree)[1]
+    path = np.arange(1, n)
+    if seed == n - 1:
+        path = path[::-1]
+    expected = np.concatenate((path[::-1], [0]))
+    assert_equal(reverse_cuthill_mckee(g, symmetric_mode=True), expected)
+
+
+def test_graph_reverse_cuthill_mckee_dense_unsorted():
+    # Some direct probes succeed even when other rows are unsorted.
+    # Neighbor ties must preserve the input row's traversal order.
+    n = 64
+    degree = np.full(n, n + 1, dtype=np.int32)
+    degree[0] += 1
+    indices = np.r_[np.arange(n - 1, -1, -1), 0,
+                    np.tile(np.arange(n - 1, -1, -1), n - 1)]
+    indptr = np.r_[0, 1 + n * np.arange(1, n + 1)]
+    seed = np.argsort(degree)[0]
+    remaining = np.arange(1, n)
+    expected = np.r_[0, remaining[remaining != seed], seed]
+    for dtype in (np.int32, np.int64):
+        g = csr_array((np.ones(indices.size), indices.astype(dtype),
+                       indptr.astype(dtype)), shape=(n, n))
+        assert_equal(reverse_cuthill_mckee(g, symmetric_mode=True), expected)

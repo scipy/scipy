@@ -4,6 +4,7 @@
 
 import numpy as np
 cimport numpy as np
+cimport cython
 from warnings import warn
 from scipy.sparse import csr_array, issparse, SparseEfficiencyWarning
 from scipy.sparse._sputils import convert_pydata_sparse_to_scipy
@@ -80,97 +81,199 @@ def reverse_cuthill_mckee(graph, symmetric_mode=False):
     nrows = graph.shape[0]
     if not symmetric_mode:
         graph = graph+graph.transpose()
-    return _reverse_cuthill_mckee(graph.indices, graph.indptr, nrows)
+    # For sparse graphs the linear scan is cheap. On denser graphs,
+    # try a direct diagonal probe before checking index sortedness.
+    dense_graph = graph if graph.nnz > 16 * nrows else None
+    return _reverse_cuthill_mckee(graph.indices, graph.indptr, nrows,
+                                 dense_graph)
 
 
+@cython.wraparound(False)
 cdef _node_degrees(
         np.ndarray[int32_or_int64, ndim=1, mode="c"] ind,
         np.ndarray[int32_or_int64, ndim=1, mode="c"] ptr,
-        np.npy_intp num_rows):
+        np.npy_intp num_rows, object dense_graph):
     """
     Find the degree of each node (matrix row) in a graph represented
     by a sparse CSR or CSC matrix.
     """
-    cdef np.npy_intp ii, jj
-    cdef np.ndarray[int32_or_int64] degree = np.zeros(num_rows, dtype=ind.dtype)
+    cdef np.npy_intp ii, jj, lo, hi, mid, end, offset
+    cdef np.ndarray[int32_or_int64, ndim=1, mode="c"] degree = np.empty(num_rows, dtype=ind.dtype)
+
+    cdef int sorted_indices = -1
+
+    if dense_graph is None:
+        for ii in range(num_rows):
+            degree[ii] = ptr[ii + 1] - ptr[ii]
+            for jj in range(ptr[ii], ptr[ii + 1]):
+                if ind[jj] == ii:
+                    degree[ii] += 1
+                    break
+        return degree
 
     for ii in range(num_rows):
-        degree[ii] = ptr[ii + 1] - ptr[ii]
-        for jj in range(ptr[ii], ptr[ii + 1]):
+        lo = ptr[ii]
+        end = ptr[ii + 1]
+        degree[ii] = end - lo
+        if end - lo > 16:
+            # A successful probe proves the diagonal exists even when
+            # indices are unsorted. Delay checking sortedness until a miss.
+            offset = ii - ind[lo]
+            if 0 <= offset < end - lo and ind[lo + offset] == ii:
+                degree[ii] += 1
+                continue
+
+            if sorted_indices < 0:
+                sorted_indices = dense_graph.has_sorted_indices
+            if sorted_indices:
+                if ind[lo] <= ii <= ind[end - 1]:
+                    hi = end
+                    while lo < hi:
+                        mid = lo + (hi - lo) // 2
+                        if ind[mid] < ii:
+                            lo = mid + 1
+                        else:
+                            hi = mid
+                    if lo < end and ind[lo] == ii:
+                        degree[ii] += 1
+                continue
+
+        for jj in range(lo, end):
             if ind[jj] == ii:
-                # add one if the diagonal is in row ii
                 degree[ii] += 1
                 break
     return degree
 
 
+@cython.wraparound(False)
 def _reverse_cuthill_mckee(np.ndarray[int32_or_int64, ndim=1, mode="c"] ind,
         np.ndarray[int32_or_int64, ndim=1, mode="c"] ptr,
-        np.npy_intp num_rows):
+        np.npy_intp num_rows, object dense_graph=None):
     """
     Reverse Cuthill-McKee ordering of a sparse symmetric CSR or CSC matrix.
     We follow the original Cuthill-McKee paper and always start the routine
     at a node of lowest degree for each connected component.
     """
-    cdef np.npy_intp N = 0, N_old, level_start, level_end, temp
-    cdef np.npy_intp zz, ii, jj, kk, ll, level_len
-    cdef np.ndarray[int32_or_int64] order = np.zeros(num_rows, dtype=ind.dtype)
-    cdef np.ndarray[int32_or_int64] degree = _node_degrees(ind, ptr, num_rows)
-    cdef np.ndarray[np.npy_intp] inds = np.argsort(degree)
-    cdef np.ndarray[np.npy_intp] rev_inds = np.argsort(inds)
-    cdef np.ndarray[ITYPE_t] temp_degrees = np.zeros(np.max(degree), dtype=ITYPE)
-    cdef int32_or_int64 i, j, seed, temp2
+    cdef np.npy_intp N = 0, head = 0, first, zz = 0, jj, kk, ll
+    cdef np.npy_intp d, lo, hi, prev, total, pos, count, width, k
+    cdef np.npy_intp count_capacity = 0, scratch_capacity = 0
+    cdef np.ndarray[int32_or_int64, ndim=1, mode="c"] order = np.empty(num_rows, dtype=ind.dtype)
+    cdef np.ndarray[int32_or_int64, ndim=1, mode="c"] degree = _node_degrees(ind, ptr, num_rows, dense_graph)
+    cdef np.ndarray[np.npy_intp, ndim=1, mode="c"] inds = None
+    cdef np.npy_intp[::1] counts = None
+    cdef int32_or_int64[::1] scratch = None
+    cdef bint sorted_degrees
+    cdef int32_or_int64 i, j, seed = 0, minimum
+    cdef bint unique = False
 
-    # loop over zz takes into account possible disconnected graph.
-    for zz in range(num_rows):
-        if inds[zz] != -1:   # Do BFS with seed=inds[zz]
+    # A unique minimum-degree vertex is the first seed of any sort.
+    # Defer sorting until it becomes necessary for another component.
+    if num_rows >= 4096:
+        seed = np.argmin(degree)
+        minimum = degree[seed]
+        unique = True
+        for kk in range(num_rows):
+            if kk != seed and degree[kk] == minimum:
+                unique = False
+                break
+    if not unique:
+        inds = np.argsort(degree)
+
+    # Complementing a degree marks a vertex as visited without losing
+    # its degree. Preserve NumPy's original seed order for degree ties.
+    while zz < num_rows:
+        if inds is not None:
             seed = inds[zz]
-            order[N] = seed
-            N += 1
-            inds[rev_inds[seed]] = -1
-            level_start = N - 1
-            level_end = N
+            zz += 1
+        if degree[seed] < 0:
+            continue
+        degree[seed] = ~degree[seed]
+        order[N] = seed
+        N += 1
 
-            while level_start < level_end:
-                for ii in range(level_start, level_end):
-                    i = order[ii]
-                    N_old = N
+        while head < N and N < num_rows:
+            i = order[head]
+            head += 1
+            first = N
+            for jj in range(ptr[i], ptr[i + 1]):
+                j = ind[jj]
+                if degree[j] >= 0:
+                    degree[j] = ~degree[j]
+                    order[N] = j
+                    N += 1
 
-                    # add unvisited neighbors
-                    for jj in range(ptr[i], ptr[i + 1]):
-                        # j is node number connected to i
-                        j = ind[jj]
-                        if inds[rev_inds[j]] != -1:
-                            inds[rev_inds[j]] = -1
-                            order[N] = j
-                            N += 1
+            if N - first <= 16:
+                # Insertion sort is efficient for small neighborhoods.
+                for kk in range(first + 1, N):
+                    j = order[kk]
+                    d = ~degree[j]
+                    ll = kk
+                    while ll > first and d < ~degree[order[ll - 1]]:
+                        order[ll] = order[ll - 1]
+                        ll -= 1
+                    order[ll] = j
+                continue
 
-                    # Add values to temp_degrees array for insertion sort
-                    level_len = 0
-                    for kk in range(N_old, N):
-                        temp_degrees[level_len] = degree[order[kk]]
-                        level_len += 1
+            lo = hi = prev = ~degree[order[first]]
+            sorted_degrees = True
+            for kk in range(first + 1, N):
+                d = ~degree[order[kk]]
+                if d < lo:
+                    lo = d
+                if d > hi:
+                    hi = d
+                if d < prev:
+                    sorted_degrees = False
+                prev = d
+            if sorted_degrees:
+                continue
 
-                    # Do insertion sort for nodes from lowest to highest degree
-                    for kk in range(1,level_len):
-                        temp = temp_degrees[kk]
-                        temp2 = order[N_old+kk]
-                        ll = kk
-                        while (ll > 0) and (temp < temp_degrees[ll-1]):
-                            temp_degrees[ll] = temp_degrees[ll-1]
-                            order[N_old+ll] = order[N_old+ll-1]
-                            ll -= 1
-                        temp_degrees[ll] = temp
-                        order[N_old+ll] = temp2
+            # Stable counting sort over the local degree range. Each
+            # vertex enters exactly one neighborhood, so the sum of
+            # these ranges is bounded by the sum of all vertex degrees.
+            width = hi - lo + 1
+            k = N - first
+            if width // k > 16:
+                order[first:N] = order[first:N][np.argsort(
+                    ~degree[order[first:N]], kind="stable")]
+                continue
+            if width > count_capacity:
+                count_capacity = max(width, 2 * count_capacity)
+                counts = np.empty(count_capacity, dtype=np.intp)
+            if k > scratch_capacity:
+                scratch_capacity = max(k, 2 * scratch_capacity)
+                scratch = np.empty(scratch_capacity, dtype=ind.dtype)
 
-                # set next level start and end ranges
-                level_start = level_end
-                level_end = N
+            for d in range(width):
+                counts[d] = 0
+            for kk in range(first, N):
+                counts[(~degree[order[kk]]) - lo] += 1
+            total = 0
+            for d in range(width):
+                count = counts[d]
+                counts[d] = total
+                total += count
+            for kk in range(first, N):
+                j = order[kk]
+                d = (~degree[j]) - lo
+                pos = counts[d]
+                scratch[pos] = j
+                counts[d] = pos + 1
+            for kk in range(N - first):
+                order[first + kk] = scratch[kk]
 
         if N == num_rows:
             break
-
-    # return reversed order for RCM ordering
+        if inds is None:
+            # Restore degrees before sorting so ties behave exactly as
+            # in the eager seed sort, then restore the visited marks.
+            for kk in range(N):
+                j = order[kk]
+                degree[j] = ~degree[j]
+            inds = np.argsort(degree)
+            for kk in range(N):
+                j = order[kk]
+                degree[j] = ~degree[j]
     return order[::-1]
 
 
