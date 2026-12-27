@@ -21,9 +21,8 @@ import os
 import warnings
 import weakref
 import numpy as np
-from scipy.linalg import (inv, eigh, cho_factor, cho_solve,
-                          cholesky, svdvals, LinAlgError, get_lapack_funcs,
-                          get_blas_funcs)
+from scipy.linalg import (eigh, cho_factor, cho_solve, cholesky, svdvals,
+                          LinAlgError, get_lapack_funcs, get_blas_funcs)
 from scipy.sparse.linalg._interface import LinearOperator
 from scipy.sparse import issparse
 
@@ -327,7 +326,7 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
         if checkRank and _ill_conditioned_factor(factor, track):
             return None, blockVectorBV, VBV
         factor = track(f"inverse Cholesky factor of {label}^H B {label}",
-                       inv(factor, overwrite_a=True))
+                       _inverse_factor(factor))
         blockVectorV = track(label, _matmul_inplace(
             blockVectorV, factor,
             verbosityLevel=verbosityLevel
@@ -345,6 +344,22 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
                 UserWarning, stacklevel=3
             )
         return None, blockVectorBV, VBV if checkRank else None
+
+
+def _inverse_factor(U):
+    """Inverse of the Cholesky factor `U` of a Gram matrix, which may be
+    overwritten, gh-27325.
+
+    ``scipy.linalg.inv`` gives the same numbers, but warns that `U` is
+    ill-conditioned if the columns of the block have very different norms.
+    That is a false alarm: the scaling of the columns of a triangular matrix
+    does not affect the accuracy of its inverse by LAPACK ``?trtri``.
+    """
+    trtri = get_lapack_funcs('trtri', (U,))
+    invU, info = trtri(U, overwrite_c=True)
+    if info != 0:
+        raise LinAlgError(f"trtri returned info {info}")
+    return invU
 
 
 def _ill_conditioned_factor(U, track=_untracked):
@@ -498,7 +513,7 @@ def _b_orthonormalize_reduce(B, blocks, gramVBV, blockVectorX=None,
         if _ill_conditioned_factor(factor, track):
             continue
         factor = track(f"inverse Cholesky factor of {label}^H B {label}",
-                       inv(factor, overwrite_a=True))
+                       _inverse_factor(factor))
         blockVectorV = track(label, blockVectorV @ factor)
         blockVectorBV = (blockVectorV if B is None else
                          track(f"B {label}", blockVectorBV @ factor))
