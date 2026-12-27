@@ -2276,7 +2276,8 @@ def tsearch(tri, xi):
     """
     msg = ("`tsearch` is deprecated in favor of `Delaunay.find_simplex` and will be "
            "removed in SciPy 2.2.0.")
-    warnings.warn(msg, DeprecationWarning, stacklevel=2)
+    # Cython functions have no Python frame, so `stacklevel=1` is the caller
+    warnings.warn(msg, DeprecationWarning, stacklevel=1)
     return tri.find_simplex(xi)
 
 # Set docstring for foo to docstring of bar, working around change in Cython 0.28
