@@ -3025,7 +3025,23 @@ class _ABW:
 _abw_state = threading.local()
 
 
-@xp_capabilities(cpu_only=True, skip_backends=[('dask.array', 'no rankdata')])
+@xp_capabilities(
+    cpu_only=True,
+    skip_backends=[('dask.array', 'no rankdata')],
+    extra_note=(
+        "``method='auto'`` is incompatible with lazy arrays (such as JAX). "
+        "Under ``jax.jit``, ``method='exact'`` updates the thread-local "
+        "``_abw_state`` cache when ``(n, m)`` changes; this is a Python side "
+        "effect inside a callback assumed pure by JAX (though it depends only "
+        "on input shapes, not values). A randomized `PermutationMethod` (where "
+        "``n_resamples`` is less than the number of distinct partitions) "
+        "advances the NumPy random generator state at trace time, which is "
+        "also a side effect under ``jax.jit`` (see "
+        "`JAX JEP 10657 <https://docs.jax.dev/en/latest/jep/10657-sequencing-effects.html>`__). "
+        "``method='asymptotic'`` and exact `PermutationMethod` calls "
+        "(where ``rng`` is unused) do not have these side effects."
+    ),
+)
 @_axis_nan_policy_factory(AnsariResult, n_samples=2)
 def ansari(x, y, alternative='two-sided', *, axis=0, method='auto'):
     """Perform the Ansari-Bradley test for equal scale parameters.
@@ -3064,7 +3080,7 @@ def ansari(x, y, alternative='two-sided', *, axis=0, method='auto'):
           statistic against the exact distribution of the statistic under the
           null hypothesis, accounting for ties.
         * ``'auto'``: chooses ``'exact'`` when the size of both
-          samples is less than or equal to 55 and there are no ties;
+          samples is less than 55 and there are no ties;
           chooses ``'asymptotic'`` otherwise.
         * `PermutationMethod` instance. In this case, the p-value
           is computed using `permutation_test` with the provided
