@@ -1513,6 +1513,30 @@ class TestWiener:
         assert_array_almost_equal(signal.wiener(g), h, decimal=6)
         assert_array_almost_equal(signal.wiener(g, mysize=3), h, decimal=6)
 
+    def test_flat_region(self, xp):
+        # gh-9015: a window with zero local variance used to divide by zero
+        # and produce a warning and a non-finite intermediate. The output
+        # there is the local mean.
+        g = xp.asarray([[1., 2., 3., 4., 5.],
+                        [6., 7., 7., 7., 8.],
+                        [9., 7., 7., 7., 1.],
+                        [2., 7., 7., 7., 3.],
+                        [4., 5., 6., 7., 8.]])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out = signal.wiener(g, mysize=3)
+        assert xp.all(xp.isfinite(out))
+        xp_assert_close(out[2, 2], g[2, 2])
+
+    def test_constant_input(self, xp):
+        # gh-9015: with an all-constant input both the local variance and the
+        # estimated noise power are zero, which used to give nan everywhere.
+        g = xp.zeros((5, 5))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out = signal.wiener(g)
+        xp_assert_close(out, g)
+
 
 padtype_options = ["mean", "median", "minimum", "maximum", "line"]
 padtype_options += _upfirdn_modes

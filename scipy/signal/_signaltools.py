@@ -1821,10 +1821,13 @@ def wiener(im, mysize=None, noise=None):
     if noise is None:
         noise = xp.mean(xp.reshape(lVar, (-1,)), axis=0)
 
-    res = (im - lMean)
-    res *= (1 - noise / lVar)
-    res += lMean
-    out = xp.where(lVar < noise, lMean, res)
+    # Where the local variance does not exceed the noise power the Wiener
+    # gain is zero and the output is just the local mean. Keep those pixels
+    # out of the division, which is 0 / 0 in a region that is locally flat
+    # (gh-9015).
+    flat = lVar <= noise
+    lVar_safe = xp.where(flat, xp.ones_like(lVar), lVar)
+    out = xp.where(flat, lMean, lMean + (im - lMean) * (1 - noise / lVar_safe))
 
     return out
 
