@@ -4055,14 +4055,6 @@ def test_subspace_angles():
     expected = np.array([np.pi/2, 0, 0])
     assert_allclose(subspace_angles(A, B), expected, rtol=1e-12)
 
-    # Small and large angles together: a small angle must come from its sine and
-    # a large one from its cosine, or half of the digits are lost.
-    for expected in ([1.4, 1e-10], [1.4, 1.3, 1e-10], [np.pi/2 - 1e-10, 1e-5]):
-        k = len(expected)
-        A = np.eye(2*k)[:, :k]
-        B = np.vstack([np.diag(np.cos(expected)), np.diag(np.sin(expected))])
-        assert_allclose(subspace_angles(A, B), expected, rtol=1e-12)
-
     # Complex
     # second column in "b" does not affect result, just there so that
     # b can have more cols than a, and vice-versa (both conditional code paths)
@@ -4081,6 +4073,21 @@ def test_subspace_angles():
     a = np.empty((0, 2))
     b = np.empty((0, 3))
     assert_equal(subspace_angles(a, b), np.asarray([np.nan, np.nan]))
+
+
+@pytest.mark.parametrize("expected", [
+    [1.4, 1e-10],
+    [1.4, 1.3, 1e-10],
+    [1.4, 1e-5, 1e-10],
+    [np.pi/2 - 1e-10, 1e-5],
+])
+def test_subspace_angles_small_and_large(expected):
+    # gh-27417: a small angle must come from its sine and a large one from its
+    # cosine, or half of the digits are lost.
+    k = len(expected)
+    A = np.eye(2*k)[:, :k]
+    B = np.vstack([np.diag(np.cos(expected)), np.diag(np.sin(expected))])
+    assert_allclose(subspace_angles(A, B), expected, rtol=1e-12)
 
 
 class TestCDF2RDF:
