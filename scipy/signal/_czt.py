@@ -10,6 +10,7 @@ from scipy._lib._array_api import (
     array_namespace, xp_arange, xp_compat_namespace, xp_result_device,
     xp_result_type, is_numpy, xp_capabilities, xp_promote, is_array_api_obj
 )
+from scipy._lib._util import _SCIPY_FILE_PREFIXES
 import scipy._external.array_api_extra as xpx
 from scipy.fft import fft, ifft, next_fast_len
 
@@ -48,7 +49,7 @@ def _prepare_czt_args(a, w, *, xp, device, dtype):
             warnings.warn(
                 "Passing non-scalar `a` is deprecated as of SciPy 2.0.0 "
                 "and will raise an error in SciPy 2.1.0.",
-                DeprecationWarning, stacklevel=3,
+                DeprecationWarning, skip_file_prefixes=_SCIPY_FILE_PREFIXES,
             )
         else:
             raise ValueError("`a` must be a scalar.")
@@ -57,7 +58,7 @@ def _prepare_czt_args(a, w, *, xp, device, dtype):
             warnings.warn(
                 "Passing non-scalar `w` is deprecated as of SciPy 2.0.0 "
                 "and will raise an error in SciPy 2.1.0.",
-                DeprecationWarning, stacklevel=3,
+                DeprecationWarning, skip_file_prefixes=_SCIPY_FILE_PREFIXES,
             )
         else:
             raise ValueError("`w` must be a scalar or None.")

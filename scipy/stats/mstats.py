@@ -133,10 +133,13 @@ Other
    rsh
 
 """
+import importlib
+import os
 import warnings
 from scipy import stats
 from scipy._lib._array_api import xp_capabilities, xp_capabilities_table
 from scipy._lib._docscrape import FunctionDoc
+from scipy._lib._util import _SCIPY_FILE_PREFIXES
 from scipy._lib.deprecation import _deprecated
 from . import _mstats_basic
 from . import _mstats_extras
@@ -233,10 +236,19 @@ for fun_name in __all__:
 # (`scipy.stats.__getattr__` is overridden to enable lazy import)
 msg = ("`scipy.stats.mstats` is deprecated as of SciPy 2.0.0 and will be removed "
        "in SciPy 2.4.0. See function documentation for alternatives.")
-warnings.warn(msg, DeprecationWarning, stacklevel=4)
+# The number of frames between here and the user's import depends on the form of import.
+# `importlib.import_module`, used by `scipy.stats.__getattr__`, adds a frame of its own.
+warnings.warn(
+    msg, DeprecationWarning,
+    skip_file_prefixes=(*_SCIPY_FILE_PREFIXES,
+                        os.path.join(os.path.dirname(importlib.__file__), ""))
+)
 
 # clean up
+del importlib
+del os
 del warnings
+del _SCIPY_FILE_PREFIXES
 del stats
 del _trim_transition_guide
 del _mstats_deprecation_table
