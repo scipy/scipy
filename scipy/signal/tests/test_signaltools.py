@@ -2799,6 +2799,25 @@ def test_correlation_lags(mode, behind, input_size, xp):
     assert lags.shape == correlation.shape
 
 
+@pytest.mark.parametrize("in1_len", range(1, 8))
+@pytest.mark.parametrize("in2_len", range(1, 8))
+def test_correlation_lags_same_matches_correlate(in1_len, in2_len):
+    # gh-27023: in 'same' mode the lags were off by one whenever `in1_len`
+    # was odd and `in2_len` even. Pin the lags down by correlating unit
+    # impulses, whose only non-zero product sits at a known lag.
+    lags = correlation_lags(in1_len, in2_len, mode="same")
+    assert lags.shape == (in1_len,)
+    for p in range(in1_len):
+        in1 = np.zeros(in1_len)
+        in1[p] = 1.0
+        for q in range(in2_len):
+            in2 = np.zeros(in2_len)
+            in2[q] = 1.0
+            correlation = correlate(in1, in2, mode="same")
+            if correlation.any():
+                assert lags[np.argmax(correlation)] == p - q
+
+
 @make_xp_test_case(correlation_lags)
 def test_correlation_lags_invalid_mode(xp):
     with pytest.raises(ValueError, match="Mode asdfgh is invalid"):
