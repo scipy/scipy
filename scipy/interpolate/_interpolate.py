@@ -1936,11 +1936,11 @@ class BPoly:
         array must have dtype float.
         """
         xp = array_namespace(c, x)
-        xp_ppoly_cls, xp_internal = _get_xp_ppoly_cls(xp)
+        xp_bpoly_cls, xp_internal = _get_xp_bpoly_cls(xp)
         device = xp_result_device(c, x)
         c, x = xp_internal.asarray(c), xp_internal.asarray(x)
         return cls._construct_from_xp(
-            xp_ppoly_cls.construct_fast(
+            xp_bpoly_cls.construct_fast(
                 c, x, extrapolate=extrapolate, axis=axis
             ),
             xp_external=xp,

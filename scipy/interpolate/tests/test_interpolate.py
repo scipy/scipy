@@ -1992,6 +1992,15 @@ class TestBPoly:
                 assert not xp.any(xp.isnan(bp(xp.asarray([-0.1, 2.1]))))
                 assert not xp.any(xp.isnan(bp_d(xp.asarray([-0.1, 2.1]))))
 
+    def test_construct_fast(self, xp):
+        # Regression test for gh-27425: construct_fast must use the Bernstein basis.
+        c = xp.asarray([[1, 4], [2, 5], [3, 6]], dtype=xp.float64)
+        x = xp.asarray([0, 0.5, 1], dtype=xp.float64)
+        p_fast = BPoly.construct_fast(c, x)
+        p = BPoly(c, x)
+        xv = xp.asarray([0.3, 0.7], dtype=xp.float64)
+        xp_assert_close(p_fast(xv), p(xv))
+
 
 @make_xp_test_case(BPoly)
 class TestBPolyCalculus:
