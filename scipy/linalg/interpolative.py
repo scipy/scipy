@@ -484,6 +484,28 @@ def interp_decomp(A, eps_or_k, rand=True, rng=None):
         Column index array.
     proj : :class:`numpy.ndarray`
         Interpolation coefficients.
+
+    Examples
+    --------
+    Compute an interpolative decomposition of a matrix whose third column
+    is the sum of its first two columns.
+
+    >>> import numpy as np
+    >>> from scipy.linalg.interpolative import interp_decomp
+    >>> A = np.array([[1., 0., 1.],
+    ...               [0., 1., 1.],
+    ...               [1., 1., 2.]])
+    >>> k = 2
+    >>> idx, proj = interp_decomp(A, k, rand=False)
+
+    Select the skeleton columns and use the interpolation coefficients to
+    reconstruct the original matrix.
+
+    >>> from scipy.linalg.interpolative import reconstruct_matrix_from_id
+    >>> B = A[:, idx[:k]]
+    >>> A_reconstructed = reconstruct_matrix_from_id(B, idx, proj)
+    >>> np.allclose(A_reconstructed, A)
+    True
     """  # numpy/numpydoc#87  # noqa: E501
     from scipy.sparse.linalg import LinearOperator
     (A, eps_or_k), xp, device = enter_numpy_sandwich(A, eps_or_k, linop_ok=True)
