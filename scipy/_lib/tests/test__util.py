@@ -26,6 +26,7 @@ from scipy._lib._util import (check_random_state, MapWrapper,
 import scipy._external.array_api_extra as xpx
 from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy import cluster, interpolate, linalg, optimize, sparse, spatial, stats
+from scipy.sparse.linalg import svds
 
 
 lazy_xp_function(_contains_nan)
@@ -745,6 +746,99 @@ class TestTransitionToRNG:
         with pytest.warns(FutureWarning, match="global RNG"):
             with pytest.raises(TypeError, match="missing 1 required positional"):
                 f()
+
+
+class _MinimalQMCEngine(stats.qmc.QMCEngine):
+    def __init__(self, d):
+        super().__init__(d)
+
+    def _random(self, n=1, *, workers=1):
+        return self.rng.random((n, self.d))
+
+
+# Inputs for the calls below.
+_x = np.linspace(0, 1, 10)
+_y = _x**2
+_A = np.diag(_x + 1)
+_rosen = (optimize.rosen, optimize.rosen_der, _x)
+_bootstrap_result = stats.bootstrap((_x,), np.mean, n_resamples=20, rng=1)
+
+# Calls that do not pass a PRNG, and use the global PRNG.
+_uses_global_rng = {
+    "check_grad random": lambda: optimize.check_grad(*_rosen, direction='random'),
+    "basinhopping": lambda: optimize.basinhopping(optimize.rosen, _x[:2], niter=1),
+    "BarycentricInterpolator": lambda: interpolate.BarycentricInterpolator(_x),
+    "svds arpack": lambda: svds(_A, k=1),
+    "svds lobpcg": lambda: svds(_A, k=1, solver='lobpcg'),
+    # LOBPCG ignores `v0` unless `k == 1`.
+    "svds lobpcg v0 k=2": lambda: svds(_A, k=2, v0=_x, solver='lobpcg'),
+    # PROPACK uses the PRNG even with `v0`.
+    "svds propack v0": lambda: svds(_A, k=1, v0=_x, solver='propack'),
+    "bootstrap": lambda: stats.bootstrap((_x,), np.mean, n_resamples=10),
+}
+
+# Calls that do not pass a PRNG, and do not use the global PRNG.
+_does_not_use_global_rng = {
+    "check_grad all": lambda: optimize.check_grad(*_rosen, direction='all'),
+    "basinhopping niter=0":
+        lambda: optimize.basinhopping(optimize.rosen, _x[:2], niter=0),
+    "BarycentricInterpolator wi":
+        lambda: interpolate.BarycentricInterpolator(_x, wi=_y),
+    "svds arpack v0": lambda: svds(_A, k=2, v0=_x),
+    "svds ARPACK v0": lambda: svds(_A, k=2, v0=_x, solver='ARPACK'),
+    # ARPACK restarts from a random vector here, but not from the global PRNG.
+    "svds arpack v0 restart": lambda: svds(np.eye(10), k=2, v0=_x),
+    "svds lobpcg v0 k=1": lambda: svds(_A, k=1, v0=_x, solver='lobpcg'),
+    "bootstrap n_resamples=0":
+        lambda: stats.bootstrap((_x,), np.mean, n_resamples=0,
+                                bootstrap_result=_bootstrap_result),
+    # The default PRNG is a fixed seed.
+    "directed_hausdorff": lambda: spatial.distance.directed_hausdorff(_A, _A),
+    # The default PRNG is a new `Generator`.
+    "dunnett": lambda: stats.dunnett(_x, _y, control=_x),
+    "sobol_indices":
+        lambda: stats.sobol_indices(func=optimize.rosen, n=8,
+                                    dists=[stats.uniform(), stats.uniform()]),
+    "QMCEngine": lambda: _MinimalQMCEngine(2).random(4),
+    "Halton": lambda: stats.qmc.Halton(2).random(4),
+    "Sobol": lambda: stats.qmc.Sobol(2).random(4),
+    "LatinHypercube": lambda: stats.qmc.LatinHypercube(2).random(4),
+    "PoissonDisk": lambda: stats.qmc.PoissonDisk(2).random(4),
+    "MultivariateNormalQMC":
+        lambda: stats.qmc.MultivariateNormalQMC([0, 0]).random(4),
+    "MultinomialQMC":
+        lambda: stats.qmc.MultinomialQMC([0.5, 0.5], n_trials=4).random(4),
+}
+
+
+# SciPy's test configuration ignores this warning; make it an error here, or
+# `test_no_warning_if_not_used` could not fail.
+@pytest.mark.filterwarnings("error:The NumPy global RNG was seeded:FutureWarning")
+@pytest.mark.thread_unsafe(reason="Checks the state of the global PRNG")
+class TestGlobalSeedWarning:
+    # When `np.random.seed` has been called, and the caller does not pass a
+    # PRNG, functions should warn if, and only if, the call uses the global PRNG.
+    # For `kmeans` and `kmeans2`, see the `scipy.cluster.vq` tests.
+
+    def setup_method(self):
+        np.random.seed(1234)
+
+    def global_rng_used(self):
+        # A draw from the global PRNG changes the next number it gives.
+        return np.random.random() != np.random.RandomState(1234).random()
+
+    @pytest.mark.parametrize("call", _uses_global_rng.values(),
+                             ids=_uses_global_rng.keys())
+    def test_warns_if_used(self, call):
+        with pytest.warns(FutureWarning, match="global RNG"):
+            call()
+        assert self.global_rng_used()
+
+    @pytest.mark.parametrize("call", _does_not_use_global_rng.values(),
+                             ids=_does_not_use_global_rng.keys())
+    def test_no_warning_if_not_used(self, call):
+        call()
+        assert not self.global_rng_used()
 
 
 class _ArrayContainer:

@@ -8,7 +8,7 @@ import numpy as np
 from scipy.stats._multivariate import multivariate_t
 from scipy.optimize import minimize_scalar
 from scipy.stats._common import ConfidenceInterval
-from scipy.stats._qmc import check_random_state
+from scipy.stats._qmc import _never_uses_global_rng, check_random_state
 from scipy.stats._stats_py import _var
 from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _transition_to_rng, DecimalNumber, SeedType
@@ -187,7 +187,8 @@ class DunnettResult:
 
 
 @xp_capabilities(np_only=True)
-@_transition_to_rng('random_state', replace_doc=False)
+@_transition_to_rng('random_state', replace_doc=False,
+                    uses_global_rng=_never_uses_global_rng)
 def dunnett(
     *samples: "npt.ArrayLike",
     control: "npt.ArrayLike",

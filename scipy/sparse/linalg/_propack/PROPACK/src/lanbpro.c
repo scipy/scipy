@@ -174,7 +174,7 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
 
     // Get starting vector if needed
     if (*rnorm == 0.0f) {
-        sgetu0(0, m, n, k0, 3, &U[k0 * ldu], rnorm, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, work, rng_state);
+        sgetu0(0, m, n, k0 - 1, 3, &U[k0 * ldu], rnorm, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, work, rng_state);
         anorm = fmaxf(anorm, anormest);
     }
 
@@ -185,7 +185,8 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
     is = 2 * (*k + 1);
     iidx = 0;
     for (i = 0; i < int_max(m, n) + 2 * (*k) + 2; i++) { work[i] = 0.0f; }
-    for (i = 0; i < 2 * (*k) + 1; i++) { iwork[i] = 0; }
+    // -1 marks the end of a list of blocks; 0 is a valid column.
+    for (i = 0; i < 2 * (*k) + 1; i++) { iwork[i] = -1; }
 
     // Prepare Lanczos iteration
     if (k0 == 0) {
@@ -198,9 +199,9 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // to make it less likely that ||A|| is grossly
         // underestimated at the beginning of the iteration.
         if (n > m) {
-            sgetu0(0, m, n, 0, 1, &work[is], &s, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is + m], rng_state);
+            sgetu0(0, m, n, -1, 1, &work[is], &s, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is + m], rng_state);
         } else {
-            sgetu0(1, m, n, 0, 1, &work[is], &s, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is + n], rng_state);
+            sgetu0(1, m, n, -1, 1, &work[is], &s, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is + n], rng_state);
         }
         anorm = fmaxf(anorm, FUDGE * anormest);
         j0 = 0;
@@ -224,10 +225,10 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         iwork[iidx + 3] = k0;
 
         BLAS_FUNC(sscal)(&m, rnorm, &U[k0 * ldu], &ione);
-        sreorth(m, k0, U, ldu, &U[k0 * ldu], rnorm, &iwork[iidx], kappa, &work[is], cgs);
+        sreorth(m, k0 - 1, U, ldu, &U[k0 * ldu], rnorm, &iwork[iidx], kappa, &work[is], cgs);
         ssafescal(m, *rnorm, &U[k0 * ldu]);
-        sset_mu(k0, &work[imu], &iwork[iidx], epsn2);
-        sset_mu(k0, &work[inu], &iwork[iidx], epsn2);
+        sset_mu(k0 - 1, &work[imu], &iwork[iidx], epsn2);
+        sset_mu(k0 - 1, &work[inu], &iwork[iidx], epsn2);
         beta = *rnorm;
 
         // Estimate ||B||_2^2 as ||B^T * B||_1
@@ -561,7 +562,7 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
 
     // Get starting vector if needed
     if (*rnorm == 0.0) {
-        dgetu0(0, m, n, k0, 3, &U[k0 * ldu], rnorm, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, work, rng_state);
+        dgetu0(0, m, n, k0 - 1, 3, &U[k0 * ldu], rnorm, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, work, rng_state);
         anorm = fmax(anorm, anormest);
     }
 
@@ -572,7 +573,8 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
     is = 2 * (*k + 1);
     iidx = 0;
     for (i = 0; i < int_max(m, n) + 2 * (*k) + 2; i++) { work[i] = 0.0; }
-    for (i = 0; i < 2 * (*k) + 1; i++) { iwork[i] = 0; }
+    // -1 marks the end of a list of blocks; 0 is a valid column.
+    for (i = 0; i < 2 * (*k) + 1; i++) { iwork[i] = -1; }
 
     // Prepare Lanczos iteration
     if (k0 == 0) {
@@ -585,9 +587,9 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // to make it less likely that ||A|| is grossly
         // underestimated at the beginning of the iteration.
         if (n > m) {
-            dgetu0(0, m, n, 0, 1, &work[is], &s, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is + m], rng_state);
+            dgetu0(0, m, n, -1, 1, &work[is], &s, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is + m], rng_state);
         } else {
-            dgetu0(1, m, n, 0, 1, &work[is], &s, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is + n], rng_state);
+            dgetu0(1, m, n, -1, 1, &work[is], &s, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is + n], rng_state);
         }
         anorm = fmax(anorm, FUDGE * anormest);
         j0 = 0;
@@ -611,10 +613,10 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         iwork[iidx + 3] = k0;
 
         BLAS_FUNC(dscal)(&m, rnorm, &U[k0 * ldu], &ione);
-        dreorth(m, k0, U, ldu, &U[k0 * ldu], rnorm, &iwork[iidx], kappa, &work[is], cgs);
+        dreorth(m, k0 - 1, U, ldu, &U[k0 * ldu], rnorm, &iwork[iidx], kappa, &work[is], cgs);
         dsafescal(m, *rnorm, &U[k0 * ldu]);
-        dset_mu(k0, &work[imu], &iwork[iidx], epsn2);
-        dset_mu(k0, &work[inu], &iwork[iidx], epsn2);
+        dset_mu(k0 - 1, &work[imu], &iwork[iidx], epsn2);
+        dset_mu(k0 - 1, &work[inu], &iwork[iidx], epsn2);
         beta = *rnorm;
 
         // Estimate ||B||_2^2 as ||B^T * B||_1
@@ -950,7 +952,7 @@ void clanbpro(
     // Get starting vector if needed
     if (*rnorm == 0.0f)
     {
-        cgetu0(0, m, n, k0, 3, &U[k0 * ldu], rnorm, U, ldu, aprod, cparm, iparm, ierr, cgs, &anormest, cwork, rng_state);
+        cgetu0(0, m, n, k0 - 1, 3, &U[k0 * ldu], rnorm, U, ldu, aprod, cparm, iparm, ierr, cgs, &anormest, cwork, rng_state);
         anorm = fmaxf(anorm, anormest);
     }
 
@@ -961,7 +963,8 @@ void clanbpro(
     is = 0;
     iidx = 0;
     for (i = 0; i < 2 * (*k) + 2; i++) { swork[i] = 0.0f; }
-    for (i = 0; i < 2 * (*k) + 1; i++) { iwork[i] = 0; }
+    // -1 marks the end of a list of blocks; 0 is a valid column.
+    for (i = 0; i < 2 * (*k) + 1; i++) { iwork[i] = -1; }
     for (i = 0; i < int_max(m, n); i++) { cwork[i] = PROPACK_cplxf(0.0f, 0.0f); }
 
     // Prepare Lanczos iteration
@@ -975,9 +978,9 @@ void clanbpro(
         // to make it less likely that ||A|| is grossly
         // underestimated at the beginning of the iteration.
         if (n > m) {
-            cgetu0(0, m, n, 0, 1, &cwork[is], &nrm, U, ldu, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is + m], rng_state);
+            cgetu0(0, m, n, -1, 1, &cwork[is], &nrm, U, ldu, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is + m], rng_state);
         } else {
-            cgetu0(1, m, n, 0, 1, &cwork[is], &nrm, V, ldv, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is + n], rng_state);
+            cgetu0(1, m, n, -1, 1, &cwork[is], &nrm, V, ldv, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is + n], rng_state);
         }
         anorm = fmaxf(anorm, FUDGE * anormest);
         j0 = 0;
@@ -1001,10 +1004,10 @@ void clanbpro(
         iwork[iidx + 3] = k0;
 
         BLAS_FUNC(csscal)(&m, rnorm, &U[k0 * ldu], &ione);
-        creorth(m, k0, U, ldu, &U[k0 * ldu], rnorm, &iwork[iidx], kappa, &cwork[is], cgs);
+        creorth(m, k0 - 1, U, ldu, &U[k0 * ldu], rnorm, &iwork[iidx], kappa, &cwork[is], cgs);
         csafescal(m, *rnorm, &U[k0 * ldu]);
-        sset_mu(k0, &swork[imu], &iwork[iidx], epsn2);
-        sset_mu(k0, &swork[inu], &iwork[iidx], epsn2);
+        sset_mu(k0 - 1, &swork[imu], &iwork[iidx], epsn2);
+        sset_mu(k0 - 1, &swork[inu], &iwork[iidx], epsn2);
         beta = *rnorm;
 
         // Estimate ||B||_2^2 as ||B^T * B||_1
@@ -1334,7 +1337,7 @@ void zlanbpro(
     // Get starting vector if needed
     if (*rnorm == 0.0)
     {
-        zgetu0(0, m, n, k0, 3, &U[k0 * ldu], rnorm, U, ldu, aprod, zparm, iparm, ierr, cgs, &anormest, zwork, rng_state);
+        zgetu0(0, m, n, k0 - 1, 3, &U[k0 * ldu], rnorm, U, ldu, aprod, zparm, iparm, ierr, cgs, &anormest, zwork, rng_state);
         anorm = fmax(anorm, anormest);
     }
 
@@ -1345,7 +1348,8 @@ void zlanbpro(
     is = 0;
     iidx = 0;
     for (i = 0; i < 2 * (*k) + 2; i++) { dwork[i] = 0.0; }
-    for (i = 0; i < 2 * (*k) + 1; i++) { iwork[i] = 0; }
+    // -1 marks the end of a list of blocks; 0 is a valid column.
+    for (i = 0; i < 2 * (*k) + 1; i++) { iwork[i] = -1; }
     for (i = 0; i < int_max(m, n); i++) { zwork[i] = PROPACK_cplx(0.0, 0.0); }
 
     // Prepare Lanczos iteration
@@ -1359,9 +1363,9 @@ void zlanbpro(
         // to make it less likely that ||A|| is grossly
         // underestimated at the beginning of the iteration.
         if (n > m) {
-            zgetu0(0, m, n, 0, 1, &zwork[is], &nrm, U, ldu, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is + m], rng_state);
+            zgetu0(0, m, n, -1, 1, &zwork[is], &nrm, U, ldu, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is + m], rng_state);
         } else {
-            zgetu0(1, m, n, 0, 1, &zwork[is], &nrm, V, ldv, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is + n], rng_state);
+            zgetu0(1, m, n, -1, 1, &zwork[is], &nrm, V, ldv, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is + n], rng_state);
         }
         anorm = fmax(anorm, FUDGE * anormest);
         j0 = 0;
@@ -1385,10 +1389,10 @@ void zlanbpro(
         iwork[iidx + 3] = k0;
 
         BLAS_FUNC(zdscal)(&m, rnorm, &U[k0 * ldu], &ione);
-        zreorth(m, k0, U, ldu, &U[k0 * ldu], rnorm, &iwork[iidx], kappa, &zwork[is], cgs);
+        zreorth(m, k0 - 1, U, ldu, &U[k0 * ldu], rnorm, &iwork[iidx], kappa, &zwork[is], cgs);
         zsafescal(m, *rnorm, &U[k0 * ldu]);
-        dset_mu(k0, &dwork[imu], &iwork[iidx], epsn2);
-        dset_mu(k0, &dwork[inu], &iwork[iidx], epsn2);
+        dset_mu(k0 - 1, &dwork[imu], &iwork[iidx], epsn2);
+        dset_mu(k0 - 1, &dwork[inu], &iwork[iidx], epsn2);
         beta = *rnorm;
 
         // Estimate ||B||_2^2 as ||B^T * B||_1
