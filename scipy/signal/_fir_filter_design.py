@@ -442,7 +442,27 @@ def firwin(numtaps, cutoff, *, width=None, window='hamming', pass_zero=True,
     utilizing the `~scipy.signal.windows.boxcar` window corresponds to just truncating
     the ideal infinite impulse response to the length of `numtaps` samples.
 
-    The last example illustrates  how to use the `cutoff` and `pass_zero` parameters to
+    The next example shows how to apply a low-pass FIR filter to a signal
+    containing 10 Hz and 70 Hz components. Design a filter with a cutoff
+    frequency of 30 Hz and apply it by convolution.
+
+    >>> import numpy as np
+    >>> from scipy import signal
+    >>> fs = 200
+    >>> t = np.arange(fs) / fs
+    >>> low = np.sin(2 * np.pi * 10 * t)
+    >>> x = low + 0.5 * np.sin(2 * np.pi * 70 * t)
+    >>> b = signal.firwin(81, 30, fs=fs)
+    >>> y = np.convolve(x, b, mode='valid')
+
+    Using ``mode='valid'`` retains only samples for which the filter fully
+    overlaps the input. Account for the group delay of the symmetric filter
+    when comparing the output with the original 10 Hz component.
+
+    >>> delay = (len(b) - 1) // 2
+    >>> np.testing.assert_allclose(y, low[delay:-delay], atol=0.01)
+
+    The last example illustrates how to use the `cutoff` and `pass_zero` parameters to
     create a low-pass, a high-pass, a band-stop and a band-pass filter. The desired
     ideal frequency gain is drawn as a gray dashed line whereas the response of the FIR
     filter is depicted as a blue continuous line:
