@@ -17,6 +17,13 @@
 
 typedef boost::math::policies::policy<
     boost::math::policies::promote_float<false >,
+    boost::math::policies::promote_double<true >,
+    boost::math::policies::max_root_iterations<400 >,
+    boost::math::policies::discrete_quantile<
+        boost::math::policies::real > > IbetacInvPolicy;
+
+typedef boost::math::policies::policy<
+    boost::math::policies::promote_float<false >,
     boost::math::policies::promote_double<false >,
     boost::math::policies::max_root_iterations<400 >,
     boost::math::policies::discrete_quantile<boost::math::policies::real > > SpecialPolicy;
@@ -365,7 +372,7 @@ Real ibetac_inv_wrap(Real a, Real b, Real p)
         return NAN;
     }
     try {
-        y = boost::math::ibetac_inv(a, b, p, SpecialPolicy());
+        y = boost::math::ibetac_inv(a, b, p, IbetacInvPolicy());
     } catch (const std::domain_error& e) {
         sf_error("betainccinv", SF_ERROR_DOMAIN, NULL);
         y = NAN;

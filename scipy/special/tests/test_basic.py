@@ -1806,6 +1806,16 @@ class TestBetaInc:
         x1 = special.betainccinv(a, b, p)
         assert_allclose(x1, x, rtol=8e-15)
 
+    def test_betainccinv_large_b_gh27418(self):
+        # Regression test for gh-27418.
+        # Independent reference computed at 100-digit Decimal precision.
+        b = 999_999
+        q = (1.0 - 0.999999) / 2
+        ref = 1.7422071957568624e-05
+        has_extended = np.finfo(np.longdouble).nmant > np.finfo(np.double).nmant
+        rtol = 1e-15 if has_extended else 2e-12
+        assert_allclose(special.betainccinv(2, b, q), ref, rtol=rtol)
+
     @pytest.mark.parametrize(
         'a, b, y, ref',
         [(14.208308325339239, 14.208308325339239, 7.703145458496392e-307,
