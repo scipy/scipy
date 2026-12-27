@@ -57,6 +57,15 @@ window_funcs = [
     ]
 
 
+@make_xp_test_case(windows.boxcar)
+@pytest.mark.parametrize('M', [0, 1, 6, 7])
+@pytest.mark.parametrize('sym', [True, False])
+def test_boxcar_values(M, sym, xp, device):
+    actual = windows.boxcar(M, sym=sym, xp=xp, device=device)
+    expected = xp.ones(M, dtype=xp.float64, device=device)
+    xp_assert_equal(actual, expected)
+
+
 @make_xp_test_case(windows.barthann)
 class TestBartHann:
 
