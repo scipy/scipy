@@ -490,6 +490,10 @@ def test_nd_count_nonzero_axis(shape):
     for bad_ax in (-arr.ndim - 1, arr.ndim):
         with pytest.raises(ValueError, match='axis out of bounds'):
             arr.count_nonzero(axis=bad_ax)
+    if arr.ndim == 1:
+        for bad_ax in (0.5, -0.5):
+            with pytest.raises(ValueError, match='axis out of bounds'):
+                arr.count_nonzero(axis=bad_ax)
 
 
 def test_nd_count_nonzero_axis_duplicates():

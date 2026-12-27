@@ -195,6 +195,8 @@ class _coo_base(_data_matrix, _minmax_mixin):
         if axis < 0 or axis >= self.ndim:
             raise ValueError('axis out of bounds')
         if self.ndim == 1:
+            if axis != 0:
+                raise ValueError('axis out of bounds')
             return np.count_nonzero(self.data)
 
         mask = self.data != 0
