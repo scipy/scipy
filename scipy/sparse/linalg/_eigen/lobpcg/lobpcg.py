@@ -1309,8 +1309,14 @@ def lobpcg(
                 residualNorms = np.sqrt(np.abs(aux))
                 if retResidualNormsHistory:
                     residualNormsHistory[iterationNumber, :] = residualNorms
-                if bestIterationNumber == iterationNumber:
-                    smallestResidualNorm = np.sum(np.abs(residualNorms)) / sizeX
+                # The recomputed residual norms replace those of this iterate,
+                # so they can also make it the best one, gh-27325.
+                residualNorm = np.sum(np.abs(residualNorms)) / sizeX
+                if (residualNorm < smallestResidualNorm
+                        or bestIterationNumber == iterationNumber):
+                    smallestResidualNorm = residualNorm
+                    bestIterationNumber = iterationNumber
+                    bestblockVectorX = blockVectorX
                 # The recomputed residual norms also update the active set.
                 activeMask = activeMask & ~(residualNorms <= residualTolerance)
                 currentBlockSize = activeMask.sum()

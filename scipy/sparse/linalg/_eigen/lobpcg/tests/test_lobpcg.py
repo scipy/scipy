@@ -929,6 +929,37 @@ def test_large_norm_past_convergence(dtype, n, m, gap, maxiter, shift):
     assert_allclose(eigvecs[m:], 0, atol=1e-3)
 
 
+def test_best_iterate_after_recomputed_residuals():
+    """Check that the residual norms recomputed after dependent residuals can
+    make an iterate the best one, which lobpcg returns, gh-27325.
+    """
+    # A errs in its products with the residuals of the last two steps, along
+    # a coordinate vector orthogonal to all iterates. That leaves the iterates
+    # as they are, but makes the residuals of the next step, computed from the
+    # updated A X, large and dependent, until A X is recomputed.
+    n, m, maxiter = 40, 3, 6
+    d = np.arange(1, n + 1, dtype=np.float32)
+    X = np.random.default_rng(0).standard_normal((n, m)).astype(np.float32)
+    X[-1] = 0
+    calls = []
+
+    def A(x):
+        calls.append(None)
+        y = d[:, np.newaxis] * x
+        if len(calls) in (maxiter + 1, maxiter + 3):
+            y[-1] += 1e5
+        return y
+
+    with pytest.warns(UserWarning) as record:
+        _, _, history = lobpcg(A, X, tol=1e-9, maxiter=maxiter, largest=False,
+                               verbosityLevel=1, retResidualNormsHistory=True)
+    assert any("recomputing A X and B X" in str(w.message) for w in record)
+    # The history ends with the norms of the best iterate, here that of the
+    # last step, and with the final ones.
+    assert len(history) == maxiter + 2
+    assert np.mean(history[-1]) < np.mean(history[-3])
+
+
 @pytest.mark.parametrize("dtype", [np.float32, np.float64,
                                    np.complex64, np.complex128])
 @pytest.mark.parametrize("order", ["C", "F"])
