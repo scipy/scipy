@@ -4055,6 +4055,16 @@ def test_subspace_angles():
     expected = np.array([np.pi/2, 0, 0])
     assert_allclose(subspace_angles(A, B), expected, rtol=1e-12)
 
+    # gh-27417: the arcsin/arccos selection ran over the angles in the opposite
+    # order to the angles themselves, so a small angle next to a large one was
+    # computed with arccos and lost all of its digits.
+    for angles in ([1.4, 1e-10], [1.5, 1e-7, 1e-10], [np.pi / 2 - 1e-10, 1e-5]):
+        angles = np.array(angles)
+        k = angles.size
+        a = np.eye(2 * k)[:, :k]
+        b = np.vstack([np.diag(np.cos(angles)), np.diag(np.sin(angles))])
+        assert_allclose(subspace_angles(a, b), angles, rtol=1e-7)
+
     # Complex
     # second column in "b" does not affect result, just there so that
     # b can have more cols than a, and vice-versa (both conditional code paths)

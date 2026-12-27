@@ -646,6 +646,8 @@ def subspace_angles(A, B):
 
     # 5. Compute the principal angles
     # with reverse ordering of sigma because smallest sigma belongs to largest
-    # angle theta
-    theta = np.where(mask, mu_arcsin, np.arccos(np.clip(sigma[::-1], -1., 1.)))
+    # angle theta. `mask` is indexed like `sigma`, so it has to be reversed
+    # as well to stay aligned with `mu_arcsin`.
+    theta = np.where(mask[::-1], mu_arcsin,
+                     np.arccos(np.clip(sigma[::-1], -1., 1.)))
     return theta
