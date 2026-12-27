@@ -512,14 +512,15 @@ def bisplrep(x, y, z, w=None, xb=None, xe=None, yb=None, ye=None,
     Examples are given :ref:`in the tutorial <tutorial-interpolate_2d_spline>`.
 
     """
-    x, y, z = map(ravel, [x, y, z])  # ensure 1-d arrays.
+    # The C code reads x, y, z and w as contiguous 1-d float64 buffers.
+    x, y, z = (np.ascontiguousarray(ravel(a), dtype=np.float64) for a in (x, y, z))
     m = len(x)
     if not (m == len(y) == len(z)):
         raise TypeError('len(x)==len(y)==len(z) must hold.')
     if w is None:
         w = ones(m, float)
     else:
-        w = atleast_1d(w)
+        w = np.ascontiguousarray(w, dtype=np.float64)
     if not len(w) == m:
         raise TypeError(f'len(w)={len(w)} is not equal to m={m}')
     if xb is None:

@@ -408,6 +408,25 @@ class TestBisplrep:
         tck = bisplrep(x, y, z, kx=3, ky=3, s=0)
         xp_assert_close(bisplev(0.5, 0.5, tck), 0.0)
 
+    @pytest.mark.parametrize("dtype", [np.int64, np.float32])
+    @pytest.mark.parametrize("args", ["x", "y", "z", "w", "xyzw"])
+    def test_input_dtype(self, args, dtype):
+        # gh-27425: the C code reads the data buffers as float64
+        x, y = (a.ravel() for a in np.mgrid[:6.0, :6.0])
+        data = {"x": x, "y": y, "z": x*y, "w": 1 + x % 2}
+        expected = bisplev(2.5, 2.5, bisplrep(**data, s=1))
+
+        data.update({name: data[name].astype(dtype) for name in args})
+        xp_assert_close(bisplev(2.5, 2.5, bisplrep(**data, s=1)), expected)
+
+    def test_noncontiguous_weights(self):
+        x, y = (a.ravel() for a in np.mgrid[:6.0, :6.0])
+        z = np.sin(x) * y
+        w = np.ones(2 * x.size)
+        w[1::2] = 100
+        expected = bisplev(2.5, 2.5, bisplrep(x, y, z, w=w[::2].copy(), s=1))
+        xp_assert_close(bisplev(2.5, 2.5, bisplrep(x, y, z, w=w[::2], s=1)), expected)
+
 
 @pytest.mark.parametrize("k", [3, 4])
 def test_dblint(k):
