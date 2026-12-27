@@ -125,7 +125,7 @@ def minkowski_distance(x, y, p=2.0):
 
 
 @xp_capabilities()
-class Rectangle:
+class Rectangle[T]:
     """Hyperrectangle class.
 
     Represents a Cartesian product of intervals.

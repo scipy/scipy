@@ -113,12 +113,8 @@ elif cppc.get_argument_syntax() == 'gcc'
   endif
 endif
 
-if cpu_family in ['x86_64', 'i686'] and not is_windows
-    add_project_arguments(cppc.get_supported_arguments('-mpopcnt'), language: 'cpp')
-endif
-if cpu_family in ['ppc64', 'powerpc64'] and not meson.is_cross_build()
-    add_project_arguments(cppc.get_supported_arguments('-mpopcntd'), language: 'cpp')
-endif
+# Respect the toolchain's CPU baseline. Compiler support for -mpopcnt does not
+# imply support on deployment CPUs (see ERGO-Code/HiGHS#2017).
 
 if is_mingw
   # For mingw-w64, don't use LTO
