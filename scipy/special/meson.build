@@ -10,11 +10,15 @@ _ufuncs_pxi_pxd_sources = [
   fs.copyfile('_ufuncs_extra_code_common.pxi'),
 ]
 
-ufuncs_sources = [
-  'cython_special_wrappers.cpp',
-  'sf_error.cc',
-  'dd_real_wrappers.cpp'
-]
+# Compile the wrappers once and link them statically into both extensions.
+# Keep sf_error.cc separate so each extension retains its own error state.
+cython_special_wrappers_lib = static_library('cython_special_wrappers',
+  ['cython_special_wrappers.cpp', 'dd_real_wrappers.cpp'],
+  cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR', _cpp_Wno_array_bounds],
+  include_directories: ['..', '../_lib', '../_build_utils/src'],
+  dependencies: [boost_math_dep, xsf_dep, np_dep, lapack_dep, py3_dep],
+  gnu_symbol_visibility: 'inlineshidden',
+)
 
 ufuncs_cxx_sources = [
   'sf_error.cc',
@@ -91,7 +95,7 @@ uf_cython_gen_cpp = generator(cython,
 
 py3.extension_module('_ufuncs',
   [
-    ufuncs_sources,
+    'sf_error.cc',
     uf_cython_gen.process(cython_special[0]),  # _ufuncs.pyx
   ],
   c_args: [cython_c_args, Wno_maybe_uninitialized],
@@ -104,7 +108,7 @@ py3.extension_module('_ufuncs',
     lapack_dep
   ],
   link_args: version_link_args,
-  link_with: cdflib_lib,
+  link_with: [cython_special_wrappers_lib, cdflib_lib],
   install: true,
   subdir: 'scipy/special',
 )
@@ -142,15 +146,13 @@ py3.extension_module('_ellip_harm_2',
 py3.extension_module('cython_special',
   [
     uf_cython_gen.process('cython_special.pyx'),
-    'cython_special_wrappers.cpp',
-    'sf_error.cc',
-    'dd_real_wrappers.cpp'],
+    'sf_error.cc'],
   c_args: [cython_c_args, Wno_maybe_uninitialized],
   cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR', _cpp_Wno_array_bounds],
   include_directories: ['..', '../_lib', '../_build_utils/src'],
   link_args: version_link_args,
   dependencies: [boost_math_dep, xsf_dep, np_dep, lapack_dep],
-  link_with: cdflib_lib,
+  link_with: [cython_special_wrappers_lib, cdflib_lib],
   install: true,
   subdir: 'scipy/special',
 )
