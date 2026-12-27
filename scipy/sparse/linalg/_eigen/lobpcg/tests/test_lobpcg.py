@@ -1003,6 +1003,30 @@ def test_memory_monitor(generalized, peak, capsys):
     assert "lobpcg memory" not in capsys.readouterr().out
 
 
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("generalized", [False, True])
+def test_memory_monitor_constraints(generalized, capsys):
+    """As test_memory_monitor, with constraints `Y` and from an invariant
+    subspace, so that P is reduced: A Y, used only for that, is released
+    before the postprocessing, and only the eigenvectors are referenced at
+    return, gh-27362.
+    """
+    n, m, d = 100, 4, 7
+    A = diag(np.r_[np.arange(1.0, d + 1), np.arange(101.0, 101 + n - d)])
+    B = 2 * np.eye(n) if generalized else None
+    X = np.zeros((n, m))
+    X[:d] = np.sin(np.outer(np.arange(1, d + 1), np.arange(1, m + 1)) + 3)
+    with pytest.warns(UserWarning):
+        lobpcg(A, X, B=B, Y=np.eye(n)[:, -2:], largest=False, tol=1e-300,
+               maxiter=8, verbosityLevel=2)
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    released = [s for s in lines if ": - blockVectorAY" in s]
+    assert len(released) == 1 and "postprocessing" not in released[0]
+    assert lines[-1].endswith("still referenced at return: blockVectorX")
+    assert sum(": + " in s for s in lines) == sum(": - " in s for s in lines) + 1
+
+
 def test_rayleigh_ritz_eigh_failure(monkeypatch):
     """Check that eigh gets the Gram matrices of each Rayleigh-Ritz step in
     Fortran order, to overwrite them in place, and that if eigh fails in a

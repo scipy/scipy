@@ -1783,6 +1783,9 @@ def lobpcg(
     eigBlockVector = eigBlockVectorX = eigBlockVectorR = eigBlockVectorP = None
     gramA = gramB = gramXAX = gramXAR = gramRAR = None
     gramXBX = gramXBR = gramRBR = None
+    # The tuples of the constraints would keep their blocks, and A Y is used
+    # only to reduce P, gh-27362.
+    constraintsR = constraintsP = blockVectorAY = None
     if monitor is not None:
         monitor.stage = "postprocessing"
 
@@ -1902,7 +1905,7 @@ def lobpcg(
     # Only blockVectorX is returned, gh-27362.
     blockVectorR = blockVectorAX = blockVectorBX = None
     gramXAX = gramXBX = eigBlockVector = None
-    gramYBY = blockVectorBY = blockVectorAY = None
+    gramYBY = blockVectorBY = None
     if monitor is not None:
         monitor.close()
 
