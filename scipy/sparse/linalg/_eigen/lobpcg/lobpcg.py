@@ -558,6 +558,21 @@ def _is_skewed(gram, track=_untracked):
             > 4 * eps * np.vdot(gram, gram).real)
 
 
+def _is_denormalized(X, BX):
+    """Whether the squared B-norm of a column of `X` is not 1 up to sqrt(eps).
+
+    The norms are summed by chunks of rows, gh-27325: without copies of `X`,
+    and with small rounding errors in single precision for any number of rows.
+    """
+    norms = np.zeros(X.shape[1])
+    for i in range(0, X.shape[0], 4096):
+        chunk, chunkB = X[i:i + 4096], BX[i:i + 4096]
+        norms += np.einsum("ij,ij->j", chunk.real, chunkB.real)
+        if np.iscomplexobj(X) and np.iscomplexobj(BX):
+            norms += np.einsum("ij,ij->j", chunk.imag, chunkB.imag)
+    return np.abs(norms - 1).max() > np.sqrt(np.finfo(X.dtype).eps)
+
+
 def _get_indx(_lambda, num, largest):
     """Get `num` indices into `_lambda` depending on `largest` option."""
     ii = np.argsort(_lambda)
@@ -1133,6 +1148,8 @@ def lobpcg(
     axFresh = True
     retryUseless = False
     blockVectorAY = None
+    # Whether dependent residuals or P were reduced so far, gh-27325.
+    rankLost = False
     while iterationNumber < maxiter:
         iterationNumber += 1
         if monitor is not None:
@@ -1339,6 +1356,7 @@ def lobpcg(
                 label="activeBlockVectorR")
             blocks = gramVBV = None
             activeBlockVectorR, activeBlockVectorBR, _ = aux
+            rankLost = True
             if activeBlockVectorR is not None:
                 if residualPass == 1:
                     retryUseless = True
@@ -1412,6 +1430,7 @@ def lobpcg(
                     constraints=constraintsP, checkHermitian=B is not None,
                     track=track, label="activeBlockVectorP")
                 blocks = gramVBV = None
+                rankLost = True
                 restart = aux[0] is None
                 if not restart:
                     activeBlockVectorP, bp, activeBlockVectorAP = aux
@@ -1445,18 +1464,23 @@ def lobpcg(
         else:
             myeps = np.sqrt(np.finfo(activeBlockVectorR.dtype).eps)
 
-        if residualNorms.max() > myeps and not explicitGramFlag:
-            explicitGramFlag = False
-        else:
-            # Once explicitGramFlag, forever explicitGramFlag.
-            explicitGramFlag = True
-
         # Shared memory assignments to simplify the code
         if B is None:
             blockVectorBX = blockVectorX
             activeBlockVectorBR = activeBlockVectorR
             if not restart:
                 activeBlockVectorBP = activeBlockVectorP
+
+        # Once explicitGramFlag, forever explicitGramFlag. The implicit Gram
+        # matrices take X as B-orthonormal and R as B-orthogonal to X. Nearly
+        # dependent residuals are not B-orthogonal to X, and iterations that
+        # go on after them can lose X, while the residual norms stay above
+        # myeps if the norm of A is large. So once R or P was reduced, the
+        # Gram matrices also become explicit as soon as a column of X is not
+        # B-normalized, gh-27325.
+        if not explicitGramFlag:
+            explicitGramFlag = (not residualNorms.max() > myeps or (
+                rankLost and _is_denormalized(blockVectorX, blockVectorBX)))
 
         # Common submatrices. As in lobpcg.m, each block is the image of its
         # row block times its column block, e.g., (A X)^H R, not X^H (A R):

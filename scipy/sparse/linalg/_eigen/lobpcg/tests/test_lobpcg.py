@@ -18,7 +18,8 @@ from scipy.sparse import dia_array, eye_array, csr_array
 from scipy.sparse.linalg import eigsh, LinearOperator
 from scipy.sparse.linalg._eigen.lobpcg import lobpcg
 from scipy.sparse.linalg._eigen.lobpcg.lobpcg import (_b_orthonormalize,
-                                                      _add_product_inplace)
+                                                      _add_product_inplace,
+                                                      _is_denormalized)
 from scipy.sparse.linalg._special_sparse_arrays import (Sakurai,
                                                         MikotaPair)
 
@@ -905,6 +906,45 @@ def test_perturbed_projector_constraints(eps, m, d, start, generalized):
     scale = 2 if generalized else 1
     assert_allclose(np.sort(eigvals), lam[:m] / scale, rtol=1e-6)
     assert_allclose(Y.T @ (vecs if B is None else B @ vecs), 0, atol=1e-12)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.filterwarnings("ignore:eigh failed")
+@pytest.mark.parametrize("dtype, n, m, gap, maxiter, shift", [
+    (np.float32, 50, 4, 1e5, 200, 1), (np.float32, 50, 4, 1e5, 200, 2),
+    (np.float32, 50, 4, 1e5, 200, 3), (np.float64, 100, 2, 5e7, 300, 6),
+    (np.float64, 100, 2, 5e7, 300, 14), (np.float64, 100, 2, 5e7, 300, 29),
+    (np.float64, 100, 2, 5e7, 300, 49), (np.float64, 100, 2, 5e7, 300, 54)])
+def test_large_norm_past_convergence(dtype, n, m, gap, maxiter, shift):
+    """Check that the eigenvectors of a matrix of a large norm are not lost
+    when the iterations go on past convergence with dependent residuals,
+    although the residual norms never get small enough for explicit Gram
+    matrices, gh-27325.
+    """
+    d = 1e8 * np.r_[np.arange(1, m + 1), gap + np.arange(n - m)]
+    X = np.sin(np.outer(np.arange(1, n + 1), np.arange(1, m + 1)) + shift)
+    _, eigvecs = lobpcg(diag(d).astype(dtype), X.astype(dtype), tol=1e-30,
+                        maxiter=maxiter, largest=False)
+    # They are the first m coordinate vectors.
+    assert_allclose(eigvecs[m:], 0, atol=1e-3)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64,
+                                   np.complex64, np.complex128])
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_is_denormalized(dtype, order):
+    """Check that `_is_denormalized` accepts B-normalized columns, also with
+    many rows in single precision, where plain sums of squares are too
+    inaccurate, and finds a column that is not B-normalized, gh-27325.
+    """
+    n, m = 200_000, 3
+    phase = np.exp(0.3j) if np.dtype(dtype).kind == "c" else 1
+    X = np.full((n, m), phase / np.sqrt(n), dtype=dtype, order=order)
+    assert not _is_denormalized(X, X)
+    assert not _is_denormalized(X / 2, 2 * X)
+    X[:, 1] *= 1 + 2 * np.sqrt(np.finfo(dtype).eps)
+    assert _is_denormalized(X, X)
+    assert _is_denormalized(X / 2, 2 * X)
 
 
 @pytest.mark.filterwarnings("ignore:Exited")
