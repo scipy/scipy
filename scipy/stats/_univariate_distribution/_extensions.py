@@ -565,7 +565,7 @@ def _make_distribution_rv_generic(dist):
 
 
 def _get_domain_info(info):
-    domain_info = {"endpoints": info} if isinstance(info, tuple) else info
+    domain_info = {"endpoints": info} if isinstance(info, tuple) else dict(info)
     domain_type_str = domain_info.pop("domain_type", "continuous")
     if domain_type_str not in {"discrete", "continuous"}:
         message = ("If specified, the `domain_type` value of a parameter "
