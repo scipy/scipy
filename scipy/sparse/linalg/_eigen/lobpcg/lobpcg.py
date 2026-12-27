@@ -1341,7 +1341,6 @@ def lobpcg(
                 UserWarning, stacklevel=2
             )
             break
-        activeBlockVectorAR = track("activeBlockVectorAR", A(activeBlockVectorR))
 
         if iterationNumber > 0 and forcedRestart:
             # P is dropped in an iteration with A X recomputed, as it comes
@@ -1408,6 +1407,10 @@ def lobpcg(
         aux = bp = invR = _ = None
         if restart:
             activeBlockVectorP = activeBlockVectorAP = activeBlockVectorBP = None
+
+        # A R is computed only after P is B-orthonormalized, so that it is not
+        # alive together with the temporaries of that step, gh-27362.
+        activeBlockVectorAR = track("activeBlockVectorAR", A(activeBlockVectorR))
 
         # The R and P blocks have fewer columns than the active part of X if
         # some were dependent, gh-27325.
