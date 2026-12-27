@@ -1267,7 +1267,7 @@ class TestBinomTest:
         res = stats.binomtest(3, n=10, p=xp.asarray(0.1), alternative='greater')
         xp_assert_equal(res.proportion_estimate, res.statistic)
 
-    @pytest.mark.skipif(sys.maxsize <= 2**32, reason="32-bit does not overflow")
+    @pytest.mark.skip(reason="Latest boost is able to handle this without overflow")
     def test_boost_overflow_raises(self):  # NumPy-specific
         # Boost.Math error policy should raise exceptions in Python
         with pytest.raises(OverflowError, match='Error in function...'):
