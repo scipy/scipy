@@ -194,9 +194,21 @@ class _coo_base(_data_matrix, _minmax_mixin):
             axis += self.ndim
         if axis < 0 or axis >= self.ndim:
             raise ValueError('axis out of bounds')
+        if self.ndim == 1:
+            return np.count_nonzero(self.data)
+
         mask = self.data != 0
-        coord = self.coords[1 - axis][mask]
-        return np.bincount(downcast_intp_index(coord), minlength=self.shape[1 - axis])
+        if self.ndim == 2:
+            coord = self.coords[1 - axis][mask]
+            return np.bincount(
+                downcast_intp_index(coord), minlength=self.shape[1 - axis]
+            )
+
+        out_coords = tuple(c[mask] for i, c in enumerate(self.coords) if i != axis)
+        out_shape = self.shape[:axis] + self.shape[axis + 1:]
+        flat = _ravel_coords(out_coords, out_shape)
+        counts = np.bincount(downcast_intp_index(flat), minlength=math.prod(out_shape))
+        return counts.reshape(out_shape)
 
     count_nonzero.__doc__ = _spbase.count_nonzero.__doc__
 
