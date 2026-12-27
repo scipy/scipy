@@ -447,6 +447,13 @@ class TestIsIsomorphic:
         b = xp.asarray([1, 1, 1])
         assert not is_isomorphic(a, b)
 
+    def test_is_isomorphic_different_cluster_counts(self, xp):
+        # Regression test for gh-27422
+        singletons = xp.asarray([0, 1, 2, 3])
+        pairs = xp.asarray([0, 1, 0, 1])
+        assert not is_isomorphic(singletons, pairs)
+        assert not is_isomorphic(pairs, singletons)
+
     def is_isomorphic_randperm(self, nobs, nclusters, noniso=False, nerrors=0, *, xp):
         rng = np.random.default_rng()
         for _ in range(3):

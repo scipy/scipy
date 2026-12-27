@@ -3824,12 +3824,13 @@ def is_isomorphic(T1, T2):
     # O(n*log(n)) algorithm.
     # It is also possible to write a O(n) algorithm on top of unique_all(),
     # but in practice it's much slower even for large clusters.
-    idx = xp.argsort(T1)
-    T1 = xp.take(T1, idx)
-    T2 = xp.take(T2, idx)
-    changes1 = T1 != xp.roll(T1, -1)
-    changes2 = T2 != xp.roll(T2, -1)
-    return xp.all(changes1 == changes2)
+    def consistent_mapping(a, b):
+        idx = xp.argsort(a)
+        a = xp.take(a, idx)
+        b = xp.take(b, idx)
+        return xp.all((a[1:] != a[:-1]) | (b[1:] == b[:-1]))
+
+    return consistent_mapping(T1, T2) & consistent_mapping(T2, T1)
 
 
 @lazy_cython
