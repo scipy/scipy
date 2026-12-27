@@ -75,6 +75,15 @@ query_pairs(const ckdtree *self,
             const double eps,
             std::vector<ordered_pair> *results);
 
+struct query_pairs_stream_state;
+query_pairs_stream_state *
+query_pairs_stream_create(const ckdtree *tree, double r, double p, double eps);
+ckdtree_intp_t
+query_pairs_stream_fill(query_pairs_stream_state *state,
+                        ckdtree_intp_t *out, ckdtree_intp_t capacity);
+void
+query_pairs_stream_destroy(query_pairs_stream_state *state);
+
 int
 count_neighbors_unweighted(const ckdtree *self,
                 const ckdtree *other,
