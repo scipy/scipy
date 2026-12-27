@@ -4075,6 +4075,21 @@ def test_subspace_angles():
     assert_equal(subspace_angles(a, b), np.asarray([np.nan, np.nan]))
 
 
+@pytest.mark.parametrize("expected", [
+    [1.4, 1e-10],
+    [1.4, 1.3, 1e-10],
+    [1.4, 1e-5, 1e-10],
+    [np.pi/2 - 1e-10, 1e-5],
+])
+def test_subspace_angles_small_and_large(expected):
+    # gh-27417: a small angle must come from its sine and a large one from its
+    # cosine, or half of the digits are lost.
+    k = len(expected)
+    A = np.eye(2*k)[:, :k]
+    B = np.vstack([np.diag(np.cos(expected)), np.diag(np.sin(expected))])
+    assert_allclose(subspace_angles(A, B), expected, rtol=1e-12)
+
+
 class TestCDF2RDF:
 
     def matmul(self, a, b):
