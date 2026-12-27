@@ -1519,7 +1519,8 @@ def lobpcg(
                     warnings.warn(
                         f"Restart at iteration {iterationNumber} without P: "
                         "A P drifted from A times P.",
-                        UserWarning, stacklevel=2
+                        UserWarning,
+                        skip_file_prefixes=(os.path.dirname(__file__),)
                     )
                 restart = True
 
@@ -1607,7 +1608,8 @@ def lobpcg(
                     warnings.warn(
                         f"Restart at iteration {iterationNumber} without P: "
                         f"{reason}.",
-                        UserWarning, stacklevel=2
+                        UserWarning,
+                        skip_file_prefixes=(os.path.dirname(__file__),)
                     )
                 restart = True
             if restart:
@@ -1642,7 +1644,8 @@ def lobpcg(
                 warnings.warn(
                     "The Gram matrices are non-finite at iteration "
                     f"{iterationNumber}: the iterations stop.",
-                    UserWarning, stacklevel=2
+                    UserWarning,
+                    skip_file_prefixes=(os.path.dirname(__file__),)
                 )
                 break
             try:
