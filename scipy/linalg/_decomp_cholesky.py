@@ -96,7 +96,7 @@ def cholesky(a, lower=False, overwrite_a=False, check_finite=True):
     Raises
     ------
     LinAlgError
-        If decomposition fails.
+        If the decomposition fails.
 
     See Also
     --------
@@ -177,7 +177,7 @@ def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
     Raises
     ------
     LinAlgError
-        Raised if decomposition fails.
+        If the decomposition fails.
 
     See Also
     --------

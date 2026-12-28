@@ -268,7 +268,7 @@ For vector *x*, the order parameter can be any real number including
 
 
 
-For matrix :math:`\mathbf{A}`, the only valid values for norm are :math:`\pm2,\pm1,` :math:`\pm` inf, 'fro' (or 'f'), and 'nuc'. Thus,
+For matrix :math:`\mathbf{A}`, the only valid values for norm are :math:`\pm2,\pm1,` :math:`\pm` inf, 'fro', and 'nuc'. Thus,
 
 .. math::
 

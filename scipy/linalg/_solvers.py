@@ -395,7 +395,7 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
       controllable.
 
     * The associated Hamiltonian pencil (see Notes) should have
-      eigenvalues sufficiently away from the imaginary axis.
+      eigenvalues sufficiently far away from the imaginary axis.
 
     Moreover, if ``e`` or ``s`` is not precisely ``None``, then the
     generalized version of CARE
@@ -617,7 +617,7 @@ def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
       controllable.
 
     * The associated symplectic pencil (see Notes) should have
-      eigenvalues sufficiently away from the unit circle.
+      eigenvalues sufficiently far away from the unit circle.
 
     Moreover, if ``e`` and ``s`` are not both precisely ``None``, then the
     generalized version of DARE

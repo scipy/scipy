@@ -83,7 +83,7 @@ def issymmetric(a, atol=None, rtol=None):
     [inf, 2]]`` will return ``True``. On the other hand `numpy.nan` is never
     symmetric, say, ``[[1, nan], [nan, 2]]`` will return ``False``.
 
-    When ``atol`` and/or ``rtol`` are set, then the comparison is performed
+    When ``atol`` and/or ``rtol`` are set, the comparison is performed
     by `numpy.allclose` and the tolerance values are passed to it. Otherwise an
     exact comparison against zero is performed by internal functions. Hence
     performance can improve or degrade depending on the size and dtype of the
@@ -213,7 +213,7 @@ def ishermitian(a, atol=None, rtol=None):
     [inf, 2]]`` will return ``True``. On the other hand `numpy.nan` is never
     symmetric, say, ``[[1, nan], [nan, 2]]`` will return ``False``.
 
-    When ``atol`` and/or ``rtol`` are set, then the comparison is performed
+    When ``atol`` and/or ``rtol`` are set, the comparison is performed
     by `numpy.allclose` and the tolerance values are passed to it. Otherwise an
     exact comparison against zero is performed by internal functions. Hence
     performance can improve or degrade depending on the size and dtype of the

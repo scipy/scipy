@@ -123,18 +123,18 @@ def solve(a, b, lower=False, overwrite_a=False,
     Raises
     ------
     ValueError
-        If size mismatches are detected or input a is not square.
+        If size mismatches are detected or input `a` is not square.
     LinAlgError
         If the computation fails because of matrix singularity.
     LinAlgWarning
-        If an ill-conditioned input a is detected.
+        If an ill-conditioned input `a` is detected.
     NotImplementedError
-        If transposed is True and input a is a complex matrix.
+        If `transposed` is True and input `a` is a complex matrix.
 
     Notes
     -----
-    If the input b matrix is a 1-D array with N elements, when supplied
-    together with an NxN input a, it is assumed as a valid column vector
+    If the input `b` matrix is a 1-D array with N elements, when supplied
+    together with an NxN input `a`, it is assumed as a valid column vector
     despite the apparent size mismatch. This is compatible with the
     numpy.dot() behavior and the returned result is still a 1-D array.
 
@@ -142,7 +142,7 @@ def solve(a, b, lower=False, overwrite_a=False,
     obtained via calling ?GETRF/?GETRS, ?SYSV, ?HESV, and ?POTRF/?POTRS routines of
     LAPACK respectively.
 
-    The datatype of the arrays defines which solver is called regardless
+    The data type of the arrays defines which solver is called regardless
     of the values. In other words, even when the complex array entries have
     precisely zero imaginary parts, the complex solver will be called based
     on the data type of the array.

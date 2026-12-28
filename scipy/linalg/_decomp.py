@@ -391,7 +391,7 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
     ------
     LinAlgError
         If eigenvalue computation does not converge, an error occurred, or
-        b matrix is not positive definite. Note that if input matrices are
+        the ``b`` matrix is not positive definite. Note that if input matrices are
         not symmetric or Hermitian, no error will be reported but results will
         be wrong.
 
@@ -1008,7 +1008,7 @@ def eigvalsh(a, b=None, *, lower=True, overwrite_a=False,
     ------
     LinAlgError
         If eigenvalue computation does not converge, an error occurred, or
-        b matrix is not positive definite. Note that if input matrices are
+        the ``b`` matrix is not positive definite. Note that if input matrices are
         not symmetric or Hermitian, no error will be reported but results will
         be wrong.
 

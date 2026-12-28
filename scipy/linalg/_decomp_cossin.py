@@ -36,7 +36,7 @@ def cossin(X, p=None, q=None, separate=False,
     respectively, and ``C`` and ``S`` are ``(r, r)`` nonnegative diagonal
     matrices satisfying ``C^2 + S^2 = I`` where ``r = min(p, m-p, q, m-q)``.
 
-    Moreover, the ranks of the identity matrices are ``min(p, q) - r``,
+    Moreover, the dimensions of the identity matrices are ``min(p, q) - r``,
     ``min(p, m - q) - r``, ``min(m - p, q) - r``, and ``min(m - p, m - q) - r``
     respectively.
 
@@ -105,7 +105,7 @@ def cossin(X, p=None, q=None, separate=False,
     >>> np.allclose(x, u @ cs @ vdh)
     True
 
-    The same can be entered via subblocks without the need of ``p`` and ``q``. Also
+    The same can be entered via subblocks without the need for ``p`` and ``q``. Also
     let's skip the computation of ``u``
 
     >>> ue, cs, vdh = cossin((x[:2, :2], x[:2, 2:], x[2:, :2], x[2:, 2:]),
