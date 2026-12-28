@@ -425,20 +425,20 @@ def _reml(lamb, y, order, weights=None):
     # Eq. 12 of Biessy gives the REML criterion:
     # REML(lambda, sigma) = (log of restricted maximum likelihood)
     #     = -1/2 ((y - theta) W (y - theta) / sigma^2 + lambda theta D'D theta / sigma^2
-    #             - log|lambda D'D| + log|(W + lambda D'D)| + (n* - p) log(sigma^2)
+    #             - log|lambda D'D| + log|(W + lambda D'D)| + (n_obs - p) log(sigma^2)
     #             + const
     #            )
     # where the constant term "const" does not depend on lambda or sigma, p is the
-    # order of the difference penalty and n* is the number of observations with
-    # non-zero weight (n* = n without weights). Note that D'D has n - p non-zero
+    # order of the difference penalty and n_obs is the number of observations with
+    # non-zero weight (n_obs = n without weights). Note that D'D has n - p non-zero
     # eigenvalues such that log|lambda D'D| = (n - p) log(lambda) + log|D'D|.
     # Note that Biessy then does not mention to use the profiled REML criterion, i.e.,
     # analytically plug in the optimal sigma^2. This gives us
-    #     sigma^2 = r2 / (n* - p)
+    #     sigma^2 = r2 / (n_obs - p)
     #     r^2     = (y - theta) W (y - theta) + lambda theta D'D theta
     #     profiled REML(lambda) =
     #         -1/2 (
-    #               (n*-p) (1 + log(r^2 / (n*-p)))
+    #               (n_obs - p) (1 + log(r^2 / (n_obs - p)))
     #               -log|lambda D'D| + log|W + lambda D'D| + const
     #              )
     # This can be compared to Eq. 41 of Bates et al
@@ -449,9 +449,9 @@ def _reml(lamb, y, order, weights=None):
     # sigma^2 (from y) and tau^2 (from the random effect) leading to
     #     -1/2 ((y - theta) W (y - theta) / sigma^2 + theta D'D theta / tau^2 + ...
     # One then sets tau^2 = sigma^2 / lambda.
-    # It is important to use n* instead of n: With m = n - n* zero weights,
-    # log|W + lambda D'D| ~ m log(lambda) for lambda -> 0. Using n instead of n* would
-    # make the criterion unbounded, REML -> +infinity for lambda -> 0.
+    # It is important to use n_obs instead of n: With m = n - n_obs zero weights,
+    # log|W + lambda D'D| ~ m log(lambda) for lambda -> 0. Using n instead of n_obs
+    # would make the criterion unbounded, REML -> +infinity for lambda -> 0.
     if weights is None:
         r2 = residual @ residual
     else:
