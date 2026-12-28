@@ -211,7 +211,7 @@ def xp_copy_to_numpy(x: Array) -> np.ndarray:
 _default_xp_ctxvar: ContextVar[ModuleType] = ContextVar("_default_xp")
 
 @contextmanager
-def default_xp(xp: ModuleType) -> Generator[None, None, None]:
+def default_xp(xp: ModuleType) -> Generator[None]:
     """In all ``xp_assert_*`` and ``assert_*`` function calls executed within this
     context manager, test by default that the array namespace is
     the provided across all arrays, unless one explicitly passes the ``xp=``
