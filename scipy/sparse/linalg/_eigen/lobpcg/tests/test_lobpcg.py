@@ -930,6 +930,25 @@ def test_large_norm_past_convergence(dtype, n, m, gap, maxiter, shift):
 
 
 @pytest.mark.filterwarnings("ignore:Exited")
+def test_converged_vectors_iterate_again():
+    """Check that the residual norms meet the tolerance for double
+    eigenvalues. The Rayleigh-Ritz method rotates the two vectors in an
+    eigenspace arbitrarily, so that a converged one can change places with one
+    still iterated, and must iterate again, gh-27325.
+    """
+    n, m, tol = 100, 2, 5e-11
+    d = np.repeat(np.arange(1.0, n // 2 + 1), 2)
+    for shift in range(1, 11):
+        X = np.sin(np.outer(np.arange(1, n + 1), np.arange(1, m + 1)) + shift)
+        eigvals, eigvecs = lobpcg(diag(d), X, tol=tol, maxiter=400,
+                                  largest=False)
+        # The returned iterate has the smallest mean residual norm, and the
+        # last Rayleigh-Ritz step rotates its vectors, hence 2 * tol.
+        residuals = d[:, np.newaxis] * eigvecs - eigvecs * eigvals
+        assert np.linalg.norm(residuals, axis=0).max() < 2 * tol
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
 def test_dependent_residuals_after_jump():
     """Check that dependent residuals are recomputed also after a jump of the
     residual norms, which recomputes only A X and B X, gh-27325.

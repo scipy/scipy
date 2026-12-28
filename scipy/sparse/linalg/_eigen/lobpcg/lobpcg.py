@@ -1203,9 +1203,12 @@ def lobpcg(
                         f"after multiplying by the secondary matrix.\n"
                     )
 
-        # NaN residual norms do not count as converged, gh-27272.
-        ii = ~(residualNorms <= residualTolerance)
-        activeMask = activeMask & ii
+        # NaN residual norms do not count as converged, gh-27272. A converged
+        # vector iterates again if its residual norm exceeds the tolerance: the
+        # Rayleigh-Ritz method rotates the vectors in the eigenspace of a
+        # multiple eigenvalue arbitrarily, so that a converged one can change
+        # places with one still iterated, gh-27325.
+        activeMask = ~(residualNorms <= residualTolerance)
         currentBlockSize = activeMask.sum()
 
         if verbosityLevel:
@@ -1320,7 +1323,7 @@ def lobpcg(
                     bestIterationNumber = iterationNumber
                     bestblockVectorX = blockVectorX
                 # The recomputed residual norms also update the active set.
-                activeMask = activeMask & ~(residualNorms <= residualTolerance)
+                activeMask = ~(residualNorms <= residualTolerance)
                 currentBlockSize = activeMask.sum()
                 if currentBlockSize == 0:
                     break
