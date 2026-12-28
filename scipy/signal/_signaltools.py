@@ -1801,6 +1801,9 @@ def wiener(im, mysize=None, noise=None):
     xp = array_namespace(im)
 
     im = xp.asarray(im)
+    # The local variance needs im**2, which overflows in narrow integer types.
+    if xp.isdtype(im.dtype, ("bool", "integral")):
+        im = xp.astype(im, xp.float64)
     if mysize is None:
         mysize = [3] * im.ndim
     mysize_arr = xp.asarray(mysize)
