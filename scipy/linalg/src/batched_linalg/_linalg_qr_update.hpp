@@ -300,21 +300,22 @@ bool reorthx(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, con
         return true;
     }
 
-    // if the above check failed, try one reorthogonalization
+    // if the above check failed, try one reorthogonalization. Its coefficients go to s[n:2n]
+    // and are added to those of the first pass below.
     gemv_h(m, n, q, qs, u, 1, &s[n], 1);
     gemv_n(m, n, T(-1), q, qs, &s[n], 1, T(1), u, 1);
     wpnorm = blas::nrm2(m, u, 1);
 
     if (std::real(wpnorm) < std::real(wnorm * inv_root2)) { // u lies in span(q)
         blas::scal(m, T(0), u, 1);
-        blas::axpy(n, T(1), s, 1, &s[n], 1);
+        blas::axpy(n, T(1), &s[n], 1, s, 1);
         s[n] = T(0);
         return false;
     }
 
     if (wpnorm == T(0)) { return false; }
     blas::scal(m, T(1) / wpnorm, u, 1);
-    blas::axpy(n, T(1), s, 1, &s[n], 1);
+    blas::axpy(n, T(1), &s[n], 1, s, 1);
     s[n] = wpnorm;
     return true;
 }
@@ -412,6 +413,7 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
     }
 
     // u does not yet contain the orthogonal vector; one reorthogonalization is enough (Reichel).
+    // Its coefficients go to s[n:2n] and are added to those of the first pass below.
     gemv_h(m, n, q, qs, u, 1, &s[n], 1);
     gemv_n(m, n, T(-1), q, qs, &s[n], 1, T(1), u, 1);
 
@@ -419,14 +421,14 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
 
     if (std::real(wpnorm) <= std::real(wnorm * inv_root2)) { // u lies in span(q)
         blas::scal(m, T(0), u, 1);
-        blas::axpy(n, T(1), s, 1, &s[n], 1);
+        blas::axpy(n, T(1), &s[n], 1, s, 1);
         blas::scal(n, unorm, s, 1);
         s[n] = T(0);
         return 1;
     }
 
     blas::scal(m, T(1) / wpnorm, u, 1);
-    blas::axpy(n, T(1), s, 1, &s[n], 1);
+    blas::axpy(n, T(1), &s[n], 1, s, 1);
     blas::scal(n, unorm, s, 1);
     s[n] = wpnorm * unorm;
     return 0;

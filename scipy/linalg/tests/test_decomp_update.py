@@ -89,6 +89,21 @@ def make_nonnative(arrs):
     return [a.astype(a.dtype.newbyteorder()) for a in arrs]
 
 
+def perturb(q, rng):
+    # q with noise of the size of the square root of the machine epsilon, so that
+    # its columns are orthonormal only to that precision
+    noise = rng.standard_normal(q.shape)
+    if np.iscomplexobj(q):
+        noise = noise + 1j * rng.standard_normal(q.shape)
+    return (q + np.sqrt(np.finfo(q.dtype).eps) * noise).astype(q.dtype)
+
+
+def assert_product(q1, r1, a1):
+    # Q1 R1 equals A1 to rounding error, whatever the orthogonality of Q1
+    atol = 100 * np.finfo(a1.dtype).eps * np.abs(a1).max()
+    assert_allclose(q1 @ r1, a1, rtol=0, atol=atol)
+
+
 class BaseQRdeltas:
     def setup_method(self):
         self.rtol = 10.0 ** -(np.finfo(self.dtype).precision-2)
@@ -244,6 +259,20 @@ class BaseQRdelete(BaseQRdeltas):
             q1, r1 = qr_delete(q, r, start, p, 'row', False)
             a1 = np.delete(a, slice(start, start + p), 0)
             check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
+    def test_economic_row_second_pass_coefficients(self):
+        # Row k of Q holds most of the norm of e_k, so the downdate orthogonalizes
+        # e_k against Q twice. The second pass corrects the coefficients of the
+        # first by about the defect in the orthogonality of Q; without that
+        # correction Q1 R1 misses the matrix by as much.
+        a, q, r = self.generate('tall', 'economic')
+        q = perturb(q, np.random.default_rng(5512))
+        a = q @ r
+        row_norms = np.linalg.norm(q, axis=1)
+        k = int(np.argmax(row_norms))
+        assert row_norms[k] > 0.8
+        q1, r1 = qr_delete(q, r, k, 1, 'row', False)
+        assert_product(q1, r1, np.delete(a, k, 0))
 
     def test_economic_1_col(self):
         a, q, r = self.generate('tall', 'economic')
@@ -913,6 +942,19 @@ class BaseQRinsert(BaseQRdeltas):
                       'col')
         u[:, 1] = 0
         assert_raises(linalg.LinAlgError, qr_insert, q, r, u, 0, 'col')
+
+    def test_economic_col_second_pass_coefficients(self):
+        # u lies close to the span of Q, so it is orthogonalized against Q twice;
+        # see test_economic_row_second_pass_coefficients of qr_delete
+        a, q0, r, u = self.generate('tall', 'economic', which='col')
+        rng = np.random.default_rng(5513)
+        q = perturb(q0, rng)
+        a = q @ r
+        u = u - q0 @ (q0.conj().T @ u)
+        u = q @ r[:, 2] / np.linalg.norm(r[:, 2]) + 0.05 * u / np.linalg.norm(u)
+        u = u.astype(self.dtype)
+        q1, r1 = qr_insert(q, r, u, 3, 'col')
+        assert_product(q1, r1, np.insert(a, 3, u, 1))
 
     # for column adds to economic matrices there are three cases to test
     # eco + pcol --> eco
@@ -1775,6 +1817,23 @@ class BaseQRupdate(BaseQRdeltas):
             q1, r1 = qr_update(q, r, u0, v, False)
             a1 = a + np.dot(u0, v.T.conj())
             check_qr(q1, r1, a1, self.rtol, self.atol, False)
+
+    def test_economic_second_pass_coefficients(self):
+        # the columns of u lie close to the span of Q, so they are orthogonalized
+        # against Q twice; see test_economic_row_second_pass_coefficients of
+        # qr_delete
+        a, q0, r, u, v = self.generate('tall', 'economic', p=3)
+        rng = np.random.default_rng(5514)
+        q = perturb(q0, rng)
+        a = q @ r
+        u = u - q0 @ (q0.conj().T @ u)
+        u = (q @ r[:, :3] / np.linalg.norm(r[:, :3], axis=0)
+             + 0.05 * u / np.linalg.norm(u, axis=0))
+        u = u.astype(self.dtype)
+        q1, r1 = qr_update(q, r, u[:, 0], v[:, 0], False)
+        assert_product(q1, r1, a + np.outer(u[:, 0], v[:, 0].conj()))
+        q1, r1 = qr_update(q, r, u, v, False)
+        assert_product(q1, r1, a + u @ v.conj().T)
 
     def test_u_and_v_without_columns(self):
         # a rank-0 update leaves Q and R unchanged
