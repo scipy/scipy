@@ -104,7 +104,9 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         If `True`, then return sigma_bound.  Default is `False`.
     delta : float, optional
         Level of orthogonality to maintain between Lanczos vectors.
-        Default is set based on machine precision.
+        Default is set based on machine precision.  In IRL mode, it applies
+        only until the first restart; full reorthogonalization is used after
+        that.
     eta : float, optional
         Orthogonality cutoff.  During reorthogonalization, vectors with
         component larger than `eta` along the Lanczos vector will be purged.

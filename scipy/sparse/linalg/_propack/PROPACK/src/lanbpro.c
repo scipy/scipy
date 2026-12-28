@@ -329,11 +329,9 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize if necessary
         if ((full_reorth || numax > delta || force_reorth || reorth_all) && alpha != 0.0f)
         {
-            // Reorthogonalize two vectors in a row, because the loss of orthogonality of a new vector
-            // depends on the two before it; see Simon (1984), section 7. The second time (force_reorth)
-            // uses the same columns as the first. That is not enough if the vector is short, because it
-            // can then lose orthogonality to other columns too. If the estimate is too large again, then
-            // use all columns.
+            // Two vectors in a row are reorthogonalized, see Simon (1984), section 7. The second one
+            // (force_reorth) uses the same columns as the first. A short vector can lose orthogonality
+            // to other columns too, so use all columns if the estimate is too large again.
             if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
@@ -743,11 +741,7 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize if necessary
         if ((full_reorth || numax > delta || force_reorth || reorth_all) && alpha != 0.0)
         {
-            // Reorthogonalize two vectors in a row, because the loss of orthogonality of a new vector
-            // depends on the two before it; see Simon (1984), section 7. The second time (force_reorth)
-            // uses the same columns as the first. That is not enough if the vector is short, because it
-            // can then lose orthogonality to other columns too. If the estimate is too large again, then
-            // use all columns.
+            // See slanbpro for the last condition
             if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
@@ -1157,11 +1151,7 @@ void clanbpro(
         // Reorthogonalize if necessary
         if ((full_reorth || (numax > delta) || force_reorth || reorth_all) && alpha != 0.0f)
         {
-            // Reorthogonalize two vectors in a row, because the loss of orthogonality of a new vector
-            // depends on the two before it; see Simon (1984), section 7. The second time (force_reorth)
-            // uses the same columns as the first. That is not enough if the vector is short, because it
-            // can then lose orthogonality to other columns too. If the estimate is too large again, then
-            // use all columns.
+            // See slanbpro for the last condition
             if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
@@ -1569,11 +1559,7 @@ void zlanbpro(
         // Reorthogonalize if necessary
         if ((full_reorth || numax > delta || force_reorth || reorth_all) && alpha != 0.0)
         {
-            // Reorthogonalize two vectors in a row, because the loss of orthogonality of a new vector
-            // depends on the two before it; see Simon (1984), section 7. The second time (force_reorth)
-            // uses the same columns as the first. That is not enough if the vector is short, because it
-            // can then lose orthogonality to other columns too. If the estimate is too large again, then
-            // use all columns.
+            // See slanbpro for the last condition
             if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;

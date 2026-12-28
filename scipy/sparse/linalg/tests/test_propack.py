@@ -626,7 +626,7 @@ def test_smallest_varied_restart_size(n, dtype):
     # In a subspace this small, the restarts fall into a cycle with almost no progress,
     # unless the number of triplets to keep changes from time to time.
     sigma = np.arange(1, n + 1) / n
-    A = np.diag(sigma).astype(dtype)
+    A = diags_array(sigma.astype(dtype))
     for seed in range(2):
         u, s, vt, _ = _svdp(A, 1, which='SM', kmax=10, rng=np.random.default_rng(seed))
         _check_triplets(A, u, s, vt, sigma[:1])
@@ -653,7 +653,7 @@ def test_smallest_repeated(k, kmax, dtype):
     sigma = np.linspace(20, 1, 200) / 20
     sigma[-2] = sigma[-1]
     sigma[-4] = sigma[-3]
-    A = np.diag(sigma).astype(dtype)
+    A = diags_array(sigma.astype(dtype))
     for seed in range(4):
         rng = np.random.default_rng(seed)
         u, s, vt, _ = _svdp(A, k, which='SM', kmax=kmax, rng=rng)
