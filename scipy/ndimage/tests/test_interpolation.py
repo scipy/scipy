@@ -34,6 +34,31 @@ ndimage_to_numpy_mode = {
 
 class TestBoundaries:
 
+    @pytest.mark.parametrize('cval', [0.25, 1.0])
+    @pytest.mark.parametrize('ndim', [3, 4])
+    def test_linear_bool_coordinates(self, ndim, cval):
+        # At the first point the False plane has zero weight. At the second
+        # it reduces the exact result by one floating-point step below 1.
+        x = np.zeros((2,) * ndim, dtype=bool)
+        x[0] = True
+        delta = 1.0 - np.nextafter(1.0, 0.0)
+        coords = np.zeros((ndim, 4))
+        coords[:3] = [[0., delta, 0.25, 0.],
+                      [0.4, 0., 0., 0.4],
+                      [0.3, 0., 0., 1.3]]
+        actual = ndimage.map_coordinates(x, coords, order=1,
+                                         mode='grid-constant', cval=cval)
+        np.testing.assert_array_equal(actual, [True, False, False, cval == 1.0])
+
+    @pytest.mark.parametrize('cval', [0.25, 1.0])
+    def test_linear_bool_grid_constant(self, cval):
+        x = np.ones((3, 2), dtype=bool)
+        x[-1] = False
+        actual = ndimage.shift(x, [-0.4, -0.3], order=1,
+                               mode='grid-constant', cval=cval)
+        expected = [[True, cval == 1.0], [False, False], [False, False]]
+        np.testing.assert_array_equal(actual, expected)
+
     @pytest.mark.parametrize('order', [0, 3])
     @pytest.mark.parametrize('mode, reduced', [
         ('wrap', [0., 3.]),
@@ -120,6 +145,16 @@ class TestBoundaries:
                                         output_shape=(4,)),
             xp.asarray(expected_value))
 
+    @pytest.mark.parametrize('matrix', [np.eye(4), np.ones(4)])
+    def test_linear_bool_grid_wrap(self, matrix):
+        # The first point only sees planes 2 and 0. The next mixes 0 and 1.
+        x = np.ones((2, 2, 2, 3), dtype=bool)
+        x[..., 1] = False
+        actual = ndimage.affine_transform(
+            x, matrix, offset=(0.1, 0.1, 0.7, 2.5), output_shape=(1, 1, 1, 2),
+            order=1, mode='grid-wrap')
+        np.testing.assert_array_equal(actual.ravel(), [True, False])
+
     @make_xp_test_case(ndimage.map_coordinates)
     @pytest.mark.parametrize('mode', ['mirror', 'reflect', 'grid-mirror',
                                       'grid-wrap', 'grid-constant',
@@ -147,6 +182,33 @@ class TestBoundaries:
 
         atol = 1e-5 if mode == 'grid-constant' else 1e-12
         xp_assert_close(y, expected, rtol=1e-7, atol=atol)
+
+    @pytest.mark.parametrize('matrix', [np.eye(2), np.ones(2)])
+    def test_linear_bool_mixed(self, matrix):
+        # All four weights are positive. The numeric result can round to one.
+        x = np.array([[True, True], [True, False]])
+        kw = dict(offset=(2.**-53, 0.3), output_shape=(1, 1), order=1)
+        actual = ndimage.affine_transform(x, matrix, **kw)
+        numeric = ndimage.affine_transform(x, matrix, output=np.float64, **kw)
+        np.testing.assert_array_equal(actual, np.trunc(numeric).astype(bool))
+
+    @pytest.mark.parametrize('matrix', [np.eye(2), np.ones(2)])
+    def test_numeric_input_bool_output(self, matrix):
+        # Dense and diagonal matrices use different interpolation kernels.
+        x = np.array([[0., 1., 1.]] * 2)
+        actual = ndimage.affine_transform(x, matrix, offset=(0., 0.5),
+                                          order=1, output=bool)
+        np.testing.assert_array_equal(actual, [[False, True, False]] * 2)
+
+    @pytest.mark.parametrize('matrix', [np.eye(2), np.ones(2)])
+    def test_cubic_bool_mixed(self, matrix):
+        # The top row contributes 1/48 at the center of the cubic stencil.
+        x = np.zeros((4, 4), dtype=bool)
+        x[0] = True
+        actual = ndimage.affine_transform(x, matrix, offset=(1.5, 1.5),
+                                          output_shape=(1, 1), order=3,
+                                          prefilter=False)
+        np.testing.assert_array_equal(actual, [[False]])
 
 
 @make_xp_test_case(ndimage.spline_filter)
@@ -1280,6 +1342,12 @@ class TestShift:
 
 @make_xp_test_case(ndimage.zoom)
 class TestZoom:
+
+    def test_zoom_linear_bool(self, xp):
+        # gh-7382: rounding error in the sum of weights introduced False pixels.
+        x = xp.ones((32, 64), dtype=xp.bool)
+        actual = ndimage.zoom(x, 0.25, order=1)
+        xp_assert_equal(actual, xp.ones((8, 16), dtype=xp.bool))
 
     @pytest.mark.parametrize('order', range(0, 6))
     def test_zoom1(self, order, xp):
