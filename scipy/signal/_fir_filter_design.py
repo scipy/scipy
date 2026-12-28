@@ -1542,6 +1542,11 @@ def firwin_2d(hsize, window, *, fc=None, fs=2, circular=False,
                              "provided when `circular` is True")
 
         n_r = max(hsize[0], hsize[1]) * 8  # oversample 1d window by factor 8
+        # `firwin` needs an odd number of taps for a filter that passes the
+        # Nyquist frequency, e.g. a highpass filter.
+        passes_zero = pass_zero in (True, 'lowpass', 'bandstop')
+        if (np.size(fc) % 2 == 0) == passes_zero:
+            n_r += 1
 
         win_r = firwin(n_r, cutoff=fc, window=window, fs=fs,
                        pass_zero=pass_zero, scale=scale)
