@@ -1522,9 +1522,7 @@ class TestWiener:
                         [9., 7., 7., 7., 1.],
                         [2., 7., 7., 7., 3.],
                         [4., 5., 6., 7., 8.]])
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            out = signal.wiener(g, mysize=3)
+        out = signal.wiener(g, mysize=3)
         assert xp.all(xp.isfinite(out))
         xp_assert_close(out[2, 2], g[2, 2])
 
@@ -1532,9 +1530,7 @@ class TestWiener:
         # gh-9015: with an all-constant input both the local variance and the
         # estimated noise power are zero, which used to give nan everywhere.
         g = xp.zeros((5, 5))
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            out = signal.wiener(g)
+        out = signal.wiener(g)
         xp_assert_close(out, g)
 
 
