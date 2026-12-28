@@ -437,6 +437,9 @@ CBLAS_INT reorth(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs,
  * @brief Reduce an upper Hessenberg matrix r to upper triangular form from column k on with
  *        Givens rotations, applying them to q. Full and economic decompositions.
  *
+ * The rotations act on rows of r and columns of q, which are strided vectors in either layout,
+ * so no code depends on the layout. p_subdiag_qr has such code because ?larf takes a matrix.
+ *
  * @param m   Rows of q.
  * @param n   Columns of r.
  * @param q   m-by-m (full) or m-by-(n + 1) (economic) matrix.
@@ -525,6 +528,11 @@ void p_subdiag_qr(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, T *q,
 }
 
 
+// defined further down; thin_qr_row_delete ends with it
+template<typename T>
+void qr_block_row_delete(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, const CBLAS_INT k, const CBLAS_INT p) noexcept;
+
+
 /**
  * @brief Delete p_eco rows of an economic decomposition, then p_full more as a full one.
  *
@@ -540,12 +548,6 @@ void p_subdiag_qr(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, T *q,
  * @return 1 on success, 0 if the reorthogonalization failed.
  * @throws std::bad_alloc if the workspace cannot be allocated.
  */
-template<typename T>
-CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, const CBLAS_INT k, const CBLAS_INT p_eco, const CBLAS_INT p_full);
-
-template<typename T>
-void qr_block_row_delete(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, const CBLAS_INT k, const CBLAS_INT p) noexcept;
-
 template<typename T>
 CBLAS_INT thin_qr_row_delete(CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, const CBLAS_INT k, const CBLAS_INT p_eco, const CBLAS_INT p_full)
 {
@@ -690,7 +692,7 @@ void qr_block_col_delete(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n
     const CBLAS_INT limit = std::min(o, n);
     auto work = alloc_workspace<T>(std::max(m, n));
 
-    // move the columns to removed to the end
+    // shift the columns after the deleted ones p places to the left
     for (CBLAS_INT j = k; j < n - p; j++) {
         blas::copy(limit, &r[(j + p)*rs[1]], rs[0], &r[j*rs[1]], rs[0]);
     }
@@ -970,7 +972,7 @@ CBLAS_INT thin_qr_col_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const n
         blas::copy(m, &u[j*us[1]], us[0], &q[(n + j)*qs[1]], qs[0]);
         blas::copy(n + j + 1, s, 1, &r[(k + j)*rs[1]], rs[0]);
 
-        for (CBLAS_INT i = n - 2 + 1; i > k - 1; i--) {
+        for (CBLAS_INT i = n - 1; i > k - 1; i--) {
             lartg(&r[(i + j)*rs[0] + (k + j)*rs[1]], &r[(i + j + 1)*rs[0] + (k + j)*rs[1]], &c, &sn);
             rot(n - i, &r[(i + j)*rs[0] + (i + p_eco + p_full)*rs[1]], rs[1], &r[(i + j + 1)*rs[0] + (i + p_eco + p_full)*rs[1]], rs[1], c, sn);
             rot(m, &q[(i + j)*qs[1]], qs[0], &q[(i + j + 1)*qs[1]], qs[0], c, conj_scalar(sn));
@@ -1567,13 +1569,14 @@ _qr_update(PyArrayObject *ap_u, PyArrayObject *ap_v, const bool rank_1, PyArrayO
     qr_strides<T>(ap_R, rs);
 
     // u, v and the kernels' work vectors, all F-ordered; u and v are rotated or conjugated.
-    // u is m-by-p; v is n-by-p (economic), or v^T, p-by-n (full).
-    const std::uint64_t mp = (std::uint64_t)m * p, np_ = (std::uint64_t)n * p;
+    // u is m-by-p. v is n-by-p if economic, where the kernel reads it one column at a time. If
+    // full it is v^T, p-by-n: the kernel turns it into U V^H in place and adds its rows to R.
+    const std::uint64_t mp = (std::uint64_t)m * p, np = (std::uint64_t)n * p;
     const std::uint64_t aux = economic ? 2 * (std::uint64_t)n : mp;   // s, or q^H u
-    auto buffer = alloc_workspace<T>(mp + np_ + aux);
+    auto buffer = alloc_workspace<T>(mp + np + aux);
     T *cursor = buffer.get();
     T *u = cursor; cursor += mp;
-    T *v = cursor; cursor += np_;
+    T *v = cursor; cursor += np;
     T *a = cursor;
     const npy_intp us[2] = {1, m}, vs[2] = {1, economic ? n : p};
 

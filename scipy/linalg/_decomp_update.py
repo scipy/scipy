@@ -506,6 +506,9 @@ def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
 
     Notes
     -----
+    The rank of the update, ``k``, can be at most ``min(M, N)``; a larger one
+    raises a `ValueError`.
+
     This routine does not guarantee that the diagonal entries of `R1` are
     real or positive.
 

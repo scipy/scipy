@@ -1406,7 +1406,7 @@ _linalg_qr_delete(PyObject* Py_UNUSED(dummy), PyObject* args) {
             PyErr_SetString(PyExc_ValueError, "'k' is out of bounds");
             return NULL;
         }
-        const int64_t kk = k[idx] < 0 ? k[idx] + lim : k[idx];
+        const npy_intp kk = qr_k(k, idx, (CBLAS_INT)lim);
         // p_in > lim - kk rather than kk + p_in > lim, which can overflow
         if (p_in <= 0 || p_in > lim - kk) {
             PyErr_SetString(PyExc_ValueError, "'p' is out of range");
