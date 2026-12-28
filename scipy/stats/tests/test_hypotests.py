@@ -514,6 +514,30 @@ class TestMannWhitneyU:
         # just making sure scalars work
         assert_allclose(mannwhitneyu(1, 2, **kwds), result)
 
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    @pytest.mark.parametrize("n", [11586, 11587, 11588])
+    def test_mannwhitneyu_all_tied_precision(self, dtype, n):
+        # gh-27472: rounding errors in U and the tie correction
+        # can produce incorrect p-values for fully tied samples.
+        x = np.zeros(n, dtype=dtype)
+
+        res = mannwhitneyu(x, x, method="asymptotic")
+
+        assert_equal(res.statistic, dtype(n * n / 2))
+        assert_equal(res.pvalue, np.nan)
+        assert_equal(res.zstatistic, np.nan)
+
+    def test_mannwhitneyu_mixed_ties(self):
+        # gh-27472: distinguish fully and partially tied samples.
+        x = np.zeros((2, 11587), dtype=np.float32)
+        y = np.zeros_like(x)
+        y[1, -1] = 1
+
+        res = mannwhitneyu(x, y, axis=1, method="asymptotic")
+
+        assert np.isnan(res.pvalue[0])
+        assert np.isfinite(res.pvalue[1])
+
     def test_equal_scalar_data(self):  # not important to preserve w/ array API
         # when two scalars are equal, there is an -0.5/0 in the asymptotic
         # approximation. R gives pvalue=1.0 for alternatives 'less' and

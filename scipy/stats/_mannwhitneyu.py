@@ -146,7 +146,8 @@ class _MWU:
 _mwu_state = threading.local()
 
 
-def _get_mwu_z(U, n1, n2, t, continuity=True, *, alternative, xp):
+def _get_mwu_z(U, n1, n2, t, continuity=True, *,
+               alternative, xp, all_tied):
     '''Standardized MWU statistic'''
     # Follows mannwhitneyu [2]
     mu = n1 * n2 / 2
@@ -155,7 +156,9 @@ def _get_mwu_z(U, n1, n2, t, continuity=True, *, alternative, xp):
     # Tie correction according to [2], "Normal approximation and tie correction"
     # "A more computationally-efficient form..."
     tie_term = xp.sum(t**3 - t, axis=-1)
-    s = xp.sqrt(n1*n2/12 * ((n + 1) - tie_term/(n*(n-1))))
+    correction = (n + 1) - tie_term/(n*(n-1))
+    correction = xp.where(all_tied, 0, correction)
+    s = xp.sqrt(n1*n2/12 * correction)
 
     numerator = U - mu
 
@@ -487,7 +490,9 @@ def mannwhitneyu(x, y, use_continuity=True, alternative="two-sided",
     n2 = _count_nonmasked(y, axis=-1, xp=xp)
 
     # Follows [2]
-    ranks, _, t = _rankdata(xy, 'average', return_ties=True)  # method 2, step 1
+    ranks, sorted_xy, t = _rankdata(
+        xy, 'average', return_sorted=True, return_ties=True
+    )  # method 2, step 1
     ranks = xp.astype(ranks, x.dtype, copy=False)
     t = xp.astype(t, x.dtype, copy=False)
     # method 2, steps 2 and 3. Subtracting the constant inside the sum keeps the
@@ -524,8 +529,16 @@ def mannwhitneyu(x, y, use_continuity=True, alternative="two-sided",
                            as_numpy=True, dtype=xp.float64)
         p = xp.astype(p, x.dtype, copy=False) * f
     elif method == "asymptotic":
+        if is_marray(xp):
+            # Masked observations may occupy the last sorted position.
+            all_tied = (t[..., 0] == n1 + n2) & (n1 > 0) & (n2 > 0)
+        else:
+            # Sorted endpoints coincide iff all observations are tied.
+            all_tied = sorted_xy[..., 0] == sorted_xy[..., -1]
+        U1 = xp.where(all_tied, n1 * n2 / 2, U1)
+        U1 = U1[()] if U1.ndim == 0 else U1
         z = _get_mwu_z(U1, n1, n2, t, continuity=use_continuity,
-                       alternative=alternative, xp=xp)
+                       alternative=alternative, xp=xp, all_tied=all_tied)
         p = _get_pvalue(z, _SimpleNormal(), alternative, xp=xp)
     else:  # `PermutationMethod` instance (already validated)
         def statistic(x, y, axis):
