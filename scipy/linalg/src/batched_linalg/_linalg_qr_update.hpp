@@ -700,164 +700,124 @@ void qr_block_col_delete(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n
 
 
 /**
- * @brief Insert one row into an economic decomposition.
+ * @brief Insert one row into a full or economic decomposition with Givens rotations.
  *
- * @param m   Rows of q after the insertion.
- * @param n   Order of r.
- * @param q   m-by-(n+1) matrix: the old q padded with a zero row and column and a 1 at (m-1, n).
- * @param qs  Element strides of @p q.
- * @param r   n-by-n matrix.
- * @param rs  Element strides of @p r.
- * @param u   The new row, a vector of length n.
- * @param k   Index of the new row.
+ * The new row u is passed apart from r, as in qr_block_row_insert. For a full decomposition it
+ * is the last row of the array that holds r.
+ *
+ * @param m     Rows of q after the insertion.
+ * @param o     Rows of the old r: n if economic, m - 1 if full.
+ * @param n     Columns of r.
+ * @param q     m-by-(o+1) matrix: the old q padded with a zero row and column and a 1 at
+ *              (m-1, o).
+ * @param qs    Element strides of @p q.
+ * @param r     o-by-n upper triangular matrix: the old r.
+ * @param rs    Element strides of @p r.
+ * @param u     The new row, a vector of length n. Receives the row of the new r below its first
+ *              o rows, which is zero unless n > o.
+ * @param incu  Element stride of @p u.
+ * @param k     Index of the new row.
  */
 template<typename T>
-void thin_qr_row_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, T *u, const CBLAS_INT k) noexcept
+void qr_row_insert(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, T *u, const npy_intp incu, const CBLAS_INT k) noexcept
 {
     T c, s;
-
-    for (CBLAS_INT j = 0; j < n; j++) {
-        lartg(&r[j*rs[0] + j*rs[1]], &u[j], &c, &s);
-        if (j + 1 < n) {
-            rot(n - j - 1, &r[j*rs[0] + (j + 1)*rs[1]], rs[1], &u[j + 1], 1, c, s);
-        }
-        rot(m, &q[j*qs[1]], qs[0], &q[n*qs[1]], qs[0], c, conj_scalar(s));
-    }
-
-    // permute q
-    for (CBLAS_INT j = m - 1; j > k; j--) {
-        blas::swap(n, &q[j*qs[0]], qs[1], &q[(j - 1)*qs[0]], qs[1]);
-    }
-}
-
-
-/**
- * @brief Insert one row into a full decomposition.
- *
- * @param m   Order of q and rows of r after the insertion; the new row is the last row of r.
- * @param n   Columns of r.
- * @param q   m-by-m matrix: the old q padded with a zero row and column and a 1 at (m-1, m-1).
- * @param qs  Element strides of @p q.
- * @param r   m-by-n matrix.
- * @param rs  Element strides of @p r.
- * @param k   Index of the new row.
- */
-template<typename T>
-void qr_row_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, const CBLAS_INT k) noexcept
-{
-    T c, s;
-    const CBLAS_INT limit = std::min(m - 1, n);
+    const CBLAS_INT limit = std::min(o, n);
 
     for (CBLAS_INT j = 0; j < limit; j++) {
-        lartg(&r[j*rs[0] + j*rs[1]], &r[(m - 1)*rs[0] + j*rs[1]], &c, &s);
-        rot(n - j - 1, &r[j*rs[0] + (j + 1)*rs[1]], rs[1], &r[(m - 1)*rs[0] + (j + 1)*rs[1]], rs[1], c, s);
-        rot(m, &q[j*qs[1]], qs[0], &q[(m - 1)*qs[1]], qs[0], c, conj_scalar(s));
+        lartg(&r[j*rs[0] + j*rs[1]], &u[j*incu], &c, &s);
+        if (j + 1 < n) {
+            rot(n - j - 1, &r[j*rs[0] + (j + 1)*rs[1]], rs[1], &u[(j + 1)*incu], incu, c, s);
+        }
+        rot(m, &q[j*qs[1]], qs[0], &q[o*qs[1]], qs[0], c, conj_scalar(s));
     }
 
-    // permute q
+    // move the new row of q from the bottom to row k
     for (CBLAS_INT j = m - 1; j > k; j--) {
-        blas::swap(m, &q[j*qs[0]], qs[1], &q[(j - 1)*qs[0]], qs[1]);
+        blas::swap(o + 1, &q[j*qs[0]], qs[1], &q[(j - 1)*qs[0]], qs[1]);
     }
 }
 
 
 /**
- * @brief Insert p rows into an economic decomposition with Householder reflectors.
+ * @brief Insert p rows into a full or economic decomposition with Householder reflectors.
+ *
+ * The new rows u are passed apart from r. A reflector then spans one row of r and the p rows of
+ * u, however many rows r has. For a full decomposition u is the last p rows of the array that
+ * holds r.
  *
  * @param m   Rows of q after the insertion.
- * @param n   Order of r.
- * @param q   m-by-(n+p) matrix, F-contiguous: the old q padded with p zero rows and columns and
+ * @param o   Rows of the old r: n if economic, m - p if full.
+ * @param n   Columns of r.
+ * @param q   m-by-(o+p) matrix, F-contiguous: the old q padded with p zero rows and columns and
  *            an identity block.
  * @param qs  Element strides of @p q.
- * @param r   n-by-n matrix.
+ * @param r   o-by-n upper triangular matrix in either layout: the old r.
  * @param rs  Element strides of @p r.
- * @param u   p-by-n matrix of the new rows, F-contiguous.
+ * @param u   p-by-n matrix of the new rows, F-contiguous. Receives the rows of the new r below
+ *            its first o rows, which are zero unless n > o.
  * @param us  Element strides of @p u.
  * @param k   Index of the first new row.
  * @param p   Number of rows.
  * @throws std::bad_alloc if the workspace cannot be allocated.
  */
 template<typename T>
-void thin_qr_block_row_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, T *u, const npy_intp *us, const CBLAS_INT k, const CBLAS_INT p)
+void qr_block_row_insert(const CBLAS_INT m, const CBLAS_INT o, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, T *u, const npy_intp *us, const CBLAS_INT k, const CBLAS_INT p)
 {
     T rjj, tau;
-    auto buffer = alloc_workspace<T>(m);
-    T *work = buffer.get();
-
-    for (CBLAS_INT j = 0; j < n; j++) {
-        rjj = r[j*rs[0] + j*rs[1]];
-        lapack::larfg(p + 1, &rjj, &u[j*us[1]], us[0], &tau);
-
-        // apply the reflector by hand instead of calling larf: it acts on a stack of r atop u,
-        // which are separate arrays, and it is always p+1 long rather than up to n+p.
-        if (j + 1 < n) {
-            blas::copy(n - j - 1, &r[j*rs[0] + (j + 1)*rs[1]], rs[1], work, 1);
-            conj_vector(p, &u[j*us[1]], us[0]);
-            blas::gemv('T', p, n - j - 1, T(1), &u[(j + 1)*us[1]], us[1], &u[j*us[1]], us[0], T(1), work, 1);
-            conj_vector(p, &u[j*us[1]], us[0]);
-            ger(p, n - j - 1, -conj_scalar(tau), &u[j*us[1]], us[0], work, 1, &u[(j + 1)*us[1]], us[1]);
-            blas::axpy(n - j - 1, -conj_scalar(tau), work, 1, &r[j*rs[0] + (j + 1)*rs[1]], rs[1]);
-        }
-        r[j*rs[0] + j*rs[1]] = rjj;
-
-        // now apply this reflector to q
-        blas::copy(m, &q[j*qs[1]], qs[0], work, 1);
-        blas::gemv('N', m, p, T(1), &q[n*qs[1]], qs[1], &u[j*us[1]], us[0], T(1), work, 1);
-        conj_vector(p, &u[j*us[1]], us[0]);
-        ger(m, p, -tau, work, 1, &u[j*us[1]], us[0], &q[n*qs[1]], qs[1]);
-        blas::axpy(m, -tau, work, 1, &q[j*qs[1]], qs[0]);
-    }
-
-    // permute the rows of q, columnwise since q is F-contiguous
-    if (k != m - p) {
-        for (CBLAS_INT j = 0; j < n; j++) {
-            blas::copy(m - k, &q[k*qs[0] + j*qs[1]], qs[0], work, 1);
-            blas::copy(p, &work[m - k - p], 1, &q[k*qs[0] + j*qs[1]], qs[0]);
-            blas::copy(m - k - p, work, 1, &q[(k + p)*qs[0] + j*qs[1]], qs[0]);
-        }
-    }
-}
-
-
-/**
- * @brief Insert p rows into a full decomposition with Householder reflectors.
- *
- * @param m   Order of q and rows of r after the insertion; the new rows are the last p rows of r.
- * @param n   Columns of r.
- * @param q   m-by-m matrix, F-contiguous: the old q padded with p zero rows and columns and an
- *            identity block.
- * @param qs  Element strides of @p q.
- * @param r   m-by-n matrix, F-contiguous.
- * @param rs  Element strides of @p r.
- * @param k   Index of the first new row.
- * @param p   Number of rows.
- * @throws std::bad_alloc if the workspace cannot be allocated.
- */
-template<typename T>
-void qr_block_row_insert(const CBLAS_INT m, const CBLAS_INT n, T *q, const npy_intp *qs, T *r, const npy_intp *rs, const CBLAS_INT k, const CBLAS_INT p)
-{
-    T rjj, tau;
-    // for tall or square + rows this is n, for fat + rows the new m
-    const CBLAS_INT limit = std::min(m, n);
+    const CBLAS_INT qcols = o + p, limit = std::min(o, n);
     auto buffer = alloc_workspace<T>(std::max(m, n));
     T *work = buffer.get();
+    T *q_new = &q[o*qs[1]];
 
+    // eliminate column j of u against the diagonal of r
     for (CBLAS_INT j = 0; j < limit; j++) {
+        T *uj = &u[j*us[1]];
         rjj = r[j*rs[0] + j*rs[1]];
-        const CBLAS_INT hlen = m - j;
-        lapack::larfg(hlen, &rjj, &r[(j + 1)*rs[0] + j*rs[1]], rs[0], &tau);
-        r[j*rs[0] + j*rs[1]] = T(1);
-        if (j + 1 < n) {
-            lapack::larf('L', hlen, n - j - 1, &r[j*rs[0] + j*rs[1]], rs[0], conj_scalar(tau), &r[j*rs[0] + (j + 1)*rs[1]], rs[1], work);
-        }
-        lapack::larf('R', m, hlen, &r[j*rs[0] + j*rs[1]], rs[0], tau, &q[j*qs[1]], qs[1], work);
-        std::fill_n(&r[j*rs[0] + j*rs[1]], hlen, T(0));
+        lapack::larfg(p + 1, &rjj, uj, us[0], &tau);
         r[j*rs[0] + j*rs[1]] = rjj;
+
+        // The reflector is [1; uj], on row j of r and the rows of u. They are not adjacent in
+        // memory as ?larf needs, so it is applied by hand.
+        if (j + 1 < n) {
+            T *rj = &r[j*rs[0] + (j + 1)*rs[1]], *u_right = &u[(j + 1)*us[1]];
+            blas::copy(n - j - 1, rj, rs[1], work, 1);
+            conj_vector(p, uj, us[0]);
+            blas::gemv('T', p, n - j - 1, T(1), u_right, us[1], uj, us[0], T(1), work, 1);
+            conj_vector(p, uj, us[0]);
+            ger(p, n - j - 1, -conj_scalar(tau), uj, us[0], work, 1, u_right, us[1]);
+            blas::axpy(n - j - 1, -conj_scalar(tau), work, 1, rj, rs[1]);
+        }
+
+        // apply it to q from the right: to column j and the p columns of the new rows
+        blas::copy(m, &q[j*qs[1]], qs[0], work, 1);
+        blas::gemv('N', m, p, T(1), q_new, qs[1], uj, us[0], T(1), work, 1);
+        conj_vector(p, uj, us[0]);
+        ger(m, p, -tau, work, 1, uj, us[0], q_new, qs[1]);
+        blas::axpy(m, -tau, work, 1, &q[j*qs[1]], qs[0]);
+
+        for (CBLAS_INT i = 0; i < p; i++) { uj[i*us[0]] = T(0); }
     }
 
-    // permute the rows, columnwise since q is F-contiguous
+    // r has fewer rows than columns, which only a full decomposition can have: reduce the
+    // columns of u to the right of r, a dense p-by-(n-o) block
+    for (CBLAS_INT j = o; j < std::min(qcols, n); j++) {
+        const CBLAS_INT len = qcols - j;
+        T *v = &u[(j - o)*us[0] + j*us[1]];
+        rjj = *v;
+        lapack::larfg(len, &rjj, v + us[0], us[0], &tau);
+        *v = T(1);
+        if (j + 1 < n) {
+            lapack::larf('L', len, n - j - 1, v, us[0], conj_scalar(tau), v + us[1], us[1], work);
+        }
+        lapack::larf('R', m, len, v, us[0], tau, &q[j*qs[1]], qs[1], work);
+        for (CBLAS_INT i = 1; i < len; i++) { v[i*us[0]] = T(0); }
+        *v = rjj;
+    }
+
+    // move the new rows of q from the bottom to row k, columnwise since q is F-contiguous
     if (k != m - p) {
-        for (CBLAS_INT j = 0; j < m; j++) {
+        for (CBLAS_INT j = 0; j < qcols; j++) {
             blas::copy(m - k, &q[k*qs[0] + j*qs[1]], qs[0], work, 1);
             blas::copy(p, &work[m - k - p], 1, &q[k*qs[0] + j*qs[1]], qs[0]);
             blas::copy(m - k - p, work, 1, &q[(k + p)*qs[0] + j*qs[1]], qs[0]);
@@ -1520,13 +1480,14 @@ _qr_insert(PyArrayObject *ap_u, const bool u_vector, PyArrayObject *ap_Q, PyArra
             const CBLAS_INT kk = qr_k(k, idx, m);
             if (economic) {
                 copy_strided_to_f(u, u_in, p, n, su[0], su[1], p);
-                if (p == 1) { thin_qr_row_insert(mp, n, q, qs, r, rs, u, kk); }
-                else        { thin_qr_block_row_insert(mp, n, q, qs, r, rs, u, us, kk, p); }
+                if (p == 1) { qr_row_insert(mp, n, n, q, qs, r, rs, u, us[1], kk); }
+                else        { qr_block_row_insert(mp, n, n, q, qs, r, rs, u, us, kk, p); }
             } else {
                 // the new rows below the old R
-                copy_strided_to_f(&r[m*rs[0]], u_in, p, n, su[0], su[1], rs[1]);
-                if (p == 1) { qr_row_insert(mp, n, q, qs, r, rs, kk); }
-                else        { qr_block_row_insert(mp, n, q, qs, r, rs, kk, p); }
+                T *r_new = &r[m*rs[0]];
+                copy_strided_to_f(r_new, u_in, p, n, su[0], su[1], rs[1]);
+                if (p == 1) { qr_row_insert(mp, m, n, q, qs, r, rs, r_new, rs[1], kk); }
+                else        { qr_block_row_insert(mp, m, n, q, qs, r, rs, r_new, rs, kk, p); }
             }
         }
         return {};
