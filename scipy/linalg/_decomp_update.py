@@ -25,16 +25,19 @@ from . import _batched_linalg
 
 __all__ = ['qr_delete', 'qr_insert', 'qr_update']
 
+# the `k` of a function that has none; None is a value a caller can pass
+_NO_K = object()
+
 
 def _batched_arrays(args, k, check_finite):
     """Convert the array arguments and broadcast their batch dimensions.
 
     `args` holds (array, core) pairs, core being the number of core dimensions, or
-    '1|2' for 2 if the array has at least 2 dimensions, else 1. `k`, if not None, is
-    the per-slice index, whose dimensions are all batch dimensions.
+    '1|2' for 2 if the array has at least 2 dimensions, else 1. `k`, unless it is
+    `_NO_K`, is the per-slice index, whose dimensions are all batch dimensions.
 
     Returns the arrays, aligned and in native byte order, k as an int64 array of the
-    batch shape (or None), and the number of batch dimensions.
+    batch shape (or `_NO_K`), and the number of batch dimensions.
     """
     arrays, batch_shapes, core_shapes = [], [], []
     for a, core in args:
@@ -47,7 +50,7 @@ def _batched_arrays(args, k, check_finite):
         batch_shapes.append(a.shape[:split])
         core_shapes.append(a.shape[split:])
 
-    if k is not None:
+    if k is not _NO_K:
         k = np.asarray(k)
         # integers beyond int64, which NumPy keeps as Python ints or as uint64, index no
         # array
@@ -63,7 +66,7 @@ def _batched_arrays(args, k, check_finite):
     arrays = [a if a.shape[:len(a.shape) - len(c)] == bshape
               else np.broadcast_to(a, bshape + c)
               for a, c in zip(arrays, core_shapes)]
-    if k is not None:
+    if k is not _NO_K:
         k = np.array(k if k.shape == bshape else np.broadcast_to(k, bshape),
                      dtype=np.int64, order='C')
     return arrays, k, len(bshape)
@@ -625,7 +628,7 @@ def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
     """
     (Q, R, u, v), xp, device = enter_numpy_sandwich(Q, R, u, v)
     (Q, R, u, v), _, nb = _batched_arrays(
-        ((Q, 2), (R, 2), (u, '1|2'), (v, '1|2')), None, check_finite)
+        ((Q, 2), (R, 2), (u, '1|2'), (v, '1|2')), _NO_K, check_finite)
     m, n = _check_qr(Q, R, nb)
     if u.dtype.char != Q.dtype.char or v.dtype.char != Q.dtype.char:
         raise ValueError('u and v must have the same type as Q and R')

@@ -624,6 +624,12 @@ class BaseQRdelete(BaseQRdeltas):
             with pytest.raises(ValueError, match="'k' is out of bounds"):
                 qr_delete(q, r, k, 1)
 
+        # None is not an index, also when there is nothing to delete from
+        with pytest.raises(TypeError, match="'k' must be an integer"):
+            qr_delete(q, r, None)
+        with pytest.raises(TypeError, match="'k' must be an integer"):
+            qr_delete(np.broadcast_to(q, (0,) + q.shape), r, None)
+
     def test_bad_p(self):
         a, q, r = self.generate('tall')
         # p must be positive
@@ -955,6 +961,12 @@ class BaseQRinsert(BaseQRdeltas):
         u = u.astype(self.dtype)
         q1, r1 = qr_insert(q, r, u, 3, 'col')
         assert_product(q1, r1, np.insert(a, 3, u, 1))
+
+    def test_none_as_k(self):
+        for which in ['row', 'col']:
+            a, q, r, u = self.generate('tall', which=which)
+            with pytest.raises(TypeError, match="'k' must be an integer"):
+                qr_insert(q, r, u, None, which)
 
     # for column adds to economic matrices there are three cases to test
     # eco + pcol --> eco
