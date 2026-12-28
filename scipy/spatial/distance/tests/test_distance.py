@@ -2416,7 +2416,7 @@ class TestBrayCurtis:
         # Weighted distances of complex vectors are real, like unweighted ones
         u = xp.asarray([1 + 2j, 3 - 1j, -2 + 0.5j])
         v = xp.asarray([0.5 - 1j, 2 + 2j, 1 + 0j])
-        w = xp.ones(3, dtype=xp.float64)
+        w = xp.ones(3)
         xp_assert_close(braycurtis(u, v, w=w), braycurtis(u, v))
 
 
@@ -2466,7 +2466,7 @@ class TestCanberra:
         # Weighted distances of complex vectors are real, like unweighted ones
         u = xp.asarray([1 + 2j, 3 - 1j, -2 + 0.5j])
         v = xp.asarray([0.5 - 1j, 2 + 2j, 1 + 0j])
-        w = xp.ones(3, dtype=xp.float64)
+        w = xp.ones(3)
         xp_assert_close(canberra(u, v, w=w), canberra(u, v))
 
 
@@ -2919,7 +2919,7 @@ class TestCityblock:
         # Weighted distances of complex vectors are real, like unweighted ones
         u = xp.asarray([1 + 2j, 3 - 1j, -2 + 0.5j])
         v = xp.asarray([0.5 - 1j, 2 + 2j, 1 + 0j])
-        w = xp.ones(3, dtype=xp.float64)
+        w = xp.ones(3)
         xp_assert_close(cityblock(u, v, w=w), cityblock(u, v))
 
 
