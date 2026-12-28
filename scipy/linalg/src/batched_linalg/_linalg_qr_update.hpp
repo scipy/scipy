@@ -1511,7 +1511,17 @@ _qr_insert(PyArrayObject *ap_u, const bool u_vector, PyArrayObject *ap_Q, PyArra
         if (m == 1) {
             // Q is 1-by-1 with |q| = 1, or economic and 1-by-0, and then the new Q is [1]: the new
             // columns of R are conj(q) u
-            if (economic) { q[0] = T(1); }
+            if (economic) {
+                // the rcond check of thin_qr_col_insert: [u/|u|] has the reciprocal condition
+                // number 1, and a zero u has 0
+                const real_of_t<T> rc = (u[0] == T(0)) ? 0 : 1;
+                if (rc < std::real(rc0)) {
+                    *failed = idx;
+                    *rc_found = rc;
+                    return {};
+                }
+                q[0] = T(1);
+            }
             for (CBLAS_INT j = 0; j < p; j++) { r[(kk + j)*rs[1]] = conj_scalar(q[0]) * u[j*us[1]]; }
         } else if (economic) {
             T rc = rc0;

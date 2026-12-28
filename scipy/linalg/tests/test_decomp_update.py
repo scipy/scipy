@@ -941,6 +941,19 @@ class BaseQRinsert(BaseQRdeltas):
             q1, r1 = qr_insert(q, r, u, 0, 'col')
             check_qr(q1, r1, u.reshape(1, -1), self.rtol, self.atol)
 
+        # the rcond check applies to the first column as it does for a taller Q
+        zero = np.zeros(1, self.dtype)
+        for u in [zero, np.array([[0, 3]], self.dtype)]:
+            assert_raises(linalg.LinAlgError, qr_insert, q, r, u, 0, 'col')
+        assert_raises(linalg.LinAlgError, qr_insert, q, r, np.array([5], self.dtype),
+                      0, 'col', rcond=2)
+        # a zero column passes with the check off, or as a later column
+        q1, r1 = qr_insert(q, r, zero, 0, 'col', rcond=0)
+        check_qr(q1, r1, zero.reshape(1, 1), self.rtol, self.atol)
+        u = np.array([[3, 0]], self.dtype)
+        q1, r1 = qr_insert(q, r, u, 0, 'col')
+        check_qr(q1, r1, u, self.rtol, self.atol)
+
     def test_economic_col_zero_u(self):
         # a zero column lies in the span of Q
         a, q, r, u = self.generate('tall', 'economic', which='col', p=2)
