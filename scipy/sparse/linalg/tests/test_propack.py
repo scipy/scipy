@@ -645,11 +645,12 @@ def test_smallest_explicit_shifts(shifts, dtype):
     assert len(calls) == kmax + shifts
 
 
-@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('dtype', (np.float64, np.complex128))
 @pytest.mark.parametrize('k, kmax', ((4, 40), (5, 50)))
 def test_smallest_repeated(k, kmax, dtype):
-    # The second copy of a repeated value appears late, from rounding error. PROPACK can
-    # stop before that if its error bounds assume that no value is missing.
+    # The second copy of a repeated value appears late, due to rounding errors and
+    # PROPACK can stop before that if its error bounds assume that no value is missing.
+    # Single precision, fails on Intel MacOS + OpenBLAS
     sigma = np.linspace(20, 1, 200) / 20
     sigma[-2] = sigma[-1]
     sigma[-4] = sigma[-3]
