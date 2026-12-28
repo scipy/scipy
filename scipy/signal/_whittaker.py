@@ -180,7 +180,7 @@ def whittaker_henderson(signal, *, lamb="reml", order=2, weights=None):
     >>> temperature[:5]
     array([-0.19, -0.25, -0.09, -0.16, -0.1])
     >>> res.x[:5]
-    array([-0.18244619, -0.17823282, -0.17409373, -0.17080896, -0.16833158])
+    array([-0.18253076, -0.17833253, -0.17420587, -0.17090893, -0.16839317])
 
     Let us plot measurements and Whittaker-Henderson smoothing.
 
@@ -239,6 +239,11 @@ def whittaker_henderson(signal, *, lamb="reml", order=2, weights=None):
     if isinstance(lamb, str):
         if lamb != "reml":
             raise ValueError(msg)
+        if weights is not None and np.count_nonzero(weights) <= order:
+            raise ValueError(
+                "For lamb='reml', the number of non-zero weights must be at least "
+                f"order + 1 = {order + 1}; got {np.count_nonzero(weights)}."
+            )
         def criterion(loglamb):
             return -_reml(lamb=np.exp(loglamb), y=signal, order=order, weights=weights)
         opt = minimize_scalar(criterion, bracket=[-10, 10])
@@ -409,6 +414,9 @@ def _reml(lamb, y, order, weights=None):
     - Wood https://doi.org/10.1111/j.1467-9868.2010.00749.x
     """
     n = y.shape[0]
+    # Observations with zero weight carry no information, they are not observed, and
+    # therefore do not count as observations.
+    n_obs = n if weights is None else np.count_nonzero(weights)
     x, logdet = _solve_WH_banded(
         y=y, lamb=lamb, order=order, weights=weights, calc_logdet=True, warn_user=False
     )
@@ -417,18 +425,20 @@ def _reml(lamb, y, order, weights=None):
     # Eq. 12 of Biessy gives the REML criterion:
     # REML(lambda, sigma) = (log of restricted maximum likelihood)
     #     = -1/2 ((y - theta) W (y - theta) / sigma^2 + lambda theta D'D theta / sigma^2
-    #             - log|lambda D'D| + log|(W + lambda D'D)| + (n - p) log(sigma^2)
+    #             - log|lambda D'D| + log|(W + lambda D'D)| + (n* - p) log(sigma^2)
     #             + const
     #            )
-    # where the constant term "const" does not depend on lambda or sigma and p is the
-    # order of the difference penalty.
+    # where the constant term "const" does not depend on lambda or sigma, p is the
+    # order of the difference penalty and n* is the number of observations with
+    # non-zero weight (n* = n without weights). Note that D'D has n - p non-zero
+    # eigenvalues such that log|lambda D'D| = (n - p) log(lambda) + log|D'D|.
     # Note that Biessy then does not mention to use the profiled REML criterion, i.e.,
     # analytically plug in the optimal sigma^2. This gives us
-    #     sigma^2 = r2 / (n - p)
+    #     sigma^2 = r2 / (n* - p)
     #     r^2     = (y - theta) W (y - theta) + lambda theta D'D theta
     #     profiled REML(lambda) =
     #         -1/2 (
-    #               (n-p) (1 + log(r^2 / (n-p)))
+    #               (n*-p) (1 + log(r^2 / (n*-p)))
     #               -log|lambda D'D| + log|W + lambda D'D| + const
     #              )
     # This can be compared to Eq. 41 of Bates et al
@@ -439,12 +449,15 @@ def _reml(lamb, y, order, weights=None):
     # sigma^2 (from y) and tau^2 (from the random effect) leading to
     #     -1/2 ((y - theta) W (y - theta) / sigma^2 + theta D'D theta / tau^2 + ...
     # One then sets tau^2 = sigma^2 / lambda.
+    # It is important to use n* instead of n: With m = n - n* zero weights,
+    # log|W + lambda D'D| ~ m log(lambda) for lambda -> 0. Using n instead of n* would
+    # make the criterion unbounded, REML -> +infinity for lambda -> 0.
     if weights is None:
         r2 = residual @ residual
     else:
         r2 = residual @ (weights * residual)
     r2 += lamb * np.sum(np.diff(x, n=order)**2)  # + lambda theta D'D theta
-    reml = (n - order) * (1 + np.log(r2 / (n - order)))
+    reml = (n_obs - order) * (1 + np.log(r2 / (n_obs - order)))
     reml -= (n - order) * np.log(lamb) + logdet_DtD  # -log|lambda D'D|
     reml += logdet  # +log|W + lambda D'D|
     reml *= -0.5
