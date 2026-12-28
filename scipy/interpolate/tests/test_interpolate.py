@@ -1998,8 +1998,8 @@ class TestBPoly:
         x = xp.asarray([0, 0.5, 1], dtype=xp.float64)
         p_fast = BPoly.construct_fast(c, x)
         p = BPoly(c, x)
-        xv = xp.asarray([0.3, 0.7], dtype=xp.float64)
-        xp_assert_close(p_fast(xv), p(xv))
+        xv = xp.asarray([-0.1, 0.3, 0.7, 1.1], dtype=xp.float64)
+        xp_assert_close(p_fast(xv), p(xv), atol=1e-14)
 
 
 @make_xp_test_case(BPoly)
