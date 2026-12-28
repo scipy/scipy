@@ -43,8 +43,10 @@ def connected_components(csgraph, directed=True, connection='weak',
         use.  Nodes i and j are strongly connected if a path exists both
         from i to j and from j to i. A directed graph is weakly connected
         if replacing all of its directed edges with undirected edges produces
-        a connected (undirected) graph. If directed == False, this keyword
-        is not referenced.
+        a connected (undirected) graph. If ``directed == False``, this keyword
+        has no effect on the result (though it is still validated to be
+        ``'weak'`` or ``'strong'``); setting ``connection='weak'`` is
+        equivalent to ``directed=False``.
     return_labels : bool, optional
         If True (default), then return the labels for each of the connected
         components.
