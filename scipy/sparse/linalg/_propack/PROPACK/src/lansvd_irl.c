@@ -8,6 +8,23 @@
 #include "ritzvec.h"
 #include "blaslapack_declarations.h"
 
+/*
+ * References for the comments in this file:
+ *
+ * J. Baglama and L. Reichel (2005), "Augmented implicitly restarted Lanczos bidiagonalization
+ *     methods", SIAM J. Sci. Comput. 27(1), 19-42.
+ * A. Breuer (2016), "New filtering strategies for implicitly restarted Lanczos iteration",
+ *     Electron. Trans. Numer. Anal. 45, 16-32.
+ * D. Calvetti, L. Reichel and D. C. Sorensen (1994), "An implicitly restarted Lanczos method for
+ *     large symmetric eigenvalue problems", Electron. Trans. Numer. Anal. 2, 1-21.
+ * V. Hernandez, J. E. Roman and A. Tomas (2008), "A robust and efficient parallel SVD solver based
+ *     on restarted Lanczos bidiagonalization", Electron. Trans. Numer. Anal. 31, 68-85.
+ * M. Stoll (2012), "A Krylov-Schur approach to the truncated SVD", Linear Algebra Appl. 436(8),
+ *     2795-2806.
+ * K. Wu and H. Simon (2000), "Thick-restart Lanczos method for large symmetric eigenvalue
+ *     problems", SIAM J. Matrix Anal. Appl. 22(2), 602-616.
+ */
+
 
 static inline CBLAS_INT int_min(const CBLAS_INT a, const CBLAS_INT b) { return a < b ? a : b; }
 static inline CBLAS_INT int_max(const CBLAS_INT a, const CBLAS_INT b) { return a > b ? a : b; }
@@ -199,6 +216,76 @@ static CBLAS_INT drestart(
 }
 
 
+/**
+ * @brief Choose how many of the smallest singular triplets to keep at a restart.
+ *
+ * If a restart keeps more triplets, then each later step reduces the error more, but there are
+ * fewer steps before the next restart. With q triplets kept, there are dim - q steps, and each
+ * reduces the residual by a factor proportional to exp(-sqrt(gamma)), where
+ *
+ *     gamma = (next^2 - wanted^2) / (largest^2 - wanted^2)
+ *
+ * `wanted` is the largest of the wanted singular values, and `next` is the smallest one that is
+ * not kept. So the best q maximizes xi = (dim - q) * sqrt(gamma). This strategy, and the limit
+ * (3 * dim + 2 * nconv) / 5 for q, are from Wu and Simon (2000), section 4. The eigenvalues in
+ * that paper are the squares of the singular values here.
+ *
+ * In a small subspace, the restarts can fall into a cycle: every second one removes almost the
+ * same values, and there is little progress. Calvetti et al. (1994), section 3, and Breuer
+ * (2016), section 2, describe this for eigenvalues, and use other shifts to prevent it. A
+ * thick restart has no shifts, so instead, every 16th restart keeps only half of the extra
+ * triplets, those that are not wanted. The number 16 is empirical.
+ *
+ * @param dim     Number of singular values of B
+ * @param neig    Number of wanted singular values
+ * @param nconv   Number of converged singular values
+ * @param theta   Singular values of B, in descending order
+ * @param iter    Number of earlier restarts
+ * @return        Number of triplets to keep, at least neig
+ */
+static CBLAS_INT snum_keep(const CBLAS_INT dim, const CBLAS_INT neig, const CBLAS_INT nconv, const float* theta,
+                           const CBLAS_INT iter)
+{
+    const CBLAS_INT limit = int_min((3 * dim + 2 * nconv) / 5, dim - 2);
+    const float wanted = theta[dim - neig] / theta[0];
+    CBLAS_INT keep = neig;
+    float best = 0.0f;
+
+    for (CBLAS_INT q = neig; q <= limit; q++)
+    {
+        const float next = theta[dim - 1 - q] / theta[0];
+        // Leave out the denominator of gamma, because it is the same for every q.
+        const float xi = (dim - q) * sqrtf((next - wanted) * (next + wanted));
+        if (xi > best) { best = xi; keep = q; }
+    }
+
+    if (iter % 16 == 15) { keep = (neig + keep) / 2; }  // Break a possible cycle
+    return keep;
+}
+
+
+// See snum_keep.
+static CBLAS_INT dnum_keep(const CBLAS_INT dim, const CBLAS_INT neig, const CBLAS_INT nconv, const double* theta,
+                           const CBLAS_INT iter)
+{
+    const CBLAS_INT limit = int_min((3 * dim + 2 * nconv) / 5, dim - 2);
+    const double wanted = theta[dim - neig] / theta[0];
+    CBLAS_INT keep = neig;
+    double best = 0.0;
+
+    for (CBLAS_INT q = neig; q <= limit; q++)
+    {
+        const double next = theta[dim - 1 - q] / theta[0];
+        // Leave out the denominator of gamma, because it is the same for every q.
+        const double xi = (dim - q) * sqrt((next - wanted) * (next + wanted));
+        if (xi > best) { best = xi; keep = q; }
+    }
+
+    if (iter % 16 == 15) { keep = (neig + keep) / 2; }  // Break a possible cycle
+    return keep;
+}
+
+
 void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT dim, CBLAS_INT p, CBLAS_INT *neig, CBLAS_INT maxiter,
                  PROPACK_aprod_s aprod, float* U, CBLAS_INT ldu, float* sigma, float* bnd, float* V, CBLAS_INT ldv,
                  float tolin, float* work, CBLAS_INT lwork, CBLAS_INT* iwork, float* doption, CBLAS_INT* ioption,
@@ -222,7 +309,8 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
     // Guard against absurd arguments
     dim = int_min(int_min(dim, n + 1), m + 1);
-    k = dim - p;
+    // If p is negative, [sd]num_keep chooses k at each restart.
+    k = (p < 0) ? *neig : dim - p;
     tol = fminf(1.0f, fmaxf(16.0f * eps, tolin));
     anorm = 0.0f;
 
@@ -290,11 +378,12 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             work[ibnd + i] = (dim == n) ? 0.0f : fabsf(rnorm * work[ibnd + i]);
         }
 
-        // Refine error bounds using the "Gap theorem"
-        if (which == 0)  // which == 'S' (smallest)
+        // Refine error bounds using the "Gap theorem", but not for the smallest singular values. The
+        // theorem needs the gap to every singular value of A, and B has only those found so far. The
+        // second copy of a repeated value appears late, and until then the gap seems too large.
+        // Baglama and Reichel (2005), equation 2.13, also test the bounds without refinement.
+        if (which != 0)
         {
-            srefinebounds(int_min(m, n), dim, &work[ialpha1], &work[ibnd], epsn * anorm, eps34);
-        } else {  // which == 'L' (largest)
             srefinebounds(int_min(m, n), int_min(dim, *neig), &work[ialpha1], &work[ibnd], epsn * anorm, eps34);
         }
 
@@ -343,6 +432,19 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
         if (nconv < *neig)
         {
+            if (p < 0)
+            {
+                k = snum_keep(dim, *neig, nconv, &work[ialpha1], iter);
+                kold = k;
+            }
+
+            // After a restart, the relation A * V = U * B has larger rounding errors than [sdcz]lanbpro
+            // assumes, so its estimates of the loss of orthogonality are too small. From now on, use full
+            // reorthogonalization (delta = 0). The cost is acceptable, because a search with restarts has
+            // few vectors; see Stoll (2012), section 6. That paper and Hernandez et al. (2008) also
+            // combine restarts with full reorthogonalization, but of only one of U and V.
+            doption[0] = 0.0f;
+
             // Restart: replace the basis by U_{dim+1} * P and V_{dim} * Q, which keeps the k
             // wanted singular triplets of B.
             lapinfo = srestart(which, dim, k, &work[ialpha], &work[ibeta], &work[ip], &work[iq], &work[iwrk], lwrk);
@@ -395,7 +497,8 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
     // Guard against absurd arguments
     dim = int_min(int_min(dim, n + 1), m + 1);
-    k = dim - p;
+    // If p is negative, [sd]num_keep chooses k at each restart.
+    k = (p < 0) ? *neig : dim - p;
     tol = fmin(1.0, fmax(16.0 * eps, tolin));
     anorm = 0.0;
 
@@ -460,11 +563,12 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             work[ibnd + i] = (dim == n) ? 0.0 : fabs(rnorm * work[ibnd + i]);
         }
 
-        // Refine error bounds using the "Gap theorem"
-        if (which == 0)  // which == 'S' (smallest)
+        // Refine error bounds using the "Gap theorem", but not for the smallest singular values. The
+        // theorem needs the gap to every singular value of A, and B has only those found so far. The
+        // second copy of a repeated value appears late, and until then the gap seems too large.
+        // Baglama and Reichel (2005), equation 2.13, also test the bounds without refinement.
+        if (which != 0)
         {
-            drefinebounds(int_min(m, n), dim, &work[ialpha1], &work[ibnd], epsn * anorm, eps34);
-        } else {  // which == 'L' (largest)
             drefinebounds(int_min(m, n), int_min(dim, *neig), &work[ialpha1], &work[ibnd], epsn * anorm, eps34);
         }
 
@@ -513,6 +617,19 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
         if (nconv < *neig)
         {
+            if (p < 0)
+            {
+                k = dnum_keep(dim, *neig, nconv, &work[ialpha1], iter);
+                kold = k;
+            }
+
+            // After a restart, the relation A * V = U * B has larger rounding errors than [sdcz]lanbpro
+            // assumes, so its estimates of the loss of orthogonality are too small. From now on, use full
+            // reorthogonalization (delta = 0). The cost is acceptable, because a search with restarts has
+            // few vectors; see Stoll (2012), section 6. That paper and Hernandez et al. (2008) also
+            // combine restarts with full reorthogonalization, but of only one of U and V.
+            doption[0] = 0.0;
+
             // Restart: replace the basis by U_{dim+1} * P and V_{dim} * Q, which keeps the k
             // wanted singular triplets of B.
             lapinfo = drestart(which, dim, k, &work[ialpha], &work[ibeta], &work[ip], &work[iq], &work[iwrk], lwrk);
@@ -566,7 +683,8 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
     // Guard against absurd arguments
     dim = int_min(int_min(dim, n + 1), m + 1);
-    k = dim - p;
+    // If p is negative, [sd]num_keep chooses k at each restart.
+    k = (p < 0) ? *neig : dim - p;
     tol = fminf(1.0f, fmaxf(16.0f * eps, tolin));
     anorm = 0.0f;
 
@@ -631,11 +749,12 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             work[ibnd + i] = (dim == n) ? 0.0f : fabsf(rnorm * work[ibnd + i]);
         }
 
-        // Refine error bounds using the "Gap theorem"
-        if (which == 0)  // which == 'S' (smallest)
+        // Refine error bounds using the "Gap theorem", but not for the smallest singular values. The
+        // theorem needs the gap to every singular value of A, and B has only those found so far. The
+        // second copy of a repeated value appears late, and until then the gap seems too large.
+        // Baglama and Reichel (2005), equation 2.13, also test the bounds without refinement.
+        if (which != 0)
         {
-            srefinebounds(int_min(m, n), dim, &work[ialpha1], &work[ibnd], epsn * anorm, eps34);
-        } else {  // which == 'L' (largest)
             srefinebounds(int_min(m, n), int_min(dim, *neig), &work[ialpha1], &work[ibnd], epsn * anorm, eps34);
         }
 
@@ -684,6 +803,19 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
         if (nconv < *neig)
         {
+            if (p < 0)
+            {
+                k = snum_keep(dim, *neig, nconv, &work[ialpha1], iter);
+                kold = k;
+            }
+
+            // After a restart, the relation A * V = U * B has larger rounding errors than [sdcz]lanbpro
+            // assumes, so its estimates of the loss of orthogonality are too small. From now on, use full
+            // reorthogonalization (delta = 0). The cost is acceptable, because a search with restarts has
+            // few vectors; see Stoll (2012), section 6. That paper and Hernandez et al. (2008) also
+            // combine restarts with full reorthogonalization, but of only one of U and V.
+            soption[0] = 0.0f;
+
             // Restart: replace the basis by U_{dim+1} * P and V_{dim} * Q, which keeps the k
             // wanted singular triplets of B.
             lapinfo = srestart(which, dim, k, &work[ialpha], &work[ibeta], &work[ip], &work[iq], &work[iwrk], lwrk);
@@ -737,7 +869,8 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
     // Guard against absurd arguments
     dim = int_min(int_min(dim, n + 1), m + 1);
-    k = dim - p;
+    // If p is negative, [sd]num_keep chooses k at each restart.
+    k = (p < 0) ? *neig : dim - p;
     tol = fmin(1.0, fmax(16.0 * eps, tolin));
     anorm = 0.0;
 
@@ -802,11 +935,12 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
             work[ibnd + i] = (dim == n) ? 0.0 : fabs(rnorm * work[ibnd + i]);
         }
 
-        // Refine error bounds using the "Gap theorem"
-        if (which == 0)  // which == 'S' (smallest)
+        // Refine error bounds using the "Gap theorem", but not for the smallest singular values. The
+        // theorem needs the gap to every singular value of A, and B has only those found so far. The
+        // second copy of a repeated value appears late, and until then the gap seems too large.
+        // Baglama and Reichel (2005), equation 2.13, also test the bounds without refinement.
+        if (which != 0)
         {
-            drefinebounds(int_min(m, n), dim, &work[ialpha1], &work[ibnd], epsn * anorm, eps34);
-        } else {  // which == 'L' (largest)
             drefinebounds(int_min(m, n), int_min(dim, *neig), &work[ialpha1], &work[ibnd], epsn * anorm, eps34);
         }
 
@@ -855,6 +989,19 @@ void zlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
 
         if (nconv < *neig)
         {
+            if (p < 0)
+            {
+                k = dnum_keep(dim, *neig, nconv, &work[ialpha1], iter);
+                kold = k;
+            }
+
+            // After a restart, the relation A * V = U * B has larger rounding errors than [sdcz]lanbpro
+            // assumes, so its estimates of the loss of orthogonality are too small. From now on, use full
+            // reorthogonalization (delta = 0). The cost is acceptable, because a search with restarts has
+            // few vectors; see Stoll (2012), section 6. That paper and Hernandez et al. (2008) also
+            // combine restarts with full reorthogonalization, but of only one of U and V.
+            doption[0] = 0.0;
+
             // Restart: replace the basis by U_{dim+1} * P and V_{dim} * Q, which keeps the k
             // wanted singular triplets of B.
             lapinfo = drestart(which, dim, k, &work[ialpha], &work[ibeta], &work[ip], &work[iq], &work[iwrk], lwrk);

@@ -3,6 +3,13 @@
 #include <stddef.h>
 #include "lanbpro.h"
 
+/*
+ * Reference for the comments in this file:
+ *
+ * H. D. Simon (1984), "The Lanczos algorithm with partial reorthogonalization", Math. Comp.
+ *     42(165), 115-142.
+ */
+
 
 static inline CBLAS_INT int_min(const CBLAS_INT a, const CBLAS_INT b) { return a < b ? a : b; }
 static inline CBLAS_INT int_max(const CBLAS_INT a, const CBLAS_INT b) { return a > b ? a : b; }
@@ -322,7 +329,12 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize if necessary
         if ((full_reorth || numax > delta || force_reorth || reorth_all) && alpha != 0.0f)
         {
-            if ((full_reorth) || (reorth_all) || (eta == 0.0f))
+            // Reorthogonalize two vectors in a row, because the loss of orthogonality of a new vector
+            // depends on the two before it; see Simon (1984), section 7. The second time (force_reorth)
+            // uses the same columns as the first. That is not enough if the vector is short, because it
+            // can then lose orthogonality to other columns too. If the estimate is too large again, then
+            // use all columns.
+            if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -440,7 +452,8 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize u_{j+1} if necessary
         if ((full_reorth || (mumax > delta) || force_reorth || reorth_all) && beta != 0.0f)
         {
-            if ((full_reorth) || (reorth_all) || (eta == 0.0f))
+            // As for v_j above
+            if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -730,7 +743,12 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize if necessary
         if ((full_reorth || numax > delta || force_reorth || reorth_all) && alpha != 0.0)
         {
-            if ((full_reorth) || (reorth_all) || (eta == 0.0))
+            // Reorthogonalize two vectors in a row, because the loss of orthogonality of a new vector
+            // depends on the two before it; see Simon (1984), section 7. The second time (force_reorth)
+            // uses the same columns as the first. That is not enough if the vector is short, because it
+            // can then lose orthogonality to other columns too. If the estimate is too large again, then
+            // use all columns.
+            if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -847,7 +865,8 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
         // Reorthogonalize u_{j+1} if necessary
         if ((full_reorth || (mumax > delta) || force_reorth || reorth_all) && (beta != 0.0))
         {
-            if ((full_reorth) || (reorth_all) || (eta == 0.0))
+            // As for v_j above
+            if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -1138,7 +1157,12 @@ void clanbpro(
         // Reorthogonalize if necessary
         if ((full_reorth || (numax > delta) || force_reorth || reorth_all) && alpha != 0.0f)
         {
-            if ((full_reorth) || (reorth_all) || (eta == 0.0f))
+            // Reorthogonalize two vectors in a row, because the loss of orthogonality of a new vector
+            // depends on the two before it; see Simon (1984), section 7. The second time (force_reorth)
+            // uses the same columns as the first. That is not enough if the vector is short, because it
+            // can then lose orthogonality to other columns too. If the estimate is too large again, then
+            // use all columns.
+            if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -1252,7 +1276,8 @@ void clanbpro(
         // Reorthogonalize u_{j+1} if necessary
         if ((full_reorth || mumax > delta || force_reorth || reorth_all) && beta != 0.0f)
         {
-            if ((full_reorth) || (reorth_all) || (eta == 0.0f))
+            // As for v_j above
+            if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -1544,7 +1569,12 @@ void zlanbpro(
         // Reorthogonalize if necessary
         if ((full_reorth || numax > delta || force_reorth || reorth_all) && alpha != 0.0)
         {
-            if ((full_reorth) || (reorth_all) || (eta == 0.0))
+            // Reorthogonalize two vectors in a row, because the loss of orthogonality of a new vector
+            // depends on the two before it; see Simon (1984), section 7. The second time (force_reorth)
+            // uses the same columns as the first. That is not enough if the vector is short, because it
+            // can then lose orthogonality to other columns too. If the estimate is too large again, then
+            // use all columns.
+            if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -1658,7 +1688,8 @@ void zlanbpro(
         // Reorthogonalize u_{j+1} if necessary
         if ((full_reorth || (mumax > delta) || force_reorth || reorth_all) && (beta != 0.0))
         {
-            if ((full_reorth) || (reorth_all) || (eta == 0.0))
+            // As for v_j above
+            if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;

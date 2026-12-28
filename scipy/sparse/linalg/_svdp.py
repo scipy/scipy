@@ -119,8 +119,10 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         when obtaining singular vectors.
     shifts : int, optional
         Number of singular values to filter out at each restart in IRL mode.
-        Default is ``kmax - k``.  Must satisfy ``k <= min(kmax-shifts, m, n)``
-        and be >= 0, but a restart makes no progress with 0.
+        Must satisfy ``k <= min(kmax-shifts, m, n)`` and be >= 0, but a restart
+        makes no progress with 0.  The default for ``which='LM'`` is
+        ``kmax - k``.  The default for ``which='SM'`` is to choose the number
+        at each restart, from the current estimates of the singular values.
         Accessed only if ``irl_mode=True``.
     maxiter : int, optional
         Maximum number of restarts in IRL mode.  Default is ``1000``.
@@ -135,13 +137,14 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
     -------
     u : ndarray
         The `k` largest (``which="LM"``) or smallest (``which="SM"``) left
-        singular vectors, ``shape == (A.shape[0], 3)``, returned only if
+        singular vectors, ``shape == (A.shape[0], k)``, returned only if
         ``compute_u=True``.
     sigma : ndarray
-        The top `k` singular values, ``shape == (k,)``
+        The `k` largest (``which="LM"``) or smallest (``which="SM"``) singular
+        values, ``shape == (k,)``
     vt : ndarray
         The `k` largest (``which="LM"``) or smallest (``which="SM"``) right
-        singular vectors, ``shape == (3, A.shape[1])``, returned only if
+        singular vectors, ``shape == (k, A.shape[1])``, returned only if
         ``compute_v=True``.
     sigma_bound : ndarray
         the error bounds on the singular values sigma, returned only if
@@ -222,8 +225,9 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
     if irl_mode:
         # validate or find default shifts
         if shifts is None:
-            shifts = kmax - k
-        if k > min(kmax - shifts, m, n):
+            # -1 tells PROPACK to choose the number at each restart
+            shifts = -1 if which == 'SM' else kmax - k
+        elif k > min(kmax - shifts, m, n):
             raise ValueError('shifts must satisfy '
                              'k <= min(kmax-shifts, m, n)!')
         elif shifts < 0:
@@ -290,9 +294,13 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         raise LinAlgError(
             f"An invariant subspace of dimension {info} was found.")
     elif info < 0:
+        limit = f"kmax={kmax} iterations"
+        if irl_mode:
+            limit += f" and {maxiter} restarts"
+        # `kmax` is `maxiter` in the public function, `svds`
         raise LinAlgError(
-            f"k={k} singular triplets did not converge within "
-            f"kmax={kmax} iterations")
+            f"k={k} singular triplets did not converge within {limit}. "
+            "In `svds`, try a larger `maxiter`, or `solver='arpack'`.")
 
     # info == 0: The K largest (or smallest) singular triplets were computed
     # successfully!

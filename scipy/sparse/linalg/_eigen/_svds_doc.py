@@ -326,6 +326,9 @@ def _svds_propack_doc(A, k=6, ncv=None, tol=0, which='LM', v0=None,
     The current default is to run with IRL mode disabled unless seeking the
     smallest singular values/vectors (``which='SM'``).
 
+    A larger ``maxiter`` than the default can be necessary for either choice of
+    ``which``. If the singular values do not converge, `LinAlgError` is raised.
+
     With ``which='SM'``, zero singular values and copies of repeated singular
     values may be missed. The next larger singular values are then returned
     instead. This is a shortcoming of the algorithm, not a deliberate choice.

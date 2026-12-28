@@ -1,12 +1,13 @@
 import contextlib
 import os
+import re
 import pytest
 
 import numpy as np
 from numpy.testing import assert_allclose, assert_equal
 from pytest import raises as assert_raises
 from scipy.linalg import LinAlgError
-from scipy.sparse.linalg import LinearOperator, _svdp as _svdp_module
+from scipy.sparse.linalg import LinearOperator, svds, _svdp as _svdp_module
 from scipy.sparse.linalg._svdp import _svdp
 from scipy.sparse import csr_array, csc_array, diags_array
 
@@ -546,3 +547,156 @@ def test_orthogonality_of_complete_basis(dtype):
         _, _, vt, _ = _svdp(A, 120, irl_mode=True, kmax=120, rng=rng)
         errors.append(abs(vt @ vt.conj().T - np.eye(120)).max())
     assert np.median(errors) < 2.5e-11
+
+
+@pytest.mark.parametrize('irl_mode, which', ((False, 'LM'), (True, 'LM'), (True, 'SM')))
+@pytest.mark.parametrize('shape', ((30, 20), (20, 30), (20, 20)))
+@pytest.mark.parametrize('rank', (1, 2, 4))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_k_larger_than_very_low_rank(dtype, rank, shape, irl_mode, which):
+    # The products soon give no new vectors, so PROPACK needs vectors from the null
+    # spaces of A and A^H to get to `k` triplets. A is diagonal, because rounding errors
+    # in its elements would give new vectors.
+    k = 5
+    sigma = np.r_[np.linspace(1, 0.5, rank), np.zeros(20 - rank)]
+    A = np.zeros(shape, dtype=dtype)
+    np.fill_diagonal(A, sigma)
+    for seed in range(5):
+        u, s, vt, _ = _svdp(A, k, irl_mode=irl_mode, which=which, kmax=20,
+                            rng=np.random.default_rng(seed))
+        _check_triplets(A, u, s, vt, sigma[:k] if which == 'LM' else sigma[-k:])
+
+
+@pytest.mark.parametrize('shape', ((40, 40), (60, 40), (40, 60)))
+@pytest.mark.parametrize('dtype', TOLS)
+def test_smallest_zero_complete_subspace(dtype, shape):
+    # A has one singular value of 0. Its right vector is in the null space of A, so no
+    # product gives it, but with `kmax=40` it is the only direction left for the last
+    # column.
+    sigma = np.arange(39, -1, -1) / 39
+    A = np.zeros(shape, dtype=dtype)
+    np.fill_diagonal(A, sigma)
+    for seed in range(5):
+        u, s, vt, _ = _svdp(A, 4, which='SM', kmax=40, rng=np.random.default_rng(seed))
+        _check_triplets(A, u, s, vt, sigma[-4:])
+
+
+def _counting_operator(sigma, dtype):
+    """Return a diagonal operator, and a list with one item for each product A @ x."""
+    calls = []
+
+    def matvec(x):
+        calls.append(1)
+        return sigma * x.ravel()
+
+    n = len(sigma)
+    A = LinearOperator((n, n), matvec=matvec, rmatvec=lambda x: sigma * x.ravel(),
+                       dtype=dtype)
+    return A, calls
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('k, kmax', ((4, 40), (5, 50)))
+def test_smallest_restart_size(k, kmax, dtype):
+    # The smallest values are close together, compared with the largest. The number of
+    # triplets that a restart keeps then has a large effect on the speed. If it is only
+    # `k`, the search needs more than 30,000 products, or does not converge.
+    sigma = np.arange(1, 1001) / 1000
+    A, calls = _counting_operator(sigma, dtype)
+    s = _svdp(A, k, which='SM', kmax=kmax, rng=np.random.default_rng(0))[1]
+    assert_allclose(s, sigma[:k][::-1], atol=500 * np.finfo(dtype).eps)
+    assert len(calls) < 6000
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('k, kmax', ((1, 10), (3, 9), (5, 50)))
+def test_smallest_random(k, kmax, dtype):
+    # Many of these searches did not converge if a restart kept only `k` triplets.
+    for seed in range(8):
+        rng = np.random.default_rng(seed)
+        A = rng.standard_normal((60, 60)).astype(dtype)
+        A /= np.linalg.norm(A, 2)
+        u, s, vt, _ = _svdp(A, k, which='SM', kmax=kmax, rng=rng)
+        _check_triplets(A, u, s, vt, np.linalg.svd(A, compute_uv=False)[-k:])
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('n', (200, 300, 400))
+def test_smallest_varied_restart_size(n, dtype):
+    # In a subspace this small, the restarts fall into a cycle with almost no progress,
+    # unless the number of triplets to keep changes from time to time.
+    sigma = np.arange(1, n + 1) / n
+    A = np.diag(sigma).astype(dtype)
+    for seed in range(2):
+        u, s, vt, _ = _svdp(A, 1, which='SM', kmax=10, rng=np.random.default_rng(seed))
+        _check_triplets(A, u, s, vt, sigma[:1])
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('shifts', (5, 10, 15))
+def test_smallest_explicit_shifts(shifts, dtype):
+    # An explicit `shifts` must replace the default choice. The first pass needs `kmax`
+    # products. The second needs one for each vector that the restart removed.
+    kmax = 20
+    A, calls = _counting_operator(np.arange(1., 101) / 100, dtype)
+    with pytest.raises(LinAlgError):
+        _svdp(A, 3, which='SM', kmax=kmax, shifts=shifts, maxiter=2,
+              rng=np.random.default_rng(0))
+    assert len(calls) == kmax + shifts
+
+
+@pytest.mark.parametrize('dtype', TOLS)
+@pytest.mark.parametrize('k, kmax', ((4, 40), (5, 50)))
+def test_smallest_repeated(k, kmax, dtype):
+    # The second copy of a repeated value appears late, from rounding error. PROPACK can
+    # stop before that if its error bounds assume that no value is missing.
+    sigma = np.linspace(20, 1, 200) / 20
+    sigma[-2] = sigma[-1]
+    sigma[-4] = sigma[-3]
+    A = np.diag(sigma).astype(dtype)
+    for seed in range(4):
+        rng = np.random.default_rng(seed)
+        u, s, vt, _ = _svdp(A, k, which='SM', kmax=kmax, rng=rng)
+        _check_triplets(A, u, s, vt, sigma[-k:])
+
+
+@pytest.mark.parametrize('irl_mode', (False, True))
+@pytest.mark.parametrize('dtype', (np.float64, np.complex128))
+def test_largest_repeated(dtype, irl_mode):
+    # A has 10 different singular values, 4 copies of each. Some of the new Lanczos
+    # vectors are then short, and lose orthogonality to many columns at once. PROPACK
+    # corrected too few columns, and returned wrong singular vectors for some matrices.
+    sigma = np.repeat(np.linspace(1, 0.05, 10), 4)
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        A = _with_singular_values(sigma, (40, 40), dtype, rng)
+        u, s, vt, _ = _svdp(A, 5, irl_mode=irl_mode, kmax=40, rng=rng)
+        _check_triplets(A, u, s, vt, sigma[:5])
+
+
+@pytest.mark.parametrize('dtype', (np.float64, np.complex128))
+def test_orthogonal_after_restart(dtype):
+    # After a restart, PROPACK estimates the loss of orthogonality too low. The error
+    # was up to 1e8 * eps here. With full reorthogonalization, it is much less.
+    k = 5
+    for seed in range(10):
+        rng = np.random.default_rng(seed)
+        A = rng.standard_normal((100, 100)).astype(dtype)
+        A /= np.linalg.norm(A, 2)
+        u, s, vt, _ = _svdp(A, k, which='SM', kmax=40, rng=rng)
+        _check_triplets(A, u, s, vt, np.linalg.svd(A, compute_uv=False)[-k:])
+        for x in (u.T, vt):
+            assert_allclose(x @ x.conj().T, np.eye(k), atol=1e4 * np.finfo(dtype).eps)
+
+
+@pytest.mark.parametrize('which, limit', (
+    ('LM', "kmax=4 iterations"),
+    ('SM', "kmax=4 iterations and 1000 restarts")))
+def test_not_converged_message(which, limit):
+    # The message must give the limits, and advice in terms of the options of `svds`.
+    A = np.diag(np.geomspace(1, 1e-3, 200))
+    message = (f"k=1 singular triplets did not converge within {limit}. "
+               "In `svds`, try a larger `maxiter`, or `solver='arpack'`.")
+    with pytest.raises(LinAlgError, match=re.escape(message)):
+        svds(A, 1, which=which, solver='propack', maxiter=4,
+             rng=np.random.default_rng(0))
