@@ -245,10 +245,11 @@ def _fortran_block(blocks):
 
 
 def _gram_xr(blockVectorX, blockVectorAX, blockVectorBX, blockVectorR,
-             blockVectorAR, blockVectorBR, explicitGramFlag, _lambda,
-             track=_untracked):
-    """Return the Gram blocks of ``[X R]``: ``X^H A X``, ``(A X)^H R``,
-    ``R^H A R``, ``X^H B X``, ``(B X)^H R`` and ``R^H B R``, explicit, or
+             blockVectorAR, blockVectorBR, explicitGramFlag, explicitStep,
+             _lambda, normPAP, activeMask, track=_untracked):
+    """Return `explicitGramFlag`, updated, and the Gram blocks of ``[X R]``:
+    ``X^H A X``, ``(A X)^H R``, ``R^H A R``, ``X^H B X``, ``(B X)^H R`` and
+    ``R^H B R``, explicit with `explicitStep` or `explicitGramFlag`, else
     from the Ritz values and the B-orthonormality of X and R.
 
     `lobpcg` computes them for each Rayleigh-Ritz step, and again if ``eigh``
@@ -257,7 +258,25 @@ def _gram_xr(blockVectorX, blockVectorAX, blockVectorBX, blockVectorR,
     gramDtype = blockVectorAR.dtype
     gramXAR = track("gramXAR", np.dot(blockVectorAX.T.conj(), blockVectorR))
     gramRAR = track("gramRAR", np.dot(blockVectorR.T.conj(), blockVectorAR))
-    if explicitGramFlag:
+    # Once explicitGramFlag, forever explicitGramFlag. The implicit Gram
+    # matrices take X^H A X as the diagonal matrix of the Ritz values, X as
+    # B-orthonormal, and R as B-orthogonal to X, so X stops improving once its
+    # residuals reach the errors of that. The residuals are measured by the
+    # rows of gramXAR, as the Rayleigh-Ritz method sees them, relative to the
+    # norms of the Ritz values and of P^H A P, which does not depend on the
+    # scaling of A, B and M, unlike the residual norms. As in lobpcg.m, the
+    # Gram matrices become explicit once all active columns of X have
+    # converged to sqrt(eps), or one of them to eps^0.7: its residual is soon
+    # rounding noise, so that R is not B-orthogonal to X, and X would be lost
+    # while other columns still converge, gh-27325.
+    if not explicitGramFlag:
+        eps = max(np.finfo(block.dtype).eps for block in (
+            blockVectorR, blockVectorAR, blockVectorBR))
+        scale = max(_frobenius_norm(_lambda), normPAP)
+        rowNorms = np.linalg.norm(gramXAR[activeMask], axis=1)
+        explicitGramFlag = not (rowNorms.max() > eps**0.5 * scale
+                                and rowNorms.min() > eps**0.7 * scale)
+    if explicitGramFlag or explicitStep:
         gramRAR = track("gramRAR", (gramRAR + gramRAR.T.conj()) / 2)
         gramXAX = track("gramXAX", np.dot(blockVectorX.T.conj(), blockVectorAX))
         gramXAX = track("gramXAX", (gramXAX + gramXAX.T.conj()) / 2)
@@ -270,7 +289,8 @@ def _gram_xr(blockVectorX, blockVectorAX, blockVectorBX, blockVectorR,
         gramXBX = track("gramXBX", np.eye(sizeX, dtype=gramDtype))
         gramRBR = track("gramRBR", np.eye(rSize, dtype=gramDtype))
         gramXBR = track("gramXBR", np.zeros((sizeX, rSize), dtype=gramDtype))
-    return gramXAX, gramXAR, gramRAR, gramXBX, gramXBR, gramRBR
+    return (explicitGramFlag, gramXAX, gramXAR, gramRAR, gramXBX, gramXBR,
+            gramRBR)
 
 
 def _applyConstraints(blockVectorV, factYBY, blockVectorBY, blockVectorY,
@@ -288,12 +308,14 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
 
     With `checkHermitian`, also fail if ``V^H B V`` is not Hermitian, as when
     ``B V`` is updated by a recurrence and may have drifted from ``B`` times
-    ``V``. With `checkRank`, also fail if the Cholesky factor is too
-    ill-conditioned, see `_ill_conditioned_factor`, gh-27325.
+    ``V``. With `checkRank`, also fail if the columns of ``V`` are
+    numerically dependent, see `_factor_rcond`, gh-27325.
 
-    On failure, ``V`` and ``B V`` are unchanged, and it returns None,
-    ``B V``, and, with `checkRank`, ``V^H B V`` for
-    `_b_orthonormalize_reduce`, or None if ``V^H B V`` is not Hermitian.
+    Returns ``V``, ``B V``, the inverse Cholesky factor, and whether ``V`` is
+    B-orthonormal to about ``sqrt(eps)``, see `_factor_rcond`. On failure,
+    ``V`` and ``B V`` are unchanged, and it returns None, ``B V``, with
+    `checkRank` ``V^H B V`` for `_b_orthonormalize_reduce`, or None if
+    ``V^H B V`` is not Hermitian, and False.
     `track` reports the blocks made here, named after `label`, see
     `_MemoryMonitor`, gh-27362.
     """
@@ -312,19 +334,20 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
                 )
 
     VBV = track(f"{label}^H B {label}", blockVectorV.T.conj() @ blockVectorBV)
-    if checkHermitian and _is_skewed(VBV, track):
+    if checkHermitian and _is_skewed(VBV, track)[0]:
         if verbosityLevel:
             warnings.warn(
                 "B times the block vector drifted from its update.",
                 UserWarning, skip_file_prefixes=(os.path.dirname(__file__),)
             )
-        return None, blockVectorBV, None
+        return None, blockVectorBV, None, False
     try:
         # The Cholesky factor of VBV, which is kept with checkRank.
         factor = track(f"Cholesky factor of {label}^H B {label}",
                        cholesky(VBV, overwrite_a=not checkRank))
-        if checkRank and _ill_conditioned_factor(factor, track):
-            return None, blockVectorBV, VBV
+        rcond, eps = _factor_rcond(factor, track), np.finfo(factor.dtype).eps
+        if checkRank and not rcond > eps ** (1 / 3):
+            return None, blockVectorBV, VBV, False
         factor = track(f"inverse Cholesky factor of {label}^H B {label}",
                        _inverse_factor(factor))
         blockVectorV = track(label, _matmul_inplace(
@@ -336,14 +359,14 @@ def _b_orthonormalize(B, blockVectorV, blockVectorBV=None,
                 blockVectorBV, factor,
                 verbosityLevel=verbosityLevel
             ))
-        return blockVectorV, blockVectorBV, factor
+        return blockVectorV, blockVectorBV, factor, rcond > eps ** (1 / 4)
     except LinAlgError:
         if verbosityLevel:
             warnings.warn(
                 "Cholesky has failed.",
                 UserWarning, stacklevel=3
             )
-        return None, blockVectorBV, VBV if checkRank else None
+        return None, blockVectorBV, VBV if checkRank else None, False
 
 
 def _inverse_factor(U):
@@ -362,28 +385,28 @@ def _inverse_factor(U):
     return invU
 
 
-def _ill_conditioned_factor(U, track=_untracked):
-    """Test if the Cholesky factor `U` of a Gram matrix ``U^H U`` is too
-    ill-conditioned to orthonormalize its columns, gh-27325.
+def _factor_rcond(U, track=_untracked):
+    """Reciprocal 1-norm condition number of the Cholesky factor `U` of a Gram
+    matrix ``U^H U``, with the columns of `U` scaled to unit norm, i.e., of
+    the factor of the Gram matrix with unit diagonal, by LAPACK ``?trcon``,
+    O(m^2) for m columns; 0 if it cannot be computed, gh-27325.
 
+    The orthonormalization of a block by `U` is invariant to the scaling of
+    its columns, and loses about ``eps / rcond**2`` of orthogonality. At
+    ``rcond <= eps**(1/4)``, that is ``sqrt(eps)`` or more, too much for the
+    implicit Gram matrices, see `_gram_xr`. At ``rcond <= eps**(1/3)``, that
+    is ``eps**(1/3)`` or more, and the columns count as numerically dependent:
     Cholesky can pass on a numerically singular Gram matrix, and the
     triangular solve then turns rounding errors into new directions, as when
-    the iterations run out of space. The orthonormalization by the factor is
-    invariant to the scaling of the columns, so `U` is tested with its
-    columns scaled to unit norm, as the factor of the Gram matrix with unit
-    diagonal: true if the 1-norm condition estimate of the scaled factor by
-    LAPACK ``?trcon``, O(m^2) for m columns, exceeds ``eps**(-1/3)``, i.e.,
-    about ``eps**(-2/3)`` for the scaled Gram matrix, where the
-    orthonormalization by the factor loses about ``eps**(1/3)`` of
-    orthogonality.
+    the iterations run out of space.
     """
     d = np.linalg.norm(U, axis=0)
     if not (np.isfinite(d).all() and (d > 0).all()):
-        return True
+        return 0.0
     U = track("scaled Cholesky factor", U / d)
     trcon = get_lapack_funcs('trcon', (U,))
     rcond, info = trcon(U, norm='1', uplo='U', diag='N')
-    return info != 0 or not rcond > np.finfo(U.dtype).eps ** (1 / 3)
+    return rcond if info == 0 else 0.0
 
 
 def _b_orthonormalize_reduce(B, blocks, gramVBV, blockVectorX=None,
@@ -491,7 +514,7 @@ def _b_orthonormalize_reduce(B, blocks, gramVBV, blockVectorX=None,
                                           blockVectorBX @ coef))
         gram = track(f"{label}^H B {label}, reduced",
                      blockVectorV.T.conj() @ blockVectorBV)
-        if checkHermitian and _is_skewed(gram, track):
+        if checkHermitian and _is_skewed(gram, track)[0]:
             break
         good = w[keep] * np.real(np.diag(gram)) > eps * w[-1]
         if not good.any():
@@ -510,7 +533,7 @@ def _b_orthonormalize_reduce(B, blocks, gramVBV, blockVectorX=None,
         except LinAlgError:
             # Repeat the reduction, with gram for the new V.
             continue
-        if _ill_conditioned_factor(factor, track):
+        if not _factor_rcond(factor, track) > eps ** (1 / 3):
             continue
         factor = track(f"inverse Cholesky factor of {label}^H B {label}",
                        _inverse_factor(factor))
@@ -543,34 +566,26 @@ def _is_ill_conditioned(condestG, condestGmean, dtype):
             or condestG > 1 + 7 * condScale)
 
 
-def _is_skewed(gram, track=_untracked):
-    """Test if `gram`, a Gram matrix of a Hermitian operator, is not Hermitian.
+def _frobenius_norm(M):
+    """Frobenius norm of the array `M` by BLAS ``nrm2``, which scales, so it
+    does not overflow or underflow, unlike a sum of squares, gh-27325."""
+    nrm2 = get_blas_funcs("nrm2", dtype=M.dtype)
+    return nrm2(M.ravel(order="K"))
 
-    True if the Frobenius norm of the skew-Hermitian part of `gram` exceeds
-    the square root of the machine epsilon of its dtype times that of its
-    Hermitian part, as in A. V. Knyazev's lobpcg.m. As
-    ``|gram + gram^H|^2 = 4 |gram|^2 - |gram - gram^H|^2``, this needs only
-    two squared norms and one temporary, the cheapest test for any size.
+
+def _is_skewed(gram, track=_untracked):
+    """Whether the Gram matrix `gram` of a Hermitian operator is not Hermitian
+    beyond ``sqrt(eps)``, relative to the norm of its Hermitian part, and the
+    norm of `gram`, both in the Frobenius norm, as in lobpcg.m, gh-27325.
+
+    As ``norm(gram + gram^H)**2 = 4*norm(gram)**2 - norm(gram - gram^H)**2``,
+    this needs only one temporary and two norms.
     """
     skew = track("skew-Hermitian part", gram - gram.T.conj())
     eps = np.finfo(gram.dtype).eps
-    return (np.vdot(skew, skew).real * (1 + eps)
-            > 4 * eps * np.vdot(gram, gram).real)
-
-
-def _is_denormalized(X, BX):
-    """Whether the squared B-norm of a column of `X` is not 1 up to sqrt(eps).
-
-    The norms are summed by chunks of rows, gh-27325: without copies of `X`,
-    and with small rounding errors in single precision for any number of rows.
-    """
-    norms = np.zeros(X.shape[1])
-    for i in range(0, X.shape[0], 4096):
-        chunk, chunkB = X[i:i + 4096], BX[i:i + 4096]
-        norms += np.einsum("ij,ij->j", chunk.real, chunkB.real)
-        if np.iscomplexobj(X) and np.iscomplexobj(BX):
-            norms += np.einsum("ij,ij->j", chunk.imag, chunkB.imag)
-    return np.abs(norms - 1).max() > np.sqrt(np.finfo(X.dtype).eps)
+    normGram = _frobenius_norm(gram)
+    return (_frobenius_norm(skew) * np.sqrt(1 + eps)
+            > 2 * np.sqrt(eps) * normGram), normGram
 
 
 def _get_indx(_lambda, num, largest):
@@ -1071,8 +1086,10 @@ def lobpcg(
                           track)
 
     ##
-    # B-orthonormalize X.
-    blockVectorX, blockVectorBX, _ = _b_orthonormalize(
+    # B-orthonormalize X. `accurate` tells whether X, and R and P in the
+    # iterations, are B-orthonormal to about sqrt(eps), as the implicit Gram
+    # matrices take them, see `_factor_rcond`, gh-27325.
+    blockVectorX, blockVectorBX, _, accurate = _b_orthonormalize(
         B, blockVectorX, verbosityLevel=verbosityLevel, track=track,
         label="blockVectorX")
     if blockVectorX is None:
@@ -1148,8 +1165,6 @@ def lobpcg(
     axFresh = True
     retryUseless = False
     blockVectorAY = None
-    # Whether dependent residuals or P were reduced so far, gh-27325.
-    rankLost = False
     while iterationNumber < maxiter:
         iterationNumber += 1
         if monitor is not None:
@@ -1350,8 +1365,9 @@ def lobpcg(
                                     verbosityLevel=verbosityLevel,
                                     checkRank=True, track=track,
                                     label="activeBlockVectorR")
+            accurate = accurate and aux[3]
             if aux[0] is not None:
-                activeBlockVectorR, activeBlockVectorBR, _ = aux
+                activeBlockVectorR, activeBlockVectorBR, *_ = aux
                 retryUseless = False
                 break
             if residualPass == 0 and not (axFresh or retryUseless):
@@ -1367,7 +1383,6 @@ def lobpcg(
                 label="activeBlockVectorR")
             blocks = gramVBV = None
             activeBlockVectorR, activeBlockVectorBR, _ = aux
-            rankLost = True
             if activeBlockVectorR is not None:
                 if residualPass == 1:
                     retryUseless = True
@@ -1406,10 +1421,11 @@ def lobpcg(
                                         verbosityLevel=verbosityLevel,
                                         checkRank=True, track=track,
                                         label="activeBlockVectorP")
+            accurate = accurate and aux[3]
             # Function _b_orthonormalize returns None if Cholesky fails
             restart = aux[0] is None
             if not restart:
-                activeBlockVectorP, bp, invR = aux
+                activeBlockVectorP, bp, invR, _ = aux
                 activeBlockVectorAP = track("activeBlockVectorAP", _matmul_inplace(
                     activeBlockVectorAP, invR,
                     verbosityLevel=verbosityLevel
@@ -1441,7 +1457,6 @@ def lobpcg(
                     constraints=constraintsP, checkHermitian=B is not None,
                     track=track, label="activeBlockVectorP")
                 blocks = gramVBV = None
-                rankLost = True
                 restart = aux[0] is None
                 if not restart:
                     activeBlockVectorP, bp, activeBlockVectorAP = aux
@@ -1470,11 +1485,6 @@ def lobpcg(
         # Perform the Rayleigh Ritz Procedure:
         # Compute symmetric Gram matrices:
 
-        if activeBlockVectorAR.dtype == "float32":
-            myeps = 1
-        else:
-            myeps = np.sqrt(np.finfo(activeBlockVectorR.dtype).eps)
-
         # Shared memory assignments to simplify the code
         if B is None:
             blockVectorBX = blockVectorX
@@ -1482,30 +1492,7 @@ def lobpcg(
             if not restart:
                 activeBlockVectorBP = activeBlockVectorP
 
-        # Once explicitGramFlag, forever explicitGramFlag. The implicit Gram
-        # matrices take X as B-orthonormal and R as B-orthogonal to X. Nearly
-        # dependent residuals are not B-orthogonal to X, and iterations that
-        # go on after them can lose X, while the residual norms stay above
-        # myeps if the norm of A is large. So once R or P was reduced, the
-        # Gram matrices also become explicit as soon as a column of X is not
-        # B-normalized, gh-27325.
-        if not explicitGramFlag:
-            explicitGramFlag = (not residualNorms.max() > myeps or (
-                rankLost and _is_denormalized(blockVectorX, blockVectorBX)))
-
-        # Common submatrices. As in lobpcg.m, each block is the image of its
-        # row block times its column block, e.g., (A X)^H R, not X^H (A R):
-        # the rows of X then use only A X and B X, updated by the recurrence.
-        # Mixing them with the computed A R and B R made the Rayleigh-Ritz
-        # matrix inconsistent, with Ritz values below the smallest
-        # eigenvalue in float32, gh-27325.
-        gramDtype = activeBlockVectorAR.dtype
-        (gramXAX, gramXAR, gramRAR, gramXBX, gramXBR,
-         gramRBR) = _gram_xr(blockVectorX, blockVectorAX, blockVectorBX,
-                             activeBlockVectorR, activeBlockVectorAR,
-                             activeBlockVectorBR, explicitGramFlag, _lambda,
-                             track)
-
+        normPAP = 0
         if not restart:
             # A P is updated by the recurrence, not recomputed, so P^H A P is
             # Hermitian only while A P stays consistent with A times P. After
@@ -1518,7 +1505,8 @@ def lobpcg(
             # with the restart, gh-27362.
             gramPAP = track("gramPAP",
                             np.dot(activeBlockVectorP.T.conj(), activeBlockVectorAP))
-            if _is_skewed(gramPAP, track):
+            skewed, normPAP = _is_skewed(gramPAP, track)
+            if skewed:
                 gramPAP = None
                 if verbosityLevel:
                     warnings.warn(
@@ -1529,6 +1517,32 @@ def lobpcg(
                     )
                 restart = True
 
+        # Common submatrices. As in lobpcg.m, each block is the image of its
+        # row block times its column block, e.g., (A X)^H R, not X^H (A R):
+        # the rows of X then use only A X and B X, updated by the recurrence.
+        # Mixing them with the computed A R and B R made the Rayleigh-Ritz
+        # matrix inconsistent, with Ritz values below the smallest
+        # eigenvalue in float32, gh-27325.
+        gramDtype = activeBlockVectorAR.dtype
+        # After an inaccurate B-orthonormalization of X, R or P, the Gram
+        # matrices of the step are explicit: implicit ones would give X errors
+        # that later implicit ones never correct. In single precision, they
+        # are explicit in all steps, as the errors of implicit ones can reach
+        # sqrt(eps), so X could stop improving before the switch in _gram_xr.
+        # But the first step is implicit, and the next one then corrects X:
+        # explicit Gram matrices are symmetrized, which would hide a
+        # non-Hermitian A from _report_nonhermitian, gh-27325.
+        explicitStep = iterationNumber > 0 and not (
+            accurate and gramDtype.char in "dD")
+        (explicitGramFlag, gramXAX, gramXAR, gramRAR, gramXBX, gramXBR,
+         gramRBR) = _gram_xr(blockVectorX, blockVectorAX, blockVectorBX,
+                             activeBlockVectorR, activeBlockVectorAR,
+                             activeBlockVectorBR, explicitGramFlag,
+                             explicitStep, _lambda, normPAP, activeMask, track)
+        explicitStep = explicitStep or explicitGramFlag
+        # An explicit step also B-orthonormalizes X.
+        accurate = accurate or explicitStep
+
         if not restart:
             gramXAP = track("gramXAP",
                             np.dot(blockVectorAX.T.conj(), activeBlockVectorP))
@@ -1538,7 +1552,7 @@ def lobpcg(
                             np.dot(blockVectorBX.T.conj(), activeBlockVectorP))
             gramRBP = track("gramRBP",
                             np.dot(activeBlockVectorBR.T.conj(), activeBlockVectorP))
-            if explicitGramFlag:
+            if explicitStep:
                 gramPAP = track("gramPAP", (gramPAP + gramPAP.T.conj()) / 2)
                 gramPBP = track("gramPBP", np.dot(activeBlockVectorP.T.conj(),
                                                   activeBlockVectorBP))
@@ -1621,12 +1635,12 @@ def lobpcg(
                 # Try again after dropping the direction vectors P from RR,
                 # with the Gram blocks of [X R] recomputed if released, gh-27362.
                 if gramXAX is None:
-                    (gramXAX, gramXAR, gramRAR, gramXBX, gramXBR,
-                     gramRBR) = _gram_xr(blockVectorX, blockVectorAX,
-                                         blockVectorBX, activeBlockVectorR,
-                                         activeBlockVectorAR,
-                                         activeBlockVectorBR,
-                                         explicitGramFlag, _lambda, track)
+                    (explicitGramFlag, gramXAX, gramXAR, gramRAR, gramXBX,
+                     gramXBR, gramRBR) = _gram_xr(
+                         blockVectorX, blockVectorAX, blockVectorBX,
+                         activeBlockVectorR, activeBlockVectorAR,
+                         activeBlockVectorBR, explicitGramFlag,
+                         explicitStep, _lambda, normPAP, activeMask, track)
 
         if restart:
             # P is not used: release it, and the Gram matrices with it, gh-27362.

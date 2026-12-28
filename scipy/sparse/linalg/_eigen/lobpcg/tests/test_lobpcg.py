@@ -18,8 +18,7 @@ from scipy.sparse import dia_array, eye_array, csr_array
 from scipy.sparse.linalg import eigsh, LinearOperator
 from scipy.sparse.linalg._eigen.lobpcg import lobpcg
 from scipy.sparse.linalg._eigen.lobpcg.lobpcg import (_b_orthonormalize,
-                                                      _add_product_inplace,
-                                                      _is_denormalized)
+                                                      _add_product_inplace)
 from scipy.sparse.linalg._special_sparse_arrays import (Sakurai,
                                                         MikotaPair)
 
@@ -108,7 +107,7 @@ def test_b_orthonormalize(n, m, Vdtype, Bdtype, BVdtype):
                        np.finfo(BVdtype).eps,
                        np.finfo(np.float64).eps)
 
-    Xo, BXo, _ = _b_orthonormalize(lambda v: B @ v, X, BX)
+    Xo, BXo, *_ = _b_orthonormalize(lambda v: B @ v, X, BX)
     if check_inplace:
         # Check in-place
         assert_equal(X, Xo)
@@ -122,7 +121,7 @@ def test_b_orthonormalize(n, m, Vdtype, Bdtype, BVdtype):
                     atol=atol, rtol=atol)
     # Repeat without BX in outputs
     X = np.copy(Xcopy)
-    Xo1, BXo1, _ = _b_orthonormalize(lambda v: B @ v, X)
+    Xo1, BXo1, *_ = _b_orthonormalize(lambda v: B @ v, X)
     assert_allclose(Xo, Xo1, atol=atol, rtol=atol)
     assert_allclose(BXo, BXo1, atol=atol, rtol=atol)
     if check_inplace:
@@ -140,7 +139,7 @@ def test_b_orthonormalize(n, m, Vdtype, Bdtype, BVdtype):
     BX = BX.astype(BVdtype)
     # Check scaling-invariance of Cholesky-based orthonormalization, and that
     # it does not warn of an ill-conditioned matrix, gh-27325
-    Xo1, BXo1, _ = _b_orthonormalize(lambda v: B @ v, X, BX)
+    Xo1, BXo1, *_ = _b_orthonormalize(lambda v: B @ v, X, BX)
     # The output should be the same, up the signs of the columns
     Xo1 =  sign_align(Xo1, Xo)
     assert_allclose(Xo, Xo1, atol=atol, rtol=atol)
@@ -917,9 +916,8 @@ def test_perturbed_projector_constraints(eps, m, d, start, generalized):
     (np.float64, 100, 2, 5e7, 300, 49), (np.float64, 100, 2, 5e7, 300, 54)])
 def test_large_norm_past_convergence(dtype, n, m, gap, maxiter, shift):
     """Check that the eigenvectors of a matrix of a large norm are not lost
-    when the iterations go on past convergence with dependent residuals,
-    although the residual norms never get small enough for explicit Gram
-    matrices, gh-27325.
+    when the iterations go on past convergence with dependent residuals, as
+    the Gram matrices become explicit whatever the norm, gh-27325.
     """
     d = 1e8 * np.r_[np.arange(1, m + 1), gap + np.arange(n - m)]
     X = np.sin(np.outer(np.arange(1, n + 1), np.arange(1, m + 1)) + shift)
@@ -927,6 +925,41 @@ def test_large_norm_past_convergence(dtype, n, m, gap, maxiter, shift):
                         maxiter=maxiter, largest=False)
     # They are the first m coordinate vectors.
     assert_allclose(eigvecs[m:], 0, atol=1e-3)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("scale", [2.0**-33, 1.0, 2.0**33])
+@pytest.mark.parametrize("shift", [1, 2, 3])
+def test_attainable_accuracy_of_scaled_matrix(scale, shift):
+    """Check that the attainable accuracy does not depend on the scaling of A,
+    which requires that the switch to explicit Gram matrices does not, gh-27325.
+    """
+    n, m = 100, 3
+    # A finite-difference matrix of the 1-D biharmonic operator, and its inverse.
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    A = scale * (A @ A)
+    X = np.sin(np.outer(np.arange(1, n + 1), np.arange(1, m + 1)) + shift)
+    eigvals, eigvecs = lobpcg(A, X, M=np.linalg.inv(A), tol=1e-300, maxiter=40,
+                              largest=False)
+    assert_allclose(A @ eigvecs, eigvecs * eigvals,
+                    atol=1e-14 * np.linalg.norm(A, 2))
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("shift", [1, 2, 3])
+def test_nearly_dependent_initial_approximations(shift):
+    """Check that nearly dependent initial approximations, which are not
+    accurately B-orthonormalized, do not limit the attainable accuracy, as
+    the Gram matrices become explicit, gh-27325.
+    """
+    n, m = 100, 4
+    d = np.arange(1.0, n + 1)
+    X = np.sin(np.outer(np.arange(1, n + 1), np.arange(1, m + 1)) + shift)
+    X[:, 1:] = X[:, :1] + 1e-6 * X[:, 1:]
+    eigvals, eigvecs = lobpcg(diag(d), X, M=diag(1 / (d + 1)), tol=1e-300,
+                              maxiter=60, largest=False)
+    assert_allclose(eigvals, d[:m], rtol=1e-13)
+    assert_allclose(eigvecs[m:], 0, atol=1e-13)
 
 
 @pytest.mark.filterwarnings("ignore:Exited")
@@ -1011,24 +1044,6 @@ def test_best_iterate_after_recomputed_residuals():
     assert np.mean(history[-1]) < np.mean(history[-3])
 
 
-@pytest.mark.parametrize("dtype", [np.float32, np.float64,
-                                   np.complex64, np.complex128])
-@pytest.mark.parametrize("order", ["C", "F"])
-def test_is_denormalized(dtype, order):
-    """Check that `_is_denormalized` accepts B-normalized columns, also with
-    many rows in single precision, where plain sums of squares are too
-    inaccurate, and finds a column that is not B-normalized, gh-27325.
-    """
-    n, m = 200_000, 3
-    phase = np.exp(0.3j) if np.dtype(dtype).kind == "c" else 1
-    X = np.full((n, m), phase / np.sqrt(n), dtype=dtype, order=order)
-    assert not _is_denormalized(X, X)
-    assert not _is_denormalized(X / 2, 2 * X)
-    X[:, 1] *= 1 + 2 * np.sqrt(np.finfo(dtype).eps)
-    assert _is_denormalized(X, X)
-    assert _is_denormalized(X / 2, 2 * X)
-
-
 @pytest.mark.filterwarnings("ignore:Exited")
 @pytest.mark.parametrize("generalized, peak", [(False, 8), (True, 11)])
 def test_memory_monitor(generalized, peak, capsys):
@@ -1111,9 +1126,11 @@ def test_rayleigh_ritz_eigh_failure(monkeypatch):
     assert_allclose(eigvals, eigh(A, B, eigvals_only=True)[:m], rtol=1e-7)
 
 
-@pytest.mark.parametrize("drifted, generalized", [("A", False), ("A", True),
-                                                  ("B", True)])
-def test_restart_on_drift(drifted, generalized, capsys):
+@pytest.mark.parametrize("drifted, generalized, scale", [
+    ("A", False, 1.0), ("A", True, 1.0), ("B", True, 1.0),
+    ("A", False, 1e-160),  # the squares of the entries of P^H A P underflow
+])
+def test_restart_on_drift(drifted, generalized, scale, capsys):
     """Check that a drifted A P or B P restarts every step with P without P.
     The warning names the drift rather than a failure of eigh, which is not
     called, and does not point to lobpcg.py. The other Gram blocks of P are
@@ -1123,7 +1140,7 @@ def test_restart_on_drift(drifted, generalized, capsys):
     # With a slightly non-Hermitian operator, P^H A P or P^H B P is not
     # Hermitian, as if A P or B P had drifted.
     skew = 1e-4 * (np.eye(n, k=1) - np.eye(n, k=-1))
-    A = diag(np.arange(1.0, n + 1)) + (skew if drifted == "A" else 0)
+    A = scale * (diag(np.arange(1.0, n + 1)) + (skew if drifted == "A" else 0))
     B = 2 * np.eye(n) + (skew if drifted == "B" else 0) if generalized else None
     X = np.random.default_rng(0).standard_normal((n, m))
     with pytest.warns(UserWarning) as record:
