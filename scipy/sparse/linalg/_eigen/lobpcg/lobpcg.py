@@ -1181,8 +1181,10 @@ def lobpcg(
             bestIterationNumber = iterationNumber
             bestblockVectorX = blockVectorX
         elif residualNorm > 2**restartControl * smallestResidualNorm:
+            # The residuals stay those of the updated A X and B X, so axFresh
+            # is not set: if they are dependent, they are recomputed below, not
+            # taken as out of space, gh-27325.
             forcedRestart = True
-            axFresh = True
             blockVectorAX = track("blockVectorAX", A(blockVectorX))
             if blockVectorAX.shape != blockVectorX.shape:
                 raise ValueError(

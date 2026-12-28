@@ -929,6 +929,38 @@ def test_large_norm_past_convergence(dtype, n, m, gap, maxiter, shift):
     assert_allclose(eigvecs[m:], 0, atol=1e-3)
 
 
+@pytest.mark.filterwarnings("ignore:Exited")
+def test_dependent_residuals_after_jump():
+    """Check that dependent residuals are recomputed also after a jump of the
+    residual norms, which recomputes only A X and B X, gh-27325.
+    """
+    # A errs in its products with the residuals of one step, along a
+    # coordinate vector orthogonal to all iterates. That leaves the iterates
+    # as they are, but makes the residuals of the next step, computed from the
+    # updated A X, large and dependent.
+    n, m, maxiter = 40, 3, 6
+    d = np.arange(1.0, n + 1)
+    X = np.random.default_rng(0).standard_normal((n, m))
+    X[-1] = 0
+    calls = []
+
+    def A(x):
+        calls.append(None)
+        y = d[:, np.newaxis] * x
+        if len(calls) == maxiter + 1:
+            y[-1] += 1e8
+        return y
+
+    history = lobpcg(diag(d), X, tol=1e-300, maxiter=maxiter, largest=False,
+                     restartControl=2, retResidualNormsHistory=True)[2]
+    with pytest.warns(UserWarning, match="recomputing A X and B X"):
+        _, _, history_jump = lobpcg(
+            A, X, tol=1e-300, maxiter=maxiter, largest=False, restartControl=2,
+            verbosityLevel=1, retResidualNormsHistory=True)
+    # The norms of the residuals of the last step are recomputed as well.
+    assert_allclose(history_jump[maxiter], history[maxiter], rtol=1e-6)
+
+
 def test_best_iterate_after_recomputed_residuals():
     """Check that the residual norms recomputed after dependent residuals can
     make an iterate the best one, which lobpcg returns, gh-27325.
