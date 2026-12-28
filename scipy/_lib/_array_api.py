@@ -45,7 +45,7 @@ from scipy._external.array_api_compat.common._helpers import _compat_module_name
 from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy._lib._array_api_override import array_namespace
 
-from scipy._lib._docscrape import FunctionDoc
+from scipy._lib.doccer import RuntimeFunctionDoc
 import scipy._external.array_api_extra as xpx
 import scipy._external.array_api_extra.testing as xpt
 
@@ -981,7 +981,7 @@ def xp_capabilities(
         capabilities_table[f] = capabilities
         if not update_docstring:
             return f
-        doc = FunctionDoc(f)
+        doc = RuntimeFunctionDoc(f)
         if not np_only or out_of_scope:
             note = _make_capabilities_note(f.__name__, sphinx_capabilities, extra_note)
             doc['Notes'].append(note)
