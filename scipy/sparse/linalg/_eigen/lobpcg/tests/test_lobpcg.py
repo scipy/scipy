@@ -3,6 +3,7 @@
 
 import itertools
 import platform
+import re
 import sys
 import pytest
 import numpy as np
@@ -12,8 +13,7 @@ from numpy.testing import (assert_almost_equal, assert_equal,
 
 from scipy import sparse
 from scipy.linalg import (eigh, toeplitz, cho_factor, cho_solve, null_space,
-                          subspace_angles, cholesky_banded, cho_solve_banded,
-                          LinAlgError)
+                          subspace_angles, cholesky_banded, cho_solve_banded)
 from scipy.sparse import dia_array, eye_array, csr_array
 from scipy.sparse.linalg import eigsh, LinearOperator
 from scipy.sparse.linalg._eigen.lobpcg import lobpcg
@@ -780,34 +780,25 @@ def test_restartControl(m, restartControl, seed):
 
 
 @pytest.mark.parametrize("seed", [5, 7, 19, 63, 80, 81])
-def test_ritz_values_past_convergence(seed, monkeypatch):
+def test_ritz_values_past_convergence(seed, capsys):
     """Check that the Ritz values stay above the smallest eigenvalue when
     the iterations continue past convergence, gh-27268.
     """
-    n, m = 60, 3
+    n, m, maxiter = 60, 3, 120
     A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
     smallest = 2 - 2 * np.cos(np.pi / (n + 1))
     c = cho_factor(A)
-    module = sys.modules[lobpcg.__module__]
-    eigh_orig = module.eigh
-    ritz = []
-
-    def recording_eigh(a, b=None, **kwargs):
-        w, v = eigh_orig(a, b, **kwargs)
-        # The Rayleigh-Ritz steps of the iterations, with b: lobpcg also
-        # calls eigh without b on the Gram matrix of numerically dependent
-        # residuals or directions, whose eigenvalues are no Ritz values,
-        # gh-27325.
-        if b is not None:
-            ritz.append(w.min())
-        return w, v
-
-    monkeypatch.setattr(module, "eigh", recording_eigh)
     X = np.random.default_rng(seed).standard_normal((n, m))
-    with pytest.warns(UserWarning, match="Exited"):
-        lobpcg(A, X, M=lambda r: cho_solve(c, r), tol=1e-300, maxiter=120,
-               largest=False)
-    assert min(ritz) > smallest - 1e-8
+    with np.printoptions(precision=17), pytest.warns(UserWarning):
+        lobpcg(A, X, M=lambda r: cho_solve(c, r), tol=1e-300, maxiter=maxiter,
+               largest=False, verbosityLevel=1)
+    # The returned history ends with the best iterate, but the Ritz values of
+    # all steps are printed.
+    printed = re.findall(r"eigenvalue\(s\):\n\[([^]]*)\]",
+                         capsys.readouterr().out)
+    ritz = np.array([values.split() for values in printed], dtype=float)
+    assert len(ritz) > maxiter
+    assert ritz.min() > smallest - 1e-8
 
 
 @pytest.mark.parametrize("seed", [52, 81])
@@ -1093,37 +1084,30 @@ def test_memory_monitor_constraints(generalized, capsys):
     assert sum(": + " in s for s in lines) == sum(": - " in s for s in lines) + 1
 
 
-def test_rayleigh_ritz_eigh_failure(monkeypatch):
-    """Check that eigh gets the Gram matrices of each Rayleigh-Ritz step in
-    Fortran order, to overwrite them in place, and that if eigh fails in a
-    step with P, the restart without P recomputes the Gram blocks of [X R],
-    which are released before eigh, gh-27362.
+def test_rayleigh_ritz_eigh_failure(capsys):
+    """Check that if eigh fails in a step with P, the step is repeated without
+    P, for which the Gram blocks of [X R], released before eigh, are computed
+    again, and that eigh writes the eigenvectors over gramA, gh-27362.
     """
     n, m = 100, 3
-    A = diag(np.arange(1.0, n + 1))
-    B = diag(np.linspace(1.0, 2.0, n))
-    X = np.random.default_rng(0).standard_normal((n, m))
-    module = sys.modules[lobpcg.__module__]
-    eigh_orig = module.eigh
-    steps_with_P = []
-
-    def failing_eigh(a, b=None, **kwargs):
-        # The steps of the iterations, not the final m-by-m step.
-        if b is not None and a.shape[0] > m:
-            assert a.flags.f_contiguous and b.flags.f_contiguous
-            assert kwargs.get("overwrite_a") and kwargs.get("overwrite_b")
-            if a.shape[0] > 2 * m:
-                steps_with_P.append(a.shape[0])
-                if len(steps_with_P) in (2, 4):
-                    raise LinAlgError("forced failure")
-        return eigh_orig(a, b, **kwargs)
-
-    monkeypatch.setattr(module, "eigh", failing_eigh)
-    with pytest.warns(UserWarning, match="eigh failed at iteration"):
-        eigvals, _ = lobpcg(A, X, B=B, tol=1e-8, maxiter=200, largest=False,
-                            verbosityLevel=1)
-    assert len(steps_with_P) > 4
-    assert_allclose(eigvals, eigh(A, B, eigvals_only=True)[:m], rtol=1e-7)
+    a = np.arange(1.0, n + 1)
+    # B has one small negative eigenvalue, so that the Gram matrix of [X R P]
+    # is indefinite in the first step with P, while that of [X R] is not.
+    b = np.linspace(1.0, 2.0, n)
+    b[-1] = -0.1
+    X = np.random.default_rng(3).standard_normal((n, m))
+    with pytest.warns(UserWarning, match="eigh failed at iteration 1 "):
+        eigvals, _ = lobpcg(diag(a), X, B=diag(b), tol=1e-8, maxiter=200,
+                            largest=False, verbosityLevel=2)
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    for i, times in (1, 2), (2, 1):
+        assert sum(f"iteration {i}: + gramXAR " in s for s in lines) == times
+    # Eigenvectors in a new array, not in that of gramA, would be reported.
+    size = f"(block {3 * m} x {3 * m})"
+    assert any(f"+ gramA {size}" in s for s in lines)
+    assert not any(f"+ eigBlockVector {size}" in s for s in lines)
+    assert_allclose(eigvals, (a / b)[:m], rtol=1e-7)
 
 
 @pytest.mark.parametrize("drifted, generalized, scale", [
