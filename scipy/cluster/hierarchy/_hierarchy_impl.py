@@ -42,7 +42,7 @@ import numpy as np
 from . import _hierarchy, _optimal_leaf_ordering  # type:ignore[attr-defined]
 import scipy.spatial.distance as distance
 from scipy._lib._array_api import (array_namespace, is_dask,
-                                   is_lazy_array, xp_capabilities, xp_copy,
+                                   is_lazy_array, is_numpy, xp_capabilities, xp_copy,
                                    xp_device, xp_result_device, xp_isscalar)
 from scipy._lib._disjoint_set import DisjointSet
 import scipy._external.array_api_extra as xpx
@@ -3815,21 +3815,52 @@ def is_isomorphic(T1, T2):
     if T1.shape != T2.shape:
         raise ValueError('T1 and T2 must have the same number of elements.')
 
-    # For each pair of (i, j) indices, test that
-    # T1[i] == T1[j] <--> T2[i] == T2[j]
-    # In other words, if the same symbol appears multiple times in T1,
-    # then a potentially different symbol must also be repeated in the same
-    # positions in T2, and vice versa.
+    use_numpy = is_numpy(xp)
 
-    # O(n*log(n)) algorithm.
-    # It is also possible to write a O(n) algorithm on top of unique_all(),
-    # but in practice it's much slower even for large clusters.
-    idx = xp.argsort(T1)
-    T1 = xp.take(T1, idx)
-    T2 = xp.take(T2, idx)
-    changes1 = T1 != xp.roll(T1, -1)
-    changes2 = T2 != xp.roll(T2, -1)
-    return xp.all(changes1 == changes2)
+    def boundaries(labels):
+        if not use_numpy:
+            return labels != xp.roll(labels, -1)
+        # Compare the last and first labels without rotating the entire array.
+        return xp.concat((labels[1:] != labels[:-1], labels[:1] != labels[-1:]))
+
+    # In T1 order, each cluster must form exactly one run in T2.
+    idx = xp.argsort(T1, stable=False)
+    changes1 = boundaries(xp.take(T1, idx))
+
+    # Including the wraparound, two Boolean runs have exactly two changes.
+    if T2.dtype == xp.bool:
+        changes2 = boundaries(xp.take(T2, idx))
+        return xp.all(changes1 == changes2) & (xp.count_nonzero(changes2) <= 2)
+
+    # NumPy can sort complex and third-party dtypes directly.
+    if not use_numpy and xp.isdtype(T2.dtype, 'complex floating'):
+        real, imag = xp.real(T2), xp.imag(T2)
+        # Some stable sorts separate negative and positive zeros.
+        imag = xp.where(imag == 0, 0.0, imag)
+
+        def complex_boundaries(order):
+            return boundaries(xp.take(real, order)) | boundaries(xp.take(imag, order))
+
+        changes2 = complex_boundaries(idx)
+        by_real = xp.argsort(real, stable=False)
+        # Keep the real parts in order within each group of equal imaginary parts.
+        by_imag = xp.argsort(xp.take(imag, by_real), stable=True)
+        sorted_changes = complex_boundaries(xp.take(by_real, by_imag))
+    else:
+        # Some backends cannot sort 8-bit floats.
+        if (
+            not use_numpy
+            and xp.isdtype(T2.dtype, 'real floating')
+            and xp.finfo(T2.dtype).bits < 16
+        ):
+            T2 = xp.astype(T2, xp.float32)
+        changes2 = boundaries(xp.take(T2, idx))
+        sorted_changes = boundaries(xp.sort(T2, stable=False))
+
+    # Sorting T2 joins separate runs of the same label.
+    same_boundaries = xp.all(changes1 == changes2)
+    same_count = xp.count_nonzero(changes2) == xp.count_nonzero(sorted_changes)
+    return same_boundaries & same_count
 
 
 @lazy_cython
