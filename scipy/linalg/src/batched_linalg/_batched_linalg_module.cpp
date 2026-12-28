@@ -1336,7 +1336,7 @@ qr_check_operand(PyArrayObject *ap, const char *name, const QRUpdateCall &call, 
 
 
 /**
- * @brief The per-slice k: an int64 C-contiguous array of the batch shape.
+ * @brief The per-slice k: an int64 C-contiguous array of the batch shape, in native byte order.
  *
  * @return The values, or NULL with an exception set.
  */
@@ -1347,8 +1347,8 @@ qr_check_k(PyArrayObject *ap_k, const QRUpdateCall &call, const char *func)
         PyErr_Format(PyExc_TypeError, "scipy.linalg.%s: k is not an int64 array.", func);
         return NULL;
     }
-    if (!PyArray_IS_C_CONTIGUOUS(ap_k) || !PyArray_ISALIGNED(ap_k)) {
-        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: k is not a C-contiguous aligned array.", func);
+    if (!PyArray_IS_C_CONTIGUOUS(ap_k) || !PyArray_ISBEHAVED_RO(ap_k)) {
+        PyErr_Format(PyExc_ValueError, "scipy.linalg.%s: k is not a C-contiguous aligned array in native byte order.", func);
         return NULL;
     }
     if (PyArray_NDIM(ap_k) != call.nbatch || !std::equal(call.batch_shape, call.batch_shape + call.nbatch, PyArray_SHAPE(ap_k))) {
@@ -1539,8 +1539,9 @@ _linalg_qr_insert(PyObject* Py_UNUSED(dummy), PyObject* args) {
                 char *rin = compute_slice_ptr<char>(idx, PyArray_BYTES(ap_R), nbatch + 2, PyArray_SHAPE(ap_R), PyArray_STRIDES(ap_R));
                 char *rout = compute_slice_ptr<char>(idx, PyArray_BYTES(Rout), nbatch + 2, PyArray_SHAPE(Rout), PyArray_STRIDES(Rout));
                 const npy_intp before[2] = {o, kk}, after[2] = {o, n - kk};
-                if (!qr_copy_block(Rout, rout, ap_R, rin, 2, before)
-                    || !qr_copy_block(Rout, rout + (kk + p) * out_col, ap_R, rin + kk * in_col, 2, after)) {
+                // a block without columns is skipped: its address can lie outside the array
+                if ((kk > 0 && !qr_copy_block(Rout, rout, ap_R, rin, 2, before))
+                    || (kk < n && !qr_copy_block(Rout, rout + (kk + p) * out_col, ap_R, rin + kk * in_col, 2, after))) {
                     return NULL;
                 }
             }

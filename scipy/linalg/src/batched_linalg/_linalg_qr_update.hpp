@@ -1500,7 +1500,10 @@ _qr_insert(PyArrayObject *ap_u, const bool u_vector, PyArrayObject *ap_Q, PyArra
     // columns
     const CBLAS_INT p_eco = economic ? ((n + p <= m) ? p : m - n) : 0;
     const npy_intp us[2] = {1, m};
-    const T rc0 = T(static_cast<real_of_t<T>>(rcond));
+    // rcond as T. Beyond the range of T it becomes the largest finite value, which converts
+    // without overflow and which no reciprocal condition number reaches either.
+    const double rmax = static_cast<double>(std::numeric_limits<real_of_t<T>>::max());
+    const T rc0 = T(static_cast<real_of_t<T>>(std::max(-rmax, std::min(rcond, rmax))));
     for (npy_intp idx = 0; idx < outer_size; idx++) {
         T *q = compute_slice_ptr<T>(idx, Q_data, ndim, shape, strides_Q);
         T *r = compute_slice_ptr<T>(idx, R_data, ndim, shape, strides_R);
@@ -1584,7 +1587,7 @@ _qr_update(PyArrayObject *ap_u, PyArrayObject *ap_v, const bool rank_1, PyArrayO
     // u is m-by-p. v is n-by-p if economic, where the kernel reads it one column at a time. If
     // full it is v^T, p-by-n: the kernel turns it into U V^H in place and adds its rows to R.
     const std::uint64_t mp = (std::uint64_t)m * p, np = (std::uint64_t)n * p;
-    const std::uint64_t aux = economic ? 2 * (std::uint64_t)n : mp;   // s, or q^H u
+    const std::uint64_t aux = economic ? 2 * (std::uint64_t)n + 1 : mp;   // s, or q^H u
     auto buffer = alloc_workspace<T>(mp + np + aux);
     T *cursor = buffer.get();
     T *u = cursor; cursor += mp;
