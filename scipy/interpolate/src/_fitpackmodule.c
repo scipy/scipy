@@ -1426,6 +1426,8 @@ fitpack_surfit(PyObject* Py_UNUSED(dummy), PyObject *args)
     PyArrayObject *ap_tx = NULL, *ap_ty = NULL, *ap_c = NULL;
     PyArrayObject *ap_wrk_in = NULL, *ap_wrk_out = NULL;
     PyArrayObject *x = NULL, *y = NULL, *z = NULL, *w = NULL;
+    PyArrayObject *ap_x_input = NULL, *ap_y_input = NULL;
+    PyArrayObject *ap_z_input = NULL, *ap_w_input = NULL;
     PyObject *wrk_in = NULL;
 
     int iopt, m, kx, ky, nxest, nyest, nmax;
@@ -1454,18 +1456,48 @@ fitpack_surfit(PyObject* Py_UNUSED(dummy), PyObject *args)
         return NULL;
     }
 
-    ap_x = (double*)PyArray_DATA(x);
-    ap_y = (double*)PyArray_DATA(y);
-    ap_z = (double*)PyArray_DATA(z);
-    ap_w = (double*)PyArray_DATA(w);
+    /*
+     * FITPACK expects native-endian, aligned, contiguous float64 arrays.
+     * Convert here rather than interpreting arbitrary NumPy buffers as
+     * double pointers.
+     */
+    ap_x_input = (PyArrayObject *)PyArray_ContiguousFromObject(
+        (PyObject *)x, NPY_FLOAT64, 1, 1);
+    if (ap_x_input == NULL) {
+        goto fail;
+    }
 
-    m = (int)PyArray_DIMS(x)[0];
+    ap_y_input = (PyArrayObject *)PyArray_ContiguousFromObject(
+        (PyObject *)y, NPY_FLOAT64, 1, 1);
+    if (ap_y_input == NULL) {
+        goto fail;
+    }
 
-    if (PyArray_DIMS(y)[0] != m || PyArray_DIMS(z)[0] != m) {
+    ap_z_input = (PyArrayObject *)PyArray_ContiguousFromObject(
+        (PyObject *)z, NPY_FLOAT64, 1, 1);
+    if (ap_z_input == NULL) {
+        goto fail;
+    }
+
+    ap_w_input = (PyArrayObject *)PyArray_ContiguousFromObject(
+        (PyObject *)w, NPY_FLOAT64, 1, 1);
+    if (ap_w_input == NULL) {
+        goto fail;
+    }
+
+    ap_x = (double *)PyArray_DATA(ap_x_input);
+    ap_y = (double *)PyArray_DATA(ap_y_input);
+    ap_z = (double *)PyArray_DATA(ap_z_input);
+    ap_w = (double *)PyArray_DATA(ap_w_input);
+
+    m = (int)PyArray_DIMS(ap_x_input)[0];
+
+    if (PyArray_DIMS(ap_y_input)[0] != m ||
+        PyArray_DIMS(ap_z_input)[0] != m) {
         PyErr_SetString(PyExc_ValueError, "x, y, z arrays must have the same length");
         goto fail;
     }
-    if (PyArray_DIMS(w)[0] != m) {
+    if (PyArray_DIMS(ap_w_input)[0] != m) {
         PyErr_SetString(PyExc_ValueError, "w must have the same length as x, y, z");
         goto fail;
     }
@@ -1567,6 +1599,15 @@ fitpack_surfit(PyObject* Py_UNUSED(dummy), PyObject *args)
            wrk2, lwrk2,
            iwrk, kwrk, &ier);
 
+    Py_DECREF(ap_x_input);
+    ap_x_input = NULL;
+    Py_DECREF(ap_y_input);
+    ap_y_input = NULL;
+    Py_DECREF(ap_z_input);
+    ap_z_input = NULL;
+    Py_DECREF(ap_w_input);
+    ap_w_input = NULL;
+
     /* Create wrk_out array containing wrk1 for state preservation. */
     dims[0] = nc;  /* wrk size should match coefficient array size */
     ap_wrk_out = (PyArrayObject *)PyArray_SimpleNew(1, dims, NPY_FLOAT64);
@@ -1622,6 +1663,10 @@ fail:
     Py_XDECREF(ap_tx);
     Py_XDECREF(ap_ty);
     Py_XDECREF(ap_c);
+    Py_XDECREF(ap_x_input);
+    Py_XDECREF(ap_y_input);
+    Py_XDECREF(ap_z_input);
+    Py_XDECREF(ap_w_input);
     return NULL;
 }
 
