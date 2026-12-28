@@ -725,7 +725,7 @@ void walk_lines(Titer &it, TmpStorage<T,T0> &storage, size_t n_simul, size_t n_b
   auto lines = [&](auto lvc)
     {
     constexpr size_t lv = decltype(lvc)::value;
-    if constexpr ((lv>0) && ((lv==1) || simd_exists<T0,lv>))
+    if constexpr ((lv==1) || use_simdlen<lv,T0>)
       {
       if ((lv>n_simul) || (it.remaining()<lv)) return;
       using T2 = typename conditional_t<(lv>1), add_vec<T,lv>, type_identity<T>>::type;
