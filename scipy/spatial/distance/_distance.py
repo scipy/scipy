@@ -61,6 +61,10 @@ def _validate_weights(w, xp=None):
     xp = array_namespace(w) if xp is None else xp
     # TODO: Remove the following line once all functions call _promote at start
     w = xp_promote(w, xp=xp)
+    if xp.isdtype(w.dtype, "complex floating"):
+        # The weights become complex when they are promoted together with complex
+        # `u` and `v`. They are real, so keep the distance real.
+        w = xp.real(w)
     invalid = w < 0
     if is_lazy_array(w):
         any_invalid = xp.any(invalid, axis=-1, keepdims=True)

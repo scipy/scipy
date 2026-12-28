@@ -2412,6 +2412,13 @@ class TestBrayCurtis:
         u, v = xp.asarray([0, 0]), xp.asarray([0, 0])
         xp_assert_equal(braycurtis(u, v), xp.asarray(xp.nan))
 
+    def test_complex_weights(self, xp):
+        # Weighted distances of complex vectors are real, like unweighted ones
+        u = xp.asarray([1 + 2j, 3 - 1j, -2 + 0.5j])
+        v = xp.asarray([0.5 - 1j, 2 + 2j, 1 + 0j])
+        w = xp.ones(3, dtype=xp.float64)
+        xp_assert_close(braycurtis(u, v, w=w), braycurtis(u, v))
+
 
 @make_xp_test_case(canberra)
 class TestCanberra:
@@ -2454,6 +2461,13 @@ class TestCanberra:
     def test_nan_propagates(self, xp):
         u, v = xp.asarray([xp.nan, 2, 3]), xp.asarray([2, 4, 6])
         xp_assert_equal(canberra(u, v), xp.asarray(xp.nan))
+
+    def test_complex_weights(self, xp):
+        # Weighted distances of complex vectors are real, like unweighted ones
+        u = xp.asarray([1 + 2j, 3 - 1j, -2 + 0.5j])
+        v = xp.asarray([0.5 - 1j, 2 + 2j, 1 + 0j])
+        w = xp.ones(3, dtype=xp.float64)
+        xp_assert_close(canberra(u, v, w=w), canberra(u, v))
 
 
 def test_minkowski_w():
@@ -2900,6 +2914,14 @@ class TestCityblock:
         xp_assert_duplication_weight(cityblock, x, y)
         xp_assert_split_weight(cityblock, x, y)
         # cityblock is linear in the weights, so not invariant to rescaling
+
+    def test_complex_weights(self, xp):
+        # Weighted distances of complex vectors are real, like unweighted ones
+        u = xp.asarray([1 + 2j, 3 - 1j, -2 + 0.5j])
+        v = xp.asarray([0.5 - 1j, 2 + 2j, 1 + 0j])
+        w = xp.ones(3, dtype=xp.float64)
+        xp_assert_close(cityblock(u, v, w=w), cityblock(u, v))
+
 
 @make_xp_test_case(chebyshev)
 class TestChebyshev:
