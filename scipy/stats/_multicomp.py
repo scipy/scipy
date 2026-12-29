@@ -409,7 +409,7 @@ def _params_dunnett(
     rho = 1/np.sqrt(rho[:, None] * rho[None, :])
     np.fill_diagonal(rho, 1)
 
-    return rho, df, n_groups, n_samples, n_control
+    return rho, int(df), n_groups, n_samples, n_control
 
 
 def _statistic_dunnett(
