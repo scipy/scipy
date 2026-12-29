@@ -1221,6 +1221,7 @@ def test_is_sptriangular_and_spbandwidth(nnz, fmt):
         assert spbandwidth(D) == scipy.linalg.bandwidth(D.toarray())
 
 
+@pytest.mark.skipif(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
 def test_splu_LU_concurrent_access():
     n = 50
     A = (
@@ -1233,14 +1234,22 @@ def test_splu_LU_concurrent_access():
     for _ in range(iterations):
         lu = splu(A)
         barrier = threading.Barrier(nthreads)
+        errors = queue.Queue()
 
         def access(i):
-            barrier.wait()
-            mat = lu.L if i % 2 else lu.U
-            assert mat.shape == (n, n)
+            try:
+                barrier.wait()
+                mat = lu.L if i % 2 else lu.U
+                assert mat.shape == (n, n)
+            except Exception as exc:
+                errors.put(exc)
 
-        threads = [threading.Thread(target=access, args=(i,)) for i in range(nthreads)]
+        threads = [
+            threading.Thread(target=access, args=(i,)) for i in range(nthreads)
+        ]
         for t in threads:
             t.start()
         for t in threads:
             t.join()
+        if not errors.empty():
+            raise errors.get()
