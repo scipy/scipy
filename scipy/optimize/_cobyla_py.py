@@ -248,7 +248,7 @@ def _minimize_cobyla(fun, x0, args=(), constraints=(),
 
     # create the ScalarFunction, cobyla doesn't require derivative function
     def _jac(x, *args):
-        return None
+        return np.zeros_like(x)
 
     sf = _prepare_scalar_function(fun, x0, args=args, jac=_jac)
 

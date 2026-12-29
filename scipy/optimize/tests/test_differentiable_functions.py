@@ -140,7 +140,7 @@ class TestScalarFunction(TestCase):
         def bad_grad(x):
             return np.array([4*x[0]-1])
 
-        with pytest.raises(ValueError, match="`grad` must return"):
+        with pytest.raises(ValueError, match="user-provided gradient"):
             ScalarFunction(ex.fun, [1.0, 0.0], (), bad_grad,
                            ex.hess, None, (-np.inf, np.inf))
 

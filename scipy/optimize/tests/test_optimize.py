@@ -3669,3 +3669,57 @@ def test_multiprocessing_too_many_open_files_23080():
             _minimize_bfgs(rosen, x0, workers=p.map)
         del p
         del pool_obj
+
+
+class TestGradientShape:
+    # The gradient must have as many elements as x0, see gh-27480.
+    methods = ['CG', 'BFGS', 'Newton-CG', 'L-BFGS-B', 'TNC', 'SLSQP', 'dogleg',
+               'trust-ncg', 'trust-krylov', 'trust-exact', 'trust-constr']
+    target = np.array([1.0, 2.0, 3.0, 4.0])
+
+    def minimize(self, method, reshape_grad, jac_is_true=False):
+        def fun(x):
+            return ((x - self.target)**2).sum()
+
+        def jac(x):
+            return reshape_grad(2*(x - self.target))
+
+        hess = None
+        if method in ('Newton-CG', 'dogleg') or method.startswith('trust-'):
+            def hess(x):
+                return 2*np.eye(4)
+
+        if jac_is_true:
+            return optimize.minimize(lambda x: (fun(x), jac(x)), np.zeros(4),
+                                     jac=True, hess=hess, method=method)
+        return optimize.minimize(fun, np.zeros(4), jac=jac, hess=hess, method=method)
+
+    @pytest.mark.parametrize('method', methods)
+    @pytest.mark.parametrize('jac_is_true', [False, True])
+    @pytest.mark.parametrize('reshape_grad', [
+        lambda g: g[:-1], lambda g: g[:1], lambda g: np.append(g, 0.0)
+    ])
+    def test_wrong_size(self, method, jac_is_true, reshape_grad):
+        with pytest.raises(ValueError, match="user-provided gradient"):
+            self.minimize(method, reshape_grad, jac_is_true)
+
+    @pytest.mark.parametrize('method', methods)
+    @pytest.mark.parametrize('reshape_grad', [
+        lambda g: g[np.newaxis, :],
+        lambda g: g[:, np.newaxis],
+        lambda g: np.asfortranarray(g.reshape(2, 2)),
+    ])
+    def test_same_size(self, method, reshape_grad):
+        res = self.minimize(method, reshape_grad)
+        assert res.success
+        assert_allclose(res.x, self.target, atol=1e-5)
+
+    @pytest.mark.parametrize('method', methods)
+    @pytest.mark.parametrize('convert_grad', [
+        lambda g: np.stack([g, g + 9.0], axis=1)[:, 0],  # strided view
+        lambda g: g.astype(np.float32),
+    ])
+    def test_layout_and_dtype(self, method, convert_grad):
+        res = self.minimize(method, convert_grad)
+        assert res.success
+        assert_allclose(res.x, self.target, atol=1e-5)
