@@ -133,12 +133,14 @@ def pytest_configure(config):
         # cause a fatal error from C-extension destructors under WASM. We have it
         # as a no-op so that pytest can finish and print its summary. Refer to
         # pytest_unconfigure below for how we then hand the real exit status back
-        # to Node.js.
-        try:
-            import _pytest.unraisableexception
-            _pytest.unraisableexception.gc_collect_harder = lambda *args, **kwargs: None
-        except (ImportError, AttributeError):
-            pass
+        if sys.version_info < (3, 15):
+            try:
+                import _pytest.unraisableexception
+                _pytest.unraisableexception.gc_collect_harder = (
+                    lambda *args, **kwargs: None
+                )
+            except (ImportError, AttributeError):
+                pass
 
         # Drop when https://github.com/joblib/threadpoolctl/pull/201 makes it to
         # a threadpoolctl release
@@ -204,7 +206,7 @@ def pytest_runtest_setup(item):
 # in pytest_unconfigure, exit via os._exit before interpreter finalization runs.
 # This logic is brought from SciPy's Pyodide recipe via
 # https://github.com/pyodide/pyodide-recipes/pull/619/
-if IS_WASM:
+if IS_WASM and sys.version_info < (3, 15):
     _EMSCRIPTEN_EXIT_STATUS = 0
 
     @pytest.hookimpl(trylast=True)
