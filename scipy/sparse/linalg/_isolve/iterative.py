@@ -35,21 +35,21 @@ def bicg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=No
         ``scipy.sparse.linalg.LinearOperator``.
     b : ndarray
         Right hand side of the linear system. Has shape (N,) or (N,1).
-    x0 : ndarray
-        Starting guess for the solution.
+    x0 : ndarray, optional
+        Starting guess for the solution. The default is a vector of zeros.
     rtol, atol : float, optional
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : int
-        Maximum number of iterations.  Iteration will stop after maxiter
-        steps even if the specified tolerance has not been achieved.
-    M : {sparse array, ndarray, LinearOperator}
+    maxiter : int, optional
+        Maximum number of iterations. The default is ``10 * N``, where
+        ``N`` is the number of rows of `A`.
+    M : {sparse array, ndarray, LinearOperator}, optional
         Preconditioner for `A`. It should approximate the
         inverse of `A` (see Notes). Effective preconditioning dramatically improves the
         rate of convergence, which implies that fewer iterations are needed
         to reach a given error tolerance.
-    callback : function
+    callback : callable, optional
         User-supplied function to call after each iteration.  It is called
         as ``callback(xk)``, where ``xk`` is the current solution vector.
 
@@ -171,21 +171,21 @@ def bicgstab(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None,
         ``scipy.sparse.linalg.LinearOperator``.
     b : ndarray
         Right hand side of the linear system. Has shape (N,) or (N,1).
-    x0 : ndarray
-        Starting guess for the solution.
+    x0 : ndarray, optional
+        Starting guess for the solution. The default is a vector of zeros.
     rtol, atol : float, optional
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : int
-        Maximum number of iterations.  Iteration will stop after maxiter
-        steps even if the specified tolerance has not been achieved.
-    M : {sparse array, ndarray, LinearOperator}
+    maxiter : int, optional
+        Maximum number of iterations. The default is ``10 * N``, where
+        ``N`` is the number of rows of `A`.
+    M : {sparse array, ndarray, LinearOperator}, optional
         Preconditioner for `A`. It should approximate the
         inverse of `A` (see Notes). Effective preconditioning dramatically improves the
         rate of convergence, which implies that fewer iterations are needed
         to reach a given error tolerance.
-    callback : function
+    callback : callable, optional
         User-supplied function to call after each iteration.  It is called
         as ``callback(xk)``, where ``xk`` is the current solution vector.
 
@@ -322,22 +322,22 @@ def cg(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=None
         ``scipy.sparse.linalg.LinearOperator``.
     b : ndarray
         Right hand side of the linear system. Has shape (N,) or (N,1).
-    x0 : ndarray
-        Starting guess for the solution.
+    x0 : ndarray, optional
+        Starting guess for the solution. The default is a vector of zeros.
     rtol, atol : float, optional
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : int
-        Maximum number of iterations.  Iteration will stop after maxiter
-        steps even if the specified tolerance has not been achieved.
-    M : {sparse array, ndarray, LinearOperator}
+    maxiter : int, optional
+        Maximum number of iterations. The default is ``10 * N``, where
+        ``N`` is the number of rows of `A`.
+    M : {sparse array, ndarray, LinearOperator}, optional
         Preconditioner for `A`. `M` must represent a hermitian, positive definite
         matrix. It should approximate the inverse of `A` (see Notes).
         Effective preconditioning dramatically improves the
         rate of convergence, which implies that fewer iterations are needed
         to reach a given error tolerance.
-    callback : function
+    callback : callable, optional
         User-supplied function to call after each iteration.  It is called
         as ``callback(xk)``, where ``xk`` is the current solution vector.
 
@@ -443,21 +443,21 @@ def cgs(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=Non
         ``scipy.sparse.linalg.LinearOperator``.
     b : ndarray
         Right hand side of the linear system. Has shape (N,) or (N,1).
-    x0 : ndarray
-        Starting guess for the solution.
+    x0 : ndarray, optional
+        Starting guess for the solution. The default is a vector of zeros.
     rtol, atol : float, optional
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : int
-        Maximum number of iterations.  Iteration will stop after maxiter
-        steps even if the specified tolerance has not been achieved.
-    M : {sparse array, ndarray, LinearOperator}
+    maxiter : int, optional
+        Maximum number of iterations. The default is ``10 * N``, where
+        ``N`` is the number of rows of `A`.
+    M : {sparse array, ndarray, LinearOperator}, optional
         Preconditioner for ``A``. It should approximate the
         inverse of `A` (see Notes). Effective preconditioning dramatically improves the
         rate of convergence, which implies that fewer iterations are needed
         to reach a given error tolerance.
-    callback : function
+    callback : callable, optional
         User-supplied function to call after each iteration.  It is called
         as ``callback(xk)``, where ``xk`` is the current solution vector.
 
@@ -603,9 +603,9 @@ def gmres(A, b, x0=None, *, rtol=1e-5, atol=0., restart=None, maxiter=None, M=No
         ``scipy.sparse.linalg.LinearOperator``.
     b : ndarray
         Right hand side of the linear system. Has shape (N,) or (N,1).
-    x0 : ndarray
-        Starting guess for the solution (a vector of zeros by default).
-    rtol, atol : float
+    x0 : ndarray, optional
+        Starting guess for the solution. The default is a vector of zeros.
+    rtol, atol : float, optional
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
@@ -614,10 +614,10 @@ def gmres(A, b, x0=None, *, rtol=1e-5, atol=0., restart=None, maxiter=None, M=No
         iteration cost, but may be necessary for convergence.
         If omitted, ``min(20, n)`` is used.
     maxiter : int, optional
-        Maximum number of iterations (restart cycles).  Iteration will stop
-        after maxiter steps even if the specified tolerance has not been
-        achieved. See `callback_type`.
-    M : {sparse array, ndarray, LinearOperator}
+        Maximum number of restart cycles. The default is ``10 * N``, where
+        ``N`` is the number of rows of `A`. See `callback_type` for how to
+        count inner iterations instead.
+    M : {sparse array, ndarray, LinearOperator}, optional
         Inverse of the preconditioner of `A`.  `M` should approximate the
         inverse of `A` and be easy to solve for (see Notes).  Effective
         preconditioning dramatically improves the rate of convergence,
@@ -626,9 +626,9 @@ def gmres(A, b, x0=None, *, rtol=1e-5, atol=0., restart=None, maxiter=None, M=No
         In this implementation, left preconditioning is used,
         and the preconditioned residual is minimized. However, the final
         convergence is tested with respect to the ``b - A @ x`` residual.
-    callback : function
-        User-supplied function to call after each iteration.  It is called
-        as ``callback(args)``, where ``args`` are selected by `callback_type`.
+    callback : callable, optional
+        User-supplied function called as ``callback(arg)``. The argument
+        and frequency of calls depend on `callback_type`.
     callback_type : {'x', 'pr_norm', 'legacy'}, optional
         Callback function argument requested:
           - ``x``: current iterate (ndarray), called on every restart
@@ -860,24 +860,24 @@ def qmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M1=None, M2=None,
         ``scipy.sparse.linalg.LinearOperator``.
     b : ndarray
         Right hand side of the linear system. Has shape (N,) or (N,1).
-    x0 : ndarray
-        Starting guess for the solution.
+    x0 : ndarray, optional
+        Starting guess for the solution. The default is a vector of zeros.
     rtol, atol : float, optional
         Parameters for the convergence test. For convergence,
         ``norm(b - A @ x) <= max(rtol*norm(b), atol)`` should be satisfied.
         The default is ``atol=0.`` and ``rtol=1e-5``.
-    maxiter : int
-        Maximum number of iterations.  Iteration will stop after maxiter
-        steps even if the specified tolerance has not been achieved.
-    M1 : {sparse array, ndarray, LinearOperator}
+    maxiter : int, optional
+        Maximum number of iterations. The default is ``10 * N``, where
+        ``N`` is the number of rows of `A`.
+    M1 : {sparse array, ndarray, LinearOperator}, optional
         Left preconditioner for A.
-    M2 : {sparse array, ndarray, LinearOperator}
+    M2 : {sparse array, ndarray, LinearOperator}, optional
         Right preconditioner for A. Used together with the left
         preconditioner M1.  The matrix M1@A@M2 should have better
         conditioned than A alone.
-    callback : function
+    callback : callable, optional
         User-supplied function to call after each iteration.  It is called
-        as callback(xk), where xk is the current solution vector.
+        as ``callback(xk)``, where ``xk`` is the current solution vector.
 
     Returns
     -------
