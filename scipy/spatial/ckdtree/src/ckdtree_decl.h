@@ -85,6 +85,14 @@ count_neighbors_unweighted(const ckdtree *self,
                 int cumulative);
 
 int
+count_neighbors_self_unweighted(const ckdtree *self,
+                ckdtree_intp_t n_queries,
+                double *real_r,
+                ckdtree_intp_t *results,
+                const double p,
+                int cumulative);
+
+int
 count_neighbors_weighted(const ckdtree *self,
                 const ckdtree *other,
                 double *self_weights,

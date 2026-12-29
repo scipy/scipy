@@ -1304,6 +1304,93 @@ def test_kdtree_count_neighbours_multiple_r(kdtree_type):
         n = kdtree.count_neighbors(kdtree, r)
         assert_array_equal(n, n0[list(i)])
 
+
+@pytest.mark.parametrize("kdtree_class", [KDTree, cKDTree])
+@pytest.mark.parametrize("boxsize", [None, 1.0])
+@pytest.mark.parametrize("p", [1.0, 1.5, 2.0, 3.0, np.inf])
+@pytest.mark.parametrize("cumulative", [True, False])
+def test_kdtree_count_neighbors_self_unweighted(kdtree_class, boxsize, p,
+                                                cumulative):
+    rng = np.random.default_rng(27414)
+    data = rng.random((97, 3))
+    data[1:6] = data[0]
+    tree = kdtree_class(data, leafsize=3, boxsize=boxsize)
+    other = kdtree_class(data.copy(), leafsize=3, boxsize=boxsize)
+
+    if cumulative:
+        radii = np.array([np.inf, 0.0, 0.24, 0.0, 0.09])
+    else:
+        radii = np.array([0.0, 0.0, 0.09, 0.24, np.inf])
+
+    # A distinct but identically built tree takes the generic ordered-pair
+    # traversal. The self tree takes the triangular integer traversal.
+    expected = tree.count_neighbors(other, radii, p=p, cumulative=cumulative)
+    actual = tree.count_neighbors(tree, radii, p=p, cumulative=cumulative)
+    assert_array_equal(actual, expected)
+    actual_none_weights = tree.count_neighbors(
+        tree, radii, p=p, weights=(None, None), cumulative=cumulative
+    )
+    assert_array_equal(actual_none_weights, expected)
+
+    for radius in (0.0, 0.09, np.inf):
+        expected = tree.count_neighbors(other, radius, p=p,
+                                        cumulative=cumulative)
+        actual = tree.count_neighbors(tree, radius, p=p,
+                                      cumulative=cumulative)
+        assert_equal(actual, expected)
+
+
+@pytest.mark.parametrize("kdtree_class", [KDTree, cKDTree])
+@pytest.mark.parametrize("cumulative", [True, False])
+def test_kdtree_count_neighbors_self_weighted_fallback(kdtree_class,
+                                                        cumulative):
+    rng = np.random.default_rng(27415)
+    data = rng.random((41, 3))
+    tree = kdtree_class(data, leafsize=2, boxsize=1.0)
+    other = kdtree_class(data.copy(), leafsize=2, boxsize=1.0)
+    radii = np.array([0.0, 0.11, 0.27])
+    w1 = rng.random(len(data))
+    w2 = rng.random(len(data))
+
+    for weights in ((w1, w1), (w1, w2)):
+        expected = tree.count_neighbors(other, radii, p=1.5,
+                                        weights=weights, cumulative=cumulative)
+        actual = tree.count_neighbors(tree, radii, p=1.5,
+                                      weights=weights, cumulative=cumulative)
+        assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("kdtree_class", [KDTree, cKDTree])
+@pytest.mark.parametrize("radius,p", [(-1.0, 2.0), (np.nan, 2.0),
+                                      (0.2, 0.5)])
+def test_kdtree_count_neighbors_self_fallback_invalid_fastpath_inputs(
+        kdtree_class, radius, p):
+    data = np.array([[0.0, 0.0], [0.2, 0.1], [0.8, 0.9]])
+    tree = kdtree_class(data)
+    other = kdtree_class(data.copy())
+
+    expected = tree.count_neighbors(other, radius, p=p)
+    actual = tree.count_neighbors(tree, radius, p=p)
+    assert_equal(actual, expected)
+
+
+@pytest.mark.skipif(np.iinfo(np.intp).max < 65_537**2,
+                    reason="ordered pair count must fit np.intp")
+def test_ckdtree_count_neighbors_self_large_integer_count():
+    # 65537**2 is larger than 2**32. This is a scalar, integer-valued path.
+    n = 65_537
+    tree = cKDTree(np.arange(n, dtype=np.float64)[:, None])
+    assert_equal(tree.count_neighbors(tree, np.inf), n * n)
+
+
+def test_ckdtree_count_neighbors_self_narrow_integer_range():
+    # On 32-bit platforms the root square would overflow even though
+    # only the diagonal qualifies. The answer itself still fits.
+    n = 46_341
+    tree = cKDTree(np.arange(n, dtype=np.float64)[:, None])
+    assert_equal(tree.count_neighbors(tree, 0.), n)
+
+
 def test_len0_arrays(kdtree_type):
     # make sure len-0 arrays are handled correctly
     # in range queries (gh-5639)
