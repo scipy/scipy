@@ -855,6 +855,36 @@ class TestSplu:
 
             assert_equal(len(oks), 20)
 
+    @pytest.mark.parametrize("fact", ["SamePattern", "SamePattern_SameRowPerm"])
+    @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
+    def test_splu_same_pattern_threads(self, fact):
+        # Concurrent calls with Fact='SamePattern' or 'SamePattern_SameRowPerm'
+        # used to share a single static GlobalLU_t across threads without
+        # synchronization, crashing on free-threaded builds. See gh-27488.
+        n = 60
+        A = (
+            random_array((n, n), density=0.05, format="csc", rng=0)
+            + eye_array(n, format="csc") * n
+        )
+        rhs = np.ones(n)
+        errors = []
+
+        def worker():
+            try:
+                for _ in range(50):
+                    lu = splu(A, options={"Fact": fact})
+                    assert_allclose(A @ lu.solve(rhs), rhs, rtol=1e-5)
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert not errors, errors
+
     @pytest.mark.parametrize("solver", [splu, spilu])
     @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
     def test_factor_outlives_worker_thread(self, solver):

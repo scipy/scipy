@@ -7,6 +7,7 @@
 
 #include "_superluobject.h"
 #include <setjmp.h>
+#include <string.h>
 
 
 /* Abort to be used inside the superlu module so that memory allocation
@@ -39,6 +40,7 @@ SuperLUGlobalObject *get_tls_global(void)
     }
     obj->memory_dict = PyDict_New();
     obj->jmpbuf_valid = 0;
+    memset(&obj->static_Glu, 0, sizeof(obj->static_Glu));
     if (obj->memory_dict == NULL) {
         Py_DECREF(obj);
         return NULL;

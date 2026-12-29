@@ -47,6 +47,7 @@ typedef struct {
     int jmpbuf_valid;
     jmp_buf jmpbuf;
     PyObject *memory_dict;
+    GlobalLU_t static_Glu;
 } SuperLUGlobalObject;
 
 extern PyTypeObject SuperLUType;

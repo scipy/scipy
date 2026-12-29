@@ -750,7 +750,6 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
     volatile SuperLUStat_t stat = { 0 };
     volatile int panel_size, relax;
     volatile GlobalLU_t Glu;
-    static volatile GlobalLU_t static_Glu;
     volatile GlobalLU_t *Glu_ptr;
     volatile jmp_buf *jmpbuf_ptr;
     SLU_BEGIN_THREADS_DEF;
@@ -808,7 +807,11 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
 
     if (options.Fact == SamePattern || options.Fact == SamePattern_SameRowPerm) {
         /* XXX: not nice, a better new API should be introduced for this */
-        Glu_ptr = &static_Glu;
+        SuperLUGlobalObject *g = get_tls_global();
+        if (g == NULL) {
+            goto fail;
+        }
+        Glu_ptr = &g->static_Glu;
     }
     else {
         Glu_ptr = &Glu;
