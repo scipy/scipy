@@ -186,28 +186,6 @@ def pytest_runtest_setup(item):
                     return
 
 
-# Node.js reports a non-zero exit code if the interpreter hits a fatal error
-# while finalizing (some SciPy C-extension destructors do, under WASM), even
-# when every test passes. To hand Node.js the real pytest status, we stash it
-# in pytest_sessionfinish (which runs after the summary is printed) and then,
-# in pytest_unconfigure, exit via os._exit before interpreter finalization runs.
-# This logic is brought from SciPy's Pyodide recipe via
-# https://github.com/pyodide/pyodide-recipes/pull/619/
-if IS_WASM and sys.version_info < (3, 15):
-    _EMSCRIPTEN_EXIT_STATUS = 0
-
-    @pytest.hookimpl(trylast=True)
-    def pytest_sessionfinish(session, exitstatus):
-        global _EMSCRIPTEN_EXIT_STATUS
-        _EMSCRIPTEN_EXIT_STATUS = int(exitstatus)
-
-    def pytest_unconfigure(config):
-        import os
-        sys.stdout.flush()
-        sys.stderr.flush()
-        os._exit(_EMSCRIPTEN_EXIT_STATUS)
-
-
 @pytest.fixture(scope="function", autouse=True)
 def check_fpu_mode(request):
     """
