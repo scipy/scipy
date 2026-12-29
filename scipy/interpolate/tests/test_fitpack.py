@@ -404,13 +404,11 @@ class TestBisplrep:
         ids=["float32", "non-native-float64"],
     )
     def test_coordinate_dtype_conversion(self, dtype):
-        with np.load(data_file('bug-1310.npz')) as loaded_data:
-            data = loaded_data['data']
-
+        x, y = (a.ravel() for a in np.mgrid[:6.0, :6.0])
+        z = x * y
         x, y, z = [
-            np.asarray(column, dtype=dtype) for column in data.T
+            np.asarray(array, dtype=dtype) for array in (x, y, z)
         ]
-        # Match the default weights used by bisplrep.
         w = np.ones(x.size, dtype=np.float64)
 
         native = [
@@ -438,12 +436,8 @@ class TestBisplrep:
         ids=["float32", "non-native-float64"],
     )
     def test_weight_dtype_conversion(self, dtype):
-        with np.load(data_file('bug-1310.npz')) as loaded_data:
-            data = loaded_data['data']
-
-        x, y, z = [
-            np.asarray(column, dtype=np.float64) for column in data.T
-        ]
+        x, y = (a.ravel() for a in np.mgrid[:6.0, :6.0])
+        z = x * y
         w = np.ones(x.size, dtype=dtype)
         native_w = np.asarray(w, dtype=np.float64)
 
