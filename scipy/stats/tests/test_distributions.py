@@ -4190,7 +4190,10 @@ class TestStudentT:
     @pytest.mark.parametrize('x, df, ref',
                              [(-75.0, 15, -46.76036184546812),
                               (0, 15, -0.6931471805599453),
-                              (75.0, 15, -4.9230344937641665e-21)])
+                              (75.0, 15, -4.9230344937641665e-21),
+                              (-1e8, 100, -1615.0335886803696),
+                              (-200.0, 10000, -8052.602149107473),
+                              (-50.0, np.inf, -1254.8313611394201)])
     def test_logcdf_logsf(self, x, df, ref):
         logcdf = stats.t.logcdf(x, df)
         assert_allclose(logcdf, ref, rtol=5e-15)
