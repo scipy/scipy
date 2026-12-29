@@ -1508,6 +1508,9 @@ def lobpcg(
             skewed, normPAP = _is_skewed(gramPAP, track)
             if skewed:
                 gramPAP = None
+                # Do not pass the drifted norm to the scale check in _gram_xr,
+                # as P is dropped for this step, gh-27325.
+                normPAP = 0
                 if verbosityLevel:
                     warnings.warn(
                         f"Restart at iteration {iterationNumber} without P: "
@@ -1526,14 +1529,17 @@ def lobpcg(
         gramDtype = activeBlockVectorAR.dtype
         # After an inaccurate B-orthonormalization of X, R or P, the Gram
         # matrices of the step are explicit: implicit ones would give X errors
-        # that later implicit ones never correct. In single precision, they
-        # are explicit in all steps, as the errors of implicit ones can reach
-        # sqrt(eps), so X could stop improving before the switch in _gram_xr.
-        # But the first step is implicit, and the next one then corrects X:
-        # explicit Gram matrices are symmetrized, which would hide a
+        # that later implicit ones never correct. In single precision (including
+        # mixed precision where R or B R is single while A R is double, matching
+        # _gram_xr), they are explicit in all steps, as the errors of implicit
+        # ones can reach sqrt(eps), so X could stop improving before the switch
+        # in _gram_xr. But the first step is implicit, and the next one then
+        # corrects X: explicit Gram matrices are symmetrized, which would hide a
         # non-Hermitian A from _report_nonhermitian, gh-27325.
         explicitStep = iterationNumber > 0 and not (
-            accurate and gramDtype.char in "dD")
+            accurate and all(b.dtype.char in "dD" for b in (
+                activeBlockVectorR, activeBlockVectorAR,
+                activeBlockVectorBR)))
         (explicitGramFlag, gramXAX, gramXAR, gramRAR, gramXBX, gramXBR,
          gramRBR) = _gram_xr(blockVectorX, blockVectorAX, blockVectorBX,
                              activeBlockVectorR, activeBlockVectorAR,
