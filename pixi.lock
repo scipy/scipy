@@ -12432,7 +12432,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/noarch/tzdata-2025c-hc9c84f9_1.conda
       - conda: https://prefix.dev/conda-forge/noarch/urllib3-2.8.0-pyhd8ed1ab_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/zipp-4.1.0-pyhcf101f3_0.conda
-      - pypi: https://files.pythonhosted.org/packages/f6/84/953986ef127882e1027f4c3b08d589c99936b4b22a427946a899f0df1e24/scipy_openblas32-0.3.34.481.7-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+      - pypi: https://files.pythonhosted.org/packages/e2/6a/e94710642366bbc772da948914a29f27c54402175d57105ce6b85e76ed38/scipy_openblas32-0.3.34.481.8-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       linux-aarch64:
       - conda: https://prefix.dev/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda
       - conda: https://prefix.dev/conda-forge/linux-aarch64/binutils_impl_linux-aarch64-2.46.1-default_h5f4c503_102.conda
@@ -12543,7 +12543,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/noarch/tzdata-2025c-hc9c84f9_1.conda
       - conda: https://prefix.dev/conda-forge/noarch/urllib3-2.8.0-pyhd8ed1ab_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/zipp-4.1.0-pyhcf101f3_0.conda
-      - pypi: https://files.pythonhosted.org/packages/f8/9d/313d2983a948a142763dc8be235fd7666b5a56ecef2625e941ac3a23329f/scipy_openblas32-0.3.34.481.7-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
+      - pypi: https://files.pythonhosted.org/packages/8e/d2/22aeff12ca81ce3e1d4927dc3b2e7fc09523f077b0a5c3bc4b6d9352e836/scipy_openblas32-0.3.34.481.8-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
       osx-arm64:
       - conda: https://prefix.dev/conda-forge/noarch/attrs-26.1.0-pyhcf101f3_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/backports.zstd-1.5.0-py314h680f03e_0.conda
@@ -12669,7 +12669,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/osx-arm64/tk-8.6.13-h010d191_3.conda
       - conda: https://prefix.dev/conda-forge/osx-arm64/xxhash-0.8.3-haa4e116_0.conda
       - conda: https://prefix.dev/conda-forge/osx-arm64/zstd-1.5.7-hbf9d68e_6.conda
-      - pypi: https://files.pythonhosted.org/packages/9d/cd/0183e1f2e7d74eab9bbd5ec6539a61ff12d62d112e7e0cc5451342ca1c44/scipy_openblas32-0.3.34.481.7-py3-none-macosx_11_0_arm64.whl
+      - pypi: https://files.pythonhosted.org/packages/cc/6a/0ce098331d228ce67621347766109e3fc34fb79eb49ff3e7098161b11333/scipy_openblas32-0.3.34.481.8-py3-none-macosx_11_0_arm64.whl
       win-64:
       - conda: https://prefix.dev/conda-forge/noarch/attrs-26.1.0-pyhcf101f3_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/backports.zstd-1.5.0-py314h680f03e_0.conda
@@ -12789,7 +12789,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/win-64/vs2022_win-64-19.44.35207-ha74f236_38.conda
       - conda: https://prefix.dev/conda-forge/win-64/xxhash-0.8.3-hbba6f48_0.conda
       - conda: https://prefix.dev/conda-forge/win-64/zstd-1.5.7-h534d264_6.conda
-      - pypi: https://files.pythonhosted.org/packages/47/17/97add4a956bb551c9758a39b43bd420afa8dc86b6d1e388b934c5a4a5554/scipy_openblas32-0.3.34.481.7-py3-none-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/09/a8/c30f84d0483c9c64e6ac5043f29a651634a6d54a82ac12fadb5df2b52bb1/scipy_openblas32-0.3.34.481.8-py3-none-win_amd64.whl
   scipy-openblas64:
     channels:
     - url: https://prefix.dev/conda-forge/
@@ -12903,7 +12903,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/noarch/tzdata-2025c-hc9c84f9_1.conda
       - conda: https://prefix.dev/conda-forge/noarch/urllib3-2.8.0-pyhd8ed1ab_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/zipp-3.23.0-pyhcf101f3_1.conda
-      - pypi: https://files.pythonhosted.org/packages/27/57/b9627a9e75bc9ecba3b1f01ca766eff45d2f0a0c3f8bc76886c572885f6a/scipy_openblas64-0.3.34.481.7-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+      - pypi: https://files.pythonhosted.org/packages/8d/c0/cc8d0c58e5d6bc213587edf7860c929283e8236056f827b201cd97718b66/scipy_openblas64-0.3.34.481.8-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       linux-aarch64:
       - conda: https://prefix.dev/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda
       - conda: https://prefix.dev/conda-forge/linux-aarch64/binutils_impl_linux-aarch64-2.46.1-default_h5f4c503_102.conda
@@ -13014,7 +13014,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/noarch/tzdata-2025c-hc9c84f9_1.conda
       - conda: https://prefix.dev/conda-forge/noarch/urllib3-2.8.0-pyhd8ed1ab_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/zipp-4.1.0-pyhcf101f3_0.conda
-      - pypi: https://files.pythonhosted.org/packages/cf/59/d28ba10dfb443b3be2cd3422b27f2a3fd8c23ad2864c17ec87ebddcabbf6/scipy_openblas64-0.3.34.481.7-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
+      - pypi: https://files.pythonhosted.org/packages/30/cb/3e8a630a074d6472ad2a762a444921e4b0856c45f8e8687f35d66c862674/scipy_openblas64-0.3.34.481.8-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
       osx-arm64:
       - conda: https://prefix.dev/conda-forge/noarch/attrs-26.1.0-pyhcf101f3_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/backports.zstd-1.3.0-py314h680f03e_0.conda
@@ -13140,7 +13140,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/osx-arm64/tk-8.6.13-h010d191_3.conda
       - conda: https://prefix.dev/conda-forge/osx-arm64/xxhash-0.8.3-haa4e116_0.conda
       - conda: https://prefix.dev/conda-forge/osx-arm64/zstd-1.5.7-hbf9d68e_6.conda
-      - pypi: https://files.pythonhosted.org/packages/e4/b8/7327ef449f4096668df13443a3fc8e12fec7d8de82042b90cdff9a7034c0/scipy_openblas64-0.3.34.481.7-py3-none-macosx_11_0_arm64.whl
+      - pypi: https://files.pythonhosted.org/packages/99/da/a78bee46d064e49eba91950d1cf4b455c2f6902e6249d7201f0895bfbb89/scipy_openblas64-0.3.34.481.8-py3-none-macosx_11_0_arm64.whl
       win-64:
       - conda: https://prefix.dev/conda-forge/noarch/attrs-26.1.0-pyhcf101f3_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/backports.zstd-1.3.0-py314h680f03e_0.conda
@@ -13259,7 +13259,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/win-64/vs2022_win-64-19.44.35207-ha74f236_38.conda
       - conda: https://prefix.dev/conda-forge/win-64/xxhash-0.8.3-hbba6f48_0.conda
       - conda: https://prefix.dev/conda-forge/win-64/zstd-1.5.7-h534d264_6.conda
-      - pypi: https://files.pythonhosted.org/packages/57/43/3c62f01cf79d4ecbfbbe2b494cbcc101119d1349dd503b8f59bf12c3b17c/scipy_openblas64-0.3.34.481.7-py3-none-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/bc/54/f9ca527343e233c43dab0779386fca818fe6cc1283000f1f13d3620ea6f4/scipy_openblas64-0.3.34.481.8-py3-none-win_amd64.whl
   smoke-docs:
     channels:
     - url: https://prefix.dev/conda-forge/
@@ -19139,6 +19139,8 @@ packages:
   - python_abi 3.14.* *_cp314
   license: Apache-2.0
   license_family: APACHE
+  purls:
+  - pkg:pypi/cython?source=hash-mapping
   run_exports: {}
   size: 4071716
   timestamp: 1795587339355
@@ -43018,6 +43020,8 @@ packages:
   - python_abi 3.14.* *_cp314
   license: Apache-2.0
   license_family: APACHE
+  purls:
+  - pkg:pypi/cython?source=hash-mapping
   run_exports: {}
   size: 3650907
   timestamp: 1795644376912
@@ -50548,6 +50552,8 @@ packages:
   - vc14_runtime >=14.44.35208
   license: Apache-2.0
   license_family: APACHE
+  purls:
+  - pkg:pypi/cython?source=hash-mapping
   run_exports: {}
   size: 3579841
   timestamp: 1795587266521
@@ -56507,20 +56513,20 @@ packages:
   constrains:
   - python 3.15.* *_asan_cp315
   license: Python-2.0
+- pypi: https://files.pythonhosted.org/packages/09/a8/c30f84d0483c9c64e6ac5043f29a651634a6d54a82ac12fadb5df2b52bb1/scipy_openblas32-0.3.34.481.8-py3-none-win_amd64.whl
+  name: scipy-openblas32
+  version: 0.3.34.481.8
+  sha256: 001423c651ad6291bf1c75ac3d69533323e2190d65b897eedc722e6c03b82d5a
+  requires_python: '>=3.7'
 - pypi: https://files.pythonhosted.org/packages/1d/33/f1c6a276de27b7d7339a34749cc33fa87f077f921969c47185d34a887ae2/gast-0.7.0-py3-none-any.whl
   name: gast
   version: 0.7.0
   sha256: 99cbf1365633a74099f69c59bd650476b96baa5ef196fec88032b00b31ba36f7
   requires_python: '>=2.7,!=3.0.*,!=3.1.*,!=3.2.*,!=3.3.*'
-- pypi: https://files.pythonhosted.org/packages/27/57/b9627a9e75bc9ecba3b1f01ca766eff45d2f0a0c3f8bc76886c572885f6a/scipy_openblas64-0.3.34.481.7-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+- pypi: https://files.pythonhosted.org/packages/30/cb/3e8a630a074d6472ad2a762a444921e4b0856c45f8e8687f35d66c862674/scipy_openblas64-0.3.34.481.8-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
   name: scipy-openblas64
-  version: 0.3.34.481.7
-  sha256: a2bb279dc2f188659ef0d47c2acffafbf34bd75332079e6b4ac17d9b961d3f4a
-  requires_python: '>=3.7'
-- pypi: https://files.pythonhosted.org/packages/47/17/97add4a956bb551c9758a39b43bd420afa8dc86b6d1e388b934c5a4a5554/scipy_openblas32-0.3.34.481.7-py3-none-win_amd64.whl
-  name: scipy-openblas32
-  version: 0.3.34.481.7
-  sha256: fea9579f792e1ec4d8cd231894f767199da10d725aee10b10275d7fb75a13693
+  version: 0.3.34.481.8
+  sha256: 6f58cf095fea4770adc1fa0fd5da8e11d967f5d0079d2989f17bd72a8cb9324d
   requires_python: '>=3.7'
 - pypi: https://files.pythonhosted.org/packages/4a/dd/6930fa349be42a3ceb14732ec922fb77f2dd9979f16a5df4e0f575369703/pythran-0.19.0-py3-none-any.whl
   name: pythran
@@ -56545,11 +56551,6 @@ packages:
   - ninja ; extra == 'test'
   - meson ; extra == 'test'
   requires_python: '>=3.7'
-- pypi: https://files.pythonhosted.org/packages/57/43/3c62f01cf79d4ecbfbbe2b494cbcc101119d1349dd503b8f59bf12c3b17c/scipy_openblas64-0.3.34.481.7-py3-none-win_amd64.whl
-  name: scipy-openblas64
-  version: 0.3.34.481.7
-  sha256: 46f7f12a0df32e0e4189e326c61fc62b7fe34b8be2bb001c770c975daeca6fdc
-  requires_python: '>=3.7'
 - pypi: https://files.pythonhosted.org/packages/66/24/0bef8a8bbf403b536fb2368b6c3fb5f6669b3ef7fdbc2456a3affdd19836/beniget-0.5.0-py3-none-any.whl
   name: beniget
   version: 0.5.0
@@ -56557,24 +56558,39 @@ packages:
   requires_dist:
   - gast>=0.7.0
   requires_python: '>=3.6'
-- pypi: https://files.pythonhosted.org/packages/9d/cd/0183e1f2e7d74eab9bbd5ec6539a61ff12d62d112e7e0cc5451342ca1c44/scipy_openblas32-0.3.34.481.7-py3-none-macosx_11_0_arm64.whl
+- pypi: https://files.pythonhosted.org/packages/8d/c0/cc8d0c58e5d6bc213587edf7860c929283e8236056f827b201cd97718b66/scipy_openblas64-0.3.34.481.8-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+  name: scipy-openblas64
+  version: 0.3.34.481.8
+  sha256: 1f17acb7e615fa18c8bc5b864e49af96bb449c3e1f407162dc55f7cd03f3a5d9
+  requires_python: '>=3.7'
+- pypi: https://files.pythonhosted.org/packages/8e/d2/22aeff12ca81ce3e1d4927dc3b2e7fc09523f077b0a5c3bc4b6d9352e836/scipy_openblas32-0.3.34.481.8-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
   name: scipy-openblas32
-  version: 0.3.34.481.7
-  sha256: 7ed16ec7a116be15eb8750424f6e7bdd8f364509fe852cc9c7a3a5aac0ee09ca
+  version: 0.3.34.481.8
+  sha256: af9132d200ce89868e09c15d73ec941f85fab6dca44e533b1be1c2248e139558
+  requires_python: '>=3.7'
+- pypi: https://files.pythonhosted.org/packages/99/da/a78bee46d064e49eba91950d1cf4b455c2f6902e6249d7201f0895bfbb89/scipy_openblas64-0.3.34.481.8-py3-none-macosx_11_0_arm64.whl
+  name: scipy-openblas64
+  version: 0.3.34.481.8
+  sha256: c1301d03edb3fc1a415c4da0aa2462a5f639715fbda293f65e1045ddd1963e15
   requires_python: '>=3.7'
 - pypi: https://files.pythonhosted.org/packages/a3/58/35da89ee790598a0700ea49b2a66594140f44dec458c07e8e3d4979137fc/ply-3.11-py2.py3-none-any.whl
   name: ply
   version: '3.11'
   sha256: 096f9b8350b65ebd2fd1346b12452efe5b9607f7482813ffca50c22722a807ce
-- pypi: https://files.pythonhosted.org/packages/cf/59/d28ba10dfb443b3be2cd3422b27f2a3fd8c23ad2864c17ec87ebddcabbf6/scipy_openblas64-0.3.34.481.7-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
+- pypi: https://files.pythonhosted.org/packages/bc/54/f9ca527343e233c43dab0779386fca818fe6cc1283000f1f13d3620ea6f4/scipy_openblas64-0.3.34.481.8-py3-none-win_amd64.whl
   name: scipy-openblas64
-  version: 0.3.34.481.7
-  sha256: d528812e6c246c84aec871acb1e9199ef344a3fc6c9827baa92133fc3465f802
+  version: 0.3.34.481.8
+  sha256: 5b2a662ff50dfb0683b8304bd1286e503a617da4ba081f91b61ba33b77bcf561
   requires_python: '>=3.7'
-- pypi: https://files.pythonhosted.org/packages/e4/b8/7327ef449f4096668df13443a3fc8e12fec7d8de82042b90cdff9a7034c0/scipy_openblas64-0.3.34.481.7-py3-none-macosx_11_0_arm64.whl
-  name: scipy-openblas64
-  version: 0.3.34.481.7
-  sha256: f9eb2fd7497cd8d83a0d52807dda769a372f7d798c2a7d53c073fe70bfd09332
+- pypi: https://files.pythonhosted.org/packages/cc/6a/0ce098331d228ce67621347766109e3fc34fb79eb49ff3e7098161b11333/scipy_openblas32-0.3.34.481.8-py3-none-macosx_11_0_arm64.whl
+  name: scipy-openblas32
+  version: 0.3.34.481.8
+  sha256: 5f3cedc54e1ff88131a0d2756799f0ba93cf249dedea19ad4a3907fd3a0b685e
+  requires_python: '>=3.7'
+- pypi: https://files.pythonhosted.org/packages/e2/6a/e94710642366bbc772da948914a29f27c54402175d57105ce6b85e76ed38/scipy_openblas32-0.3.34.481.8-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+  name: scipy-openblas32
+  version: 0.3.34.481.8
+  sha256: b4001180d73ecec8b787857ed6116286ea6b078f51bb5ea1812c3009376a4981
   requires_python: '>=3.7'
 - pypi: https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl
   name: setuptools
@@ -56632,13 +56648,3 @@ packages:
   - importlib-metadata>=7.0.2 ; python_full_version < '3.10' and extra == 'type'
   - jaraco-develop>=7.21 ; sys_platform != 'cygwin' and extra == 'type'
   requires_python: '>=3.10'
-- pypi: https://files.pythonhosted.org/packages/f6/84/953986ef127882e1027f4c3b08d589c99936b4b22a427946a899f0df1e24/scipy_openblas32-0.3.34.481.7-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
-  name: scipy-openblas32
-  version: 0.3.34.481.7
-  sha256: b55275763ab5653836fd8fe309792a1d47aa92baccb894471db327a6b0613def
-  requires_python: '>=3.7'
-- pypi: https://files.pythonhosted.org/packages/f8/9d/313d2983a948a142763dc8be235fd7666b5a56ecef2625e941ac3a23329f/scipy_openblas32-0.3.34.481.7-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
-  name: scipy-openblas32
-  version: 0.3.34.481.7
-  sha256: 95041a3b7d184e3e86966f03b0b5be9bc9e1a640492bdb5c96a9a2033c2b473f
-  requires_python: '>=3.7'
