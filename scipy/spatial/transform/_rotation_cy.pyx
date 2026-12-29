@@ -12,6 +12,10 @@ from libc.math cimport sqrt, sin, cos, atan2, isnan, NAN, pi
 
 np.import_array()
 
+ctypedef fused floating:
+    float
+    double
+
 # utilities for empty array initialization
 cdef inline double[:] _empty1(int n) noexcept:
     if n == 0:
@@ -21,10 +25,14 @@ cdef inline double[:, :] _empty2(int n1, int n2) noexcept :
     if n1 == 0:
         return array(shape=(1, n2), itemsize=sizeof(double), format=b"d")[:0]
     return array(shape=(n1, n2), itemsize=sizeof(double), format=b"d")
-cdef inline double[:, :, :] _empty3(int n1, int n2, int n3) noexcept:
+cdef inline floating[:, :, :] _empty3(
+    int n1, int n2, int n3, floating _dtype_hint=0.0
+) noexcept:
+    cdef size_t itemsize = sizeof(floating)
+    cdef const char *fmt = b"f" if floating is float else b"d"
     if n1 == 0:
-        return array(shape=(1, n2, n3), itemsize=sizeof(double), format=b"d")[:0]
-    return array(shape=(n1, n2, n3), itemsize=sizeof(double), format=b"d")
+        return array(shape=(1, n2, n3), itemsize=itemsize, format=fmt)[:0]
+    return array(shape=(n1, n2, n3), itemsize=itemsize, format=fmt)
 
 # flat implementations of numpy functions
 @cython.boundscheck(False)
@@ -676,43 +684,50 @@ def as_quat(double[:, :] quat, bint canonical=False, *, bint scalar_first=False)
 @cython.embedsignature(True)
 @cython.boundscheck(False)
 @cython.wraparound(False)
-def as_matrix(double[:, :] quat) -> double[:, :, :]:
-
+def as_matrix(const floating[:, :] quat) -> floating[:, :, :]:
     cdef Py_ssize_t num_rotations = quat.shape[0]
-    cdef double[:, :, :] matrix = _empty3(num_rotations, 3, 3)
+    cdef floating[:, :, :] matrix = _empty3(num_rotations, 3, 3, <floating>0)
 
-    cdef double x, y, z, w, x2, y2, z2, w2
-    cdef double xy, zw, xz, yw, yz, xw
+    cdef Py_ssize_t ind
+    cdef floating x, y, z, w
+    cdef floating x2, y2, z2, w2
+    cdef floating tx, ty, tz
+    cdef floating xy, zw, xz, yw, yz, xw
 
-    for ind in range(num_rotations):
-        x = quat[ind, 0]
-        y = quat[ind, 1]
-        z = quat[ind, 2]
-        w = quat[ind, 3]
+    with nogil:
+        for ind in range(num_rotations):
+            x = quat[ind, 0]
+            y = quat[ind, 1]
+            z = quat[ind, 2]
+            w = quat[ind, 3]
 
-        x2 = x * x
-        y2 = y * y
-        z2 = z * z
-        w2 = w * w
+            x2 = x * x
+            y2 = y * y
+            z2 = z * z
+            w2 = w * w
 
-        xy = x * y
-        zw = z * w
-        xz = x * z
-        yw = y * w
-        yz = y * z
-        xw = x * w
+            tx = 2 * x
+            ty = 2 * y
+            tz = 2 * z
 
-        matrix[ind, 0, 0] = x2 - y2 - z2 + w2
-        matrix[ind, 1, 0] = 2 * (xy + zw)
-        matrix[ind, 2, 0] = 2 * (xz - yw)
+            xy = tx * y
+            zw = tz * w
+            xz = tx * z
+            yw = ty * w
+            yz = ty * z
+            xw = tx * w
 
-        matrix[ind, 0, 1] = 2 * (xy - zw)
-        matrix[ind, 1, 1] = - x2 + y2 - z2 + w2
-        matrix[ind, 2, 1] = 2 * (yz + xw)
+            matrix[ind, 0, 0] = x2 - y2 - z2 + w2
+            matrix[ind, 0, 1] = xy - zw
+            matrix[ind, 0, 2] = xz + yw
 
-        matrix[ind, 0, 2] = 2 * (xz + yw)
-        matrix[ind, 1, 2] = 2 * (yz - xw)
-        matrix[ind, 2, 2] = - x2 - y2 + z2 + w2
+            matrix[ind, 1, 0] = xy + zw
+            matrix[ind, 1, 1] = -x2 + y2 - z2 + w2
+            matrix[ind, 1, 2] = yz - xw
+
+            matrix[ind, 2, 0] = xz - yw
+            matrix[ind, 2, 1] = yz + xw
+            matrix[ind, 2, 2] = -x2 - y2 + z2 + w2
 
     return np.asarray(matrix)
 
