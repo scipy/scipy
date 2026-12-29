@@ -4351,6 +4351,17 @@ class TestBessel:
 
         xp_assert_close(actual, expected, rtol=1e-12, atol=1e-13)
 
+    @pytest.mark.parametrize("func", [special.jvp, special.yvp, special.ivp,
+                                      special.kvp, special.h1vp, special.h2vp])
+    @pytest.mark.parametrize("z", [1, 1.0, 1 + 0.5j])
+    def test_derivative_keeps_float32(self, func, z):
+        # gh-27396: a Python scalar `z` should not upcast a float32 `v`
+        v = np.asarray([1.0, 2.0], dtype=np.float32)
+        ref = func(v.astype(np.float64), z)
+        res = func(v, z)
+        assert res.dtype == (np.complex64 if np.iscomplexobj(ref) else np.float32)
+        assert_allclose(res, ref, rtol=1e-5)
+
     def test_k0(self):
         ozk = special.k0(.1)
         ozkr = special.kv(0,.1)
