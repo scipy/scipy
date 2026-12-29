@@ -1219,3 +1219,28 @@ def test_is_sptriangular_and_spbandwidth(nnz, fmt):
         assert spbandwidth(AU) == scipy.linalg.bandwidth(AU.toarray())
         assert spbandwidth(AL) == scipy.linalg.bandwidth(AL.toarray())
         assert spbandwidth(D) == scipy.linalg.bandwidth(D.toarray())
+
+
+def test_splu_LU_concurrent_access():
+    n = 50
+    A = (
+        scipy.sparse.random_array((n, n), density=0.1, rng=0)
+        + scipy.sparse.eye_array(n) * 10
+    ).tocsc()
+    nthreads = 8
+    iterations = 100 if sys._is_gil_enabled() else 500
+
+    for _ in range(iterations):
+        lu = splu(A)
+        barrier = threading.Barrier(nthreads)
+
+        def access(i):
+            barrier.wait()
+            mat = lu.L if i % 2 else lu.U
+            assert mat.shape == (n, n)
+
+        threads = [threading.Thread(target=access, args=(i,)) for i in range(nthreads)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()

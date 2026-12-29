@@ -13,25 +13,25 @@
 #include "_superluobject.h"
 #include <ctype.h>
 
-
 /***********************************************************************
  * SuperLUObject methods
  */
 
-static PyObject *SuperLU_solve(SuperLUObject * self, PyObject * args,
-                               PyObject * kwds)
+static PyObject *SuperLU_solve(SuperLUObject *self, PyObject *args,
+                               PyObject *kwds)
 {
     volatile PyArrayObject *b, *x = NULL;
-    volatile SuperMatrix B = { 0 };
+    volatile SuperMatrix B = {0};
     volatile int itrans = 'N';
     volatile int info;
     volatile trans_t trans;
-    volatile SuperLUStat_t stat = { 0 };
-    static char *kwlist[] = { "rhs", "trans", NULL };
+    volatile SuperLUStat_t stat = {0};
+    static char *kwlist[] = {"rhs", "trans", NULL};
     volatile jmp_buf *jmpbuf_ptr;
     SLU_BEGIN_THREADS_DEF;
 
-    if (!CHECK_SLU_TYPE(self->type)) {
+    if (!CHECK_SLU_TYPE(self->type))
+    {
         PyErr_SetString(PyExc_ValueError, "unsupported data type");
         return NULL;
     }
@@ -48,28 +48,32 @@ static PyObject *SuperLU_solve(SuperLUObject * self, PyObject * args,
         trans = TRANS;
     else if (itrans == 'h' || itrans == 'H')
         trans = CONJ;
-    else {
+    else
+    {
         PyErr_SetString(PyExc_ValueError, "trans must be N, T, or H");
         return NULL;
     }
 
-    x = (PyArrayObject*)PyArray_FROMANY(
-        (PyObject*)b, self->type, 1, 2,
+    x = (PyArrayObject *)PyArray_FROMANY(
+        (PyObject *)b, self->type, 1, 2,
         NPY_ARRAY_F_CONTIGUOUS | NPY_ARRAY_ENSURECOPY);
-    if (x == NULL) {
+    if (x == NULL)
+    {
         goto fail;
     }
 
-    if (PyArray_DIM((PyArrayObject*)x, 0) != self->n) {
+    if (PyArray_DIM((PyArrayObject *)x, 0) != self->n)
+    {
         PyErr_SetString(PyExc_ValueError, "b is of incompatible size");
         goto fail;
     }
 
-    if (DenseSuper_from_Numeric((SuperMatrix*)&B, (PyObject *)x))
+    if (DenseSuper_from_Numeric((SuperMatrix *)&B, (PyObject *)x))
         goto fail;
 
     jmpbuf_ptr = (volatile jmp_buf *)superlu_python_jmpbuf();
-    if (setjmp(*(jmp_buf*)jmpbuf_ptr)) {
+    if (setjmp(*(jmp_buf *)jmpbuf_ptr))
+    {
         goto fail;
     }
 
@@ -78,7 +82,8 @@ static PyObject *SuperLU_solve(SuperLUObject * self, PyObject * args,
     /* Solve the system, overwriting vector x. */
     jmpbuf_ptr = (volatile jmp_buf *)superlu_python_jmpbuf();
     SLU_BEGIN_THREADS;
-    if (setjmp(*(jmp_buf*)jmpbuf_ptr)) {
+    if (setjmp(*(jmp_buf *)jmpbuf_ptr))
+    {
         SLU_END_THREADS;
         goto fail;
     }
@@ -87,7 +92,8 @@ static PyObject *SuperLU_solve(SuperLUObject * self, PyObject * args,
           (SuperMatrix *)&B, (SuperLUStat_t *)&stat, (int *)&info);
     SLU_END_THREADS;
 
-    if (info) {
+    if (info)
+    {
         PyErr_SetString(PyExc_SystemError,
                         "gstrs was called with invalid arguments");
         goto fail;
@@ -96,9 +102,9 @@ static PyObject *SuperLU_solve(SuperLUObject * self, PyObject * args,
     /* free memory */
     Destroy_SuperMatrix_Store((SuperMatrix *)&B);
     StatFree((SuperLUStat_t *)&stat);
-    return (PyObject *) x;
+    return (PyObject *)x;
 
-  fail:
+fail:
     XDestroy_SuperMatrix_Store((SuperMatrix *)&B);
     XStatFree((SuperLUStat_t *)&stat);
     Py_XDECREF(x);
@@ -108,18 +114,17 @@ static PyObject *SuperLU_solve(SuperLUObject * self, PyObject * args,
 /** table of object methods
  */
 PyMethodDef SuperLU_methods[] = {
-    {"solve", (PyCFunction) SuperLU_solve, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"solve", (PyCFunction)SuperLU_solve, METH_VARARGS | METH_KEYWORDS, NULL},
     {"__class_getitem__", Py_GenericAlias, METH_CLASS | METH_O,
-        "For generic type compatibility with scipy-stubs"},
-    {NULL, NULL}                /* sentinel */
+     "For generic type compatibility with scipy-stubs"},
+    {NULL, NULL} /* sentinel */
 };
-
 
 /***********************************************************************
  * SuperLUType methods
  */
 
-static void SuperLU_dealloc(SuperLUObject * self)
+static void SuperLU_dealloc(SuperLUObject *self)
 {
     Py_XDECREF(self->cached_U);
     Py_XDECREF(self->cached_L);
@@ -136,7 +141,8 @@ static void SuperLU_dealloc(SuperLUObject * self)
      * The tracker is NULL only for an object abandoned by newSuperLUObject's
      * failure path; Py_gstrf reclaims that memory wholesale instead.
      */
-    if (self->memory_tracker != NULL) {
+    if (self->memory_tracker != NULL)
+    {
         superlu_free_tracked_allocations(self->memory_tracker);
         Py_CLEAR(self->memory_tracker);
     }
@@ -146,142 +152,177 @@ static void SuperLU_dealloc(SuperLUObject * self)
 static PyObject *SuperLU_getter(PyObject *selfp, void *data)
 {
     SuperLUObject *self = (SuperLUObject *)selfp;
-    char *name = (char*)data;
+    char *name = (char *)data;
 
-    if (strcmp(name, "shape") == 0) {
+    if (strcmp(name, "shape") == 0)
+    {
         return Py_BuildValue("(i,i)", self->m, self->n);
     }
     else if (strcmp(name, "nnz") == 0)
         return Py_BuildValue("i",
-                             ((SCformat *) self->L.Store)->nnz +
-                             ((SCformat *) self->U.Store)->nnz);
-    else if (strcmp(name, "perm_r") == 0) {
+                             ((SCformat *)self->L.Store)->nnz +
+                                 ((SCformat *)self->U.Store)->nnz);
+    else if (strcmp(name, "perm_r") == 0)
+    {
         PyObject *perm_r;
         perm_r = PyArray_SimpleNewFromData(
-            1, (npy_intp *) (&self->n), NPY_INT,
-            (void *) self->perm_r);
-        if (perm_r == NULL) {
+            1, (npy_intp *)(&self->n), NPY_INT,
+            (void *)self->perm_r);
+        if (perm_r == NULL)
+        {
             return NULL;
         }
 
         /* For ref counting of the memory */
         Py_INCREF(self);
-        if (PyArray_SetBaseObject((PyArrayObject*)perm_r, (PyObject*)self) == -1) {
+        if (PyArray_SetBaseObject((PyArrayObject *)perm_r, (PyObject *)self) == -1)
+        {
             Py_DECREF(self);
             return NULL;
         }
         return perm_r;
     }
-    else if (strcmp(name, "perm_c") == 0) {
+    else if (strcmp(name, "perm_c") == 0)
+    {
         PyObject *perm_c;
 
         perm_c = PyArray_SimpleNewFromData(
-            1, (npy_intp *) (&self->n), NPY_INT,
-            (void *) self->perm_c);
-        if (perm_c == NULL) {
+            1, (npy_intp *)(&self->n), NPY_INT,
+            (void *)self->perm_c);
+        if (perm_c == NULL)
+        {
             return NULL;
         }
 
         /* For ref counting of the memory */
         Py_INCREF(self);
-        if (PyArray_SetBaseObject((PyArrayObject*)perm_c, (PyObject*)self) == -1) {
+        if (PyArray_SetBaseObject((PyArrayObject *)perm_c, (PyObject *)self) == -1)
+        {
             Py_DECREF(self);
             return NULL;
         }
         return perm_c;
     }
-    else if (strcmp(name, "U") == 0 || strcmp(name, "L") == 0) {
-        int ok;
-        if (self->cached_U == NULL) {
-            ok = LU_to_csc_matrix(&self->L, &self->U,
-                                  &self->cached_L, &self->cached_U,
-                                  self->py_csc_construct_func);
-            if (ok != 0) {
+
+    else if (strcmp(name, "U") == 0 || strcmp(name, "L") == 0)
+    {
+        PyObject *result = NULL;
+        int want_U = (strcmp(name, "U") == 0);
+
+#ifdef Py_GIL_DISABLED
+        Py_BEGIN_CRITICAL_SECTION(self);
+#endif
+        if (self->cached_U != NULL)
+        {
+            result = want_U ? self->cached_U : self->cached_L;
+            Py_INCREF(result);
+        }
+#ifdef Py_GIL_DISABLED
+        Py_END_CRITICAL_SECTION();
+#endif
+
+        if (result == NULL)
+        {
+            PyObject *local_L = NULL;
+            PyObject *local_U = NULL;
+            int ok = LU_to_csc_matrix(&self->L, &self->U,
+                                      &local_L, &local_U,
+                                      self->py_csc_construct_func);
+            if (ok != 0)
+            {
                 return NULL;
             }
+
+#ifdef Py_GIL_DISABLED
+            Py_BEGIN_CRITICAL_SECTION(self);
+#endif
+            if (self->cached_U == NULL)
+            {
+                self->cached_L = local_L;
+                self->cached_U = local_U;
+                local_L = NULL;
+                local_U = NULL;
+            }
+            result = want_U ? self->cached_U : self->cached_L;
+            Py_INCREF(result);
+#ifdef Py_GIL_DISABLED
+            Py_END_CRITICAL_SECTION();
+#endif
+
+            Py_XDECREF(local_L);
+            Py_XDECREF(local_U);
         }
-        if (strcmp(name, "U") == 0) {
-            Py_INCREF(self->cached_U);
-            return self->cached_U;
-        }
-        else {
-            Py_INCREF(self->cached_L);
-            return self->cached_L;
-        }
+        return result;
     }
-    else {
+    else
+    {
         PyErr_SetString(PyExc_RuntimeError,
                         "internal error (this is a bug)");
         return NULL;
     }
 }
 
-
 /***********************************************************************
  * SuperLUType structure
  */
 
 PyGetSetDef SuperLU_getset[] = {
-    {"shape", SuperLU_getter, (setter)NULL, (char*)NULL, (void*)"shape"},
-    {"nnz", SuperLU_getter, (setter)NULL, (char*)NULL, (void*)"nnz"},
-    {"perm_r", SuperLU_getter, (setter)NULL, (char*)NULL, (void*)"perm_r"},
-    {"perm_c", SuperLU_getter, (setter)NULL, (char*)NULL, (void*)"perm_c"},
-    {"U", SuperLU_getter, (setter)NULL, (char*)NULL, (void*)"U"},
-    {"L", SuperLU_getter, (setter)NULL, (char*)NULL, (void*)"L"},
-    {NULL}
-};
-
+    {"shape", SuperLU_getter, (setter)NULL, (char *)NULL, (void *)"shape"},
+    {"nnz", SuperLU_getter, (setter)NULL, (char *)NULL, (void *)"nnz"},
+    {"perm_r", SuperLU_getter, (setter)NULL, (char *)NULL, (void *)"perm_r"},
+    {"perm_c", SuperLU_getter, (setter)NULL, (char *)NULL, (void *)"perm_c"},
+    {"U", SuperLU_getter, (setter)NULL, (char *)NULL, (void *)"U"},
+    {"L", SuperLU_getter, (setter)NULL, (char *)NULL, (void *)"L"},
+    {NULL}};
 
 PyTypeObject SuperLUType = {
-    PyVarObject_HEAD_INIT(NULL, 0)
-    "SuperLU",
+    PyVarObject_HEAD_INIT(NULL, 0) "SuperLU",
     sizeof(SuperLUObject),
     0,
-    (destructor) SuperLU_dealloc, /* tp_dealloc */
-    0,                          /* tp_print */
-    0,                          /* tp_getattr */
-    0,                          /* tp_setattr */
-    0,                          /* tp_compare / tp_reserved */
-    0,                          /* tp_repr */
-    0,                          /* tp_as_number */
-    0,                          /* tp_as_sequence */
-    0,                          /* tp_as_mapping */
-    0,                          /* tp_hash */
-    0,                          /* tp_call */
-    0,                          /* tp_str */
-    0,                          /* tp_getattro */
-    0,                          /* tp_setattro */
-    0,                          /* tp_as_buffer */
-    Py_TPFLAGS_DEFAULT,         /* tp_flags */
-    NULL,                       /* tp_doc */
-    0,                          /* tp_traverse */
-    0,                          /* tp_clear */
-    0,                          /* tp_richcompare */
-    0,                          /* tp_weaklistoffset */
-    0,                          /* tp_iter */
-    0,                          /* tp_iternext */
-    SuperLU_methods,            /* tp_methods */
-    0,                          /* tp_members */
-    SuperLU_getset,             /* tp_getset */
-    0,                          /* tp_base */
-    0,                          /* tp_dict */
-    0,                          /* tp_descr_get */
-    0,                          /* tp_descr_set */
-    0,                          /* tp_dictoffset */
-    0,                          /* tp_init */
-    0,                          /* tp_alloc */
-    0,                          /* tp_new */
-    0,                          /* tp_free */
-    0,                          /* tp_is_gc */
-    0,                          /* tp_bases */
-    0,                          /* tp_mro */
-    0,                          /* tp_cache */
-    0,                          /* tp_subclasses */
-    0,                          /* tp_weaklist */
-    0,                          /* tp_del */
-    0,                          /* tp_version_tag */
+    (destructor)SuperLU_dealloc, /* tp_dealloc */
+    0,                           /* tp_print */
+    0,                           /* tp_getattr */
+    0,                           /* tp_setattr */
+    0,                           /* tp_compare / tp_reserved */
+    0,                           /* tp_repr */
+    0,                           /* tp_as_number */
+    0,                           /* tp_as_sequence */
+    0,                           /* tp_as_mapping */
+    0,                           /* tp_hash */
+    0,                           /* tp_call */
+    0,                           /* tp_str */
+    0,                           /* tp_getattro */
+    0,                           /* tp_setattro */
+    0,                           /* tp_as_buffer */
+    Py_TPFLAGS_DEFAULT,          /* tp_flags */
+    NULL,                        /* tp_doc */
+    0,                           /* tp_traverse */
+    0,                           /* tp_clear */
+    0,                           /* tp_richcompare */
+    0,                           /* tp_weaklistoffset */
+    0,                           /* tp_iter */
+    0,                           /* tp_iternext */
+    SuperLU_methods,             /* tp_methods */
+    0,                           /* tp_members */
+    SuperLU_getset,              /* tp_getset */
+    0,                           /* tp_base */
+    0,                           /* tp_dict */
+    0,                           /* tp_descr_get */
+    0,                           /* tp_descr_set */
+    0,                           /* tp_dictoffset */
+    0,                           /* tp_init */
+    0,                           /* tp_alloc */
+    0,                           /* tp_new */
+    0,                           /* tp_free */
+    0,                           /* tp_is_gc */
+    0,                           /* tp_bases */
+    0,                           /* tp_mro */
+    0,                           /* tp_cache */
+    0,                           /* tp_subclasses */
+    0,                           /* tp_weaklist */
+    0,                           /* tp_del */
+    0,                           /* tp_version_tag */
 };
-
 
 int DenseSuper_from_Numeric(SuperMatrix *X, PyObject *PyX)
 {
@@ -289,49 +330,57 @@ int DenseSuper_from_Numeric(SuperMatrix *X, PyObject *PyX)
     volatile int m, n, ldx, nd;
     volatile jmp_buf *jmpbuf_ptr;
 
-    if (!PyArray_Check(PyX)) {
+    if (!PyArray_Check(PyX))
+    {
         PyErr_SetString(PyExc_TypeError,
                         "argument is not an array.");
         return -1;
     }
 
-    aX = (PyArrayObject*)PyX;
+    aX = (PyArrayObject *)PyX;
 
-    if (!CHECK_SLU_TYPE(PyArray_TYPE((PyArrayObject*)aX))) {
+    if (!CHECK_SLU_TYPE(PyArray_TYPE((PyArrayObject *)aX)))
+    {
         PyErr_SetString(PyExc_ValueError, "unsupported array data type");
         return -1;
     }
 
-    if (!(PyArray_FLAGS((PyArrayObject*)aX) & NPY_ARRAY_F_CONTIGUOUS)) {
+    if (!(PyArray_FLAGS((PyArrayObject *)aX) & NPY_ARRAY_F_CONTIGUOUS))
+    {
         PyErr_SetString(PyExc_ValueError, "array is not fortran contiguous");
         return -1;
     }
 
-    nd = PyArray_NDIM((PyArrayObject*)aX);
+    nd = PyArray_NDIM((PyArrayObject *)aX);
 
-    if (nd == 1) {
-        m = PyArray_DIM((PyArrayObject*)aX, 0);
+    if (nd == 1)
+    {
+        m = PyArray_DIM((PyArrayObject *)aX, 0);
         n = 1;
         ldx = m;
     }
-    else if (nd == 2) {
-        m = PyArray_DIM((PyArrayObject*)aX, 0);
-        n = PyArray_DIM((PyArrayObject*)aX, 1);
+    else if (nd == 2)
+    {
+        m = PyArray_DIM((PyArrayObject *)aX, 0);
+        n = PyArray_DIM((PyArrayObject *)aX, 1);
         ldx = m;
     }
-    else {
+    else
+    {
         PyErr_SetString(PyExc_ValueError, "wrong number of dimensions in array");
         return -1;
     }
 
     jmpbuf_ptr = (volatile jmp_buf *)superlu_python_jmpbuf();
-    if (setjmp(*(jmp_buf*)jmpbuf_ptr)) {
+    if (setjmp(*(jmp_buf *)jmpbuf_ptr))
+    {
         return -1;
     }
-    else {
-        Create_Dense_Matrix(PyArray_TYPE((PyArrayObject*)aX), X, m, n,
-                            PyArray_DATA((PyArrayObject*)aX), ldx, SLU_DN,
-                            NPY_TYPECODE_TO_SLU(PyArray_TYPE((PyArrayObject*)aX)),
+    else
+    {
+        Create_Dense_Matrix(PyArray_TYPE((PyArrayObject *)aX), X, m, n,
+                            PyArray_DATA((PyArrayObject *)aX), ldx, SLU_DN,
+                            NPY_TYPECODE_TO_SLU(PyArray_TYPE((PyArrayObject *)aX)),
                             SLU_GE);
     }
     return 0;
@@ -339,17 +388,17 @@ int DenseSuper_from_Numeric(SuperMatrix *X, PyObject *PyX)
 
 /* Natively handles Compressed Sparse Row and CSC */
 
-int NRFormat_from_spMatrix(SuperMatrix * A, int m, int n, int nnz,
-                           PyArrayObject * nzvals, PyArrayObject * colind,
-                           PyArrayObject * rowptr, int typenum)
+int NRFormat_from_spMatrix(SuperMatrix *A, int m, int n, int nnz,
+                           PyArrayObject *nzvals, PyArrayObject *colind,
+                           PyArrayObject *rowptr, int typenum)
 {
     return SparseFormat_from_spMatrix(A, m, n, nnz, 1, nzvals, colind, rowptr,
                                       typenum, SLU_NR, SLU_GE, NULL, NULL);
 }
 
-int NCFormat_from_spMatrix(SuperMatrix * A, int m, int n, int nnz,
-                           PyArrayObject * nzvals, PyArrayObject * rowind,
-                           PyArrayObject * colptr, int typenum)
+int NCFormat_from_spMatrix(SuperMatrix *A, int m, int n, int nnz,
+                           PyArrayObject *nzvals, PyArrayObject *rowind,
+                           PyArrayObject *colptr, int typenum)
 {
     return SparseFormat_from_spMatrix(A, m, n, nnz, 0, nzvals, rowind, colptr,
                                       typenum, SLU_NC, SLU_GE, NULL, NULL);
@@ -364,14 +413,14 @@ int NCFormat_from_spMatrix(SuperMatrix * A, int m, int n, int nnz,
  * - `identity_col_to_sup`: (for supernodal CSC only) must be int array {0,1,2,...,n-2,n-1,n-1}
  * - `identity_sup_to_col`: (for supernodal CSC only) must be int array {0,1,...,n}
  */
-int SparseFormat_from_spMatrix(SuperMatrix * A, int m, int n, int nnz, int csr,
-                               PyArrayObject * nzvals,
-                               PyArrayObject * indices,
-                               PyArrayObject * pointers,
+int SparseFormat_from_spMatrix(SuperMatrix *A, int m, int n, int nnz, int csr,
+                               PyArrayObject *nzvals,
+                               PyArrayObject *indices,
+                               PyArrayObject *pointers,
                                int typenum,
                                Stype_t stype, Mtype_t mtype,
-                               int* identity_col_to_sup,
-                               int* identity_sup_to_col)
+                               int *identity_col_to_sup,
+                               int *identity_sup_to_col)
 {
     volatile int ok = 0;
     volatile jmp_buf *jmpbuf_ptr;
@@ -395,7 +444,8 @@ int SparseFormat_from_spMatrix(SuperMatrix * A, int m, int n, int nnz, int csr,
           nnz <= PyArray_DIM(nzvals, 0) &&
           nnz <= PyArray_DIM(indices, 0) &&
           npointers <= PyArray_DIM(pointers, 0));
-    if (!ok) {
+    if (!ok)
+    {
         PyErr_SetString(PyExc_ValueError,
                         "sparse matrix arrays must be 1-D C-contiguous and of proper "
                         "sizes and types");
@@ -411,26 +461,32 @@ int SparseFormat_from_spMatrix(SuperMatrix * A, int m, int n, int nnz, int csr,
      * that SuperLU actually reads.
      */
     pi = (int *)PyArray_DATA(pointers);
-    if (pi[0] != 0) {
+    if (pi[0] != 0)
+    {
         PyErr_SetString(PyExc_ValueError, "SuperLU: indptr should start with 0");
         return -1;
     }
-    for (i = 0; i < npointers - 1; ++i) {
-        if (pi[i] > pi[i + 1]) {
+    for (i = 0; i < npointers - 1; ++i)
+    {
+        if (pi[i] > pi[i + 1])
+        {
             PyErr_SetString(PyExc_ValueError,
                             "SuperLU: indptr must be a non-decreasing sequence");
             return -1;
         }
     }
-    if (pi[npointers - 1] > nnz) {
+    if (pi[npointers - 1] > nnz)
+    {
         PyErr_Format(PyExc_ValueError,
                      "SuperLU: last value of indptr should be <= nnz (%d)", nnz);
         return -1;
     }
 
     ri = (int *)PyArray_DATA(indices);
-    for (i = 0; i < nnz; ++i) {
-        if (ri[i] < 0 || ri[i] >= index_bound) {
+    for (i = 0; i < nnz; ++i)
+    {
+        if (ri[i] < 0 || ri[i] >= index_bound)
+        {
             PyErr_Format(PyExc_ValueError,
                          "SuperLU: %s indices must be >= 0 and < %d",
                          csr == 1 ? "column" : "row", index_bound);
@@ -439,38 +495,46 @@ int SparseFormat_from_spMatrix(SuperMatrix * A, int m, int n, int nnz, int csr,
     }
 
     jmpbuf_ptr = (volatile jmp_buf *)superlu_python_jmpbuf();
-    if (setjmp(*(jmp_buf*)jmpbuf_ptr)) {
+    if (setjmp(*(jmp_buf *)jmpbuf_ptr))
+    {
         return -1;
     }
-    else {
-        if (!CHECK_SLU_TYPE(PyArray_TYPE(nzvals))) {
+    else
+    {
+        if (!CHECK_SLU_TYPE(PyArray_TYPE(nzvals)))
+        {
             PyErr_SetString(PyExc_TypeError, "Invalid type for array.");
             return -1;
         }
-        if (csr == 1) {
+        if (csr == 1)
+        {
             Create_CompRow_Matrix(PyArray_TYPE(nzvals),
                                   A, m, n, nnz, PyArray_DATA(nzvals),
-                                  (int *) PyArray_DATA(indices),
-                                  (int *) PyArray_DATA(pointers),
+                                  (int *)PyArray_DATA(indices),
+                                  (int *)PyArray_DATA(pointers),
                                   stype,
                                   NPY_TYPECODE_TO_SLU(PyArray_TYPE(nzvals)),
                                   mtype);
-        } else if (csr == 0) {
+        }
+        else if (csr == 0)
+        {
             Create_CompCol_Matrix(PyArray_TYPE(nzvals),
                                   A, m, n, nnz, PyArray_DATA(nzvals),
-                                  (int *) PyArray_DATA(indices),
-                                  (int *) PyArray_DATA(pointers),
+                                  (int *)PyArray_DATA(indices),
+                                  (int *)PyArray_DATA(pointers),
                                   stype,
                                   NPY_TYPECODE_TO_SLU(PyArray_TYPE(nzvals)),
                                   mtype);
-        } else if (csr == -1) {
+        }
+        else if (csr == -1)
+        {
             /* We do not know if/which columns have the same sparsity structure, therefore
              * nzval_colptr and rowind_colptr are both initialized from the pointers argument. */
             Create_SuperNode_Matrix(PyArray_TYPE(nzvals),
                                     A, m, n, nnz, PyArray_DATA(nzvals),
-                                    (int *) PyArray_DATA(pointers),
-                                    (int *) PyArray_DATA(indices),
-                                    (int *) PyArray_DATA(pointers),
+                                    (int *)PyArray_DATA(pointers),
+                                    (int *)PyArray_DATA(indices),
+                                    (int *)PyArray_DATA(pointers),
                                     identity_col_to_sup, identity_sup_to_col,
                                     stype,
                                     NPY_TYPECODE_TO_SLU(PyArray_TYPE(nzvals)),
@@ -480,7 +544,6 @@ int SparseFormat_from_spMatrix(SuperMatrix * A, int m, int n, int nnz, int csr,
 
     return 0;
 }
-
 
 /*
  * Create Scipy sparse matrices out from Superlu LU decomposition.
@@ -517,18 +580,20 @@ int LU_to_csc_matrix(SuperMatrix *L, SuperMatrix *U,
         return -1;
     }
 
-    Ustore = (NCformat*)U->Store;
-    Lstore = (SCformat*)L->Store;
+    Ustore = (NCformat *)U->Store;
+    Lstore = (SCformat *)L->Store;
 
     type = SLU_TYPECODE_TO_NPY(L->Dtype);
 
     /* Allocate output */
-#define CREATE_1D_ARRAY(name, type, size)               \
-        do {                                            \
-            dims[0] = size;                             \
-            name = PyArray_EMPTY(1, dims, type, 0);     \
-            if (name == NULL) goto fail;                \
-        } while (0)
+#define CREATE_1D_ARRAY(name, type, size)       \
+    do                                          \
+    {                                           \
+        dims[0] = size;                         \
+        name = PyArray_EMPTY(1, dims, type, 0); \
+        if (name == NULL)                       \
+            goto fail;                          \
+    } while (0)
 
     CREATE_1D_ARRAY(L_indices, NPY_INT, Lstore->nnz);
     CREATE_1D_ARRAY(L_indptr, NPY_INT, L->ncol + 1);
@@ -543,45 +608,50 @@ int LU_to_csc_matrix(SuperMatrix *L, SuperMatrix *U,
     /* Copy data over */
     ok = LU_to_csc(
         L, U,
-        (int*)PyArray_DATA((PyArrayObject*)L_indices),
-        (int*)PyArray_DATA((PyArrayObject*)L_indptr),
-        (void*)PyArray_DATA((PyArrayObject*)L_data),
-        (int*)PyArray_DATA((PyArrayObject*)U_indices),
-        (int*)PyArray_DATA((PyArrayObject*)U_indptr),
-        (void*)PyArray_DATA((PyArrayObject*)U_data),
-        L->Dtype
-        );
+        (int *)PyArray_DATA((PyArrayObject *)L_indices),
+        (int *)PyArray_DATA((PyArrayObject *)L_indptr),
+        (void *)PyArray_DATA((PyArrayObject *)L_data),
+        (int *)PyArray_DATA((PyArrayObject *)U_indices),
+        (int *)PyArray_DATA((PyArrayObject *)U_indptr),
+        (void *)PyArray_DATA((PyArrayObject *)U_data),
+        L->Dtype);
 
-    if (ok != 0) {
+    if (ok != 0)
+    {
         goto fail;
     }
 
     /* Create sparse matrices */
     shape = Py_BuildValue("ii", L->nrow, L->ncol);
-    if (shape == NULL) {
+    if (shape == NULL)
+    {
         goto fail;
     }
 
     datatuple = Py_BuildValue("OOO", L_data, L_indices, L_indptr);
-    if (datatuple == NULL) {
+    if (datatuple == NULL)
+    {
         goto fail;
     }
     *L_csc = PyObject_CallFunction(py_csc_construct_func,
                                    "OO", datatuple, shape);
-    if (*L_csc == NULL) {
+    if (*L_csc == NULL)
+    {
         goto fail;
     }
 
     Py_DECREF(datatuple);
     datatuple = Py_BuildValue("OOO", U_data, U_indices, U_indptr);
-    if (datatuple == NULL) {
+    if (datatuple == NULL)
+    {
         Py_DECREF(*L_csc);
         *L_csc = NULL;
         goto fail;
     }
     *U_csc = PyObject_CallFunction(py_csc_construct_func,
                                    "OO", datatuple, shape);
-    if (*U_csc == NULL) {
+    if (*U_csc == NULL)
+    {
         Py_DECREF(*L_csc);
         *L_csc = NULL;
         goto fail;
@@ -601,7 +671,6 @@ fail:
 
     return result;
 }
-
 
 /*
  * Convert SuperLU L and U matrices to CSC format.
@@ -626,25 +695,31 @@ LU_to_csc(SuperMatrix *L, SuperMatrix *U,
     char *src, *dst;
     int U_nnz, L_nnz;
 
-    Ustore = (NCformat*)U->Store;
-    Lstore = (SCformat*)L->Store;
+    Ustore = (NCformat *)U->Store;
+    Lstore = (SCformat *)L->Store;
 
-    switch (dtype) {
-    case SLU_S: elsize = 4; break;
-    case SLU_D: elsize = 8; break;
-    case SLU_C: elsize = 8; break;
-    case SLU_Z: elsize = 16; break;
+    switch (dtype)
+    {
+    case SLU_S:
+        elsize = 4;
+        break;
+    case SLU_D:
+        elsize = 8;
+        break;
+    case SLU_C:
+        elsize = 8;
+        break;
+    case SLU_Z:
+        elsize = 16;
+        break;
     default:
         /* shouldn't occur */
         PyErr_SetString(PyExc_ValueError, "unknown dtype");
         return -1;
     }
 
-#define IS_ZERO(p)                                                      \
-    ((dtype == SLU_S) ? (*(float*)(p) == 0) :                           \
-     ((dtype == SLU_D) ? (*(double*)(p) == 0) :                         \
-      ((dtype == SLU_C) ? (*(float*)(p) == 0 && *((float*)(p)+1) == 0) : \
-       (*(double*)(p) == 0 && *((double*)(p)+1) == 0))))
+#define IS_ZERO(p) \
+    ((dtype == SLU_S) ? (*(float *)(p) == 0) : ((dtype == SLU_D) ? (*(double *)(p) == 0) : ((dtype == SLU_C) ? (*(float *)(p) == 0 && *((float *)(p) + 1) == 0) : (*(double *)(p) == 0 && *((double *)(p) + 1) == 0))))
 
     U_colptr[0] = 0;
     L_colptr[0] = 0;
@@ -652,19 +727,23 @@ LU_to_csc(SuperMatrix *L, SuperMatrix *U,
     L_nnz = 0;
 
     /* For each supernode */
-    for (isup = 0; isup <= Lstore->nsuper; ++isup) {
+    for (isup = 0; isup <= Lstore->nsuper; ++isup)
+    {
         icolstart = Lstore->sup_to_col[isup];
-        icolend = Lstore->sup_to_col[isup+1];
+        icolend = Lstore->sup_to_col[isup + 1];
         istart = Lstore->rowind_colptr[icolstart];
-        iend = Lstore->rowind_colptr[icolstart+1];
+        iend = Lstore->rowind_colptr[icolstart + 1];
 
         /* For each column in supernode */
-        for (icol = icolstart; icol < icolend; ++icol) {
+        for (icol = icolstart; icol < icolend; ++icol)
+        {
 
             /* Process data in Ustore */
-            for (iptr = Ustore->colptr[icol]; iptr < Ustore->colptr[icol+1]; ++iptr) {
-                src = (char*)Ustore->nzval + elsize * iptr;
-                if (!IS_ZERO(src)) {
+            for (iptr = Ustore->colptr[icol]; iptr < Ustore->colptr[icol + 1]; ++iptr)
+            {
+                src = (char *)Ustore->nzval + elsize * iptr;
+                if (!IS_ZERO(src))
+                {
                     if (U_nnz >= Ustore->nnz)
                         goto size_error;
                     U_rowind[U_nnz] = Ustore->rowind[iptr];
@@ -676,15 +755,18 @@ LU_to_csc(SuperMatrix *L, SuperMatrix *U,
             }
 
             /* Process data in Lstore */
-            src = (char*)Lstore->nzval + elsize * Lstore->nzval_colptr[icol];
+            src = (char *)Lstore->nzval + elsize * Lstore->nzval_colptr[icol];
             iptr = istart;
 
             /* Upper triangle part */
-            for (; iptr < iend; ++iptr) {
-                if (Lstore->rowind[iptr] > icol) {
+            for (; iptr < iend; ++iptr)
+            {
+                if (Lstore->rowind[iptr] > icol)
+                {
                     break;
                 }
-                if (!IS_ZERO(src)) {
+                if (!IS_ZERO(src))
+                {
                     if (U_nnz >= Ustore->nnz)
                         goto size_error;
                     U_rowind[U_nnz] = Lstore->rowind[iptr];
@@ -696,22 +778,36 @@ LU_to_csc(SuperMatrix *L, SuperMatrix *U,
             }
 
             /* Add unit diagonal in L */
-            if (L_nnz >= Lstore->nnz) return -1;
+            if (L_nnz >= Lstore->nnz)
+                return -1;
             dst = L_data + elsize * L_nnz;
-            switch (dtype) {
-            case SLU_S: *(float*)dst = 1.0; break;
-            case SLU_D: *(double*)dst = 1.0; break;
-            case SLU_C: *(float*)dst = 1.0; *((float*)dst+1) = 0.0; break;
-            case SLU_Z: *(double*)dst = 1.0; *((double*)dst+1) = 0.0; break;
+            switch (dtype)
+            {
+            case SLU_S:
+                *(float *)dst = 1.0;
+                break;
+            case SLU_D:
+                *(double *)dst = 1.0;
+                break;
+            case SLU_C:
+                *(float *)dst = 1.0;
+                *((float *)dst + 1) = 0.0;
+                break;
+            case SLU_Z:
+                *(double *)dst = 1.0;
+                *((double *)dst + 1) = 0.0;
+                break;
             }
             L_rowind[L_nnz] = icol;
             ++L_nnz;
 
             /* Lower triangle part */
-            for (; iptr < iend; ++iptr) {
-                if (!IS_ZERO(src)) {
+            for (; iptr < iend; ++iptr)
+            {
+                if (!IS_ZERO(src))
+                {
                     if (L_nnz >= Lstore->nnz)
-                         goto size_error;
+                        goto size_error;
                     L_rowind[L_nnz] = Lstore->rowind[iptr];
                     dst = L_data + elsize * L_nnz;
                     memcpy(dst, src, elsize);
@@ -721,8 +817,8 @@ LU_to_csc(SuperMatrix *L, SuperMatrix *U,
             }
 
             /* Record column pointers */
-            U_colptr[icol+1] = U_nnz;
-            L_colptr[icol+1] = L_nnz;
+            U_colptr[icol + 1] = U_nnz;
+            L_colptr[icol + 1] = L_nnz;
         }
     }
 
@@ -734,20 +830,19 @@ size_error:
     return -1;
 }
 
-
-PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
-                           int intype, int ilu, PyObject * py_csc_construct_func)
+PyObject *newSuperLUObject(SuperMatrix *A, PyObject *option_dict,
+                           int intype, int ilu, PyObject *py_csc_construct_func)
 {
 
     /* A must be in SLU_NC format used by the factorization routine. */
     volatile SuperLUObject *self;
-    volatile SuperMatrix AC = { 0 };    /* Matrix postmultiplied by Pc */
+    volatile SuperMatrix AC = {0}; /* Matrix postmultiplied by Pc */
     volatile int lwork = 0;
     volatile int *etree = NULL;
     volatile int info;
     volatile int n;
     volatile superlu_options_t options;
-    volatile SuperLUStat_t stat = { 0 };
+    volatile SuperLUStat_t stat = {0};
     volatile int panel_size, relax;
     volatile GlobalLU_t Glu;
     static volatile GlobalLU_t static_Glu;
@@ -757,8 +852,9 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
 
     n = A->ncol;
 
-    if (!set_superlu_options_from_dict((superlu_options_t*)&options, ilu, option_dict,
-                                       (int*)&panel_size, (int*)&relax)) {
+    if (!set_superlu_options_from_dict((superlu_options_t *)&options, ilu, option_dict,
+                                       (int *)&panel_size, (int *)&relax))
+    {
         return NULL;
     }
 
@@ -783,7 +879,8 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
     self->type = intype;
 
     jmpbuf_ptr = (volatile jmp_buf *)superlu_python_jmpbuf();
-    if (setjmp(*(jmp_buf*)jmpbuf_ptr)) {
+    if (setjmp(*(jmp_buf *)jmpbuf_ptr))
+    {
         goto fail;
     }
 
@@ -797,51 +894,59 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
     get_perm_c(options.ColPerm, A, self->perm_c);
 
     /* apply column permutation */
-    sp_preorder((superlu_options_t*)&options, A, self->perm_c, (int*)etree,
-                (SuperMatrix*)&AC);
+    sp_preorder((superlu_options_t *)&options, A, self->perm_c, (int *)etree,
+                (SuperMatrix *)&AC);
 
     /* Perform factorization */
-    if (!CHECK_SLU_TYPE(SLU_TYPECODE_TO_NPY(A->Dtype))) {
+    if (!CHECK_SLU_TYPE(SLU_TYPECODE_TO_NPY(A->Dtype)))
+    {
         PyErr_SetString(PyExc_ValueError, "Invalid type in SuperMatrix.");
         goto fail;
     }
 
-    if (options.Fact == SamePattern || options.Fact == SamePattern_SameRowPerm) {
+    if (options.Fact == SamePattern || options.Fact == SamePattern_SameRowPerm)
+    {
         /* XXX: not nice, a better new API should be introduced for this */
         Glu_ptr = &static_Glu;
     }
-    else {
+    else
+    {
         Glu_ptr = &Glu;
         jmpbuf_ptr = (volatile jmp_buf *)superlu_python_jmpbuf();
         SLU_BEGIN_THREADS;
-        if (setjmp(*(jmp_buf*)jmpbuf_ptr)) {
+        if (setjmp(*(jmp_buf *)jmpbuf_ptr))
+        {
             SLU_END_THREADS;
             goto fail;
         }
     }
 
-    if (ilu) {
+    if (ilu)
+    {
         gsitrf(SLU_TYPECODE_TO_NPY(A->Dtype),
-               (superlu_options_t*)&options, (SuperMatrix*)&AC, relax, panel_size,
-               (int*)etree, NULL, lwork, self->perm_c, self->perm_r,
-               (SuperMatrix*)&self->L, (SuperMatrix*)&self->U, (GlobalLU_t*)Glu_ptr,
-               (SuperLUStat_t*)&stat, (int*)&info);
+               (superlu_options_t *)&options, (SuperMatrix *)&AC, relax, panel_size,
+               (int *)etree, NULL, lwork, self->perm_c, self->perm_r,
+               (SuperMatrix *)&self->L, (SuperMatrix *)&self->U, (GlobalLU_t *)Glu_ptr,
+               (SuperLUStat_t *)&stat, (int *)&info);
     }
-    else {
+    else
+    {
         gstrf(SLU_TYPECODE_TO_NPY(A->Dtype),
-              (superlu_options_t*)&options, (SuperMatrix*)&AC, relax, panel_size,
-              (int*)etree, NULL, lwork, self->perm_c, self->perm_r,
-              (SuperMatrix*)&self->L, (SuperMatrix*)&self->U, (GlobalLU_t*)Glu_ptr,
-              (SuperLUStat_t*)&stat, (int*)&info);
+              (superlu_options_t *)&options, (SuperMatrix *)&AC, relax, panel_size,
+              (int *)etree, NULL, lwork, self->perm_c, self->perm_r,
+              (SuperMatrix *)&self->L, (SuperMatrix *)&self->U, (GlobalLU_t *)Glu_ptr,
+              (SuperLUStat_t *)&stat, (int *)&info);
     }
 
     SLU_END_THREADS;
 
-    if (info) {
+    if (info)
+    {
         if (info < 0)
             PyErr_SetString(PyExc_SystemError,
                             "gstrf was called with invalid arguments");
-        else {
+        else
+        {
             if (info <= n)
                 PyErr_SetString(PyExc_RuntimeError,
                                 "Factor is exactly singular");
@@ -855,39 +960,43 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
     self->py_csc_construct_func = py_csc_construct_func;
 
     /* free memory */
-    SUPERLU_FREE((void*)etree);
-    Destroy_CompCol_Permuted((SuperMatrix*)&AC);
-    StatFree((SuperLUStat_t*)&stat);
+    SUPERLU_FREE((void *)etree);
+    Destroy_CompCol_Permuted((SuperMatrix *)&AC);
+    StatFree((SuperLUStat_t *)&stat);
 
-    return (PyObject *) self;
+    return (PyObject *)self;
 
-  fail:
-    SUPERLU_FREE((void*)etree);
-    XDestroy_CompCol_Permuted((SuperMatrix*)&AC);
-    XStatFree((SuperLUStat_t*)&stat);
+fail:
+    SUPERLU_FREE((void *)etree);
+    XDestroy_CompCol_Permuted((SuperMatrix *)&AC);
+    XStatFree((SuperLUStat_t *)&stat);
     Py_DECREF(self);
     return NULL;
 }
-
 
 /***********************************************************************
  * Preparing superlu_options_t
  */
 
-#define ENUM_CHECK_INIT                         \
-    long i = -1;                                \
-    char *s = "";                               \
-    PyObject *tmpobj = NULL;                    \
-    if (input == Py_None) return 1;             \
-    if (PyBytes_Check(input)) {                 \
-        s = PyBytes_AsString(input);            \
-    }                                           \
-    else if (PyUnicode_Check(input)) {          \
-        tmpobj = PyUnicode_AsASCIIString(input);\
-        if (tmpobj == NULL) return 0;           \
-        s = PyBytes_AsString(tmpobj);           \
-    }                                           \
-    else if (PyLong_Check(input)) {              \
+#define ENUM_CHECK_INIT                          \
+    long i = -1;                                 \
+    char *s = "";                                \
+    PyObject *tmpobj = NULL;                     \
+    if (input == Py_None)                        \
+        return 1;                                \
+    if (PyBytes_Check(input))                    \
+    {                                            \
+        s = PyBytes_AsString(input);             \
+    }                                            \
+    else if (PyUnicode_Check(input))             \
+    {                                            \
+        tmpobj = PyUnicode_AsASCIIString(input); \
+        if (tmpobj == NULL)                      \
+            return 0;                            \
+        s = PyBytes_AsString(tmpobj);            \
+    }                                            \
+    else if (PyLong_Check(input))                \
+    {                                            \
         i = PyLong_AsLong(input);                \
     }
 
@@ -896,11 +1005,12 @@ PyObject *newSuperLUObject(SuperMatrix * A, PyObject * option_dict,
     PyErr_SetString(PyExc_ValueError, message); \
     return 0;
 
-#define ENUM_CHECK_NAME(name, sname)                    \
-    if (my_strxcmp(s, sname) == 0 || i == (long)name) { \
-        *value = name;                                  \
-        Py_XDECREF(tmpobj);                             \
-        return 1;                                       \
+#define ENUM_CHECK_NAME(name, sname)                  \
+    if (my_strxcmp(s, sname) == 0 || i == (long)name) \
+    {                                                 \
+        *value = name;                                \
+        Py_XDECREF(tmpobj);                           \
+        return 1;                                     \
     }
 
 #define ENUM_CHECK(name) ENUM_CHECK_NAME(name, #name)
@@ -912,40 +1022,46 @@ static int my_strxcmp(const char *a, const char *b)
 {
     int c;
 
-    while (*a != '\0' && *b != '\0') {
+    while (*a != '\0' && *b != '\0')
+    {
         while (*a == '_' || isspace(*a))
             ++a;
         while (*b == '_' || isspace(*b))
             ++b;
-        c = (int) tolower(*a) - (int) tolower(*b);
-        if (c != 0) {
+        c = (int)tolower(*a) - (int)tolower(*b);
+        if (c != 0)
+        {
             return c;
         }
         ++a;
         ++b;
     }
-    return (int) tolower(*a) - (int) tolower(*b);
+    return (int)tolower(*a) - (int)tolower(*b);
 }
 
-static int yes_no_cvt(PyObject * input, yes_no_t * value)
+static int yes_no_cvt(PyObject *input, yes_no_t *value)
 {
-    if (input == Py_None) {
+    if (input == Py_None)
+    {
         return 1;
     }
-    else if (input == Py_True) {
+    else if (input == Py_True)
+    {
         *value = YES;
     }
-    else if (input == Py_False) {
+    else if (input == Py_False)
+    {
         *value = NO;
     }
-    else {
+    else
+    {
         PyErr_SetString(PyExc_ValueError, "value not a boolean");
         return 0;
     }
     return 1;
 }
 
-static int fact_cvt(PyObject * input, fact_t * value)
+static int fact_cvt(PyObject *input, fact_t *value)
 {
     ENUM_CHECK_INIT;
     ENUM_CHECK(DOFACT);
@@ -955,7 +1071,7 @@ static int fact_cvt(PyObject * input, fact_t * value)
     ENUM_CHECK_FINISH("invalid value for 'Fact' parameter");
 }
 
-static int rowperm_cvt(PyObject * input, rowperm_t * value)
+static int rowperm_cvt(PyObject *input, rowperm_t *value)
 {
     ENUM_CHECK_INIT;
     ENUM_CHECK(NOROWPERM);
@@ -963,7 +1079,7 @@ static int rowperm_cvt(PyObject * input, rowperm_t * value)
     ENUM_CHECK_FINISH("invalid value for 'RowPerm' parameter");
 }
 
-static int colperm_cvt(PyObject * input, colperm_t * value)
+static int colperm_cvt(PyObject *input, colperm_t *value)
 {
     ENUM_CHECK_INIT;
     ENUM_CHECK(NATURAL);
@@ -974,7 +1090,7 @@ static int colperm_cvt(PyObject * input, colperm_t * value)
     ENUM_CHECK_FINISH("invalid value for 'ColPerm' parameter");
 }
 
-static int trans_cvt(PyObject * input, trans_t * value)
+static int trans_cvt(PyObject *input, trans_t *value)
 {
     ENUM_CHECK_INIT;
     ENUM_CHECK(NOTRANS);
@@ -986,7 +1102,7 @@ static int trans_cvt(PyObject * input, trans_t * value)
     ENUM_CHECK_FINISH("invalid value for 'Trans' parameter");
 }
 
-static int iterrefine_cvt(PyObject * input, IterRefine_t * value)
+static int iterrefine_cvt(PyObject *input, IterRefine_t *value)
 {
     ENUM_CHECK_INIT;
     ENUM_CHECK(NOREFINE);
@@ -999,7 +1115,7 @@ static int iterrefine_cvt(PyObject * input, IterRefine_t * value)
     ENUM_CHECK_FINISH("invalid value for 'IterRefine' parameter");
 }
 
-static int norm_cvt(PyObject * input, norm_t * value)
+static int norm_cvt(PyObject *input, norm_t *value)
 {
     ENUM_CHECK_INIT;
     ENUM_CHECK(ONE_NORM);
@@ -1008,7 +1124,7 @@ static int norm_cvt(PyObject * input, norm_t * value)
     ENUM_CHECK_FINISH("invalid value for 'ILU_Norm' parameter");
 }
 
-static int milu_cvt(PyObject * input, milu_t * value)
+static int milu_cvt(PyObject *input, milu_t *value)
 {
     ENUM_CHECK_INIT;
     ENUM_CHECK(SILU);
@@ -1018,7 +1134,7 @@ static int milu_cvt(PyObject * input, milu_t * value)
     ENUM_CHECK_FINISH("invalid value for 'ILU_MILU' parameter");
 }
 
-static int droprule_one_cvt(PyObject * input, int *value)
+static int droprule_one_cvt(PyObject *input, int *value)
 {
     ENUM_CHECK_INIT;
     ENUM_CHECK_NAME(DROP_BASIC, "BASIC");
@@ -1031,50 +1147,59 @@ static int droprule_one_cvt(PyObject * input, int *value)
     ENUM_CHECK_FINISH("invalid value for 'ILU_DropRule' parameter");
 }
 
-static int droprule_cvt(PyObject * input, int *value)
+static int droprule_cvt(PyObject *input, int *value)
 {
     PyObject *seq = NULL;
     int i;
     int rule = 0;
 
-    if (input == Py_None) {
+    if (input == Py_None)
+    {
         /* Leave as default */
         return 1;
     }
-    else if (PyLong_Check(input)) {
+    else if (PyLong_Check(input))
+    {
         *value = PyLong_AsLong(input);
         return 1;
     }
-    else if (PyBytes_Check(input) || PyUnicode_Check(input)) {
+    else if (PyBytes_Check(input) || PyUnicode_Check(input))
+    {
         /* Comma-separated string */
         char *fmt = "s";
-        if (PyBytes_Check(input)) {
+        if (PyBytes_Check(input))
+        {
             fmt = "y";
         }
         seq = PyObject_CallMethod(input, "split", fmt, ",");
         if (seq == NULL || !PySequence_Check(seq))
             goto fail;
     }
-    else if (PySequence_Check(input)) {
+    else if (PySequence_Check(input))
+    {
         /* Sequence of strings or integers */
         seq = input;
         Py_INCREF(seq);
     }
-    else {
+    else
+    {
         PyErr_SetString(PyExc_ValueError, "invalid value for drop rule");
         goto fail;
     }
 
     /* OR multiple values together */
-    for (i = 0; i < PySequence_Size(seq); ++i) {
+    for (i = 0; i < PySequence_Size(seq); ++i)
+    {
         PyObject *item;
         int one_value = 0;
 
         item = PySequence_ITEM(seq, i);
-        if (item == NULL) {
+        if (item == NULL)
+        {
             goto fail;
         }
-        if (!droprule_one_cvt(item, &one_value)) {
+        if (!droprule_one_cvt(item, &one_value))
+        {
             Py_DECREF(item);
             goto fail;
         }
@@ -1086,12 +1211,12 @@ static int droprule_cvt(PyObject * input, int *value)
     *value = rule;
     return 1;
 
-  fail:
+fail:
     Py_XDECREF(seq);
     return 0;
 }
 
-static int double_cvt(PyObject * input, double *value)
+static int double_cvt(PyObject *input, double *value)
 {
     if (input == Py_None)
         return 1;
@@ -1101,7 +1226,7 @@ static int double_cvt(PyObject * input, double *value)
     return 1;
 }
 
-static int int_cvt(PyObject * input, int *value)
+static int int_cvt(PyObject *input, int *value)
 {
     if (input == Py_None)
         return 1;
@@ -1111,8 +1236,8 @@ static int int_cvt(PyObject * input, int *value)
     return 1;
 }
 
-int set_superlu_options_from_dict(superlu_options_t * options,
-                                  int ilu, PyObject * option_dict,
+int set_superlu_options_from_dict(superlu_options_t *options,
+                                  int ilu, PyObject *option_dict,
                                   int *panel_size, int *relax)
 {
     PyObject *args;
@@ -1125,24 +1250,27 @@ int set_superlu_options_from_dict(superlu_options_t * options,
         "RowPerm", "SymmetricMode", "PrintStat", "ReplaceTinyPivot",
         "SolveInitialized", "RefineInitialized", "ILU_Norm",
         "ILU_MILU", "ILU_DropTol", "ILU_FillTol", "ILU_FillFactor",
-        "ILU_DropRule", "PanelSize", "Relax", NULL
-    };
+        "ILU_DropRule", "PanelSize", "Relax", NULL};
 
-    if (ilu) {
+    if (ilu)
+    {
         ilu_set_default_options(options);
     }
-    else {
+    else
+    {
         set_default_options(options);
     }
 
     _panel_size = sp_ienv(1);
     _relax = sp_ienv(2);
 
-    if (option_dict == NULL) {
+    if (option_dict == NULL)
+    {
         /* Proceed with default options */
         ret = 1;
     }
-    else {
+    else
+    {
         args = PyTuple_New(0);
         ret = PyArg_ParseTupleAndKeywords(args, option_dict,
                                           "|O&O&O&O&O&O&O&O&O&O&O&O&O&O&O&O&O&O&O&O&O&O&",
@@ -1176,11 +1304,13 @@ int set_superlu_options_from_dict(superlu_options_t * options,
         Py_DECREF(args);
     }
 
-    if (panel_size != NULL) {
+    if (panel_size != NULL)
+    {
         *panel_size = _panel_size;
     }
 
-    if (relax != NULL) {
+    if (relax != NULL)
+    {
         *relax = _relax;
     }
 
