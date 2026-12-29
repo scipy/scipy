@@ -2412,12 +2412,13 @@ class TestBrayCurtis:
         u, v = xp.asarray([0, 0]), xp.asarray([0, 0])
         xp_assert_equal(braycurtis(u, v), xp.asarray(xp.nan))
 
-    def test_complex_weights(self, xp):
-        # Weighted distances of complex vectors are real, like unweighted ones
+    def test_complex_raises(self, xp):
         u = xp.asarray([1 + 2j, 3 - 1j, -2 + 0.5j])
         v = xp.asarray([0.5 - 1j, 2 + 2j, 1 + 0j])
-        w = xp.ones(3)
-        xp_assert_close(braycurtis(u, v, w=w), braycurtis(u, v))
+        with pytest.raises(TypeError, match="real"):
+            braycurtis(u, v)
+        with pytest.raises(TypeError, match="real"):
+            braycurtis(u, v, w=xp.ones(3))
 
 
 @make_xp_test_case(canberra)
@@ -2462,12 +2463,13 @@ class TestCanberra:
         u, v = xp.asarray([xp.nan, 2, 3]), xp.asarray([2, 4, 6])
         xp_assert_equal(canberra(u, v), xp.asarray(xp.nan))
 
-    def test_complex_weights(self, xp):
-        # Weighted distances of complex vectors are real, like unweighted ones
+    def test_complex_raises(self, xp):
         u = xp.asarray([1 + 2j, 3 - 1j, -2 + 0.5j])
         v = xp.asarray([0.5 - 1j, 2 + 2j, 1 + 0j])
-        w = xp.ones(3)
-        xp_assert_close(canberra(u, v, w=w), canberra(u, v))
+        with pytest.raises(TypeError, match="real"):
+            canberra(u, v)
+        with pytest.raises(TypeError, match="real"):
+            canberra(u, v, w=xp.ones(3))
 
 
 def test_minkowski_w():
@@ -2915,12 +2917,13 @@ class TestCityblock:
         xp_assert_split_weight(cityblock, x, y)
         # cityblock is linear in the weights, so not invariant to rescaling
 
-    def test_complex_weights(self, xp):
-        # Weighted distances of complex vectors are real, like unweighted ones
+    def test_complex_raises(self, xp):
         u = xp.asarray([1 + 2j, 3 - 1j, -2 + 0.5j])
         v = xp.asarray([0.5 - 1j, 2 + 2j, 1 + 0j])
-        w = xp.ones(3)
-        xp_assert_close(cityblock(u, v, w=w), cityblock(u, v))
+        with pytest.raises(TypeError, match="real"):
+            cityblock(u, v)
+        with pytest.raises(TypeError, match="real"):
+            cityblock(u, v, w=xp.ones(3))
 
 
 @make_xp_test_case(chebyshev)

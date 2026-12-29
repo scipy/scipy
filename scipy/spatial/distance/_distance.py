@@ -61,10 +61,6 @@ def _validate_weights(w, xp=None):
     xp = array_namespace(w) if xp is None else xp
     # TODO: Remove the following line once all functions call _promote at start
     w = xp_promote(w, xp=xp)
-    if xp.isdtype(w.dtype, "complex floating"):
-        # The weights become complex when they are promoted together with complex
-        # `u` and `v`. They are real, so keep the distance real.
-        w = xp.real(w)
     invalid = w < 0
     if is_lazy_array(w):
         any_invalid = xp.any(invalid, axis=-1, keepdims=True)
@@ -912,6 +908,8 @@ def cityblock(u, v, w=None):
     """
     xp = array_namespace(u, v, w)
     u, v, w = xp_promote(u, v, w, force_floating=True, broadcast=True, xp=xp)
+    if xp.isdtype(u.dtype, 'complex floating'):
+        raise TypeError("`u` and `v` must be real.")
     l1_diff = xp.abs(u - v)
     if w is not None:
         w = _validate_weights(w, xp=xp)
@@ -1074,6 +1072,8 @@ def braycurtis(u, v, w=None):
     """
     xp = array_namespace(u, v, w)
     u, v, w = xp_promote(u, v, w, broadcast=True, force_floating=True, xp=xp)
+    if xp.isdtype(u.dtype, 'complex floating'):
+        raise TypeError("`u` and `v` must be real.")
     l1_diff = xp.abs(u - v)
     l1_sum = xp.abs(u + v)
     if w is not None:
@@ -1126,6 +1126,8 @@ def canberra(u, v, w=None):
     """
     xp = array_namespace(u, v, w)
     u, v, w = xp_promote(u, v, w, broadcast=True, force_floating=True, xp=xp)
+    if xp.isdtype(u.dtype, 'complex floating'):
+        raise TypeError("`u` and `v` must be real.")
     if w is not None:
         w = _validate_weights(w, xp=xp)
     abs_uv = xp.abs(u - v)
