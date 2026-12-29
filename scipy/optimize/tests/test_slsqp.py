@@ -3,11 +3,13 @@ Unit test for SLSQP optimization.
 """
 from numpy.testing import (assert_, assert_array_almost_equal,
                            assert_allclose, assert_equal)
+import pytest
 from pytest import raises as assert_raises
 import numpy as np
 
+from scipy._lib._util import HAS_ILP64
 from scipy.optimize import (fmin_slsqp, minimize, Bounds, NonlinearConstraint,
-                            OptimizeResult)
+                            OptimizeResult, _slsqplib)
 
 
 class MyCallBack:
@@ -672,3 +674,21 @@ def test_slsqp_segfault_wrong_workspace_computation():
 
     efficient_metric(x, target)
 
+
+@pytest.mark.parametrize("gradx", [
+    np.zeros(3), np.zeros(5), np.zeros((4, 1)), np.zeros(8)[::2],
+    np.zeros(4, dtype=np.float32)
+])
+def test_slsqp_invalid_gradient(gradx):
+    # The C code used to read past the end of a short gradx, see gh-27480.
+    n = 4
+    state = dict.fromkeys(["acc", "alpha", "f0", "gs", "h1", "h2", "h3", "h4", "t",
+                           "t0", "tol"], 0.0)
+    state |= dict.fromkeys(["exact", "inconsistent", "reset", "iter", "line", "m",
+                            "meq", "mode"], 0)
+    state |= {"itermax": 100, "n": n}
+    indices = np.zeros(2*n + 2, dtype=np.int64 if HAS_ILP64 else np.int32)
+    with pytest.raises(_slsqplib.error, match="gradx|float64"):
+        _slsqplib.slsqp(state, 0.0, gradx, np.zeros((1, n), order="F"), np.zeros(1),
+                        np.ones(n), np.zeros(2*n + 2), np.full(n, np.nan),
+                        np.full(n, np.nan), np.zeros(1000), indices)
