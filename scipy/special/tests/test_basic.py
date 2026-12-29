@@ -5104,6 +5104,13 @@ class TestLambda:
         )
         assert_allclose(lam, lamr, atol=1.5e-8, rtol=0)
 
+    def test_lmbda_nan_x(self):
+        values, derivatives = special.lmbda(2.5, np.nan)
+        assert values.shape == (3,)
+        assert derivatives.shape == (3,)
+        assert np.isnan(values).all()
+        assert np.isnan(derivatives).all()
+
 
 class TestLog1p:
     def test_log1p(self):
