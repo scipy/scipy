@@ -101,7 +101,17 @@ def _quantile_iv(x, p, method, axis, nan_policy, keepdims, weights, fun='quantil
         i_zero_weight = (weights == 0)
         n_zero_weight = xp.count_nonzero(i_zero_weight, axis=axis, keepdims=True)
         x = xpx.at(x)[i_zero_weight].set(xp.inf, copy=True)
-        i_y = xp.argsort(x, axis=axis, stable=False)
+        # Break ties between genuine +inf values and the zero-weight placeholders.
+        # A stable sort puts the placeholders last among the +inf values after
+        # moving zero-weight entries behind positive-weight ones.
+        stable = is_lazy_array(x) or bool(
+            xp.any(i_zero_weight) and xp.any((x == xp.inf) & ~i_zero_weight)
+        )
+        if stable:
+            i_w = xp.argsort(xp.astype(i_zero_weight, xp.int8), axis=axis, stable=True)
+            x = xp.take_along_axis(x, i_w, axis=axis)
+            weights = xp.take_along_axis(weights, i_w, axis=axis)
+        i_y = xp.argsort(x, axis=axis, stable=stable)
         y = xp.take_along_axis(x, i_y, axis=axis)
         weights = xp.take_along_axis(weights, i_y, axis=axis)
         y, p, weights, i_y, n_zero_weight = _broadcast_arrays(
