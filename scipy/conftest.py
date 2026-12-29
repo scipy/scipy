@@ -129,13 +129,6 @@ def pytest_configure(config):
         if not hasattr(threading, "get_native_id"):
             threading.get_native_id = lambda: random.randint(0, 10000)
 
-        # Drop when https://github.com/joblib/threadpoolctl/pull/201 makes it to
-        # a threadpoolctl release
-        config.addinivalue_line(
-            "filterwarnings",
-            "ignore:JsProxy.as_object_map:RuntimeWarning",
-        )
-
 
 def pytest_runtest_setup(item):
     mark = item.get_closest_marker("xslow")
