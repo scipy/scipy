@@ -67,6 +67,22 @@ def _bvalfromboundary(boundary):
                          "(or 'wrap'), and 'symmetric' (or 'symm').") from e
 
 
+def _promote_integer_inputs(in1, in2):
+    """Promote narrow integer inputs to int64 for 2-D correlation/convolution.
+
+    The direct C routine accumulates in the input dtype, so products and
+    sums of narrow integers (e.g. uint16) silently wrap around. Promoting
+    both inputs to int64 avoids that for all integer types narrower than
+    64 bits; every such value fits in int64. Mixed integer/floating inputs
+    and 64-bit integer inputs are left unchanged (the C routine already
+    promotes mixed inputs, and int64 overflow remains possible as before).
+    """
+    if in1.dtype.kind in 'iu' and in2.dtype.kind in 'iu' and \
+            max(in1.dtype.itemsize, in2.dtype.itemsize) < 8:
+        return in1.astype(np.int64), in2.astype(np.int64)
+    return in1, in2
+
+
 def _inputs_swap_needed(mode, shape1, shape2, axes=None):
     """Determine if inputs arrays need to be swapped in `"valid"` mode.
 
@@ -1915,6 +1931,8 @@ def convolve2d(in1, in2, mode='full', boundary='fill', fillvalue=0):
     if not in1.ndim == in2.ndim == 2:
         raise ValueError('convolve2d inputs must both be 2-D arrays')
 
+    in1, in2 = _promote_integer_inputs(in1, in2)
+
     if _inputs_swap_needed(mode, in1.shape, in2.shape):
         in1, in2 = in2, in1
 
@@ -2014,6 +2032,8 @@ def correlate2d(in1, in2, mode='full', boundary='fill', fillvalue=0):
 
     if not in1.ndim == in2.ndim == 2:
         raise ValueError('correlate2d inputs must both be 2-D arrays')
+
+    in1, in2 = _promote_integer_inputs(in1, in2)
 
     swapped_inputs = _inputs_swap_needed(mode, in1.shape, in2.shape)
     if swapped_inputs:

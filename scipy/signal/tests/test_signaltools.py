@@ -352,6 +352,19 @@ class TestConvolve2d:
         e = convolve2d(a, b)
         xp_assert_equal(e, d)
 
+    def test_integer_overflow(self):
+        # Narrow integer inputs are promoted to int64 so products and sums
+        # do not silently wrap in the input dtype (gh-8757).
+        a = np.array([[60000]], dtype=np.uint16)
+        res = convolve2d(a, a)
+        assert res.dtype == np.int64
+        np.testing.assert_array_equal(res, [[60000 * 60000]])
+
+        a = np.full((2, 2), 200, dtype=np.uint8)
+        res = convolve2d(a, a)
+        assert res.dtype == np.int64
+        np.testing.assert_array_equal(res.max(), 160000)
+
     @skip_xp_backends("jax.numpy", reason="dtypes do not match")
     def test_valid_mode(self, xp):
         e = xp.asarray([[2, 3, 4, 5, 6, 7, 8], [4, 5, 6, 7, 8, 9, 10]])
@@ -2989,6 +3002,18 @@ class TestCorrelate2d:
                         xp.asarray([6+0j]), check_shape=False, check_dtype=False)
         xp_assert_equal(signal.correlate2d(xp.asarray([[3j]]), xp.asarray([[4]])),
                         xp.asarray([12j]), check_shape=False, check_dtype=False)
+
+    def test_integer_overflow(self):
+        # Narrow integer inputs are promoted to int64 (gh-8757), while
+        # mixed integer/floating inputs keep the floating result dtype.
+        a = np.array([[60000]], dtype=np.uint16)
+        res = correlate2d(a, a)
+        assert res.dtype == np.int64
+        np.testing.assert_array_equal(res, [[60000 * 60000]])
+
+        res = correlate2d(a, np.array([[60000.0]]))
+        assert res.dtype == np.float64
+        np.testing.assert_array_equal(res, [[60000 * 60000]])
 
 
 @make_xp_test_case(lfilter_zi)
