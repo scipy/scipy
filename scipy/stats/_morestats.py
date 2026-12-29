@@ -3037,7 +3037,8 @@ _abw_state = threading.local()
         "``n_resamples`` is less than the number of distinct partitions) "
         "advances the NumPy random generator state at trace time, which is "
         "also a side effect under ``jax.jit`` (see "
-        "`JAX JEP 10657 <https://docs.jax.dev/en/latest/jep/10657-sequencing-effects.html>`__). "
+        "`JAX JEP 10657 "
+        "<https://docs.jax.dev/en/latest/jep/10657-sequencing-effects.html>`__). "
         "``method='asymptotic'`` and exact `PermutationMethod` calls "
         "(where ``rng`` is unused) do not have these side effects."
     ),
