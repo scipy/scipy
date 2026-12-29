@@ -1227,6 +1227,27 @@ def _moment(a, order, axis, *, center=None, xp=None):
     return xp.squeeze(res, axis=axis)
 
 
+def _scaled_moments(a, orders, axis, *, mean, xp):
+    """Compute scaled central moments and their scale factor along `axis`."""
+    a_zero_mean = _demean(a, mean, axis, xp=xp)
+    if xp_size(a_zero_mean) > 0:
+        scale = xp.max(xp.abs(a_zero_mean), axis=axis, keepdims=True)
+        if isinstance(scale, np.ma.MaskedArray):
+            scale = scale.filled(1.0)
+        scale_safe = xp.where((scale == 0) | ~xp.isfinite(scale),
+                              xp.ones_like(scale), scale)
+        a_scaled = a_zero_mean / scale_safe
+        scale_reduced = xp.squeeze(scale_safe, axis=axis)
+    else:
+        a_scaled = a_zero_mean
+        scale_reduced = xp.ones_like(xp.squeeze(mean, axis=axis))
+    moments = tuple(
+        xp.squeeze(xp.mean(a_scaled**k, axis=axis, keepdims=True), axis=axis)
+        for k in orders
+    )
+    return moments, scale_reduced
+
+
 def _var(x, axis=0, ddof=0, mean=None, xp=None):
     # Calculate variance of sample, warning if precision is lost
     xp = array_namespace(x) if xp is None else xp
@@ -1324,11 +1345,10 @@ def skew(a, axis=0, bias=True, nan_policy='propagate'):
 
     mean = xp.mean(a, axis=axis, keepdims=True)
     mean_reduced = xp.squeeze(mean, axis=axis)  # needed later
-    m2 = _moment(a, 2, axis, center=mean, xp=xp)
-    m3 = _moment(a, 3, axis, center=mean, xp=xp)
+    (m2, m3), scale_reduced = _scaled_moments(a, (2, 3), axis, mean=mean, xp=xp)
     with np.errstate(all='ignore'):
         eps = xp.finfo(m2.dtype).eps
-        zero = m2 <= (eps * mean_reduced)**2
+        zero = (m2**0.5 * scale_reduced) <= xp.abs(eps * mean_reduced)
         vals = xp.where(zero, xp.nan, m3 / m2**1.5)
     if not bias:
         can_correct = ~zero & (n > 2)
@@ -1432,10 +1452,10 @@ def kurtosis(a, axis=0, fisher=True, bias=True, nan_policy='propagate'):
     n = _count_nonmasked(a, axis, xp=xp)
     mean = xp.mean(a, axis=axis, keepdims=True)
     mean_reduced = xp.squeeze(mean, axis=axis)  # needed later
-    m2 = _moment(a, 2, axis, center=mean, xp=xp)
-    m4 = _moment(a, 4, axis, center=mean, xp=xp)
+    (m2, m4), scale_reduced = _scaled_moments(a, (2, 4), axis, mean=mean, xp=xp)
     with np.errstate(all='ignore'):
-        zero = m2 <= (xp.finfo(m2.dtype).eps * mean_reduced)**2
+        eps = xp.finfo(m2.dtype).eps
+        zero = (m2**0.5 * scale_reduced) <= xp.abs(eps * mean_reduced)
         vals = xp.where(zero, xp.nan, m4 / m2**2.0)
 
     if not bias:

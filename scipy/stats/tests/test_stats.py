@@ -3862,6 +3862,14 @@ class TestSkew(SkewKurtosisTest):
         ref = skewness(x, axis=axis, bias=bias)
         xp_assert_close(res, ref)
 
+    @pytest.mark.parametrize('scale', [1e-160, 1e160])
+    @pytest.mark.parametrize('bias', [True, False])
+    def test_scale_invariance_gh27489(self, xp, scale, bias):
+        x = xp.asarray([1.0, 2.0, 3.0, 5.0, 9.0, 14.0], dtype=xp.float64)
+        ref = stats.skew(x, bias=bias)
+        res = stats.skew(x * scale, bias=bias)
+        xp_assert_close(res, ref)
+
 
 @make_xp_test_case(stats.kurtosis)
 class TestKurtosis(SkewKurtosisTest):
@@ -3960,6 +3968,15 @@ class TestKurtosis(SkewKurtosisTest):
 
         res = stats.kurtosis(x, axis=axis, bias=bias, fisher=fisher)
         ref = kurtosis(x, axis=axis, bias=bias, fisher=fisher)
+        xp_assert_close(res, ref)
+
+    @pytest.mark.parametrize('scale', [1e-160, 1e160])
+    @pytest.mark.parametrize('bias', [True, False])
+    @pytest.mark.parametrize('fisher', [True, False])
+    def test_scale_invariance_gh27489(self, xp, scale, bias, fisher):
+        x = xp.asarray([1.0, 2.0, 3.0, 5.0, 9.0, 14.0], dtype=xp.float64)
+        ref = stats.kurtosis(x, fisher=fisher, bias=bias)
+        res = stats.kurtosis(x * scale, fisher=fisher, bias=bias)
         xp_assert_close(res, ref)
 
 
