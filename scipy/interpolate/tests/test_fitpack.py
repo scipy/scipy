@@ -336,6 +336,23 @@ class TestSplder:
             assert k == spl3[2]
 
 
+class TestInsert:
+    def test_parametric_periodic(self):
+        # gh-27425: `per` was ignored for parametric splines
+        u = np.linspace(0, 2*np.pi, 20)
+        x, y = np.cos(u), np.sin(u)
+        x[-1], y[-1] = x[0], y[0]
+        (t, c, k), _ = splprep([x, y], s=0, per=1)
+
+        t_new, c_new, _ = insert(0.03, (t, c, k), per=1)
+
+        # each coordinate should match the same insertion done on its own
+        for c_i, c_new_i in zip(c, c_new):
+            t_ref, c_ref, _ = insert(0.03, (t, c_i, k), per=1)
+            xp_assert_close(t_new, t_ref)
+            xp_assert_close(c_new_i, c_ref)
+
+
 class TestSplint:
     def test_len_c(self):
         n, k = 7, 3

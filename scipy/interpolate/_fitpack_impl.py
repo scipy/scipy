@@ -743,7 +743,7 @@ def insert(x, tck, m=1, per=0):
     if parametric:
         cc = []
         for c_vals in c:
-            tt, cc_val, kk = insert(x, [t, c_vals, k], m)
+            tt, cc_val, kk = insert(x, [t, c_vals, k], m, per)
             cc.append(cc_val)
         return (tt, cc, kk)
     else:
