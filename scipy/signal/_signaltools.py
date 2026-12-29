@@ -2799,7 +2799,8 @@ def hilbert2(x, N=None, axes=(-2, -1)):
 
     if N is None:
         N = (x.shape[axes[0]], x.shape[axes[1]])
-    elif isinstance(N, int):
+    elif isinstance(N, (int, np.integer)):
+        N = int(N)
         if N <= 0:
             raise ValueError("N must be positive.")
         N = (N, N)
