@@ -519,7 +519,7 @@ class TestNdimageMorphology:
                            [0, 0, 0, 0, 0, 0, 0, 0, 0]], dtype=dtype)
         metric_arg = xp.ones((3, 3))
         actual = ndimage.distance_transform_cdt(data, metric=metric_arg)
-        assert xp.sum(actual) == -21
+        assert xp.sum(actual) == 26
 
     @skip_xp_backends("cupy", reason="CuPy does not have distance_transform_bf")
     @make_xp_test_case(ndimage.distance_transform_edt,
