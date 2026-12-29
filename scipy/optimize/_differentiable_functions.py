@@ -37,6 +37,11 @@ class _ScalarGradWrapper:
         # The user of this class might want `x` to remain unchanged.
         if callable(self.grad):
             g = np.atleast_1d(self.grad(np.copy(x), *self.args))
+            if g.shape != x.shape:
+                raise ValueError(
+                    "`grad` must return an array with shape "
+                    f"{x.shape}, but returned an array with shape {g.shape}."
+                )
         elif self.grad in FD_METHODS:
             g, dct = approx_derivative(
                 self.fun,
