@@ -1096,9 +1096,14 @@ def test_rayleigh_ritz_eigh_failure(capsys):
     b = np.linspace(1.0, 2.0, n)
     b[-1] = -0.1
     X = np.random.default_rng(3).standard_normal((n, m))
-    with pytest.warns(UserWarning, match="eigh failed at iteration 1 "):
+    with pytest.warns(UserWarning) as record:
         eigvals, _ = lobpcg(diag(a), X, B=diag(b), tol=1e-8, maxiter=200,
                             largest=False, verbosityLevel=2)
+    messages = [str(w.message) for w in record]
+    assert any("eigh failed at iteration 1 " in s for s in messages)
+    # With verbosityLevel=2, rounding in the Gram matrices can exceed 10*eps.
+    assert all("eigh failed at iteration 1 " in s or "is not Hermitian" in s
+               for s in messages), messages
     lines = [s for s in capsys.readouterr().out.splitlines()
              if s.startswith("lobpcg memory")]
     for i, times in (1, 2), (2, 1):
