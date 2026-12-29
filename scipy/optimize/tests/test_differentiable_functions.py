@@ -132,6 +132,18 @@ class TestScalarFunction(TestCase):
         assert_array_almost_equal(f_analit, f_approx)
         assert_array_almost_equal(g_analit, g_approx)
 
+    def test_grad_wrong_shape(self):
+        # gh-27480: a gradient with the wrong length was silently
+        # accepted by L-BFGS-B and SLSQP, giving a wrong minimum.
+        ex = ExScalarFunction()
+
+        def bad_grad(x):
+            return np.array([4*x[0]-1])
+
+        with pytest.raises(ValueError, match="`grad` must return"):
+            ScalarFunction(ex.fun, [1.0, 0.0], (), bad_grad,
+                           ex.hess, None, (-np.inf, np.inf))
+
     @pytest.mark.fail_slow(5.0)
     def test_workers(self):
         x0 = np.array([2.0, 0.3])
@@ -999,7 +1011,7 @@ def test_IdentityVectorFunction():
 def test_ScalarFunctionNoReferenceCycle():
     """Regression test for gh-20768."""
     ex = ExScalarFunction()
-    x0 = np.zeros(3)
+    x0 = np.zeros(2)
     with assert_deallocated(lambda: ScalarFunction(ex.fun, x0, (), ex.grad,
                             ex.hess, None, (-np.inf, np.inf))):
         pass
