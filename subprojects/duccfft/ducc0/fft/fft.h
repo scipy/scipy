@@ -255,12 +255,15 @@ template <typename Tfs> class cfftpass
     // the plan as text, see describe_tree (for DUCC0_FFT_TRACE)
     virtual string describe() const = 0;
 
+    // may a pass over N elements work on 8 or more streams at once?
+    static bool many_streams_ok(size_t N);
     static vector<size_t> factorize(size_t N)
       {
       MR_assert(N>0, "need a positive number");
       vector<size_t> factors;
       factors.reserve(15);
-      while ((N&7)==0)
+      const bool radix8 = many_streams_ok(N);
+      while (radix8 && ((N&7)==0))
         { factors.push_back(8); N>>=3; }
       while ((N&3)==0)
         { factors.push_back(4); N>>=2; }

@@ -313,18 +313,18 @@ inline bool critical_stride(ptrdiff_t bytes, ptrdiff_t align)
 
 /* Lines at a critical stride are gathered in tiles, so that the input is read
    in long contiguous pieces. Returns the tile size in bytes for lines of
-   linebytes bytes. An array larger than the last-level cache is read from
-   memory: then as many lines as possible (the caller's maximum), i.e. the
-   longest pieces.  Otherwise the L2 size (per core); with several threads a
-   quarter of that, so that the tiles do not push the array out. With a large L1
-   (Apple M: 128 KB) half of it, if that still holds 16 lines: the gathered
-   lines then stay in L1. */
+   linebytes bytes. With a large L1 (Apple M: 128 KB) half of it, if that still
+   holds 16 lines: the gathered lines then stay in L1. Otherwise, an array
+   larger than the last-level cache is read from memory: then as many lines as
+   possible (the caller's maximum), i.e. the longest pieces. A smaller one: the
+   L2 size (per core); with several threads a quarter of that, so that the
+   tiles do not push the array out. */
 bool large_l1() { return cache_info().l1>=(size_t(128)<<10); }
 size_t critstride_tile(size_t linebytes, bool multithreaded, size_t arraybytes)
   {
   const auto &c = cache_info();
-  if (arraybytes>c.llc) return ~size_t(0);
   if (large_l1() && (c.l1/2>=16*linebytes)) return c.l1/2;
+  if (arraybytes>c.llc) return ~size_t(0);
   return multithreaded ? c.l2/4 : c.l2;
   }
 
@@ -685,30 +685,32 @@ template<typename Tin, typename Tout> bool critical_stride(const cfmav<Tin> &in,
    16-17 MB. Also bunched so on one thread: lines whose rows lie in different
    pages (>= 4 KB apart) of an array larger than the last-level cache, which
    come from memory in pieces too short for the prefetchers (2000^2 axis 0:
-   0.84-0.86; on 8 threads 1.3-1.6x slower). Other strided lines with 16-byte
-   vectors and a large L1 (Apple M): at least a cache line per row (else a
-   group reads only a quarter of it, and the next group reads it again).
+   0.84-0.86; on 8 threads 1.3-1.6x slower); not with a large L1 (Apple M: up
+   to 1.3x slower). Other strided lines with 16-byte vectors and a large L1
+   (Apple M, with cache lines of 128 bytes): 256 bytes per row, on several
+   threads 64; the two lines of a single group would be only 32 bytes, and the
+   next groups would read the same cache lines again.
    Larger bunches were slower otherwise (Ryzen 7840U, f64 axis-0 FHT: up to
    1.3x with AVX2, 1.2x with SSE2). */
 template<typename T0, typename Tin, typename Tout> size_t lines_per_bunch(const cfmav<Tin> &in,
   const vfmav<Tout> &out, size_t axis, size_t len, size_t elbytes, size_t n_simul,
   bool multithreaded)
   {
-  constexpr size_t nmax=64, cacheline=64;
+  constexpr size_t nmax=64;
   bool same = static_cast<const void *>(in.data())==static_cast<const void *>(out.data());
   size_t arraybytes = sizeof(Tin)*in.size() + (same ? 0 : sizeof(Tout)*out.size());
   const size_t llc = cache_info().llc;
   bool far = max(size_t(abs(in.stride(axis)))*sizeof(Tin), size_t(abs(out.stride(axis)))*sizeof(Tout))>=4096;
   if (critical_stride(in, out, axis, 4096)
    || (critical_stride(in, out, axis, 1024) && (4*arraybytes>(multithreaded ? 6 : 3)*llc))
-   || (far && (!multithreaded) && (arraybytes>llc)))
+   || (far && (!multithreaded) && (!large_l1()) && (arraybytes>llc)))
     {
     size_t tile = critstride_tile(elbytes*len, multithreaded, arraybytes);
     return max<size_t>(16, min(nmax, tile/(elbytes*len)))/n_simul*n_simul;
     }
   bool nostride = (in.stride(axis)==1) && (out.stride(axis)==1);
   return (nostride || (sizeof(T0)*fft1d_max_simdlen<T0>>16) || !large_l1()) ? n_simul
-    : n_simul*max<size_t>(1, cacheline/(elbytes*n_simul));
+    : n_simul*max<size_t>(1, (multithreaded ? 64 : 256)/(elbytes*n_simul));
   }
 
 /* Walks the lines of it width by width, from the widest SIMD width lv<=n_simul
@@ -907,7 +909,7 @@ DUCC0_NOINLINE void general_nd_axes(const cfmav<T> &in, const vfmav<T> &out,
     size_t len=in.shape(ax[iax]);
     if ((!plan) || (len!=plan->length()))
       {
-      plan = get_plan<Tplan>(len, in.ndim()==1, nth1d);
+      plan = get_plan<Tplan>(len, in.ndim()==1);
       vplan = (in.ndim()==1) ? plan : get_plan<Tplan>(len, true);
       }
     if (util::trace())
@@ -1113,14 +1115,18 @@ struct ExecDcst
 
 /* r2c and c2r along one axis. Lines are gathered into buffers as in
    general_nd (SIMD over lv lines, at a critical stride in L2-sized tiles),
-   and the halfcomplex <-> complex repacking happens in the buffers, so that
-   the copies use the fast paths of copy_input/copy_output. The data buffer of
-   a group holds the real line (len) followed by the complex line (lenc). */
+   and the copies use the fast paths of copy_input/copy_output. The real line
+   of a group starts one element into its data buffer: read from the start of
+   the buffer, the halfcomplex result (r0, r1, i1, r2, i2, ...) is then the
+   complex line of numpy layout, once r0 has moved one element to the front
+   (and the imaginary parts of elements 0 and, for even len, len/2 are zero),
+   so that no repacking pass is needed. Single contiguous lines are
+   transformed in the arrays, in numpy layout. */
 template<bool r2c, typename T, typename Tin, typename Tout> DUCC0_NOINLINE void general_r2c_c2r(
   const cfmav<Tin> &in, const vfmav<Tout> &out, size_t axis, bool forward, T fct,
   size_t nthreads)
   {
-  size_t len = r2c ? in.shape(axis) : out.shape(axis), lenc=len/2+1;
+  size_t len = r2c ? in.shape(axis) : out.shape(axis);
   auto plan = get_plan<pocketfft_r<T>>(len, in.ndim()==1, (in.ndim()==1) ? util::nthreads_1d(nthreads) : 1);
   if ((in.ndim()==1) && (in.stride(0)==1) && (out.stride(0)==1))  // directly in numpy layout?
     {
@@ -1131,7 +1137,7 @@ template<bool r2c, typename T, typename Tin, typename Tout> DUCC0_NOINLINE void 
     else plan->exec_c2r(in.data(), out.data(), fct, forward);
     return;
     }
-  size_t blen = len+(len&1)+2*lenc;  // even, so that the complex part has an integral stride
+  size_t blen = len+2+(len&1);  // len plus an element before and after; even
   // the lines are walked as in general_axis: single lines on the vectorised plan
   auto splan = (in.ndim()==1) ? plan : get_plan<pocketfft_r<T>>(len, true);
   if (util::trace())
@@ -1149,54 +1155,66 @@ template<bool r2c, typename T, typename Tin, typename Tout> DUCC0_NOINLINE void 
       util::trace_line("  lines: "+((n_simul==1) ? string("one at a time") : "SIMD over "
         +to_string(n_simul))+", "+to_string(n_bunch)+" per bunch, "
         +to_string(sched.num_threads())+" threads");
-    TmpStorage<T,T> storage(in.size()/in.shape(axis), blen, max(plan->bufsize(), splan->bufsize()),
+    // the transform buffer one element larger on each side: wherever the plan leaves
+    // the result, the element before and after it can be written
+    TmpStorage<T,T> storage(in.size()/in.shape(axis), blen, max(plan->bufsize(), splan->bufsize())+2,
       (n_bunch+vlen-1)/vlen, false);
     multi_iter<64> it(in, out, axis, sched.num_threads(), sched.thread_num());
     walk_lines(it, storage, n_simul, n_bunch, [&](auto &st, auto nvec)
       {
       using T2 = typename decay_t<decltype(st)>::datatype;
-      T2 *dbuf=st.dataBuf(), *tbuf=st.transformBuf();
-      size_t dstr=st.data_stride();
-      auto cbuf = reinterpret_cast<Cmplx<T2> *>(dbuf+len+(len&1));
       const auto &lplan = is_same_v<T2,T> ? *splan : *plan;
+      if constexpr (is_same_v<T2,T>)  // a single contiguous line: in the arrays
+        if ((nvec==1) && (it.stride_in()==1) && (it.stride_out()==1))
+          {
+          if constexpr (r2c) lplan.exec_r2c(&in.raw(it.iofs(0)), &out.raw(it.oofs(0)), fct, forward);
+          else lplan.exec_c2r(&in.raw(it.iofs(0)), &out.raw(it.oofs(0)), fct, forward);
+          return;
+          }
+      T2 *dbuf=st.dataBuf(), *tbuf=st.transformBuf()+1;
+      size_t dstr=st.data_stride();
+      // fct on the halfcomplex line p (index 0 and the real parts), fi on the imaginary parts
+      const T fi = (r2c==forward) ? fct : -fct;
+      auto scale = [&](T2 *p)
+        {
+        if ((fct==T(1)) && (fi==T(1))) return;
+        p[0] *= fct;
+        size_t i=1;
+        for (; i+1<len; i+=2) { p[i]*=fct; p[i+1]*=fi; }
+        if (i<len) p[i] *= fct;
+        };
       if constexpr (r2c)
         {
-        if constexpr (is_same_v<T2,T>)  // a single contiguous line: repack straight into the array
-          if ((nvec==1) && (it.stride_out()==1)) cbuf = &out.raw(it.oofs(0));
-        copy_input(it, in, dbuf, nvec, dstr);
+        copy_input(it, in, dbuf+1, nvec, dstr);
+        T2 *res = dbuf+1;
         for (size_t k=0; k<nvec; ++k)
           {
-          auto res = lplan.exec(dbuf+k*dstr, tbuf, T(1), true);
-          auto cb = cbuf+k*(dstr/2);
-          cb[0].Set(res[0]*fct, T2(0));
-          size_t i=1, ii=1;
-          const T fi = forward ? fct : -fct;  // fct applied while repacking
-          for (; i<len-1; i+=2, ++ii) cb[ii].Set(res[i]*fct, res[i+1]*fi);
-          if (i<len) cb[ii].Set(res[i]*fct, T2(0));
+          // a single group from wherever the plan left it (the element before is free)
+          if (nvec==1) res = lplan.exec(res, tbuf, T(1), true);
+          else lplan.exec_copyback(dbuf+k*dstr+1, tbuf, T(1), true);
+          T2 *r = (nvec==1) ? res : dbuf+k*dstr+1;
+          scale(r);
+          r[-1] = r[0];  // halfcomplex -> numpy layout, see above
+          r[0] = T2(0);
+          if ((len&1)==0) r[len] = T2(0);
           }
-        copy_output(it, cbuf, out, nvec, dstr/2);
+        copy_output(it, reinterpret_cast<Cmplx<T2> *>(((nvec==1) ? res : dbuf+1)-1), out, nvec, dstr/2);
         }
       else
         {
-        const Cmplx<T2> *cin = cbuf;  // a single contiguous line: repack straight from the array
-        if constexpr (is_same_v<T2,T>)
-          if ((nvec==1) && (it.stride_in()==1)) cin = &in.raw(it.iofs(0));
-        if (cin==cbuf) copy_input(it, in, cbuf, nvec, dstr/2);
+        copy_input(it, in, reinterpret_cast<Cmplx<T2> *>(dbuf), nvec, dstr/2);
+        T2 *res = dbuf+1;
         for (size_t k=0; k<nvec; ++k)
           {
-          auto cb = cin+k*(dstr/2);
-          auto db = dbuf+k*dstr;
-          db[0] = cb[0].r*fct;
-          size_t i=1, ii=1;
-          const T fi = forward ? -fct : fct;  // fct applied while repacking
-          for (; i<len-1; i+=2, ++ii) { db[i]=cb[ii].r*fct; db[i+1]=cb[ii].i*fi; }
-          if (i<len) db[i] = cb[ii].r*fct;
+          T2 *db = dbuf+k*dstr+1;
+          db[0] = db[-1];  // numpy layout -> halfcomplex, see above
+          scale(db);
           if (nvec==1)  // copy the result out from wherever the plan left it
-            dbuf = lplan.exec(db, tbuf, T(1), false);
+            res = lplan.exec(db, tbuf, T(1), false);
           else
             lplan.exec_copyback(db, tbuf, T(1), false);
           }
-        copy_output(it, dbuf, out, nvec, dstr);
+        copy_output(it, res, out, nvec, dstr);
         }
       });
     };

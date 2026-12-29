@@ -269,10 +269,15 @@ template<typename D, typename Tfs> using cfftpass_impl = pass_impl<D, Tfs, cfftp
 template<typename D, typename Tfs> using rfftpass_impl = pass_impl<D, Tfs, rfftpass<Tfs>, type_identity_t>;
 
 struct ct_cs { long double c, s; };
-/* cos and sin of 2*pi*num/den, evaluated at compile time. long double may be
-   just double (e.g. on arm64 macOS), so the angle is reduced exactly, in
-   integers, to the nearest quarter turn q, and the Taylor series of the rest
-   (|x|<=pi/4) is summed from the smallest term: at most 1.6 ulp in double. */
+/* cos and sin of 2*pi*num/den, evaluated at compile time: tables for the odd
+   radices, Taylor series for the twiddles inside the codelets of composite
+   length (den = 6, 12, 16, 24, 32). long double may be just double (e.g. on
+   arm64 macOS), so the angle is reduced exactly, in integers, to the nearest
+   quarter turn q. The series of the rest (|x|<=pi/4) are evaluated by Horner's
+   scheme, starting at the highest power. There is no cancellation: c and s lie
+   in (-0.31,0], and each step multiplies the rounding error of 1+c or 1+s by
+   less than 0.31. In double, the result is at most 0.72 ulp off for these den
+   (but up to 2.6 ulp for other den<=200). */
 DUCC0_CONSTEVAL ct_cs ct_sincos(size_t num, size_t den)
   {
   num %= den;
@@ -299,6 +304,12 @@ DUCC0_CONSTEVAL ct_cs ct_sincos(size_t num, size_t den)
   if (11*xnum==3*den) return {-0.1423148382732851404437926686163697L, 0.9898214418809327323760920377767188L*sfct};
   if (11*xnum==4*den) return {-0.6548607339452850640569250724662936L, 0.7557495743542582837740358439723444L*sfct};
   if (11*xnum==5*den) return {-0.9594929736144973898903680570663277L, 0.2817325568414296977114179153466169L*sfct};
+  if (13*xnum==  den) return { 0.8854560256532098959003755220150989L, 0.4647231720437685456560153351331048L*sfct};
+  if (13*xnum==2*den) return { 0.5680647467311558025118075591275166L, 0.8229838658936563945796174234393820L*sfct};
+  if (13*xnum==3*den) return { 0.1205366802553230533490676874525436L, 0.9927088740980539928007516494925202L*sfct};
+  if (13*xnum==4*den) return {-0.3546048870425356259696378926000185L, 0.9350162426854148234397845998378307L*sfct};
+  if (13*xnum==5*den) return {-0.7485107481711010986346305997013514L, 0.6631226582407952023767854926667663L*sfct};
+  if (13*xnum==6*den) return {-0.9709418174260520271569822762937892L, 0.2393156642875577671487537262602119L*sfct};
   // nothing found in the tables, use compile-time algorithm
   size_t q = (8*num+den)/(2*den);
   constexpr long double pi = 3.141592653589793238462643383279502884197L; //std::numbers::pi_v<long double>
@@ -414,18 +425,44 @@ template<size_t R, bool fwd, typename Tfs, typename V>
 /* Singleton's algorithm for an odd length n known at run time, O(n^2): from
    t[j]=x[j+1]+x[n-1-j] and t[h+j]=x[j+1]-x[n-1-j] (j<h=(n-1)/2) it passes to
    f(k,a,b), k=1..h, a=x0+sum_j t[j]*cos(2pi(j+1)k/n) and b=sum_j t[h+j]*sin(..);
-   the outputs are a-+ib (k) and a+-ib (n-k). cs[m] = exp(2*pi*i*m/n). */
+   the outputs are a-+ib (k) and a+-ib (n-k). cs[m] = exp(2*pi*i*m/n).
+   singleton_block does this for K consecutive k at once: the sums of a single
+   k would leave most of the CPU's FMA units waiting for the previous term. */
+template<size_t K, typename Tfs, typename C, size_t M, typename F>
+  DUCC0_ALWAYS_INLINE void singleton_block(size_t k, const array<C,M> &t, const C &x0, size_t n, const Cmplx<Tfs> *cs, F &&f)
+  {
+  const size_t h=(n-1)/2;
+  array<C,K> a, b;
+  array<size_t,K> m;
+  static_for<K>([&](auto i) DUCC0_LAMBDA_INLINE
+    { m[i]=k+i; a[i]=x0+t[0]*cs[k+i].r; b[i]=t[h]*cs[k+i].i; });
+  for (size_t j=1; j<h; ++j)
+    static_for<K>([&](auto i) DUCC0_LAMBDA_INLINE
+      { m[i]+=k+i; m[i]-=(m[i]>=n) ? n : 0; a[i]+=t[j]*cs[m[i]].r; b[i]+=t[h+j]*cs[m[i]].i; });
+  static_for<K>([&](auto i) DUCC0_LAMBDA_INLINE{ f(k+i, a[i], b[i]); });
+  }
+/* GCC on x86 keeps the sums of four such chains on the stack if they are pairs
+   of floats (a single complex value or two SIMD lanes); then one at a time is
+   faster (Ryzen 7840U, c2c and r2c f32 of length 2p and 3p: up to 1.8x). */
+template<typename T> constexpr inline size_t vec_bytes = sizeof(T);
+template<typename T> constexpr inline size_t vec_bytes<Cmplx<T>> = is_arithmetic_v<T> ? 2*sizeof(T) : sizeof(T);
+template<typename Tfs, typename C> constexpr inline bool singleton_blocked =
+#if defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__)
+  !(is_same_v<Tfs,float> && (vec_bytes<C> == 8));
+#else
+  true;
+#endif
 template<typename Tfs, typename C, size_t M, typename F>
   DUCC0_ALWAYS_INLINE void singleton_rt(const array<C,M> &t, const C &x0, size_t n, const Cmplx<Tfs> *cs, F &&f)
   {
   const size_t h=(n-1)/2;
-  for (size_t k=1; k<=h; ++k)
+  size_t k=1;
+  if constexpr (singleton_blocked<Tfs,C>)
     {
-    C a=x0+t[0]*cs[k].r, b=t[h]*cs[k].i;
-    for (size_t j=1, m=k; j<h; ++j)
-      { m+=k; m-=(m>=n) ? n : 0; a+=t[j]*cs[m].r; b+=t[h+j]*cs[m].i; }
-    f(k, a, b);
+    for (; k+4<=h+1; k+=4) singleton_block<4>(k, t, x0, n, cs, f);
+    if (k+2<=h+1) { singleton_block<2>(k, t, x0, n, cs, f); k+=2; }
     }
+  for (; k<=h; ++k) singleton_block<1>(k, t, x0, n, cs, f);
   }
 // in-place DFT of an odd length n<=M known at run time
 template<bool fwd, typename Tfs, typename C, size_t M>
@@ -467,9 +504,15 @@ template<size_t vlen, typename Tfv> DUCC0_ALWAYS_INLINE void transpose(array<Cmp
   static_for<vlen>([&](auto k) DUCC0_LAMBDA_INLINE{ v[k]={re[k],im[k]}; });
   }
 
+/* Primes without a codelet up to this one: the generic O(p^2) pass, for complex
+   and real data. Larger ones: Rader or Bluestein. The limit is where they break
+   even on average (Apple M4 and Zen 4 with SSE2, AVX2 and AVX-512); below, they
+   also have 1.3 to 3 times the rounding error of the generic pass. */
+constexpr size_t generic_max = 50;
+
 /* Radix-R pass, with the DFT of length R generated at compile time, or, for
-   R0==0, of an odd length R known at run time (primes 17..89 inside
-   composite lengths: the O(R^2) dft_rt). Indexing as in FFTPACK: input
+   R0==0, of an odd length R<=generic_max known at run time (the O(R^2) dft_rt).
+   Indexing as in FFTPACK: input
    cc[i+ido*(j+R*k)], output ch[i+ido*(k+l1*j)], where output j>0 is
    multiplied by the twiddle w^(l1*i*j). exec works on interleaved complex
    data of any type, exec_planar on real and imaginary planes of scalar data,
@@ -479,7 +522,7 @@ template <size_t R0, typename Tfs> class cfftpR: public cfftpass_impl<cfftpR<R0,
   {
   private:
     using typename cfftpass<Tfs>::Tcs;
-    static constexpr size_t vl = fft1d_max_simdlen<Tfs>, L = R0 ? R0 : 89;  // L: capacity of the butterfly
+    static constexpr size_t vl = fft1d_max_simdlen<Tfs>, L = R0 ? R0 : generic_max;  // L: capacity of the butterfly
     // compile-time loop count n, or 0 (a runtime loop) if the radix is not known at compile time
     static constexpr size_t ct(size_t n) { return R0 ? n : 0; }
     size_t l1, ido, ip;  // ip: the runtime radix (R0==0)
@@ -696,21 +739,28 @@ template <size_t vlen, typename Tfs> class cfftp_soa: public cfftpass<Tfs>
     size_t bufsz;
 
   public:
-    /* one transform per line in general_nd: at the full SIMD width from 128
-       on, and in registers with >=8 lanes and whole blocks (with fewer lanes
-       or an overlapping block, the per-line overhead outweighs it) */
+    /* one transform per line in general_nd: if N is divisible by 16 and the line
+       is long enough. Such a plan has all SIMD lanes (for float with 16 lanes:
+       from N=256 on); with fewer lanes than SIMD over lines it was up to 1.7x
+       slower. Minimum length: up to 32-byte vectors, SIMD over lines is faster
+       or equal for most shorter lines (Apple M4; Ryzen 7840U with SSE2, AVX2,
+       AVX-512). */
     virtual bool rowwise() const
       {
-      return ((vlen==fft1d_max_simdlen<Tfs>) && (N>=128))
-          || ((vlen>=8) && with_ct_M([](auto){}) && (M%vlen==0));
+      constexpr size_t minlen = (fft1d_max_simdlen<Tfs>*sizeof(Tfs)<=32) ? 513 : 64;
+      return (N>=minlen) && (N%16==0);
       }
 
   private:
+    // whether exec_ct_ may exist for length m: for m>=4*vlen, make_pass prefers
+    // a plan with 2*vlen lanes, if there are such SIMD types
+    static constexpr bool ct_M_ok(size_t m)
+      { return (m>=vlen) && ((m<4*vlen) || (vlen==fft1d_max_simdlen<Tfs>)); }
     // f(integral_constant M) if exec_ct_ exists for M (32 spills, but is still faster); else false
     template<typename F> DUCC0_ALWAYS_INLINE bool with_ct_M(F &&f) const
       {
-      return (M>=vlen) && with_value<4,8,12,16,24,32>(M, [&](auto m) DUCC0_LAMBDA_INLINE
-        { if constexpr (m>=vlen) f(m); });
+      return ct_M_ok(M) && with_value<4,8,12,16,24,32>(M, [&](auto m) DUCC0_LAMBDA_INLINE
+        { if constexpr (ct_M_ok(m)) f(m); });
       }
     /* M==Mc known at compile time: everything in registers, no inner plan
        (not inlined: inlined into exec_, it made the other lengths slower) */
@@ -839,7 +889,8 @@ template <size_t vlen, typename Tfs> class cfftp_soa: public cfftpass<Tfs>
             && ((M/rr)%vlen==0) && ((it!=factors.begin()) || ((factors[1]&(factors[1]-1))==0)))
             { rotate(it, it+1, factors.end()); break; }
       size_t r = factors.back(), r0 = factors[0];
-      if (l2 && ((r==4) || (r==8)) && ((M/r)%vlen==0)) rlast = r;
+      if (l2 && cfftpass<Tfs>::many_streams_ok(M)  // r*vlen output streams
+        && ((r==4) || (r==8)) && ((M/r)%vlen==0)) rlast = r;
       if (l2 && (factors.size()>1) && ((r0==2) || (r0==4) || (r0==8))) rfirst = r0;
       if (rlast || rfirst)
         for (size_t i=0, l1=1; i+(rlast>0)<factors.size(); l1*=factors[i++])
@@ -1386,20 +1437,34 @@ template<size_t vl, typename Tfs> Tcpass<Tfs> make_soa(size_t ip, const Troots<T
   }
 #endif
 
+/* A pass of radix 8 over N elements reads and writes 8 streams at a distance of
+   N/8 elements. If the power of two in N, times the element size, reaches the
+   size of the L1, they fall into so few of its sets that they fill them. With
+   vectors of 16 bytes (NEON, SSE2) an element is smaller than a cache line:
+   then lines are evicted before they are complete, and have to be loaded
+   again. (With longer vectors radix 8 remained faster.) */
+template<typename Tfs> bool cfftpass<Tfs>::many_streams_ok(size_t N)
+  {
+  constexpr size_t elbytes = fft1d_max_simdlen<Tfs>*sizeof(Cmplx<Tfs>);
+  const size_t pow2 = N & (~N+1);  // the largest power of two dividing N
+  return (elbytes>32) || (pow2*elbytes<cache_info().l1);
+  }
+
 template<typename Tfs> Tcpass<Tfs> cfftpass<Tfs>::make_pass(size_t l1,
   size_t ido, size_t ip, const Troots<Tfs> &roots, bool vectorize, size_t nthreads)
   {
   MR_assert(ip>=1, "no zero-sized FFTs");
   if (vectorize && (l1==1) && (ido==1))  // a single transform of scalar data
     {
-    /* On t>2 threads four steps cost about 2.3 single-thread transforms spread
-       over t threads plus three parallel regions; a single-thread transform
-       costs ~0.0135 ns per byte and log2(ip). */
+    /* On t threads four steps cost about 1.6 single-thread transforms spread
+       over t threads plus three parallel regions (measured: 1.2 on Apple M4,
+       where the threads share an L2, about 2 on Zen 4); a single-thread
+       transform costs ~0.0135 ns per byte and log2(ip). */
     constexpr size_t fourstep_min_1thread=131072;
     const size_t bytes = ip*sizeof(Cmplx<Tfs>);
-    double t1 = 0.0135*double(bytes)*std::log2(double(ip)), nt=double(nthreads);
-    bool threaded = (nthreads==2) ? (bytes>2*cache_info().l2)
-      : (nthreads>2) && (t1*(1.-2.3/nt) > 3.*parallel_region_cost_ns(nthreads));
+    const double t1 = 0.0135*double(bytes)*std::log2(double(ip));
+    const bool threaded = (nthreads>1)
+      && (t1*(1.-1.6/double(nthreads)) > 3.*parallel_region_cost_ns(nthreads));
     if (((ip>=fourstep_min_1thread) && (ip%16!=0)) || threaded)
       if (size_t n1=fourstep_split(ip))
         return make_shared<cfftp_fourstep<Tfs>>(n1, ip/n1, roots);
@@ -1444,14 +1509,11 @@ template<typename Tfs> Tcpass<Tfs> cfftpass<Tfs>::make_pass(size_t l1,
     case 13: return make_shared<cfftpR<13,Tfs>>(l1, ido, roots);
 #endif
     }
-  /* Primes up to about 50 inside a composite length: the generic O(ip^2)
-     pass is fastest; up to about 90 for scalar data with many butterflies,
-     over which it can vectorize. A prime as the whole transform, or a larger
-     prime factor: convolution algorithms, which plan their sub-transforms
-     with make_pass. Rader needs FFTs of length ip-1; it wins when these need
-     only codelet passes and can use SIMD lanes (ip-1 divisible by 4),
-     otherwise Bluestein's padded power-of-two-like length is faster. */
-  if ((l1*ido>1) && (ip<((vectorize && (l1*ido>10)) ? 90 : 50)))
+  /* Larger primes: convolution algorithms, which plan their sub-transforms with
+     make_pass. Rader needs FFTs of length ip-1; it wins when these need only
+     codelet passes and can use SIMD lanes (ip-1 divisible by 4), otherwise
+     Bluestein's padded power-of-two-like length is faster. */
+  if (ip<=generic_max)
     return make_shared<cfftpR<0,Tfs>>(l1, ido, roots, ip);
 #ifndef DUCC0_COMPACT_FFT
   if (((ip-1)%4==0) && (util1d::prime_factors(ip-1).back()<=13))
@@ -1492,7 +1554,7 @@ template <size_t R0, typename Tfs> class rfftpR: public rfftpass_impl<rfftpR<R0,
   {
   private:
     using Tcs = Cmplx<Tfs>;
-    static constexpr size_t vl = fft1d_max_simdlen<Tfs>, L = R0 ? R0 : 134;  // L: capacity of the butterfly
+    static constexpr size_t vl = fft1d_max_simdlen<Tfs>, L = R0 ? R0 : generic_max;  // L: capacity of the butterfly
     static constexpr bool even = (R0>0) && ((R0&1)==0);
     // compile-time loop count n, or 0 (a runtime loop) if the radix is not known at compile time
     static constexpr size_t ct(size_t n) { return R0 ? n : 0; }
@@ -1754,18 +1816,34 @@ template <typename Tfs> class rfftpblue: public rfftpass_impl<rfftpblue<Tfs>,Tfs
         auto CH = [ch,this](size_t a, size_t b, size_t c) -> Tfd&
           { return ch[a+ido*(b+ip*c)]; };
 
-        for (size_t k=0; k<l1; ++k)
+        // i=0, real input: two transforms x, y at once as x+iy
+        size_t k0=0;
+        for (; k0+1<l1; k0+=2)
           {
-          // copy in
           for (size_t m=0; m<ip; ++m)
-            cc2[m] = {CC(0,k,m),Tfd(0)};
+            cc2[m] = {CC(0,k0,m),CC(0,k0+1,m)};
           auto res = cplan->exec(cc2, ch2, subbuf, fwd, nthreads);
-          // copy out
-          CH(0,0,k) = res[0].r;
+          CH(0,0,k0) = res[0].r;
+          CH(0,0,k0+1) = res[0].i;
           for (size_t m=1; m<=ip/2; ++m)
             {
-            CH(ido-1,2*m-1,k)=res[m].r;
-            CH(0,2*m,k)=res[m].i;
+            auto a=res[m], b=res[ip-m];
+            CH(ido-1,2*m-1,k0) = Tfs(0.5)*(a.r+b.r);
+            CH(0,2*m,k0) = Tfs(0.5)*(a.i-b.i);
+            CH(ido-1,2*m-1,k0+1) = Tfs(0.5)*(a.i+b.i);
+            CH(0,2*m,k0+1) = Tfs(0.5)*(b.r-a.r);
+            }
+          }
+        if (k0<l1)  // a single one is left
+          {
+          for (size_t m=0; m<ip; ++m)
+            cc2[m] = {CC(0,k0,m),Tfd(0)};
+          auto res = cplan->exec(cc2, ch2, subbuf, fwd, nthreads);
+          CH(0,0,k0) = res[0].r;
+          for (size_t m=1; m<=ip/2; ++m)
+            {
+            CH(ido-1,2*m-1,k0)=res[m].r;
+            CH(0,2*m,k0)=res[m].i;
             }
           }
         if (ido==1) return ch;
@@ -1799,17 +1877,32 @@ template <typename Tfs> class rfftpblue: public rfftpass_impl<rfftpblue<Tfs>,Tfs
         auto CH = [ch,this](size_t a, size_t b, size_t c) -> Tfd&
           { return ch[a+ido*(b+l1*c)]; };
 
-        for (size_t k=0; k<l1; k++)
+        size_t k0=0;
+        for (; k0+1<l1; k0+=2)
           {
-          cc2[0] = {CC(0,0,k), Tfd(0)};
+          cc2[0] = {CC(0,0,k0), CC(0,0,k0+1)};
           for (size_t m=1; m<=ip/2; ++m)
             {
-            cc2[m] = {CC(ido-1,2*m-1,k),CC(0,2*m,k)};
-            cc2[ip-m] = {CC(ido-1,2*m-1,k),-CC(0,2*m,k)};
+            Tfd xr=CC(ido-1,2*m-1,k0), xi=CC(0,2*m,k0),
+                yr=CC(ido-1,2*m-1,k0+1), yi=CC(0,2*m,k0+1);
+            cc2[m] = {xr-yi, xi+yr};
+            cc2[ip-m] = {xr+yi, yr-xi};
             }
           auto res = cplan->exec(cc2, ch2, subbuf, fwd, nthreads);
           for (size_t m=0; m<ip; ++m)
-            CH(0,k,m) = res[m].r;
+            { CH(0,k0,m) = res[m].r; CH(0,k0+1,m) = res[m].i; }
+          }
+        if (k0<l1)
+          {
+          cc2[0] = {CC(0,0,k0), Tfd(0)};
+          for (size_t m=1; m<=ip/2; ++m)
+            {
+            cc2[m] = {CC(ido-1,2*m-1,k0),CC(0,2*m,k0)};
+            cc2[ip-m] = {CC(ido-1,2*m-1,k0),-CC(0,2*m,k0)};
+            }
+          auto res = cplan->exec(cc2, ch2, subbuf, fwd, nthreads);
+          for (size_t m=0; m<ip; ++m)
+            CH(0,k0,m) = res[m].r;
           }
         if (ido==1) return ch;
         for (size_t k=0; k<l1; ++k)
@@ -2198,8 +2291,8 @@ template<typename Tfs> Trpass<Tfs> rfftpass<Tfs>::make_pass(size_t l1,
     case 13: return make_shared<rfftpR<13,Tfs>>(l1, ido, roots);
 #endif
     }
-  // other primes: the generic pass, from 135 on Bluestein (via a complex plan)
-  if (ip<135)
+  // other primes: the generic pass, or a convolution (via a complex plan)
+  if (ip<=generic_max)
     return make_shared<rfftpR<0,Tfs>>(l1, ido, roots, ip);
   return make_shared<rfftpblue<Tfs>>(l1, ido, ip, roots, vectorize, nthreads);
   }
