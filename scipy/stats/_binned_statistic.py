@@ -642,11 +642,9 @@ def binned_statistic_dd(sample, values, statistic='mean',
             mid_a = values[vv, i[j + (counts - 1) // 2]]
             mid_b = values[vv, i[j + counts // 2]]
             if values.dtype.kind in 'iu' and values.itemsize == 8:
-                # Split 64-bit integers into 32-bit halves so the sum does not
-                # overflow or lose low-order bits before averaging.
-                hi = (mid_a >> 32) + (mid_b >> 32)
-                lo = (mid_a & 0xffffffff) + (mid_b & 0xffffffff)
-                medians = hi * 2.0**31 + lo * 0.5
+                # Use Python arbitrary-precision ints so the sum cannot
+                # overflow or suffer float64/x87 double-rounding on 32-bit.
+                medians = np.add(mid_a, mid_b, dtype=object) / 2
             else:
                 medians = np.add(mid_a, mid_b, dtype=result.dtype) / 2
             result[vv, binnumbers[i][j]] = medians
