@@ -129,19 +129,6 @@ def pytest_configure(config):
         if not hasattr(threading, "get_native_id"):
             threading.get_native_id = lambda: random.randint(0, 10000)
 
-        # pytest's gc_collect_harder forces a GC pass during cleanup, which can
-        # cause a fatal error from C-extension destructors under WASM. We have it
-        # as a no-op so that pytest can finish and print its summary. Refer to
-        # pytest_unconfigure below for how we then hand the real exit status back
-        if sys.version_info < (3, 15):
-            try:
-                import _pytest.unraisableexception
-                _pytest.unraisableexception.gc_collect_harder = (
-                    lambda *args, **kwargs: None
-                )
-            except (ImportError, AttributeError):
-                pass
-
         # Drop when https://github.com/joblib/threadpoolctl/pull/201 makes it to
         # a threadpoolctl release
         config.addinivalue_line(
