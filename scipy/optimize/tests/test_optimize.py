@@ -36,7 +36,8 @@ from scipy.optimize._root_scalar import ROOT_SCALAR_METHODS
 from scipy.optimize._qap import QUADRATIC_ASSIGNMENT_METHODS
 from scipy.optimize._differentiable_functions import ScalarFunction, FD_METHODS
 from scipy.optimize._optimize import (
-    MemoizeJac, show_options, OptimizeResult, _minimize_bfgs
+    MemoizeJac, show_options, OptimizeResult, _minimize_bfgs,
+    _unit_step_approx_wolfe
 )
 from scipy.optimize import rosen, rosen_der, rosen_hess
 
@@ -2241,6 +2242,153 @@ class TestNewtonCg:
                                 method='Newton-CG')
         assert sol.success, sol.message
         assert_allclose(sol.x, np.array([1, 1]), rtol=1e-4)
+
+    @pytest.mark.parametrize('offset', [1e6, 1e9])
+    def test_line_search_approx_wolfe(self, offset):
+        # Close to the minimum, the change of the function value is below the
+        # floating point resolution of the function value itself (here due to
+        # a large offset). The Wolfe conditions can then not be verified
+        # anymore, but the approximate Wolfe conditions of Hager & Zhang
+        # still allow to accept the Newton steps.
+        def fun(x):
+            return optimize.rosen(x) + offset
+
+        x0 = np.array([-1.2, 1, 0.5, 2, -1])
+        # Note that x0 leads to a local minimum.
+        sol = optimize.minimize(fun, x0,
+                                jac=optimize.rosen_der,
+                                hess=optimize.rosen_hess,
+                                method='Newton-CG',
+                                options={'xtol': 1e-10})
+        assert sol.success, sol.message
+        assert sol.status == 0
+        assert_allclose(optimize.rosen_der(sol.x), 0, atol=1e-8)
+
+    def test_line_search_rejects_null_step(self):
+        # The Hessian is huge and singular and x0 lies in its null space.
+        # The Newton step is then below the floating point resolution of x,
+        # i.e. x0 + step == x0, such that function value and gradient do not
+        # change at all. Such a step must not be accepted by the approximate
+        # Wolfe conditions and the solver must not report success.
+        A = np.array([[1.0, 2], [2, 4]]) * 1e30
+        b = np.array([1.0, 2.0])
+        x0 = np.array([-2.0, 1])
+        sol = optimize.minimize(lambda x: 0.5 * x @ A @ x - b @ x, x0,
+                                jac=lambda x: A @ x - b,
+                                hess=lambda x: A,
+                                method='Newton-CG',
+                                options={'maxiter': 10})
+        assert not sol.success
+        assert sol.status == 2
+        assert sol.nit == 0
+        assert_equal(sol.x, x0)
+
+
+class TestUnitStepApproxWolfe:
+    # Tests of the approximate Wolfe conditions with phi(alpha) = f(xk + alpha * pk)
+    #   |phi(1) - phi(0)| <= eps * |phi(0)|
+    #   c2 * phi'(0) <= phi'(1) <= (2 * c1 - 1) * phi'(0)
+    # for f(x) = offset + 1/2 * ||x||^2, i.e. phi'(alpha) = (xk + alpha * pk) @ pk.
+
+    def setup_method(self):
+        self.xk = np.array([1e-3, -2e-3])
+        self.gfk = self.grad(self.xk)
+        self.old_fval = self.fun(self.xk)
+
+    @staticmethod
+    def fun(x, offset=1e12):
+        return offset + 0.5 * x @ x
+
+    @staticmethod
+    def grad(x):
+        return x.copy()
+
+    def check(self, pk, fun=None, gfk="default", **kwargs):
+        fun = self.fun if fun is None else fun
+        gfk = self.gfk if isinstance(gfk, str) else gfk
+        return _unit_step_approx_wolfe(fun, self.grad, self.xk, pk, gfk,
+                                       fun(self.xk), **kwargs)
+
+    @pytest.mark.parametrize('gfk', ["default", None])
+    def test_accept_newton_step(self, gfk):
+        # The change of the function value, 2.5e-6, is below the floating
+        # point resolution of the function value.
+        assert self.fun(self.xk) == self.fun(np.zeros(2))
+        pk = -self.xk
+        alpha, fc, gc, fval, old_fval, gfkp1 = self.check(pk, gfk=gfk)
+        assert alpha == 1
+        assert fc == 1
+        assert gc == (1 if gfk is not None else 2)
+        assert fval == self.fun(self.xk + pk)
+        assert old_fval == self.old_fval
+        assert_equal(gfkp1, self.grad(self.xk + pk))
+
+    @pytest.mark.parametrize(
+        'scale, accept',
+        [
+            (0, False),  # null step, xk + pk == xk
+            (1e-30, False),  # null step, xk + pk == xk
+            (0.05, False),  # too short, phi'(1) = 0.95 * phi'(0)
+            (0.2, True),  # phi'(1) = 0.8 * phi'(0)
+            (1.5, True),  # phi'(1) = -0.5 * phi'(0)
+            (1.9, True),  # phi'(1) = -0.9 * phi'(0)
+            (2.1, False),  # too long, phi'(1) = -1.1 * phi'(0)
+            (-1, False),  # no descent direction
+        ]
+    )
+    def test_step_length(self, scale, accept):
+        # (2 * c1 - 1) is very close to -1.
+        ret = self.check(-scale * self.xk, c1=1e-4, c2=0.9)
+        assert len(ret) == 6
+        assert ret[4] == self.old_fval
+        if accept:
+            assert ret[0] == 1
+        else:
+            assert ret[0] is None
+            assert ret[3] is None
+            assert ret[5] is None
+
+    def test_c1_c2(self):
+        pk = -0.2 * self.xk  # phi'(1) = 0.8 * phi'(0)
+        assert self.check(pk, c2=0.9)[0] == 1
+        assert self.check(pk, c2=0.7)[0] is None
+        pk = -1.7 * self.xk  # phi'(1) = -0.7 * phi'(0)
+        assert self.check(pk, c1=0.1)[0] == 1  # 2 * c1 - 1 = -0.8
+        assert self.check(pk, c1=0.2)[0] is None  # 2 * c1 - 1 = -0.6
+
+    @pytest.mark.parametrize('dtype, accept',
+                             [(np.float32, True), (np.float64, False)])
+    def test_eps_depends_on_dtype_of_function_value(self, dtype, accept):
+        # The change of the function value, 2.5e-6, is of the order of
+        # rounding errors for float32, 16 * eps * 4 = 7.6e-6, but not for
+        # float64.
+        def fun(x):
+            return dtype(self.fun(x, offset=4))
+
+        ret = self.check(-self.xk, fun=fun)
+        if accept:
+            assert ret[0] == 1
+            assert ret[3].dtype == dtype
+        else:
+            assert ret[0] is None
+
+    def test_integer_function_value(self):
+        # Integer function values fall back to the float64 resolution.
+        ret = self.check(-self.xk, fun=lambda x: 4)
+        assert ret[0] == 1
+
+    @pytest.mark.parametrize('offset', [0, 1])
+    def test_reject_noticeable_function_change(self, offset):
+        # The function value changes by more than rounding errors: This is
+        # the domain of the ordinary Wolfe conditions.
+        def fun(x):
+            return self.fun(x, offset=offset)
+
+        assert fun(self.xk) != fun(np.zeros(2))
+        ret = self.check(-self.xk, fun=fun)
+        assert ret[0] is None
+        # function evaluated, but no gradient evaluated
+        assert ret[1:3] == (1, 0)
 
 
 def test_line_for_search():
