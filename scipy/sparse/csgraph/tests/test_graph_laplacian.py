@@ -365,6 +365,30 @@ def test_format(dtype, arr_type, normed, symmetrized, use_out_degree, form):
         pass
 
 
+@pytest.mark.parametrize("arr_type", [np.asarray, sparse.csr_array, sparse.coo_array])
+@pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+@pytest.mark.parametrize("normed", [True, False])
+@pytest.mark.parametrize("symmetrized", [True, False])
+@pytest.mark.parametrize("form", ["function", "lo"])
+@pytest.mark.parametrize("shape", [(3,), (3, 1), (3, 2)])
+def test_matrix_free_input_shape(arr_type, dtype, normed, symmetrized, form, shape):
+    # gh-27457: 1-D input was broadcast to a result of shape (n, n)
+    A = np.array([[0, 1, 2], [3, 4, 5], [6, 7, 8]], dtype=dtype)
+    if dtype == np.complex128:
+        # Hermitian offsets keep the degrees real and positive
+        A += np.array([[0, 1j, -1j], [-1j, 0, 1j], [1j, -1j, 0]])
+    kwargs = dict(normed=normed, symmetrized=symmetrized)
+    x = np.arange(1, np.prod(shape) + 1, dtype=dtype).reshape(shape)
+
+    expected = csgraph.laplacian(A, form="array", **kwargs) @ x
+    L = csgraph.laplacian(arr_type(A), form=form, **kwargs)
+    result = L(x) if form == "function" else L @ x
+
+    assert result.shape == shape
+    assert result.dtype == expected.dtype
+    assert_allclose(result, expected, atol=1e-14)
+
+
 def test_format_error_message():
     with pytest.raises(ValueError, match="Invalid form: 'toto'"):
         _ = csgraph.laplacian(np.eye(1), form='toto')

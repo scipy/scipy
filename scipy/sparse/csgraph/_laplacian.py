@@ -378,18 +378,23 @@ def _setdiag_dense(m, d):
     m.flat[::step] = d
 
 
+def _row_scale(d, v):
+    # Shape `d` so that multiplying by it scales the rows of 1-D or 2-D `v`.
+    return d if np.ndim(v) == 1 else d[:, np.newaxis]
+
+
 def _laplace(m, d):
-    return lambda v: v * d[:, np.newaxis] - m @ v
+    return lambda v: v * _row_scale(d, v) - m @ v
 
 
 def _laplace_normed(m, d, nd):
     laplace = _laplace(m, d)
-    return lambda v: nd[:, np.newaxis] * laplace(v * nd[:, np.newaxis])
+    return lambda v: _row_scale(nd, v) * laplace(v * _row_scale(nd, v))
 
 
 def _laplace_sym(m, d):
     return (
-        lambda v: v * d[:, np.newaxis]
+        lambda v: v * _row_scale(d, v)
         - m @ v
         - np.transpose(np.conjugate(np.transpose(np.conjugate(v)) @ m))
     )
@@ -397,7 +402,7 @@ def _laplace_sym(m, d):
 
 def _laplace_normed_sym(m, d, nd):
     laplace_sym = _laplace_sym(m, d)
-    return lambda v: nd[:, np.newaxis] * laplace_sym(v * nd[:, np.newaxis])
+    return lambda v: _row_scale(nd, v) * laplace_sym(v * _row_scale(nd, v))
 
 
 def _linearoperator(mv, shape, dtype):
