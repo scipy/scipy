@@ -909,7 +909,7 @@ DUCC0_NOINLINE void general_nd_axes(const cfmav<T> &in, const vfmav<T> &out,
     size_t len=in.shape(ax[iax]);
     if ((!plan) || (len!=plan->length()))
       {
-      plan = get_plan<Tplan>(len, in.ndim()==1);
+      plan = get_plan<Tplan>(len, in.ndim()==1, nth1d);
       vplan = (in.ndim()==1) ? plan : get_plan<Tplan>(len, true);
       }
     if (util::trace())

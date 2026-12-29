@@ -55,10 +55,13 @@ def next_fast_len(target):
     """
     Find the next fast size of input data to `fft`, for zero-padding, etc.
 
-    SciPy's FFTPACK has efficient functions for radix {2, 3, 4, 5}, so this
-    returns the next composite of the prime factors 2, 3, and 5 which is
-    greater than or equal to `target`. (These are also known as 5-smooth
-    numbers, regular numbers, or Hamming numbers.)
+    SciPy's FFTPACK algorithms gain their speed by a recursive divide and conquer
+    strategy. This relies on efficient functions for small prime factors of the
+    input length. Thus, the transforms are fastest when using composites of the
+    prime factors handled by the fft implementation. If there are efficient
+    functions for all radices <= `n`, then the result will be a number `x`
+    >= `target` with only prime factors < `n`. (Also known as `n`-smooth
+    numbers)
 
     Parameters
     ----------
@@ -68,34 +71,14 @@ def next_fast_len(target):
     Returns
     -------
     out : int
-        The first 5-smooth number greater than or equal to `target`.
+        The smallest fast length greater than or equal to `target`.
 
     Notes
     -----
+    The result of this function may change in future as performance
+    considerations change, for example, if new prime factors are added.
     .. versionadded:: 0.18.0
 
-    Examples
-    --------
-    On a particular machine, an FFT of prime length takes 133 ms:
-
-    >>> from scipy import fftpack
-    >>> import numpy as np
-    >>> rng = np.random.default_rng()
-    >>> min_len = 10007  # prime length is worst case for speed
-    >>> a = rng.standard_normal(min_len)
-    >>> b = fftpack.fft(a)
-
-    Zero-padding to the next 5-smooth length reduces computation time to
-    211 us, a speedup of 630 times:
-
-    >>> fftpack.next_fast_len(min_len)
-    10125
-    >>> b = fftpack.fft(a, 10125)
-
-    Rounding up to the next power of 2 is not optimal, taking 367 us to
-    compute, 1.7 times as long as the 5-smooth size:
-
-    >>> b = fftpack.fft(a, 16384)
 
     """
     # Real transforms use regular sizes so this is backwards compatible
