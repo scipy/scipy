@@ -10,7 +10,8 @@ import numpy as np
 from functools import wraps
 from scipy._lib._array_api import xp_ravel
 from scipy._lib._docscrape import FunctionDoc, Parameter
-from scipy._lib._util import _contains_nan, AxisError, _get_nan
+from scipy._lib._util import (_contains_nan, AxisError, _get_nan,
+                              _SCIPY_FILE_PREFIXES)
 from scipy._lib._array_api import (array_namespace, is_numpy, xp_size, xp_copy,
                                    xp_promote, is_dask, is_jax, xp_capabilities,
                                    is_lazy_array, xp_device)
@@ -220,7 +221,8 @@ def _masked_arrays_2_sentinel_arrays(samples):
     message = ("Support for NumPy masked arrays is deprecated as of SciPy 2.0.0 "
                 "and will be removed in SciPy 2.4.0. See function documentation "
                 "for alternatives.")
-    warnings.warn(message, DeprecationWarning, stacklevel=4)
+    warnings.warn(message, DeprecationWarning,
+                  skip_file_prefixes=_SCIPY_FILE_PREFIXES)
     # Choose a sentinel value. We can't use `np.nan`, because sentinel (masked)
     # values are always omitted, but there are different nan policies.
     dtype = np.result_type(*samples)

@@ -882,7 +882,7 @@ def svd(A, eps_or_k, rand=True, rng=None):
     S : :class:`numpy.ndarray`
         1D array of singular values.
     V : :class:`numpy.ndarray`
-        2D array right singular vectors.
+        2D array of right singular vectors.
 
     Examples
     --------

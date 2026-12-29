@@ -40,7 +40,6 @@
 #include <xsf/cpu/sph_bessel.h>
 #include <xsf/cpu/sph_harm.h>
 #include <xsf/cpu/sphd_wave.h>
-#include <xsf/cpu/stats.h>
 #include <xsf/cpu/struve.h>
 #include <xsf/digamma.h>
 #include <xsf/digammainv.h>
@@ -542,17 +541,17 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "_invgauss_ppf", _invgauss_ppf);
 
     PyObject *_kolmogc = xsf::numpy::ufunc(
-        {static_cast<xsf::numpy::f_f>(xsf::cpu::kolmogc), static_cast<xsf::numpy::d_d>(xsf::cpu::kolmogc)},
+        {static_cast<xsf::numpy::f_f>(xsf::kolmogc), static_cast<xsf::numpy::d_d>(xsf::kolmogc)},
         "_kolmogc", _kolmogc_doc);
     PyModule_AddObjectRef(module, "_kolmogc", _kolmogc);
 
     PyObject *_kolmogci = xsf::numpy::ufunc(
-        {static_cast<xsf::numpy::f_f>(xsf::cpu::kolmogci), static_cast<xsf::numpy::d_d>(xsf::cpu::kolmogci)},
+        {static_cast<xsf::numpy::f_f>(xsf::kolmogci), static_cast<xsf::numpy::d_d>(xsf::kolmogci)},
         "_kolmogci", _kolmogci_doc);
     PyModule_AddObjectRef(module, "_kolmogci", _kolmogci);
 
     PyObject *_kolmogp = xsf::numpy::ufunc(
-        {static_cast<xsf::numpy::f_f>(xsf::cpu::kolmogp), static_cast<xsf::numpy::d_d>(xsf::cpu::kolmogp)},
+        {static_cast<xsf::numpy::f_f>(xsf::kolmogp), static_cast<xsf::numpy::d_d>(xsf::kolmogp)},
         "_kolmogp", _kolmogp_doc);
     PyModule_AddObjectRef(module, "_kolmogp", _kolmogp);
 
@@ -1017,13 +1016,13 @@ _special_ufuncs_module_exec(PyObject *module)
     PyModule_AddObjectRef(module, "kl_div", kl_div);
 
     PyObject *kolmogorov = xsf::numpy::ufunc(
-        {static_cast<xsf::numpy::f_f>(xsf::cpu::kolmogorov),
-         static_cast<xsf::numpy::d_d>(xsf::cpu::kolmogorov)},
+        {static_cast<xsf::numpy::f_f>(xsf::kolmogorov),
+         static_cast<xsf::numpy::d_d>(xsf::kolmogorov)},
         "kolmogorov", kolmogorov_doc);
     PyModule_AddObjectRef(module, "kolmogorov", kolmogorov);
 
     PyObject *kolmogi = xsf::numpy::ufunc(
-        {static_cast<xsf::numpy::f_f>(xsf::cpu::kolmogi), static_cast<xsf::numpy::d_d>(xsf::cpu::kolmogi)},
+        {static_cast<xsf::numpy::f_f>(xsf::kolmogi), static_cast<xsf::numpy::d_d>(xsf::kolmogi)},
         "kolmogi", kolmogi_doc);
     PyModule_AddObjectRef(module, "kolmogi", kolmogi);
 

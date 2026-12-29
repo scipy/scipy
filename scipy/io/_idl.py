@@ -748,7 +748,7 @@ def readsav(file_name, idict=None, python_dict=False,
 
     # Initialize record and variable holders
     records = []
-    if python_dict or idict:
+    if python_dict or idict is not None:
         variables = {}
     else:
         variables = AttrDict()
@@ -912,7 +912,7 @@ def readsav(file_name, idict=None, python_dict=False,
                 print(f" - {var} [{type(variables[var])}]")
             print("-"*50)
 
-    if idict:
+    if idict is not None:
         for var in variables:
             idict[var] = variables[var]
         return idict

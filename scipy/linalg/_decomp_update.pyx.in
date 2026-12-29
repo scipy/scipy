@@ -984,7 +984,7 @@ cdef int qr_rank_p_update(int m, int n, int p, blas_t* q, int* qs, blas_t* r,
 cdef void hessenberg_qr(int m, int n, blas_t* q, int* qs, blas_t* r, int* rs,
                         int k) noexcept nogil:
     """Reduce an upper hessenberg matrix r, to upper triangular, starting in
-       row j.  Apply these transformation to q as well. Both full and economic
+       row j.  Apply these transformations to q as well. Both full and economic
        decompositions are supported here.
     """
     cdef int j
@@ -1005,7 +1005,7 @@ cdef void hessenberg_qr(int m, int n, blas_t* q, int* qs, blas_t* r, int* rs,
 cdef void p_subdiag_qr(int m, int o, int n, blas_t* q, int* qs, blas_t* r, int* rs,
                        int k, int p, blas_t* work) noexcept nogil:
     """ Reduce a matrix r to upper triangular form by eliminating the lower p
-        subdiagionals using reflectors. Both full and economic decompositions
+        subdiagonals using reflectors. Both full and economic decompositions
         are supported here.  In either case, q is (m,o) and r is (o,n)
 
         q and r must be fortran order here, with work at least max(m,n) long.
@@ -1644,7 +1644,7 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False, check_fi
         Determines if rows or columns will be inserted, defaults to 'row'
     rcond : float
         Lower bound on the reciprocal condition number of ``Q`` augmented with
-        ``u/||u||`` Only used when updating economic mode (thin, (M,N) (N,N))
+        ``u/||u||``. Only used when updating economic mode (thin, (M,N) (N,N))
         decompositions.  If None, machine precision is used.  Defaults to
         None.
     overwrite_qru : bool, optional
@@ -1665,7 +1665,7 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False, check_fi
 
     Raises
     ------
-    LinAlgError :
+    LinAlgError
         If updating a (M,N) (N,N) factorization and the reciprocal condition
         number of Q augmented with ``u/||u||`` is smaller than rcond.
 
