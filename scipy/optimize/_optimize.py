@@ -1240,9 +1240,12 @@ def _unit_step_approx_wolfe(f, fprime, xk, pk, gfk, old_fval, c1=1e-4, c2=0.9):
     xkp1 = xk + pk
     fval = f(xkp1)
     fc += 1
-    # The factor 16 allows for a few units of rounding error in the function
-    # values.
-    eps = 16 * np.finfo(np.float64).eps
+    # The rounding error of the function value depends on its precision.
+    # The factor 16 allows for a few units of rounding error.
+    fval_dtype = np.asarray(fval).dtype
+    if not np.issubdtype(fval_dtype, np.floating):
+        fval_dtype = np.float64
+    eps = 16 * np.finfo(fval_dtype).eps
     if not abs(fval - old_fval) <= eps * abs(old_fval):
         return None, fc, gc, None, old_fval, None
 

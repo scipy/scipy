@@ -2356,6 +2356,27 @@ class TestUnitStepApproxWolfe:
         assert self.check(pk, c1=0.1)[0] == 1  # 2 * c1 - 1 = -0.8
         assert self.check(pk, c1=0.2)[0] is None  # 2 * c1 - 1 = -0.6
 
+    @pytest.mark.parametrize('dtype, accept',
+                             [(np.float32, True), (np.float64, False)])
+    def test_eps_depends_on_dtype_of_function_value(self, dtype, accept):
+        # The change of the function value, 2.5e-6, is of the order of
+        # rounding errors for float32, 16 * eps * 4 = 7.6e-6, but not for
+        # float64.
+        def fun(x):
+            return dtype(self.fun(x, offset=4))
+
+        ret = self.check(-self.xk, fun=fun)
+        if accept:
+            assert ret[0] == 1
+            assert ret[3].dtype == dtype
+        else:
+            assert ret[0] is None
+
+    def test_integer_function_value(self):
+        # Integer function values fall back to the float64 resolution.
+        ret = self.check(-self.xk, fun=lambda x: 4)
+        assert ret[0] == 1
+
     @pytest.mark.parametrize('offset', [0, 1])
     def test_reject_noticeable_function_change(self, offset):
         # The function value changes by more than rounding errors: This is
