@@ -1696,3 +1696,18 @@ def test_gh_19423(dt, xp):
     image = rng.integers(low=0, high=max_val, size=(10, 12)).astype(dtype=dt)
     val_idx = ndimage.value_indices(image)
     assert len(val_idx.keys()) == max_val
+
+
+def test_median_byte_regions():
+    rng = np.random.default_rng(321)
+    x = rng.integers(5, 256, (256, 192), dtype=np.uint8)
+    labels = rng.integers(1, 17, x.shape, dtype=np.int32)
+    labels[labels == 5] = 7
+    labels[0, :4] = [17, 17, 18, 18]
+    x[0, :4] = [20, 121, 252, 255]
+    idx = np.array([17, 5, 3, 3, 0, -1, 18, 21, 1])
+    for a in (x, x[:, ::-1], np.asfortranarray(x)):
+        ref = ndimage.median(a.astype(np.int16), labels, idx)
+        actual = ndimage.median(a, labels, idx)
+        assert actual.dtype == ref.dtype
+        np.testing.assert_array_equal(actual, ref)

@@ -983,6 +983,27 @@ def _select(input, labels=None, index=None, find_min=False, find_max=False,
 
     idxs[~ found] = labels.max() + 1
 
+    # Bound the histogram by both image size and label range. Each row
+    # covers all byte values, so two CDF lookups replace a full lexsort.
+    if (find_median and not (find_min or find_max or find_positions)
+            and input.dtype == np.uint8 and input.size >= 16384
+            and labels.dtype in (np.int32, np.int64) and idxs.ndim == 1):
+        groups = int(labels.max()) + 1
+        if groups <= min(512, input.size // 512):
+            keys = np.multiply(labels.ravel(), 256, dtype=np.intp)
+            keys += input.ravel()
+            hist = np.bincount(keys, minlength=groups * 256)
+            cdf = hist.reshape(groups, 256).cumsum(axis=1)
+            count = cdf[:, -1:]
+            left = (cdf > (count - 1) // 2).argmax(axis=1)
+            right = (cdf > count // 2).argmax(axis=1)
+            med = np.empty(groups + 1, dtype=float)
+            med[:-1] = (left + right) * 0.5
+            # The sort path maps absent labels to its first ordered value.
+            med[-1] = np.argmax(hist != 0) % 256
+            med[:-1][count[:, 0] == 0] = med[-1]
+            return [med[idxs]]
+
     if find_median:
         order = np.lexsort((input.ravel(), labels.ravel()))
     else:
