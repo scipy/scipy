@@ -4755,20 +4755,23 @@ def pearsonr(x, y, *, alternative='two-sided', method=None, axis=0):
     xm = x - xmean
     ym = y - ymean
 
-    # scipy.linalg.norm(xm) avoids premature overflow when xm is e.g.
-    # [-5e210, 5e210, 3e200, -3e200]
-    # but not when `axis` is provided, so scale manually. scipy.linalg.norm
-    # also raises an error with NaN input rather than returning NaN, so
-    # use np.linalg.norm.
+    # Scale before summing residuals or computing their norms to avoid
+    # overflow. A rounded mean can leave a common offset larger than the
+    # variation in the data, so remove it in scaled residual coordinates.
     xmax = xp.max(xp.abs(xm), axis=axis, keepdims=True)
     ymax = xp.max(xp.abs(ym), axis=axis, keepdims=True)
     with np.errstate(invalid='ignore', divide='ignore'):
-        normxm = xmax * xp_vector_norm(xm/xmax, axis=axis, keepdims=True)
-        normym = ymax * xp_vector_norm(ym/ymax, axis=axis, keepdims=True)
+        xm = xm / xmax
+        ym = ym / ymax
+    xm = xm - xp.mean(xm, axis=axis, keepdims=True)
+    ym = ym - xp.mean(ym, axis=axis, keepdims=True)
+    normxm = xp_vector_norm(xm, axis=axis, keepdims=True)
+    normym = xp_vector_norm(ym, axis=axis, keepdims=True)
 
     if not lazy:
-        nconst_x = xp.any(normxm < threshold*xp.abs(xmean), axis=axis)
-        nconst_y = xp.any(normym < threshold*xp.abs(ymean), axis=axis)
+        with np.errstate(invalid='ignore', divide='ignore', over='ignore'):
+            nconst_x = xp.any(normxm < threshold*(xp.abs(xmean)/xmax), axis=axis)
+            nconst_y = xp.any(normym < threshold*(xp.abs(ymean)/ymax), axis=axis)
         nconst_xy = nconst_x | nconst_y
         if xp.any(nconst_xy & (~const_xy)):
             # If all the values in x (likewise y) are very close to the mean,
@@ -4779,7 +4782,7 @@ def pearsonr(x, y, *, alternative='two-sided', method=None, axis=0):
             warnings.warn(stats.NearConstantInputWarning(msg), stacklevel=2)
 
     with np.errstate(invalid='ignore', divide='ignore'):
-        r = xp.vecdot(xm / normxm, ym / normym, axis=axis)
+        r = xp.vecdot(xm, ym, axis=axis) / xp.squeeze(normxm * normym, axis=axis)
 
     # Presumably, if abs(r) > 1, then it is only some small artifact of
     # floating point arithmetic.
