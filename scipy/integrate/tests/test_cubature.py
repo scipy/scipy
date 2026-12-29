@@ -1,4 +1,5 @@
 import math
+import pickle
 import scipy
 import itertools
 
@@ -13,6 +14,7 @@ from scipy._lib._array_api import (
     is_array_api_strict,
     make_xp_test_case,
 )
+from scipy._lib._testutils import IS_WASM
 from scipy.integrate import cubature
 from scipy.integrate._cubature import _InfiniteLimitsTransform
 from scipy.integrate._rules import (
@@ -1375,3 +1377,56 @@ class BadErrorRule(Rule):
     def estimate_error(self, f, a, b, args=()):
         xp = array_namespace(a, b)
         return xp.asarray(1e6, dtype=xp.float64, device=xp_device(a))
+
+
+def _exponential_integrand(x):
+    xp = array_namespace(x)
+    return xp.exp(-x[:, 0])
+
+
+@make_xp_test_case(cubature)
+def test_pickle_cubature_result(xp):
+    a = xp.asarray([0.], dtype=xp.float64)
+    b = xp.asarray([1.], dtype=xp.float64)
+    result = cubature(_exponential_integrand, a, b)
+    region, = result.regions
+    region.extra = "metadata"
+
+    restored = pickle.loads(pickle.dumps(result))
+    restored_region, = restored.regions
+    assert restored.status == result.status == "converged"
+    assert restored_region.extra == region.extra
+    assert restored_region._xp is array_namespace(restored_region.a, restored_region.b)
+    xp_assert_close(restored.estimate, result.estimate)
+    xp_assert_close(restored_region.error, region.error)
+    xp_assert_close(restored_region.a, a)
+    xp_assert_close(restored_region.b, b)
+
+
+@pytest.mark.skipif(IS_WASM, reason="multiprocessing is unavailable on WASM")
+def test_parallel_cubature_finite_limits():
+    # The long interval forces subdivision, so the populated rule caches
+    # have to be serialized when the work is sent to the pool.
+    result = cubature(_exponential_integrand, [0.], [100.], workers=2)
+    assert result.subdivisions > 0
+    assert result.status == "converged"
+    assert math.isclose(result.estimate, -math.expm1(-100.), rel_tol=1e-8)
+
+
+class _UncachedGaussKronrod(Rule):
+    """Create the rule locally for each estimate to isolate the limit transform."""
+
+    def estimate(self, f, a, b, args=()):
+        return GaussKronrodQuadrature(21).estimate(f, a, b, args)
+
+    def estimate_error(self, f, a, b, args=()):
+        return GaussKronrodQuadrature(21).estimate_error(f, a, b, args)
+
+
+@pytest.mark.skipif(IS_WASM, reason="multiprocessing is unavailable on WASM")
+def test_parallel_cubature_infinite_limits():
+    result = cubature(_exponential_integrand, [0.], [math.inf],
+                      rule=_UncachedGaussKronrod(), workers=2)
+    assert result.subdivisions > 0
+    assert result.status == "converged"
+    assert math.isclose(result.estimate, 1., rel_tol=1e-8)

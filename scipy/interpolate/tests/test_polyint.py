@@ -350,8 +350,9 @@ class TestBarycentric:
         self.ys = self.true_poly(self.xs)
 
     def test_lagrange(self):
-        # Ensure backwards compatible post SPEC7
-        P = BarycentricInterpolator(self.xs, self.ys, random_state=1)
+        # use `random_state` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            P = BarycentricInterpolator(self.xs, self.ys, random_state=1)
         xp_assert_close(P(self.test_xs), self.true_poly(self.test_xs))
 
     def test_scalar(self):
@@ -422,9 +423,12 @@ class TestBarycentric:
         P.set_yi(self.ys)
         assert_almost_equal(self.true_poly(self.test_xs), P(self.test_xs))
 
-    def test_append(self):
-        P = BarycentricInterpolator(self.xs[:3], self.ys[:3])
-        P.add_xi(self.xs[3:], self.ys[3:])
+    @pytest.mark.parametrize("n_initial", [2, 3, 4])
+    def test_append(self, n_initial):
+        # `add_xi` used to compute weights with inconsistent signs, giving
+        # wrong results when `n_initial` was even
+        P = BarycentricInterpolator(self.xs[:n_initial], self.ys[:n_initial])
+        P.add_xi(self.xs[n_initial:], self.ys[n_initial:])
         assert_almost_equal(self.true_poly(self.test_xs), P(self.test_xs))
 
     def test_vector(self):

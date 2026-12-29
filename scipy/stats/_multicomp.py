@@ -8,7 +8,7 @@ import numpy as np
 from scipy.stats._multivariate import multivariate_t
 from scipy.optimize import minimize_scalar
 from scipy.stats._common import ConfidenceInterval
-from scipy.stats._qmc import check_random_state
+from scipy.stats._qmc import _never_uses_global_rng, check_random_state
 from scipy.stats._stats_py import _var
 from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _transition_to_rng, DecimalNumber, SeedType
@@ -187,7 +187,8 @@ class DunnettResult:
 
 
 @xp_capabilities(np_only=True)
-@_transition_to_rng('random_state', replace_doc=False)
+@_transition_to_rng('random_state', replace_doc=False,
+                    uses_global_rng=_never_uses_global_rng)
 def dunnett(
     *samples: "npt.ArrayLike",
     control: "npt.ArrayLike",
@@ -305,9 +306,10 @@ def dunnett(
 
     >>> import numpy as np
     >>> from scipy.stats import dunnett
+    >>> rng = np.random.default_rng()
     >>> samples = [[3.8, 2.7, 4.0, 2.4], [2.8, 3.4, 3.7, 2.2, 2.0]]
     >>> control = [2.9, 3.0, 2.5, 2.6, 3.2]
-    >>> res = dunnett(*samples, control=control)
+    >>> res = dunnett(*samples, control=control, rng=rng)
     >>> res.statistic
     array([ 0.90874545, -0.05007117])
     >>> res.pvalue
@@ -316,7 +318,7 @@ def dunnett(
     Now, we test that the means of the distributions underlying the samples are
     greater than the mean of the distribution underlying the control.
 
-    >>> res = dunnett(*samples, control=control, alternative='greater')
+    >>> res = dunnett(*samples, control=control, alternative='greater', rng=rng)
     >>> res.statistic
     array([ 0.90874545, -0.05007117])
     >>> res.pvalue

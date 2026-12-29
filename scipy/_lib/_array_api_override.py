@@ -109,17 +109,14 @@ def array_namespace(
     -----
     Wrapper around `array_api_compat.array_namespace`.
 
-    1. ~~Check for the global switch `SCIPY_ARRAY_API`. If disabled, just~~
-       ~~return array_api_compat.numpy namespace and skip all compliance checks.~~
-
-    2. Check for known-bad array classes.
+    1. Check for known-bad array classes.
        The following subclasses are not supported and raise and error:
 
        - `numpy.ma.MaskedArray`
        - `numpy.matrix`
        - NumPy arrays which do not have a boolean or numerical dtype
 
-    3. Coerce array-likes to NumPy arrays and check their dtype.
+    2. Coerce array-likes to NumPy arrays and check their dtype.
        Note that non-scalar array-likes can't be mixed with non-NumPy Array
        API objects; e.g.
 

@@ -1,3 +1,4 @@
+import copy
 import pickle
 from itertools import product
 
@@ -1489,18 +1490,17 @@ def test_empty_transform_indexing(xp):
         tf_zero[xp.asarray([False, True])]
 
 
-@make_xp_test_case((RigidTransform, "from_matrix"))
-@pytest.mark.skip_xp_backends("array_api_strict",
-                              reason="array API doesn't support pickling")
-def test_pickling(xp):
-    # Note: Array API makes no provision for arrays to be pickleable, so
-    # it's OK to skip this test for the backends that don't support it
-    mat = xp.eye(4)
-    mat = xpx.at(mat)[0, 3].set(2.0)
-    tf = RigidTransform.from_matrix(mat)
-    pkl = pickle.dumps(tf)
-    unpickled = pickle.loads(pkl)
-    xp_assert_close(tf.as_matrix(), unpickled.as_matrix(), atol=1e-15)
+@make_xp_test_case((RigidTransform, "__init__"))
+@pytest.mark.parametrize("shape", [(), (2, 3)])
+def test_pickling(xp, shape):
+    mat = xpx.at(xp.eye(4))[0, 3].set(2.0)
+    mat = xp.broadcast_to(mat, shape + (4, 4))
+    tf = RigidTransform(mat)
+    tf.extra = "metadata"
+    restored = pickle.loads(pickle.dumps(tf))
+    assert restored.extra == tf.extra
+    assert restored.shape == shape
+    xp_assert_close(restored.as_matrix(), tf.as_matrix(), atol=1e-15)
 
 
 @make_xp_test_case(
@@ -1529,3 +1529,17 @@ def test_non_writeable():
     mat = np.eye(4)
     mat.flags.writeable = False
     RigidTransform.from_matrix(mat)  # Regression test against gh-24378
+
+
+def test_shallow_copy():
+    tf = RigidTransform.identity(2)
+    tf.extra = []
+
+    tf1 = copy.copy(tf)
+    assert tf1 is not tf
+    assert tf1.extra is tf.extra
+
+    tf1[0] = RigidTransform.from_translation([1., 0., 0.])
+    expected = np.array([[1., 0., 0.], [0., 0., 0.]])
+    xp_assert_close(tf1.translation, expected)
+    xp_assert_close(tf.translation, expected)

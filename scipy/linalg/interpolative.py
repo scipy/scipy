@@ -507,6 +507,11 @@ def interp_decomp(A, eps_or_k, rand=True, rng=None):
             return exit_numpy_sandwich((k, idx, proj), xp, device)
         else:
             k = int(eps_or_k)
+            if k > min(A.shape[-2:]):
+                raise ValueError(
+                    "Expected rank should be smaller than the minimal dimension of A, "
+                    f"got {A.shape=} and {k=}."
+                )
             if rand:
                 if real:
                     idx, proj = _backend.iddr_aid(A, k, rng=rng)
@@ -529,6 +534,11 @@ def interp_decomp(A, eps_or_k, rand=True, rng=None):
             return exit_numpy_sandwich((k, idx, proj), xp, device)
         else:
             k = int(eps_or_k)
+            if k > min(A.shape[-2:]):
+                raise ValueError(
+                    "Expected rank should be smaller than or equal to the minimal "
+                    f"dimension of A, got {A.shape=} and {k=}"
+                )
             if real:
                 idx, proj = _backend.iddr_rid(A, k, rng=rng)
             else:
@@ -735,6 +745,19 @@ def estimate_spectral_norm(A, its=20, rng=None):
     -------
     float
         Spectral norm estimate.
+
+    Examples
+    --------
+    For a diagonal matrix, the spectral norm is the largest absolute value on
+    the diagonal.  This makes a small example easy to check:
+
+    >>> import numpy as np
+    >>> from scipy.sparse.linalg import aslinearoperator
+    >>> from scipy.linalg.interpolative import estimate_spectral_norm
+    >>> A = aslinearoperator(np.diag([10.0, 2.0, 1.0]))
+    >>> snorm = estimate_spectral_norm(A, rng=0)
+    >>> np.testing.assert_allclose(snorm, 10.0)
+
     """
     from scipy.sparse.linalg import LinearOperator, aslinearoperator
 
@@ -859,7 +882,7 @@ def svd(A, eps_or_k, rand=True, rng=None):
     S : :class:`numpy.ndarray`
         1D array of singular values.
     V : :class:`numpy.ndarray`
-        2D array right singular vectors.
+        2D array of right singular vectors.
 
     Examples
     --------

@@ -1,4 +1,5 @@
 import itertools
+import pickle
 
 import pytest
 import numpy as np
@@ -6,6 +7,7 @@ import numpy as np
 from numpy.exceptions import ComplexWarning
 
 from scipy._lib._array_api import (
+    xp_device,
     xp_assert_equal, xp_assert_close, assert_array_almost_equal,
     make_xp_test_case,
 )
@@ -1326,3 +1328,17 @@ class TestInterpN:
         point = np.array([2.21, 3.12], dtype=dtype)
         interpn(points, values, point)
         RegularGridInterpolator(points, values)(point)
+
+
+@make_xp_test_case(RegularGridInterpolator)
+def test_pickle_rgi(xp):
+    points = xp.asarray([0., 1., 2.])
+    values = points**2
+    grid = RegularGridInterpolator((points,), values)
+    grid.extra = "metadata"
+
+    restored = pickle.loads(pickle.dumps(grid))
+    assert restored.extra == grid.extra
+    xi = xp.asarray([[0.5], [1.5]])
+    xp_assert_close(restored(xi), grid(xi))
+    assert xp_device(restored.values) == xp_device(values)

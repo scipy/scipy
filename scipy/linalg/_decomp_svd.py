@@ -254,7 +254,7 @@ def svdvals(a, overwrite_a=False, check_finite=True):
 
     Notes
     -----
-    Array argument of this function, `a`, may have additional
+    The array argument of this function, `a`, may have additional
     "batch" dimensions prepended to the core shape. In this case, the array is treated
     as a batch of lower-dimensional slices; see :ref:`linalg_batch` for details.
 
@@ -582,7 +582,7 @@ def subspace_angles(A, B):
 
     Examples
     --------
-    A Hadamard matrix, which has orthogonal columns, so we expect that
+    A Hadamard matrix has orthogonal columns, so we expect
     the subspace angle to be :math:`\frac{\pi}{2}`:
 
     >>> import numpy as np
@@ -645,7 +645,8 @@ def subspace_angles(A, B):
         mu_arcsin = 0.
 
     # 5. Compute the principal angles
-    # with reverse ordering of sigma because smallest sigma belongs to largest
-    # angle theta
-    theta = np.where(mask, mu_arcsin, np.arccos(np.clip(sigma[::-1], -1., 1.)))
+    # with reverse ordering of sigma and its mask because smallest sigma belongs
+    # to largest angle theta
+    theta = np.where(mask[::-1], mu_arcsin,
+                     np.arccos(np.clip(sigma[::-1], -1., 1.)))
     return theta

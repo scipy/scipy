@@ -26,7 +26,8 @@ from scipy._external import array_api_extra as xpx
 from scipy._lib._testutils import mutually_broadcastable_shapes
 from scipy._lib._util import _RichResult
 from scipy._lib._array_api import (
-    make_xp_test_case, is_numpy, is_cupy, is_torch, xp_compat_namespace)
+    array_namespace, make_xp_test_case, is_numpy, is_cupy, is_torch,
+    xp_compat_namespace, xp_device)
 from scipy._lib._array_api_no_0d import xp_assert_close, xp_assert_equal, xp_assert_less
 
 
@@ -131,7 +132,7 @@ class DistributionsTest:
     @pytest.mark.thread_unsafe(reason="looks like an _rng_spawn issue?")
     def test_quasi_random_sample(self, case, *, xp):
         sample_shape, = mutually_broadcastable_shapes(1, max_side=20, rng=case.rng)
-        qrng = qmc.Halton(d=1, seed=case.rng)
+        qrng = qmc.Halton(d=1, rng=case.rng)
         check_sample_shape_NaNs(case.dist, 'sample', sample_shape,
                                 case.result_shape, qrng, xp=xp)
 
@@ -960,7 +961,7 @@ def test_sample_against_cdf(family, dist_shape, x_shape, fname, rng_type):
         sample_method = dist.sample
 
     if rng_type != np.random.Generator:
-        rng = rng_type(d=1, seed=rng)
+        rng = rng_type(d=1, rng=rng)
     x = sample_method(sample_size, rng=rng)
     assert x.shape == sample_array_shape
 
@@ -1129,7 +1130,9 @@ def test_rng_deepcopy_pickle(xp):
     kwargs = dict(a=xp.asarray([-1, 2]), b=xp.asarray(10))
     dist1 = Uniform(**kwargs)
     dist2 = deepcopy(dist1)
+    dist1.extra = ("uniform", 1)
     dist3 = pickle.loads(pickle.dumps(dist1))
+    assert dist3.extra == dist1.extra
 
     res1, res2, res3 = dist1.sample(), dist2.sample(), dist3.sample()
     assert xp.all(res2 != res1)
@@ -1842,3 +1845,53 @@ class TestCircular:
         message = "Transformations are currently supported only for continuous..."
         with pytest.raises(NotImplementedError, match=message):
             op(X, *args)
+
+
+@make_xp_test_case(stats.Normal)
+@pytest.mark.parametrize("parameterized", [False, True])
+def test_pickle_normal(parameterized, xp):
+    kwargs = {"mu": xp.asarray(2.), "sigma": xp.asarray(3.)} if parameterized else {}
+    dist = Normal(xp=xp, **kwargs)
+    dist.extra = "metadata"
+    x = xp.asarray([0.5, 1.5])
+    expected = dist.cdf(x)
+
+    restored = pickle.loads(pickle.dumps(dist))
+    assert type(restored) is type(dist)
+    assert restored.extra == dist.extra
+    assert restored._xp is array_namespace(x)
+    assert restored._device == dist._device
+    xp_assert_close(restored.cdf(x), expected)
+    for name in kwargs:
+        xp_assert_equal(getattr(restored, name), getattr(dist, name))
+
+
+@make_xp_test_case(stats.Uniform)
+def test_pickle_shifted_scaled_distribution(xp):
+    dist = Uniform(a=xp.asarray(0.), b=xp.asarray(1.))
+    dist = dist * xp.asarray(2.) + xp.asarray(1.)
+    dist.extra = "metadata"
+    x = xp.asarray([0.5, 1.5, 2.5])
+    restored = pickle.loads(pickle.dumps(dist))
+    assert restored.extra == dist.extra
+    assert restored._device == dist._device
+    for got, expected in zip(restored.support(), dist.support()):
+        xp_assert_equal(got, expected)
+    xp_assert_close(restored.cdf(x), dist.cdf(x))
+
+
+def test_pickle_parameterless_distribution_with_deferred_device():
+    # JAX's default_device() returns None, so parameterless distributions
+    # constructed without an explicit device defer device selection.
+    # Check that serialization does not inadvertently bind the distribution
+    # to the device of the namespace marker array.
+    jnp = pytest.importorskip("jax.numpy")
+    dist = StandardNormal(xp=jnp)
+    assert dist._device is None
+    restored = pickle.loads(pickle.dumps(dist))
+    assert restored._xp is array_namespace(jnp.asarray(0.))
+    assert dist._device is restored._device is None
+    x = jnp.asarray([0.5, 1.5])
+    actual, expected = restored.cdf(x), dist.cdf(x)
+    xp_assert_close(actual, expected)
+    assert xp_device(actual) == xp_device(expected)

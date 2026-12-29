@@ -22,7 +22,7 @@ import scipy.special as sc
 import scipy.special._ufuncs as scu
 from scipy._lib._util import _lazyselect
 import scipy._external.array_api_extra as xpx
-from scipy._lib._array_api import xp_promote
+from scipy._lib._array_api import xp_promote, xp_capabilities
 
 from . import _stats
 from ._tukeylambda_stats import (tukeylambda_variance as _tlvar,
@@ -1228,10 +1228,10 @@ class burr_gen(rv_continuous):
         return sc.log1p(x**(-c)) * (-d)
 
     def _sf(self, x, c, d):
-        return np.exp(self._logsf(x, c, d))
+        return -sc.expm1(self._logcdf(x, c, d))
 
     def _logsf(self, x, c, d):
-        return np.log1p(- (1 + x**(-c))**(-d))
+        return scu._log1mexp(self._logcdf(x, c, d))
 
     def _ppf(self, q, c, d):
         return (q**(-1.0/d) - 1)**(-1.0/c)
@@ -8323,7 +8323,7 @@ class pareto_gen(rv_continuous):
         return b * x**(-b-1)
 
     def _cdf(self, x, b):
-        return 1 - x**(-b)
+        return -sc.powm1(x, -b)
 
     def _ppf(self, q, b):
         return pow(1-q, -1.0/b)
@@ -12206,6 +12206,7 @@ class argus_gen(rv_continuous):
 argus = argus_gen(name='argus', longname="An Argus Function", a=0.0, b=1.0)
 
 
+@xp_capabilities(out_of_scope=True)
 class rv_histogram(rv_continuous):
     """
     Generates a distribution given by a histogram.

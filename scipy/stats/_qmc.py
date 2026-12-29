@@ -85,6 +85,14 @@ def check_random_state(seed=None):
                          ' numpy.random.Generator instance')
 
 
+# For `_transition_to_rng`. Functions that make their PRNG with the
+# `check_random_state` above get a new `Generator` when the caller passes no
+# PRNG. They never use NumPy's global PRNG by default, unlike functions that use
+# `scipy._lib._util.check_random_state`.
+def _never_uses_global_rng(args):
+    return False
+
+
 @xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def scale(
     sample: ArrayLike,
@@ -563,6 +571,9 @@ def _perturb_discrepancy(sample: np.ndarray, i1: int, i2: int, k: int,
        Inference, 2005.
 
     """
+    if i1 == i2:
+        return disc
+
     n = sample.shape[0]
 
     z_ij = sample - 0.5
@@ -765,7 +776,7 @@ def van_der_corput(
         Index to start the sequence from. Default is 0.
     scramble : bool, optional
         If True, use Owen scrambling. Otherwise no scrambling is done.
-        Default is True.
+        Default is False.
     permutations : array_like, optional
         Permutations used for scrambling.
     rng : `numpy.random.Generator`, optional
@@ -779,7 +790,7 @@ def van_der_corput(
 
     Returns
     -------
-    sequence : list (n,)
+    sequence : ndarray of shape (n,)
         Sequence of Van der Corput.
 
     References
@@ -921,7 +932,8 @@ class QMCEngine(ABC):
     """
 
     @abstractmethod
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self,
         d: int,
@@ -1192,8 +1204,10 @@ class Halton(QMCEngine):
     --------
     Generate samples from a low discrepancy sequence of Halton.
 
+    >>> import numpy as np
     >>> from scipy.stats import qmc
-    >>> sampler = qmc.Halton(d=2, scramble=False)
+    >>> rng = np.random.default_rng()
+    >>> sampler = qmc.Halton(d=2, scramble=False, rng=rng)
     >>> sample = sampler.random(n=5)
     >>> sample
     array([[0.        , 0.        ],
@@ -1231,7 +1245,8 @@ class Halton(QMCEngine):
            [4.375     , 4.44444444]])
 
     """
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self, d: int, *, scramble: bool = True,
         optimization: Literal["random-cd", "lloyd"] | None = None,
@@ -1426,8 +1441,10 @@ class LatinHypercube(QMCEngine):
     --------
     Generate samples from a Latin hypercube generator.
 
+    >>> import numpy as np
     >>> from scipy.stats import qmc
-    >>> sampler = qmc.LatinHypercube(d=2)
+    >>> rng = np.random.default_rng()
+    >>> sampler = qmc.LatinHypercube(d=2, rng=rng)
     >>> sample = sampler.random(n=5)
     >>> sample
     array([[0.1545328 , 0.53664833], # random
@@ -1457,7 +1474,7 @@ class LatinHypercube(QMCEngine):
 
     Using a base LHS as a baseline.
 
-    >>> sampler = qmc.LatinHypercube(d=2)
+    >>> sampler = qmc.LatinHypercube(d=2, rng=rng)
     >>> sample = sampler.random(n=5)
     >>> qmc.discrepancy(sample)
     0.0196...  # random
@@ -1465,7 +1482,7 @@ class LatinHypercube(QMCEngine):
     Use the `optimization` keyword argument to produce a LHS with
     lower discrepancy at higher computational cost.
 
-    >>> sampler = qmc.LatinHypercube(d=2, optimization="random-cd")
+    >>> sampler = qmc.LatinHypercube(d=2, optimization="random-cd", rng=rng)
     >>> sample = sampler.random(n=5)
     >>> qmc.discrepancy(sample)
     0.0176...  # random
@@ -1474,7 +1491,7 @@ class LatinHypercube(QMCEngine):
     LHS of strength 2. In this case, the number of sample points must be the
     square of a prime number.
 
-    >>> sampler = qmc.LatinHypercube(d=2, strength=2)
+    >>> sampler = qmc.LatinHypercube(d=2, strength=2, rng=rng)
     >>> sample = sampler.random(n=9)
     >>> qmc.discrepancy(sample)
     0.00526...  # random
@@ -1501,8 +1518,10 @@ class LatinHypercube(QMCEngine):
     Using `scipy.stats.qmc.LatinHypercube` to replicate the protocol,
     the first step is to create a sample in the unit hypercube:
 
+    >>> import numpy as np
     >>> from scipy.stats import qmc
-    >>> sampler = qmc.LatinHypercube(d=6)
+    >>> rng = np.random.default_rng()
+    >>> sampler = qmc.LatinHypercube(d=6, rng=rng)
     >>> sample = sampler.random(n=50)
 
     Then the sample can be scaled to the appropriate bounds:
@@ -1522,7 +1541,8 @@ class LatinHypercube(QMCEngine):
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self, d: int, *,
         scramble: bool = True,
@@ -1724,8 +1744,10 @@ class Sobol(QMCEngine):
     --------
     Generate samples from a low discrepancy sequence of Sobol'.
 
+    >>> import numpy as np
     >>> from scipy.stats import qmc
-    >>> sampler = qmc.Sobol(d=2, scramble=False)
+    >>> rng = np.random.default_rng()
+    >>> sampler = qmc.Sobol(d=2, scramble=False, rng=rng)
     >>> sample = sampler.random_base2(m=3)
     >>> sample
     array([[0.   , 0.   ],
@@ -1769,7 +1791,8 @@ class Sobol(QMCEngine):
 
     MAXDIM: ClassVar[int] = _MAXDIM
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self, d: int, *, scramble: bool = True,
         bits: IntNumber | None = None, rng: SeedType = None,
@@ -2093,7 +2116,8 @@ class PoissonDisk(QMCEngine):
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self,
         d: int,
@@ -2353,16 +2377,19 @@ class MultivariateNormalQMC:
 
     Examples
     --------
+    >>> import numpy as np
     >>> import matplotlib.pyplot as plt
     >>> from scipy.stats import qmc
-    >>> dist = qmc.MultivariateNormalQMC(mean=[0, 5], cov=[[1, 0], [0, 1]])
+    >>> rng = np.random.default_rng(7214469735)
+    >>> dist = qmc.MultivariateNormalQMC(mean=[0, 5], cov=[[1, 0], [0, 1]], rng=rng)
     >>> sample = dist.random(512)
     >>> _ = plt.scatter(sample[:, 0], sample[:, 1])
     >>> plt.show()
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
             self,
             mean: "npt.ArrayLike",
@@ -2528,10 +2555,13 @@ class MultinomialQMC:
     by the `pvals` associated to each category.
     Then, we sample this distribution 64 times.
 
+    >>> import numpy as np
     >>> import matplotlib.pyplot as plt
     >>> from scipy.stats import qmc
+    >>> rng = np.random.default_rng()
     >>> dist = qmc.MultinomialQMC(
-    ...     pvals=[0.2, 0.4, 0.4], n_trials=10, engine=qmc.Halton(d=1)
+    ...     pvals=[0.2, 0.4, 0.4], n_trials=10, engine=qmc.Halton(d=1, rng=rng),
+    ...     rng=rng,
     ... )
     >>> sample = dist.random(64)
 
@@ -2547,7 +2577,8 @@ class MultinomialQMC:
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self,
         pvals: "npt.ArrayLike",
@@ -2655,6 +2686,7 @@ def _random_cd(
         return best_sample
 
     best_disc = discrepancy(best_sample)
+    tol = 100 * np.finfo(np.float64).eps
 
     bounds = ([0, d - 1],
               [0, n - 1],
@@ -2671,7 +2703,7 @@ def _random_cd(
         disc = _perturb_discrepancy(best_sample,
                                     row_1, row_2, col,
                                     best_disc)
-        if disc < best_disc:
+        if disc < best_disc * (1 - tol):
             best_sample[row_1, col], best_sample[row_2, col] = (
                 best_sample[row_2, col], best_sample[row_1, col])
 

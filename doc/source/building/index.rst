@@ -61,7 +61,7 @@ Building SciPy itself
       conda env create -f environment.yml
 
       # Or, install only the required build dependencies (accurate at the time of writing):
-      conda install python numpy cython pythran pybind11 compilers openblas meson-python pkg-config
+      conda install "python>=3.13" "numpy>=2.1.3" cython pythran pybind11 compilers openblas meson-python pkg-config
 
       # To build the latest stable release:
       pip install scipy --no-build-isolation --no-binary scipy

@@ -2,7 +2,9 @@
 import math
 import numpy as np
 import pytest
-from scipy._lib._array_api import is_cupy, xp_assert_close, concat_1d
+from scipy._lib._array_api import (
+    is_cupy, xp_assert_close, concat_1d, make_xp_test_case, xp_copy_to_numpy
+)
 import scipy._external.array_api_extra as xpx
 
 from scipy.signal._spline import (
@@ -24,11 +26,11 @@ def _compute_symiirorder2_bwd_hs(k, cs, rsq, omega):
     return c0 * rsupk * (np.cos(omega * k) + gamma * np.sin(omega * k))
 
 
-@skip_xp_backends("mparray", reason="not supported for this private function")
-@pytest.mark.uses_xp_capabilities(False, reason="private")
 class TestSymIIR:
 
     @skip_xp_backends(np_only=True, reason="_ic functions are private and numpy-only")
+    @skip_xp_backends("mparray", reason="not supported for this private function")
+    @pytest.mark.uses_xp_capabilities(False, reason="private")
     @pytest.mark.parametrize(
         'dtype', ['float32', 'float64', 'complex64', 'complex128'])
     @pytest.mark.parametrize('precision', [-1.0, 0.7, 0.5, 0.25, 0.0075])
@@ -80,6 +82,8 @@ class TestSymIIR:
                         atol=2e-6, rtol=2e-7)
 
     @skip_xp_backends(np_only=True, reason="_ic functions are private and numpy-only")
+    @skip_xp_backends("mparray", reason="not supported for this private function")
+    @pytest.mark.uses_xp_capabilities(False, reason="private")
     def test_symiir1_ic_fails(self, xp):
         # Test that symiirorder1_ic fails whenever \sum_{n = 1}^{n} b^n > eps
         b = 0.85
@@ -94,10 +98,8 @@ class TestSymIIR:
         pytest.raises(ValueError, symiirorder1_ic, x, 1.0, -1)
         pytest.raises(ValueError, symiirorder1_ic, x, 2.0, -1)
 
-    @skip_xp_backends(
-        cpu_only=True, exceptions=["cupy"], reason="internals are numpy-only"
-    )
     @xfail_xp_backends("cupy", reason="sum did not converge")
+    @make_xp_test_case(symiirorder1)
     @pytest.mark.parametrize(
         'dtype', ['float32', 'float64', 'complex64', 'complex128'])
     @pytest.mark.parametrize('precision', [-1.0, 0.7, 0.5, 0.25, 0.0075])
@@ -172,9 +174,7 @@ class TestSymIIR:
         xp_assert_close(out, exp_out, atol=4e-6, rtol=6e-7)
 
     @xfail_xp_backends("cupy", reason="sum did not converge")
-    @skip_xp_backends(
-        cpu_only=True, exceptions=["cupy"], reason="internals are numpy-only"
-    )
+    @make_xp_test_case(symiirorder1)
     @pytest.mark.parametrize('dtype', ['float32', 'float64'])
     def test_symiir1_values(self, dtype, xp):
         rng = np.random.RandomState(1234)
@@ -202,6 +202,8 @@ class TestSymIIR:
 
     @skip_xp_backends(np_only=True,
                       reason="_initial_fwd functions are private and numpy-only")
+    @skip_xp_backends("mparray", reason="not supported for this private function")
+    @pytest.mark.uses_xp_capabilities(False, reason="private")
     @pytest.mark.parametrize(
         'dtype', ['float32', 'float64'])
     @pytest.mark.parametrize('precision', [-1.0, 0.7, 0.5, 0.25, 0.0075])
@@ -271,6 +273,8 @@ class TestSymIIR:
 
     @skip_xp_backends(np_only=True,
                       reason="_initial_bwd functions are private and numpy-only")
+    @skip_xp_backends("mparray", reason="not supported for this private function")
+    @pytest.mark.uses_xp_capabilities(False, reason="private")
     @pytest.mark.parametrize(
         'dtype', ['float32', 'float64'])
     @pytest.mark.parametrize('precision', [-1.0, 0.7, 0.5, 0.25, 0.0075])
@@ -322,12 +326,15 @@ class TestSymIIR:
         out_ic = symiirorder2_ic_bwd(out, r, omega, precision)[0]
         xp_assert_close(out_ic, ic2, atol=4e-6, rtol=6e-7)
 
-    @skip_xp_backends(cpu_only=True, reason="internals are numpy-only")
+    @xfail_xp_backends("cupy", reason="different backward boundary conditions")
+    @make_xp_test_case(symiirorder2)
     @pytest.mark.parametrize(
-        'dtype', ['float32', 'float64'])
+        'dtype_in', ['float32', 'float64'])
     @pytest.mark.parametrize('precision', [-1.0, 0.7, 0.5, 0.25, 0.0075])
-    def test_symiir2(self, dtype, precision, xp):
-        dtype = getattr(xp, dtype)
+    def test_symiir2(self, dtype_in, precision, xp):
+        dtype_in = getattr(xp, dtype_in)
+        # cupy returns f64 for f32 inputs
+        dtype_out = xp.float64 if is_cupy(xp) else dtype_in
 
         r = 0.5
         omega = math.pi / 3.0
@@ -336,13 +343,13 @@ class TestSymIIR:
         a3 = -r * r
 
         n = 100
-        signal = xp.ones(n, dtype=dtype)
+        signal = xp.ones(n, dtype=dtype_in)
 
         # Compute initial forward conditions
-        signal_np = np.asarray(signal)
+        signal_np = xp_copy_to_numpy(signal)
         ic = symiirorder2_ic_fwd(signal_np, r, omega, precision)
         ic = xp.asarray(ic)
-        out1 = xp.zeros(n + 2, dtype=dtype)
+        out1 = xp.zeros(n + 2, dtype=dtype_out)
         out1 = xpx.at(out1)[:2].set(ic[0, :])
 
         # Apply the forward system cs / (1 - a2 * z^-1 - a3 * z^-2))
@@ -352,11 +359,11 @@ class TestSymIIR:
             )
 
         # Find the backward initial conditions
-        ic2 = symiirorder2_ic_bwd(np.asarray(out1), r, omega, precision)[0]
+        ic2 = symiirorder2_ic_bwd(xp_copy_to_numpy(out1), r, omega, precision)[0]
         ic2 = xp.asarray(ic2)
 
         # Apply the system cs / (1 - a2 * z - a3 * z^2)) in backwards
-        exp = xp.empty(n, dtype=dtype)
+        exp = xp.empty(n, dtype=dtype_out)
 
         exp = xpx.at(exp)[-2:].set(xp.flip(ic2))
 
@@ -366,7 +373,7 @@ class TestSymIIR:
         out = symiirorder2(signal, r, omega, precision)
         xp_assert_close(out, exp, atol=4e-6, rtol=6e-7)
 
-    @skip_xp_backends(cpu_only=True, exceptions=["cupy"], reason="C internals")
+    @make_xp_test_case(symiirorder2)
     @pytest.mark.parametrize('dtyp', ['float32', 'float64'])
     def test_symiir2_values(self, dtyp, xp):
         rng = np.random.RandomState(1234)
@@ -402,7 +409,7 @@ class TestSymIIR:
         with pytest.raises((TypeError, ValueError)):
             res = symiirorder2(s, 0.5, 0.1)
 
-    @skip_xp_backends(cpu_only=True, exceptions=["cupy"], reason="C internals")
+    @make_xp_test_case(symiirorder1)
     @xfail_xp_backends("cupy", reason="cupy does not accept integer arrays")
     def test_symiir1_integer_input(self, xp):
         s = xp.where(
@@ -414,7 +421,7 @@ class TestSymIIR:
         out = symiirorder1(s, 0.5, 0.5)
         xp_assert_close(out, expected)
 
-    @skip_xp_backends(cpu_only=True, exceptions=["cupy"], reason="C internals")
+    @make_xp_test_case(symiirorder2)
     @xfail_xp_backends("cupy", reason="cupy does not accept integer arrays")
     def test_symiir2_integer_input(self, xp):
         s = xp.where(

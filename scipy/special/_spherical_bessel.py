@@ -240,7 +240,7 @@ def spherical_in(n, z, derivative=False):
     .. math::
         \begin{align}
         i_n'(z) &= i_{n-1}(z) - \frac{n + 1}{z} i_n(z),\\
-        i_1'(z) &= i_0(z).
+        i_0'(z) &= i_1(z).
         \end{align}
 
 

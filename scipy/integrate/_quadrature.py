@@ -1036,7 +1036,8 @@ def newton_cotes(rn, equal=0):
         rn = xp.arange(N + 1)  # skip device check
         equal = 1
     else:
-        N = xp.asarray(rn).shape[0] - 1
+        rn = xp.asarray(rn)
+        N = rn.shape[0] - 1
         if equal:
             rn = xp.arange(N + 1, device=xp_device(rn))
         elif xp.all(xp.diff(rn) == 1):
@@ -1044,8 +1045,8 @@ def newton_cotes(rn, equal=0):
 
     if equal and N in _builtincoeffs:
         na, da, vi, nb, db = _builtincoeffs[N]
-        an = xp.asarray(na)
-        an = an * xp.asarray(vi, dtype=xp.float64) / da
+        an = xp.asarray(vi, dtype=xp.float64, device=xp_device(rn))
+        an = na * an / da
         return an, float(nb) / db
 
     if (rn[0] != 0) or (rn[-1] != N):
@@ -1254,7 +1255,7 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
     >>> a = np.zeros(dim)
     >>> b = np.ones(dim)
     >>> rng = np.random.default_rng()
-    >>> qrng = stats.qmc.Halton(d=dim, seed=rng)
+    >>> qrng = stats.qmc.Halton(d=dim, rng=rng)
     >>> n_estimates = 8
     >>> res = qmc_quad(func, a, b, n_estimates=n_estimates, qrng=qrng)
     >>> res.integral, res.standard_error
@@ -1346,7 +1347,13 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
         estimates = xpx.at(estimates)[i].set(sum_product(integrands, dA, log))
 
         # Get a new, independently-scrambled QRNG for next time
-        qrng = type(qrng)(seed=rngs[i], **qrng._init_quad)
+        # to preserve existing output, don't change to new argument until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
+        with warnings.catch_warnings():
+            message = "Use of keyword argument `seed` is deprecated"
+            warnings.filterwarnings("ignore", message=message,
+                                    category=DeprecationWarning)
+            qrng = type(qrng)(seed=rngs[i], **qrng._init_quad)
 
     integral = mean(estimates, log)
     standard_error = sem(estimates, m=integral, log=log)

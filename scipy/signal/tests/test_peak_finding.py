@@ -470,7 +470,10 @@ class TestPeakProminences:
         for prom, val in zip(proms, [3.0, 0, 6]):
             xp_assert_equal(prom, xp.asarray([val], dtype=prom.dtype))
 
-        for wlen, i in [(8, 0), (7, 0), (6, 0), (5, 1), (3.2, 1), (3, 2), (1.1, 2)]:
+        # gh-27282: a numpy float wlen was truncated instead of rounded up
+        for wlen, i in [(8, 0), (7, 0), (6, 0), (5, 1), (3.2, 1), (3, 2),
+                        (1.1, 2), (np.float32(3.2), 1), (np.float32(1.1), 2),
+                        (np.float16(3.2), 1)]:
             proms = peak_prominences(x, peak, wlen)
             for prom, val in zip(proms, [3. - i, 0 + i, 6 - i]):
                 xp_assert_equal(prom, xp.asarray([val], dtype=prom.dtype))

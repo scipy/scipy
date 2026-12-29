@@ -1432,18 +1432,6 @@ class TestSTFT:
         with chk_VE('window must have length of nperseg'):
             check_COLA(np.ones(20), 10, 0)
 
-        # Checks for check_NOLA():
-        with chk_VE('nperseg must be a positive integer'):
-            check_NOLA('hann', -10, 0)
-        with chk_VE('noverlap must be less than nperseg'):
-            check_NOLA('hann', 10, 20)
-        with chk_VE('window must be 1-D'):
-            check_NOLA(np.ones((2, 2)), 10, 0)
-        with chk_VE('window must have length of nperseg'):
-            check_NOLA(np.ones(20), 10, 0)
-        with chk_VE('noverlap must be a nonnegative integer'):
-            check_NOLA('hann', 64, -32)
-
         x = np.zeros(1024)
         z = stft(x)[2]
 
@@ -1495,6 +1483,21 @@ class TestSTFT:
         with chk_VE(fr"Parameter {scaling=} not in \['spectrum', 'psd'\]!"):
             istft(z, scaling=scaling)
 
+    @make_xp_test_case(check_NOLA)
+    def test_check_NOLA_input_validation(self, xp):
+        with pytest.raises(ValueError, match='nperseg must be a positive integer'):
+            check_NOLA('hann', -10, 0)
+        with pytest.raises(ValueError, match='noverlap must be less than nperseg'):
+            check_NOLA('hann', 10, 20)
+        with pytest.raises(ValueError, match='window must be 1-D'):
+            check_NOLA(xp.ones((2, 2)), 10, 0)
+        with pytest.raises(ValueError, match='window must have length of nperseg'):
+            check_NOLA(xp.ones(20), 10, 0)
+        with pytest.raises(
+            ValueError, match='noverlap must be a nonnegative integer'
+        ):
+            check_NOLA('hann', 64, -32)
+
     def test_check_COLA(self):
         settings = [
                     ('boxcar', 10, 0),
@@ -1541,6 +1544,32 @@ class TestSTFT:
         for setting in settings_fail:
             msg = '{}, {}, {}'.format(*setting)
             assert_equal(False, check_NOLA(*setting), err_msg=msg)
+
+    @make_xp_test_case(check_NOLA)
+    @pytest.mark.parametrize("window, nperseg, noverlap, expected", [
+        ('boxcar', 10, 0, True),
+        ('boxcar', 10, 7, True),
+        ('bartlett', 51, 10, True),
+        ('hann', 256, 128, True),
+        ('hann', 256, 37, True),
+        ('blackman', 300, 123, True),
+        (('tukey', 0.5), 256, 38, True),
+        ('hann', 64, 0, False),
+    ])
+    def test_check_NOLA_array_window(self, window, nperseg, noverlap, expected, xp):
+        win = xp.asarray(signal.get_window(window, nperseg))
+        xp_assert_equal(
+            check_NOLA(win, nperseg, noverlap),
+            xp.asarray(expected),
+            check_0d=False,
+        )
+
+    @make_xp_test_case(check_NOLA)
+    @pytest.mark.parametrize('dtype', ['bool', 'int32', 'float32', 'float64'])
+    def test_check_NOLA_dtypes(self, dtype, xp):
+        window = xp.ones(4, dtype=getattr(xp, dtype))
+        result = check_NOLA(window, 4, 2)
+        xp_assert_equal(result, xp.asarray(True, dtype=xp.bool), check_0d=False)
 
     def test_average_all_segments(self):
         rng = np.random.RandomState(1234)

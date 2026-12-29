@@ -430,6 +430,8 @@ class TestEig:
         """Check that passing a non-square array raises a ValueError."""
         A = np.arange(6).reshape(3, 2)
         assert_raises(ValueError, eig, A)
+        assert_raises(ValueError, eig, A.tolist())
+        assert_raises(ValueError, eig, [1, 2])
 
     @pytest.mark.parametrize("n_a", [0, 2, 3])
     @pytest.mark.parametrize("n_b", [0, 2, 3])
@@ -1131,8 +1133,10 @@ class TestEigh:
         ref = eigh(*args, **kw)
         copies = tuple(np.asfortranarray(x) for x in args)
         res = eigh(*copies, overwrite_a=True, overwrite_b=True, **kw)
+        # Allow small floating-point rounding differences (~1 ULP) between in-place
+        # F-contiguous and copied inputs, seen with driver='gvd' on some x86 CPUs.
         for x, y in zip(res, ref):
-            assert_equal(x, y)
+            assert_allclose(x, y, rtol=1e-14, atol=1e-14)
 
     def test_wrong_inputs(self):
         # Nonsquare a
@@ -1141,6 +1145,7 @@ class TestEigh:
         assert_raises(ValueError, eigh, np.ones([2, 2]), np.ones([2, 1]))
         # Incompatible a, b sizes
         assert_raises(ValueError, eigh, np.ones([3, 3]), np.ones([2, 2]))
+        assert_raises(ValueError, eigh, [[1, 0], [0, 1]], [[1]])
         # Wrong type parameter for generalized problem
         assert_raises(ValueError, eigh, np.ones([3, 3]), np.ones([3, 3]),
                       type=4)
@@ -4068,6 +4073,21 @@ def test_subspace_angles():
     a = np.empty((0, 2))
     b = np.empty((0, 3))
     assert_equal(subspace_angles(a, b), np.asarray([np.nan, np.nan]))
+
+
+@pytest.mark.parametrize("expected", [
+    [1.4, 1e-10],
+    [1.4, 1.3, 1e-10],
+    [1.4, 1e-5, 1e-10],
+    [np.pi/2 - 1e-10, 1e-5],
+])
+def test_subspace_angles_small_and_large(expected):
+    # gh-27417: a small angle must come from its sine and a large one from its
+    # cosine, or half of the digits are lost.
+    k = len(expected)
+    A = np.eye(2*k)[:, :k]
+    B = np.vstack([np.diag(np.cos(expected)), np.diag(np.sin(expected))])
+    assert_allclose(subspace_angles(A, B), expected, rtol=1e-12)
 
 
 class TestCDF2RDF:

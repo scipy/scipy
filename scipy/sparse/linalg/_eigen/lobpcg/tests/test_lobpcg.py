@@ -11,8 +11,8 @@ from numpy.testing import (assert_almost_equal, assert_equal,
                            assert_allclose, assert_array_less)
 
 from scipy import sparse
-from scipy.linalg import (eigh, toeplitz,
-                          cholesky_banded, cho_solve_banded)
+from scipy.linalg import (eigh, toeplitz, cho_factor, cho_solve, null_space,
+                          subspace_angles, cholesky_banded, cho_solve_banded)
 from scipy.sparse import dia_array, eye_array, csr_array
 from scipy.sparse.linalg import eigsh, LinearOperator
 from scipy.sparse.linalg._eigen.lobpcg import lobpcg
@@ -720,3 +720,132 @@ def test_diagonal_data_types(n, m):
             assert_allclose(eigvals,
                             np.arange(1 + m_excluded, 1 + m_excluded + m),
                             atol=1e-5)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("constraints", [False, True])
+def test_X_not_modified(constraints):
+    """Check that lobpcg does not modify `X`, gh-27264.
+    `X` is a view, so that its parent array is checked too.
+    """
+    rng = np.random.default_rng(0)
+    n, m = 30, 2
+    A = diag(np.arange(1.0, n + 1))
+    Y = rng.standard_normal((n, 1)) if constraints else None
+    parent = rng.standard_normal((n, 2 * m))
+    parent_copy = parent.copy()
+    lobpcg(A, parent[:, :m], Y=Y, largest=False, maxiter=5)
+    assert_equal(parent, parent_copy)
+
+
+@pytest.mark.parametrize("generalized", [False, True])
+def test_constraints_not_invariant(generalized):
+    """Check convergence with constraints `Y` whose span is not invariant,
+    with the exact preconditioner of the unconstrained problem, gh-27265.
+    """
+    n, m = 60, 3
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    B = None
+    if generalized:
+        B = (4 * np.eye(n) + np.eye(n, k=1) + np.eye(n, k=-1)) / 6
+    BB = np.eye(n) if B is None else B
+    t = np.linspace(-1, 1, n)
+    Y = np.column_stack([np.ones(n), t, np.sin(2 * t)])
+    N = null_space((BB @ Y).T)
+    w, W = eigh(N.T @ A @ N, N.T @ BB @ N)
+    exact, exact_vectors = w[:m], N @ W[:, :m]
+    c = cho_factor(A)
+    X = np.random.default_rng(0).standard_normal((n, m))
+    eigvals, V = lobpcg(A, X, B=B, M=lambda r: cho_solve(c, r), Y=Y,
+                        tol=1e-8, maxiter=50, largest=False)
+    angles = [subspace_angles(V[:, [j]], exact_vectors[:, [j]])[0]
+              for j in range(m)]
+    assert_allclose(angles, 0, atol=1e-6)
+    assert_allclose(eigvals, exact, rtol=1e-10)
+    assert_allclose(Y.T @ BB @ V, 0, atol=1e-12)
+
+
+@pytest.mark.parametrize("m, restartControl, seed", [(1, 2, 7), (2, 1, 3), (2, 0, 3)])
+def test_restartControl(m, restartControl, seed):
+    """Check that a residual-jump restart does not drop P for the rest of
+    the run, so that lobpcg still converges, gh-27266.
+    """
+    n = 50
+    vals = np.arange(1.0, n + 1)
+    X = np.random.default_rng(seed).standard_normal((n, m))
+    eigvals, _ = lobpcg(diag(vals), X, tol=1e-6, maxiter=100, largest=False,
+                        restartControl=restartControl)
+    assert_allclose(eigvals, vals[:m], rtol=1e-10)
+
+
+@pytest.mark.parametrize("seed", [5, 7, 19, 63, 80, 81])
+def test_ritz_values_past_convergence(seed, monkeypatch):
+    """Check that the Ritz values stay above the smallest eigenvalue when
+    the iterations continue past convergence, gh-27268.
+    """
+    n, m = 60, 3
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    smallest = 2 - 2 * np.cos(np.pi / (n + 1))
+    c = cho_factor(A)
+    module = sys.modules[lobpcg.__module__]
+    eigh_orig = module.eigh
+    ritz = []
+
+    def recording_eigh(a, b=None, **kwargs):
+        w, v = eigh_orig(a, b, **kwargs)
+        ritz.append(w.min())
+        return w, v
+
+    monkeypatch.setattr(module, "eigh", recording_eigh)
+    X = np.random.default_rng(seed).standard_normal((n, m))
+    with pytest.warns(UserWarning, match="Exited"):
+        lobpcg(A, X, M=lambda r: cho_solve(c, r), tol=1e-300, maxiter=120,
+               largest=False)
+    assert min(ritz) > smallest - 1e-8
+
+
+@pytest.mark.parametrize("verbosityLevel", [0, 1])
+def test_B_raises(verbosityLevel):
+    """Check that an exception raised by `B` propagates, gh-27271."""
+    n, m = 30, 2
+    A = diag(np.arange(1.0, n + 1))
+    X = np.random.default_rng(0).standard_normal((n, m))
+
+    def B(x):
+        raise RuntimeError("B failed")
+
+    with pytest.raises(RuntimeError, match="B failed"):
+        lobpcg(A, X, B=B, largest=False, verbosityLevel=verbosityLevel)
+
+
+@pytest.mark.parametrize("verbosityLevel", [0, 1])
+def test_nonfinite_A(verbosityLevel):
+    """Check that non-finite values of `A X` are reported, gh-27272."""
+    n, m = 30, 2
+    vals = np.arange(1.0, n + 1)
+    vals[0] = np.nan
+    X = np.random.default_rng(0).standard_normal((n, m))
+    with pytest.raises(ValueError, match="Non-finite"):
+        lobpcg(diag(vals), X, largest=False, verbosityLevel=verbosityLevel)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+def test_nonfinite_A_once():
+    """Check that lobpcg stops with a warning, keeping its finite iterate,
+    if `A` returns non-finite values in an iteration, gh-27272.
+    """
+    n, m = 30, 2
+    vals = np.arange(1.0, n + 1)
+    calls = []
+
+    def A(x):
+        calls.append(None)
+        y = vals[:, np.newaxis] * x
+        if len(calls) == 6:
+            y[0] = np.nan
+        return y
+
+    X = np.random.default_rng(0).standard_normal((n, m))
+    with pytest.warns(UserWarning, match="non-finite"):
+        eigvals, _ = lobpcg(A, X, largest=False, maxiter=100)
+    assert np.isfinite(eigvals).all()

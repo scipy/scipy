@@ -2,8 +2,9 @@
 """
 import numpy as np
 from scipy import fft as sp_fft
+import scipy._external.array_api_extra as xpx
 from scipy._lib._array_api import (
-    Array, ArrayLike, array_namespace, xp_result_device, xp_size,
+    Array, ArrayLike, array_namespace, xp_promote, xp_result_device, xp_size,
 )
 from . import _signaltools
 from ._short_time_fft import ShortTimeFFT
@@ -1412,19 +1413,26 @@ def check_NOLA(window, nperseg, noverlap, tol=1e-10):
     if isinstance(window, str) or type(window) is tuple:
         win = get_window(window, nperseg)
     else:
-        win = np.asarray(window)
-        if len(win.shape) != 1:
+        xp = array_namespace(window)
+        win = xp.asarray(window)
+        if win.ndim != 1:
             raise ValueError('window must be 1-D')
         if win.shape[0] != nperseg:
             raise ValueError('window must have length of nperseg')
 
+    xp = array_namespace(win)
+    if xp.isdtype(win.dtype, 'bool'):
+        win = xp.astype(win, xpx.default_dtype(xp, kind='integral'))
     step = nperseg - noverlap
-    binsums = sum(win[ii*step:(ii+1)*step]**2 for ii in range(nperseg//step))
+    binsums = win[:step]**2
+    for ii in range(1, nperseg//step):
+        binsums += win[ii*step:(ii+1)*step]**2
 
     if nperseg % step != 0:
-        binsums[:nperseg % step] += win[-(nperseg % step):]**2
+        binsums = xpx.at(binsums)[:nperseg % step].add(win[-(nperseg % step):]**2)
 
-    return np.min(binsums) > tol
+    binsum_min, tol = xp_promote(xp.min(binsums), tol, force_floating=True, xp=xp)
+    return binsum_min > tol
 
 
 def stft(x, fs=1.0, window='hann_periodic', nperseg=256, noverlap=None, nfft=None,

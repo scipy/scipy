@@ -1,5 +1,6 @@
 import sys
-from scipy._lib._testutils import _parse_size, _get_mem_available
+from scipy._lib._testutils import _parse_size, _get_mem_available, assert_mem_gain_limit
+import numpy as np
 import pytest
 
 
@@ -32,6 +33,31 @@ def test__mem_available():
         assert available is None or available >= 0
 
 
+@pytest.mark.thread_unsafe(reason="tracemalloc is not threadsafe")
+class TestPeakMemoryGain:
+    def test_passes(self):
+        with assert_mem_gain_limit(410_000):  # 500 x 100 x 8 (+ 10_000 for CI safety)
+            np.ones((500, 100), dtype=np.int64)
+
+    def test_raises(self):
+        with pytest.raises(KeyError):
+            with assert_mem_gain_limit(410_000):
+                np.ones((500, 100), dtype=np.int64)
+                raise KeyError()
+
+    def test_fails(self):
+        with pytest.raises(AssertionError, match=".* is above limit "):
+            with assert_mem_gain_limit(1_000_000):  # 3000 x 3000 x 8 expected
+                np.ones((3000, 3000), dtype=np.int64)
+
+    def test_fails_raises(self):
+        with pytest.raises(KeyError):
+            with pytest.raises(AssertionError, match=".* is above limit "):
+                with assert_mem_gain_limit(1_000_000):
+                    np.ones((3000, 3000), dtype=np.int64)
+                    raise KeyError()
+
+
 def test_pytest_report_header(monkeypatch):
     from scipy._lib._pytest_header import TEST_ENV_VARS, environment_report_header
     for name in TEST_ENV_VARS:
@@ -40,7 +66,7 @@ def test_pytest_report_header(monkeypatch):
 
     header = environment_report_header()
     assert header == (
-        "SciPy test environment: SCIPY_ARRAY_API=<unset>, SCIPY_DEVICE=<unset>, "
+        "SciPy test environment: SCIPY_TESTED_BACKENDS=<unset>, SCIPY_DEVICE=<unset>, "
         "SCIPY_DEFAULT_DTYPE=float32, SCIPY_XSLOW=<unset>, "
         "SCIPY_HYPOTHESIS_PROFILE=<unset>, SCIPY_AVAILABLE_MEM=<unset>"
     )

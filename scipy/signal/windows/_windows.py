@@ -507,9 +507,12 @@ def blackman(M, sym=True, *, xp=None, device=None):
 
     Notes
     -----
-    The Blackman window is defined as
+    For :math:`M > 1`, the symmetric Blackman window is defined as
 
-    .. math::  w(n) = 0.42 - 0.5 \cos(2\pi n/M) + 0.08 \cos(4\pi n/M)
+    .. math::  w(n) = 0.42 - 0.5 \cos(2\pi n/(M-1)) + 0.08 \cos(4\pi n/(M-1))
+
+    with :math:`0 \leq n < M`. The periodic window (``sym=False``) is obtained
+    by replacing :math:`M-1` with :math:`M`. For ``M = 1``, the window is ``[1]``.
 
     The "exact Blackman" window was designed to null out the third and fourth
     sidelobes, but has discontinuities at the boundaries, resulting in a
@@ -805,7 +808,7 @@ def bartlett(M, sym=True, *, xp=None, device=None):
     processing literature, where it is used as one of many windowing
     functions for smoothing values.  Note that convolution with this
     window produces linear interpolation.  It is also known as an
-    apodization (which means"removing the foot", i.e. smoothing
+    apodization (which means "removing the foot", i.e. smoothing
     discontinuities at the beginning and end of the sampled signal) or
     tapering function. The Fourier transform of the Bartlett is the product
     of two sinc functions.
@@ -976,7 +979,7 @@ def hann(M, sym=True, *, xp=None, device=None):
     >>> M, T = 10, 1/10  # number of samples and sampling interval in seconds
     >>> k, tau = np.arange(M) * T, M*T  # sample times and window width in seconds
     ...
-    >>> w_k = hann(M, sym=False)  # periodic hann window
+    >>> w_k = hann(M, sym=False)  # periodic Hann window
     >>> W, f_W = fft(w_k) / sum(w_k), fftfreq(M, T)  # amplitude spectrum of w_k
     ...
     >>> # Hann function and its Fourier transform:
@@ -1521,7 +1524,7 @@ def kaiser_bessel_derived(M, beta, *, sym=True, xp=None, device=None):
 
     Examples
     --------
-    Plot the Kaiser-Bessel derived window based on the wikipedia
+    Plot the Kaiser-Bessel derived window based on the Wikipedia
     reference [2]_:
 
     >>> import numpy as np
@@ -1537,7 +1540,7 @@ def kaiser_bessel_derived(M, beta, *, sym=True, xp=None, device=None):
     >>> ax.set_ylabel("Amplitude")
     >>> ax.set_xlabel("Sample")
     >>> ax.set_xticks([0, N, 2*N-1])
-    >>> ax.set_xticklabels(["0", "N", "2N+1"])  # doctest: +SKIP
+    >>> ax.set_xticklabels(["0", "N", "2N-1"])  # doctest: +SKIP
     >>> ax.set_yticks([0.0, 0.2, 0.4, 0.6, 0.707, 0.8, 1.0])
     >>> fig.legend(loc="center")
     >>> fig.tight_layout()
@@ -1665,9 +1668,9 @@ def general_gaussian(M, p, sig, sym=True, *, xp=None, device=None):
 
     .. math::  w(n) = e^{ -\frac{1}{2}\left|\frac{n}{\sigma}\right|^{2p} }
 
-    the half-power point is at
+    The half-power point is at
 
-    .. math::  (2 \log(2))^{1/(2 p)} \sigma
+    .. math::  (\log(2))^{1/(2 p)} \sigma
 
     Examples
     --------
@@ -2155,7 +2158,7 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
         If 'approximate' or 'subsample', then the windows are normalized by the
         maximum, and a correction scale-factor for even-length windows
         is applied either using ``M**2/(M**2+NW)`` ("approximate") or
-        a FFT-based subsample shift ("subsample"), see Notes for details.
+        an FFT-based subsample shift ("subsample"). See Notes for details.
         If None, then "approximate" is used when ``Kmax=None`` and 2 otherwise
         (which uses the l2 norm).
     return_ratios : bool, optional
@@ -2196,7 +2199,7 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
        Cambridge University Press; 1993.
     .. [2] Slepian, D. Prolate spheroidal wave functions, Fourier analysis, and
        uncertainty V: The discrete case. Bell System Technical Journal,
-       Volume 57 (1978), 1371430.
+       Volume 57 (1978), 1371-1430.
     .. [3] Kaiser, JF, Schafer RW. On the Use of the I0-Sinh Window for
        Spectrum Analysis. IEEE Transactions on Acoustics, Speech and
        Signal Processing. ASSP-28 (1): 105-107; 1980.
@@ -2443,7 +2446,7 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     .. math::  sinc(x) = \frac{\sin(\pi x)}{\pi x}
 
     The Lanczos window has reduced Gibbs oscillations and is widely used for
-    filtering climate timeseries with good properties in the physical and
+    filtering climate time series with good properties in the physical and
     spectral domains.
 
     .. versionadded:: 1.10
@@ -2457,7 +2460,7 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     .. [3] Thomson, R. E. and Emery, W. J. (2014) Data Analysis Methods in
            Physical Oceanography (Third Edition), Elsevier, pp 593-637.
     .. [4] Wikipedia, "Window function",
-           http://en.wikipedia.org/wiki/Window_function
+           https://en.wikipedia.org/wiki/Window_function
 
     Examples
     --------
@@ -2485,7 +2488,7 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     >>> ax.plot(freq, response)
     >>> ax.set_xlim(-0.5, 0.5)
     >>> ax.set_ylim(-120, 0)
-    >>> ax.set_title("Frequency response of the lanczos window")
+    >>> ax.set_title("Frequency response of the Lanczos window")
     >>> ax.set_ylabel("Normalized magnitude [dB]")
     >>> ax.set_xlabel("Normalized frequency [cycles per sample]")
     >>> fig.tight_layout()
@@ -2569,17 +2572,17 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
     Parameters
     ----------
     window : str | tuple | float
-        Either a string with the window name or a tuple consisting of window name and
-        window parameters. If it is a float, a `~scipy.signal.kaiser` window is
-        created with `window` being the shape parameter. Consult the Notes below for
-        more details.
+        Either a string with the window name or a tuple consisting of the window name
+        and window parameters. If `window` is a float, it is used as the shape
+        parameter of a :func:`~scipy.signal.windows.kaiser` window. See Notes for
+        details.
     Nx : int
         The number of samples in the window.
     fftbins : bool, optional
         If ``True`` (default), create a periodic window, ready to use with `ifftshift`
         and be multiplied by the result of an FFT (see also
         :func:`~scipy.fft.fftfreq`). If ``False``, create a symmetric window, for use
-        in filter design. This parameter is ignored, if the window name in the
+        in filter design. This parameter is ignored if the window name in the
         `window` parameter has a suffix ``'_periodic'`` or ``'_symmetric'`` appended to
         it (e.g., ``'hann_symmetric'``).
     %(xp_device_snippet)s
@@ -2606,13 +2609,13 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
 
     The following list shows the wrapped window functions with the respective settings
     of the `window` parameter followed by a short description. Aliases for alternative
-    window names are given in parenthesis.
+    window names are given in parentheses.
 
     `barthann` / ``'barthann'``:
         Modified Bartlett-Hann window (aliases: ``'brthan', 'bth'``)
     `bartlett` / ``'bartlett'``:
         Bartlett window (aliases: ``'bart', 'brt'``)
-    `blackman`/ ``'blackman'``:
+    `blackman` / ``'blackman'``:
         Blackman window (aliases: ``'black', 'blk'``)
     `blackmanharris` / ``'blackmanharris'``:
         4-term Blackman-Harris window (aliases: ``'blackharr', 'bkh'``)
@@ -2629,8 +2632,8 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
         bandwidth ``NW`` and "approximate" norm.
     `exponential` / ``'exponential'`` / ``('exponential', center, tau)``:
         Exponential / Poisson window centered at ``center`` (default: ``None``) with
-        deacy ``tau`` (default: ``1``) (aliases: ``'poisson'``)
-    `flattop`/ ``'flattop'``:
+        decay ``tau`` (default: ``1``) (aliases: ``'poisson'``)
+    `flattop` / ``'flattop'``:
         Flat top window (aliases: ``'flat', 'flt'``)
     `gaussian` / ``('gaussian', std)``:
         Gaussian with standard deviation `std` (aliases: ``'gauss', 'gss'``)
@@ -2654,16 +2657,16 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
         (aliases: ``'kaiser_bessel_derived', 'kbd'``)
     `lanczos` / ``'lanczos'``:
         Lanczos / sinc window (aliases: ``'sinc'``)
-    `nuttall`/ ``'nuttall'``:
+    `nuttall` / ``'nuttall'``:
         Minimum 4-term Blackman-Harris window according to Nuttall
         (aliases: ``'nutl', 'nut'``)
     `parzen` / ``'parzen'``:
         Parzen window (aliases: ``'parz', 'par'``)
-    `taylor` / ``'taylor'`` / (``'taylor', nbar, sll, norm)``:
-        Taylor window with ``nbar`` adjacent sidelobes (default: ``4``)), ``sll`` dB
+    `taylor` / ``'taylor'`` / ``('taylor', nbar, sll, norm)``:
+        Taylor window with ``nbar`` adjacent sidelobes (default: ``4``), ``sll`` dB
         suppression level (default: ``30``) and boolean value ``norm``
-        (default: ``True``) (aliases: ``taylorwin``)
-    `triang`/ ``'triangle'``:
+        (default: ``True``) (aliases: ``'taylorwin'``)
+    `triang` / ``'triangle'``:
         Triangle window (aliases: ``'triang', 'tri'``)
     `tukey` / ``'tukey'`` / ``('tukey', alpha)``:
         Tukey window with shape parameter ``alpha`` (default: ``0.5``)
@@ -2705,7 +2708,7 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
     array([0. , 0.5, 1. , 0.5])
     >>> get_window('bartlett_periodic', 4)
     array([0. , 0.5, 1. , 0.5])
-    >>> # `_periodic' suffix overrides `fftbins` parameter:
+    >>> # `_periodic` suffix overrides `fftbins` parameter:
     >>> get_window('bartlett_periodic', 4, fftbins=False)
     array([0. , 0.5, 1. , 0.5])
 
@@ -2771,8 +2774,8 @@ xp : array_namespace, optional
     Should be compatible with the array API standard, or supported by array-api-compat.
     Default: ``numpy``
 device : any
-    optional device specification for output. Should match one of the
-    supported device specification in ``xp``.
+    Optional device specification for output. Should match one of the
+    supported device specifications in ``xp``.
 """
 }
 

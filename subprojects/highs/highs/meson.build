@@ -105,12 +105,9 @@ interim_conf = configure_file(
   configuration: conf_data
 )
 
-highs_conf_file = vcs_tag(
-  input: interim_conf,
-  output: 'HConfig.h',
-  fallback: 'unknown',
-  replace_string: '_HIGHS_GITHASH_', # Remember to quote manually
-)
+# Keep a build target for existing build directories, without tracking Git state.
+fs = import('fs')
+highs_conf_file = fs.copyfile(interim_conf, 'HConfig.h')
 
 _incdirs += include_directories('.')
 

@@ -18,6 +18,7 @@ from scipy._lib._array_api import (
     xp_copy, xp_assert_close, xp_assert_equal
 )
 
+
 xfail_xp_backends = pytest.mark.xfail_xp_backends
 skip_xp_backends = pytest.mark.skip_xp_backends
 
@@ -249,8 +250,9 @@ class TestKMeans:
         data[:x.shape[0]] = x
         data[x.shape[0]:] = y
 
-        # use `seed` to ensure backwards compatibility after SPEC7
-        kmeans(xp.asarray(data), 2, seed=1)
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            kmeans(xp.asarray(data), 2, seed=1)
 
     def test_kmeans_simple(self, xp):
         rng = np.random.default_rng(54321)
@@ -293,8 +295,9 @@ class TestKMeans:
         initc = data1[:3]
         code = xp_copy(initc, xp=xp)
 
-        # use `seed` to ensure backwards compatibility after SPEC7
-        kmeans2(data1, code, iter=1, seed=1)[0]
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            kmeans2(data1, code, iter=1, seed=1)[0]
         kmeans2(data1, code, iter=2)[0]
 
     def test_kmeans2_rank1_2(self, xp):
@@ -429,15 +432,61 @@ class TestKMeans:
         ]
 
         for seed in seed_list:
+            if (isinstance(seed, np.random.RandomState)
+                    and np.lib.NumpyVersion(np.__version__) < "2.2.0"):
+                # `default_rng` added support for `RandomState` in NP 2.2
+                continue
             seed1 = deepcopy(seed)
             seed2 = deepcopy(seed)
             data = xp.asarray(TESTDATA_2D)
             # test for kmeans
-            res1, _ = kmeans(data, 2, seed=seed1)
-            res2, _ = kmeans(data, 2, seed=seed2)
+            res1, _ = kmeans(data, 2, rng=seed1)
+            res2, _ = kmeans(data, 2, rng=seed2)
             xp_assert_close(res1, res2)  # should be same results
             # test for kmeans2
             for minit in ["random", "points", "++"]:
-                res1, _ = kmeans2(data, 2, minit=minit, seed=seed1)
-                res2, _ = kmeans2(data, 2, minit=minit, seed=seed2)
+                res1, _ = kmeans2(data, 2, minit=minit, rng=seed1)
+                res2, _ = kmeans2(data, 2, minit=minit, rng=seed2)
                 xp_assert_close(res1, res2)  # should be same results
+
+
+# SciPy's test configuration ignores this warning; make it an error here, or
+# the `no_warning` checks could not fail.
+@pytest.mark.filterwarnings("error:The NumPy global RNG was seeded:FutureWarning")
+class TestGlobalSeedWarning:
+    # When `np.random.seed` has been called in this process, and the caller
+    # does not provide an input `rng`, `kmeans` and `kmeans2` warn that the
+    # global seed will, in the future, have no effect. However, this is only
+    # true when the call to `kmeans` or `kmeans2` will _use_ a PRNG, which it
+    # does not when the caller gives initial centroids.
+
+    def setup_method(self):
+        rng = np.random.default_rng(0)
+        self.data = rng.random((20, 2))
+        # Three centroids taken from the data rows.
+        self.initial = self.data[:3].copy()
+        # Make sure seed is set so warnings will be triggered, when PRNG
+        # needed.
+        np.random.seed(1234)
+
+    def test_kmeans_initial_centroids_no_warning(self):
+        # Centroids specified, no PRNG, should not warn.
+        kmeans(self.data, self.initial)
+
+    def test_kmeans_number_of_clusters_warns(self):
+        with pytest.warns(FutureWarning, match='global RNG'):
+            kmeans(self.data, 3)
+
+    @pytest.mark.parametrize('minit', ['random', 'points', '++'])
+    def test_kmeans2_with_without_centroids(self, minit):
+        # Even with `minit != 'matrix'`, no warning with an array `k`.
+        kmeans2(self.data, self.initial, minit=minit)
+        # But a number of clusters uses the PRNG, so warns, whatever `minit`.
+        with pytest.warns(FutureWarning, match='global RNG'):
+            kmeans2(self.data, 3, minit=minit)
+
+    def test_kmeans2_single_centroid_1d_no_warning(self):
+        # For 1-D data, a single-element `k` with `minit='matrix'` is one
+        # starting centroid, not a number of clusters, so no PRNG is used.
+        centroids, _ = kmeans2(self.data[:, 0], np.array([0.5]), minit='matrix')
+        assert centroids.shape == (1,)

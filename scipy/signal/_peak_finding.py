@@ -1,7 +1,6 @@
 """
 Functions for identifying peaks in signals.
 """
-import math
 import numpy as np
 
 from scipy.signal._wavelets import _cwt, _ricker
@@ -337,9 +336,10 @@ def _arg_wlen_as_expected(value):
         value = -1
     elif 1 < value:
         # Round up to a positive integer
-        if isinstance(value, float):
-            value = math.ceil(value)
-        value = np.intp(value)
+        n = int(value)
+        if n != value:
+            n += 1
+        value = np.intp(n)
     else:
         raise ValueError(f'`wlen` must be larger than 1, was {value}')
     return value

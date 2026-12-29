@@ -221,7 +221,7 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False,
 
     if len(a1.shape) < 2 or a1.shape[-1] != a1.shape[-2]:
         raise ValueError(
-            f"Expected a square matrix or a batch of square matrices. Got {a.shape = }"
+            f"Expected a square matrix or a batch of square matrices. Got {a1.shape = }"
         )
 
     # Also check if dtype is LAPACK compatible
@@ -329,7 +329,7 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
         A complex Hermitian or real symmetric matrix whose eigenvalues and
         eigenvectors will be computed.
     b : (..., N, N) array_like, optional
-        A complex Hermitian or real symmetric definite positive matrix in.
+        A complex Hermitian or real symmetric positive definite matrix.
         If omitted, the regular eigenvalue problem is assumed.
     lower : bool, optional
         Whether the pertinent array data is taken from the lower or upper
@@ -391,7 +391,7 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
     ------
     LinAlgError
         If eigenvalue computation does not converge, an error occurred, or
-        b matrix is not definite positive. Note that if input matrices are
+        the ``b`` matrix is not positive definite. Note that if input matrices are
         not symmetric or Hermitian, no error will be reported but results will
         be wrong.
 
@@ -407,7 +407,7 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
     This function does not check the input array for being Hermitian/symmetric
     in order to allow for representing arrays with only their upper/lower
     triangular parts. Also, note that even though not taken into account,
-    finiteness check applies to the whole array and unaffected by "lower"
+    the finiteness check applies to the whole array and is unaffected by the "lower"
     keyword.
 
     This function uses LAPACK drivers for computations in all possible keyword
@@ -509,7 +509,7 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False,
 
         if b1.shape[-1] != n:
             raise ValueError(f"Expected matching slice dimensions, got {n} for 'a' and"
-                f" {b.shape[-1]} for 'b'")
+                f" {b1.shape[-1]} for 'b'")
 
         if type not in [1, 2, 3]:
                     raise ValueError('"type" keyword only accepts 1, 2, and 3.')
@@ -862,7 +862,7 @@ def eigvals(a, b=None, overwrite_a=False, overwrite_b=False,
 
         This option is sometimes useful for generalized eigenvalue problems,
         ``b is not None``, where an eigenvalue, :math:`\lambda = \alpha / \beta`,
-        can over- or underflow; typically, :\math:`\alpha` and :math:`\beta` are of the
+        can over- or underflow; typically, :math:`\alpha` and :math:`\beta` are of the
         order of ``norm(a)`` and ``norm(b)``, respectively.
 
         Default is False.
@@ -952,7 +952,7 @@ def eigvalsh(a, b=None, *, lower=True, overwrite_a=False,
         A complex Hermitian or real symmetric matrix whose eigenvalues will
         be computed.
     b : (..., N, N) array_like, optional
-        A complex Hermitian or real symmetric definite positive matrix in.
+        A complex Hermitian or real symmetric positive definite matrix.
         If omitted, identity matrix is assumed.
     lower : bool, optional
         Whether the pertinent array data is taken from the lower or upper
@@ -1008,7 +1008,7 @@ def eigvalsh(a, b=None, *, lower=True, overwrite_a=False,
     ------
     LinAlgError
         If eigenvalue computation does not converge, an error occurred, or
-        b matrix is not definite positive. Note that if input matrices are
+        the ``b`` matrix is not positive definite. Note that if input matrices are
         not symmetric or Hermitian, no error will be reported but results will
         be wrong.
 

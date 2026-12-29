@@ -1497,7 +1497,7 @@ cdef int _find_simplex(DelaunayInfo d, double *c,
     4. Also, it is not necessarily the facet whose hyperplane distance
        to the point on the paraboloid is the largest.
 
-    ..note::
+    .. note::
 
         If I'm not mistaken, `qh_findbestfacet` finds a facet for
         which the plane distance is maximized -- so it doesn't always
@@ -2276,7 +2276,8 @@ def tsearch(tri, xi):
     """
     msg = ("`tsearch` is deprecated in favor of `Delaunay.find_simplex` and will be "
            "removed in SciPy 2.2.0.")
-    warnings.warn(msg, DeprecationWarning, stacklevel=2)
+    # Cython functions have no Python frame, so `stacklevel=1` is the caller
+    warnings.warn(msg, DeprecationWarning, stacklevel=1)
     return tri.find_simplex(xi)
 
 # Set docstring for foo to docstring of bar, working around change in Cython 0.28

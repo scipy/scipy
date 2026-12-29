@@ -542,6 +542,12 @@ def test_yen_source_sink_validation(source, sink):
         yen(directed_G, source, sink, 2)
 
 
+@pytest.mark.parametrize('K', [0, -1])
+def test_yen_K_validation(K):
+    with pytest.raises(ValueError, match="K must be a positive integer"):
+        yen(directed_G, 0, 3, K)
+
+
 @pytest.mark.parametrize("min_only", (True, False))
 @pytest.mark.parametrize("directed", (True, False))
 @pytest.mark.parametrize("return_predecessors", (True, False))

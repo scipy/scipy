@@ -7,6 +7,7 @@ import types
 import numpy as np
 import scipy.linalg
 from scipy._lib import doccer
+from scipy._lib._array_api import array_namespace
 from scipy.special import (gammaln, psi, multigammaln, xlogy, entr, betaln,
                            ive, loggamma)
 from scipy.special._ufuncs import _iv_ratioinv
@@ -92,13 +93,13 @@ def _eigvalsh_to_eps(spectrum, cond=None, rcond=None):
         Magnitude cutoff for numerical negligibility.
 
     """
+    xp = array_namespace(spectrum)
     if rcond is not None:
         cond = rcond
     if cond in [None, -1]:
-        t = spectrum.dtype.char.lower()
-        factor = {'f': 1E3, 'd': 1E6}
-        cond = factor[t] * np.finfo(t).eps
-    eps = cond * np.max(abs(spectrum))
+        factor = 1E3 if spectrum.dtype == xp.float32 else 1E6
+        cond = factor * xp.finfo(spectrum.dtype).eps
+    eps = cond * xp.max(xp.abs(spectrum))
     return eps
 
 
@@ -829,7 +830,7 @@ class multivariate_normal_gen(multi_rv_generic):
             out = random_state.multivariate_normal(mean, cov, size)
             out = _squeeze_output(out)
         else:
-            size = size or tuple()
+            size = tuple() if size is None else size
             if not np.iterable(size):
                 size = (size,)
             shape = tuple(size) + (cov_object.shape[-1],)
@@ -3765,7 +3766,7 @@ class invwishart_gen(wishart_gen):
         psi_eval_points = [0.5 * (df - dim + i) for i in range(1, dim + 1)]
         psi_eval_points = np.asarray(psi_eval_points)
         return multigammaln(0.5 * df, dim) + 0.5 * dim * df + \
-            0.5 * (dim + 1) * (log_det_scale - _LOG_2) - \
+            0.5 * (dim + 1) * (log_det_scale - dim * _LOG_2) - \
             0.5 * (df + dim + 1) * \
             psi(psi_eval_points, out=psi_eval_points).sum()
 

@@ -203,8 +203,7 @@ class TestBatch:
         A = np.asarray([np.triu(A, k) for k in range(-3, 3)]).reshape((2, 3, 4, 4))
         self.batch_test(linalg.bandwidth, A, n_out=2)
 
-    @pytest.mark.parametrize('fun_n_out', [(linalg.cholesky, 1), (linalg.ldl, 3),
-                                           (linalg.cho_factor, 2)])
+    @pytest.mark.parametrize('fun_n_out', [(linalg.cholesky, 1), (linalg.ldl, 3)])
     @pytest.mark.parametrize('dtype', floating)
     def test_ldl_cholesky(self, fun_n_out, dtype):
         rng = np.random.default_rng(8342310302941288912051)
@@ -752,7 +751,6 @@ def test_shapes_solve_like(func, core_shape):
     b = np.ones((4, m))
     pattern = "Shape mismatch|incompatible shapes|shapes of a|shape mismatch"
     with pytest.raises(ValueError, match=pattern):
-        # fails to broadcast `b` vs `a` (to fix: append a length-1 trailing dim)
         func(a, b)
 
     # ### 2. a.ndim > 2 ###

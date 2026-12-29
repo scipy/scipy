@@ -123,26 +123,26 @@ def solve(a, b, lower=False, overwrite_a=False,
     Raises
     ------
     ValueError
-        If size mismatches detected or input a is not square.
+        If size mismatches are detected or input `a` is not square.
     LinAlgError
         If the computation fails because of matrix singularity.
     LinAlgWarning
-        If an ill-conditioned input a is detected.
+        If an ill-conditioned input `a` is detected.
     NotImplementedError
-        If transposed is True and input a is a complex matrix.
+        If `transposed` is True and input `a` is a complex matrix.
 
     Notes
     -----
-    If the input b matrix is a 1-D array with N elements, when supplied
-    together with an NxN input a, it is assumed as a valid column vector
+    If the input `b` matrix is a 1-D array with N elements, when supplied
+    together with an NxN input `a`, it is assumed as a valid column vector
     despite the apparent size mismatch. This is compatible with the
-    numpy.dot() behavior and the returned result is still 1-D array.
+    numpy.dot() behavior and the returned result is still a 1-D array.
 
     The general, symmetric, Hermitian and positive definite solutions are
     obtained via calling ?GETRF/?GETRS, ?SYSV, ?HESV, and ?POTRF/?POTRS routines of
     LAPACK respectively.
 
-    The datatype of the arrays define which solver is called regardless
+    The data type of the arrays defines which solver is called regardless
     of the values. In other words, even when the complex array entries have
     precisely zero imaginary parts, the complex solver will be called based
     on the data type of the array.
@@ -171,7 +171,7 @@ def solve(a, b, lower=False, overwrite_a=False,
     array([[ 1. , -0.5],
            [ 3. , -2.5],
            [ 5. , -4.5]])
-    >>> solve(A, b, assume_a='pos')   # bypass structucture detection
+    >>> solve(A, b, assume_a='pos')   # bypass structure detection
     array([[ 1. , -0.5],
            [ 3. , -2.5],
            [ 5. , -4.5]])
@@ -281,9 +281,9 @@ def _to_banded(n_below, n_above, a):
     return ab
 
 
-def _solve_triangular_signature(ab, b, overwrite_ab=False, overwrite_b=False,
-                                lower=False, check_finite=True):
-    return ("(i, i),(i)->(i)" if np.ndim(b) <= 1 else "(i, i),(i,j)->(i,j)")
+def _solve_triangular_signature(a, b, trans=0, lower=False, unit_diagonal=False,
+                                overwrite_b=False, check_finite=True):
+    return ("(i,i),(i)->(i)" if np.ndim(b) <= 1 else "(i,i),(i,j)->(i,j)")
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
@@ -488,8 +488,8 @@ def solve_banded(l_and_u, ab, b, overwrite_ab=False, overwrite_b=False,
 
 def _solve_banded_signature(nlower, nupper, ab, b, overwrite_ab,
                             overwrite_b, check_finite):
-    return (f"(i),(j),({nlower + nupper + 1}, m),(m)->(m)" if np.ndim(b) <= 1 else
-            f"(i),(j),({nlower + nupper + 1}, m),(m,n)->(m,n)")
+    return (f"(i),(j),({nlower + nupper + 1},m),(m)->(m)" if np.ndim(b) <= 1 else
+            f"(i),(j),({nlower + nupper + 1},m),(m,n)->(m,n)")
 
 
 @_apply_over_batch(('nlower', 0), ('nupper', 0), ('ab', 2), ('b', '1|2'),
@@ -548,7 +548,7 @@ def _solve_banded(nlower, nupper, ab, b, overwrite_ab, overwrite_b, check_finite
 
 def _solveh_banded_signature(ab, b, overwrite_ab=False, overwrite_b=False,
                              lower=False, check_finite=True):
-    return ("(i, j),(j)->(j)" if np.ndim(b) <= 1 else "(i, j),(j,k)->(j,k)")
+    return ("(i,j),(j)->(j)" if np.ndim(b) <= 1 else "(i,j),(j,k)->(j,k)")
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
@@ -908,7 +908,7 @@ def solve_circulant(c, b, singular='raise', tol=None,
     >>> b = np.array([1, 2, 3, 4])
 
     Calling ``solve_circulant(c, b)`` will raise a `LinAlgError`.  For the
-    least square solution, use the option ``singular='lstsq'``:
+    least squares solution, use the option ``singular='lstsq'``:
 
     >>> solve_circulant(c, b, singular='lstsq')
     array([ 0.25,  1.25,  2.25,  1.25])
@@ -1322,7 +1322,7 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
         If `lapack_driver` is ``'gelss'`` or ``'gelsd'`` this contains the square of
         the 2-norm for each column in ``b - a x`` if ``M > N`` and ``rank == N``. If
         the rank condition is violated, ``NaN`` is returned instead. If `lapack_driver`
-        if ``'gelsy'`` or ``M <= N`` a (0,)-shaped array is returned.
+        is ``'gelsy'`` or ``M <= N`` a (0,)-shaped array is returned.
     rank : int
         Effective rank of `a`.
     s : (min(M, N),) ndarray or None
@@ -1425,11 +1425,14 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
         raise ValueError(f'LAPACK driver "{driver}" is not found')
 
     (a, b), xp, device = enter_numpy_sandwich(a, b)
-    if len(a.shape) < 2:
-        raise ValueError(f'Input array a should be at least 2D, got {a.shape = }')
 
-    a1 = np.atleast_2d(_asarray_validated(a, check_finite=check_finite))
+    a1 = _asarray_validated(a, check_finite=check_finite)
     b1 = np.atleast_1d(_asarray_validated(b, check_finite=check_finite))
+    if a1.ndim < 2:
+        raise ValueError(
+            f'Input array a should be at least 2D, got a.shape = {a1.shape}'
+        )
+
     _deprecate_dtypes("linalg.lstsq", a1, b1)
 
     a1, b1 = _ensure_dtype_cdsz(a1, b1)   # NB: makes a1.dtype == b1.dtype, if needed
@@ -1564,7 +1567,7 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
 
     See Also
     --------
-    pinvh : Moore-Penrose pseudoinverse of a hermitian matrix.
+    pinvh : Moore-Penrose pseudoinverse of a Hermitian matrix.
 
     Notes
     -----
@@ -1663,7 +1666,7 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False,
     Parameters
     ----------
     a : (..., N, N) array_like
-        Real symmetric or complex hermetian matrix to be pseudo-inverted
+        Real symmetric or complex Hermitian matrix to be pseudo-inverted
 
     atol : float, optional
         Absolute threshold term, default value is 0.
