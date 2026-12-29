@@ -3731,6 +3731,14 @@ class TestHilbert2:
         x1_a = hilbert2(x, N=(4, 4))
         xp_assert_equal(x1_a, x0_a)
 
+    @skip_xp_backends(
+        "cupy", reason="CuPy's hilbert2 does not support NumPy scalar N"
+    )
+    @pytest.mark.parametrize("n", [np.int64(4), np.uint64(4)])
+    def test_parameter_N_numpy_scalar(self, xp, n):
+        x = xp.reshape(xp.arange(25.0), (5, 5))
+        xp_assert_equal(hilbert2(x, N=n), hilbert2(x, N=(4, 4)))
+
     @xfail_xp_backends(
         "cupy",
         CUPY_VERSION and CUPY_VERSION < "14",
