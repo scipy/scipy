@@ -270,7 +270,11 @@ class _minmax_mixin:
                 if q - p > 0:
                     ret[i] = indices[extreme_index]
             else:
-                if compare(extreme_value, zero) or q - p == line_size:
+                if (
+                    compare(extreme_value, zero)
+                    or extreme_value != extreme_value
+                    or q - p == line_size
+                ):
                     ret[i] = indices[extreme_index]
                 else:
                     zero_ind = _find_missing_index(indices, line_size)
@@ -330,7 +334,11 @@ class _minmax_mixin:
         # then we do not need to worry about implicit zeros.
         # And we use a "cheap test" for the rare case of no implicit zeros.
         maxnnz = math.prod(self.shape)
-        if compare(extreme_value, zero) or mat.nnz == maxnnz:
+        if (
+            compare(extreme_value, zero)
+            or extreme_value != extreme_value
+            or mat.nnz == maxnnz
+        ):
             # cast to Python int to avoid overflow and RuntimeError
             if mat.ndim == 1:  # includes nD case that was reshaped above
                 return int(mat.col[extreme_index])

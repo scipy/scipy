@@ -103,6 +103,23 @@ class Test_ShapeMinMax2DWithAxis:
             for ax in [0, 1]:
                 assert isinstance(spminmax(axis=ax), np.ndarray)
 
+    @pytest.mark.parametrize("spcreator", formats_for_minmax)
+    def test_argminmax_nan_with_implicit_zeros(self, spcreator):
+        dat = np.array([[0.0, np.nan], [-3.0, 0.0]])
+        datsp = spcreator(dat)
+
+        for method in ["argmin", "argmax"]:
+            sparse_method = getattr(datsp, method)
+            numpy_method = getattr(np, method)
+
+            assert_equal(sparse_method(), numpy_method(dat))
+            assert_array_equal(
+                np.asarray(sparse_method(axis=0)).ravel(), numpy_method(dat, axis=0)
+            )
+            assert_array_equal(
+                np.asarray(sparse_method(axis=1)).ravel(), numpy_method(dat, axis=1)
+            )
+
     @pytest.mark.parametrize("spm", [coo_matrix, csr_matrix, csc_matrix, bsr_matrix])
     @pytest.mark.filterwarnings("ignore:.*_matrix is being repl:DeprecationWarning")
     def test_minmax_spmatrix(self, spm):
