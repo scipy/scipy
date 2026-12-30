@@ -14,7 +14,7 @@ _ufuncs_pxi_pxd_sources = [
 # Keep sf_error.cc separate so each extension retains its own error state.
 cython_special_wrappers_lib = static_library('cython_special_wrappers',
   ['cython_special_wrappers.cpp', 'dd_real_wrappers.cpp'],
-  cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR', _cpp_Wno_array_bounds],
+  cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR'],
   include_directories: ['..', '../_lib', '../_build_utils/src'],
   dependencies: [boost_math_dep, xsf_dep, np_dep, lapack_dep, py3_dep],
   gnu_symbol_visibility: 'inlineshidden',
