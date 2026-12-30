@@ -562,7 +562,6 @@ class SVDSCommonTests:
     A1 = [[1, 2, 3], [3, 4, 3], [1 + 1j, 0, 2], [0, 0, 1]]
     A2 = [[1, 2, 3, 8 + 5j], [3 - 2j, 4, 3, 5], [1, 0, 2, 3], [0, 0, 1, 0]]
 
-    @pytest.mark.filterwarnings("ignore:k >= N - 1") # needed to demonstrate #16725
     @pytest.mark.parametrize('A', (A1, A2))
     @pytest.mark.parametrize('k', range(1, 5))
     # PROPACK fails a lot if @pytest.mark.parametrize('which', ("SM", "LM"))
@@ -583,8 +582,6 @@ class SVDSCommonTests:
             pytest.skip("`k` cannot be greater than `min(A.shape)`")
         if self.solver != 'propack' and k >= min(A.shape):
             pytest.skip("Only PROPACK supports complete SVD")
-        if self.solver == 'arpack' and not real and k == min(A.shape) - 1:
-            pytest.skip("#16725")
 
         atol = 3e-10
         if self.solver == 'propack':
@@ -736,7 +733,6 @@ class SVDSCommonTests:
         z = np.ones_like(s)
         assert_allclose(s, z)
 
-    @pytest.mark.filterwarnings("ignore:k >= N - 1") # needed to demonstrate #16725
     @pytest.mark.parametrize("shape", ((3, 4), (4, 4), (4, 3), (4, 2)))
     @pytest.mark.parametrize("dtype", (float, complex))
     def test_zero_matrix(self, shape, dtype):
@@ -750,10 +746,6 @@ class SVDSCommonTests:
 
         if (self.solver == 'arpack'):
             pytest.skip('See gh-21110.')
-
-        if (self.solver == 'arpack' and dtype is complex
-                and k == min(A.shape) - 1):
-            pytest.skip("#16725")
 
         if self.solver == 'propack':
             pytest.skip("PROPACK failures unrelated to PR #16712")
@@ -870,6 +862,13 @@ class Test_SVDS_ARPACK(SVDSCommonTests):
 
     # I can't see a robust relationship between `ncv` and relevant outputs
     # (e.g. accuracy, time), so no test of the parameter.
+
+    @pytest.mark.parametrize("which", ["LM", "SM"])
+    def test_svds_complex_max_k(self, which):
+        # gh-16725: complex input with `k = min(A.shape) - 1`
+        A = np.asarray(self.A1)
+        res = svds(A, k=2, which=which, solver=self.solver, rng=0)
+        _check_svds(A, 2, *res, which=which, atol=3e-10)
 
 
 class Test_SVDS_LOBPCG(SVDSCommonTests):

@@ -6,7 +6,7 @@ from scipy._lib._util import _transition_to_rng, check_random_state
 from scipy.sparse.linalg._interface import LinearOperator, aslinearoperator
 from scipy.sparse.linalg._eigen.lobpcg import lobpcg
 from scipy.sparse.linalg._svdp import _svdp
-from scipy.linalg import svd
+from scipy.linalg import eigh, svd
 
 __all__ = ['svds']
 
@@ -514,8 +514,15 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None,
     elif solver == 'arpack' or solver is None:
         if v0 is None:
             v0 = rng.standard_normal(size=(min(A.shape),))
-        _, eigvec = eigsh(XH_X, k=k, tol=tol ** 2, maxiter=maxiter,
-                          ncv=ncv, which=which, v0=v0)
+        n = min(A.shape)
+        if k == n - 1 and np.issubdtype(XH_X.dtype, np.complexfloating):
+            # ARPACK's complex driver requires k < n - 1; see gh-16725.
+            # Form the n-by-n Gram matrix and use a dense eigensolver.
+            _, eigvec = eigh(XH_X.matmat(np.eye(n, dtype=XH_X.dtype)))
+            eigvec = eigvec[:, -k:] if largest else eigvec[:, :k]
+        else:
+            _, eigvec = eigsh(XH_X, k=k, tol=tol ** 2, maxiter=maxiter,
+                              ncv=ncv, which=which, v0=v0)
         # arpack do not guarantee exactly orthonormal eigenvectors
         # for clustered eigenvalues, especially in complex arithmetic
         eigvec, _ = np.linalg.qr(eigvec)
