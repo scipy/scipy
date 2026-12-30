@@ -1045,8 +1045,8 @@ def newton_cotes(rn, equal=0):
 
     if equal and N in _builtincoeffs:
         na, da, vi, nb, db = _builtincoeffs[N]
-        an = xp.asarray(na)
-        an = an * xp.asarray(vi, dtype=xp.float64) / da
+        an = xp.asarray(vi, dtype=xp.float64, device=xp_device(rn))
+        an = na * an / da
         return an, float(nb) / db
 
     if (rn[0] != 0) or (rn[-1] != N):

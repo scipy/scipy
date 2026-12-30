@@ -4514,7 +4514,8 @@ def detrend(data: np.ndarray, axis: int = -1,
     data = np.asarray(data)
     dtype = data.dtype.char
     if dtype not in 'dfDF':
-        dtype = 'd'
+        # e.g. integers, longdouble or clongdouble; keep complex data complex
+        dtype = 'D' if np.iscomplexobj(data) else 'd'
     if type in ['constant', 'c']:
         ret = data - np.mean(data, axis, keepdims=True)
         return xp.asarray(ret, device=device)

@@ -1691,6 +1691,7 @@ _special_funcs = (
         _ufuncs.tklmbda, ["x", "lmbda"],
         xp_capabilities(
             cpu_only=True,
+            exceptions=["cupy"],
             extra_note=_ufunc_kwargs_extra_note("tklmbda", ["torch"]),
         ),
         torch_native=False,
@@ -1699,7 +1700,7 @@ _special_funcs = (
         _ufuncs.owens_t, ["h", "a"],
         xp_capabilities(
             cpu_only=True,
-            exceptions=["jax.numpy"],
+            exceptions=["cupy", "jax.numpy"],
             extra_note=_ufunc_kwargs_extra_note("owens_t", ["torch"]),
         ),
         torch_native=False,
@@ -1972,6 +1973,7 @@ _special_funcs = (
         _ufuncs.erfi, ["z"],
         xp_capabilities(
             cpu_only=True,
+            exceptions=["cupy"],
             extra_note=_ufunc_kwargs_extra_note("erfi", ["torch"]),
         ),
         torch_native=False,
@@ -1993,6 +1995,7 @@ _special_funcs = (
         _ufuncs.wofz, ["z"],
         xp_capabilities(
             cpu_only=True,
+            exceptions=["cupy"],
             extra_note=_ufunc_kwargs_extra_note("wofz", ["torch"]),
         ),
         torch_native=False,
@@ -2001,6 +2004,7 @@ _special_funcs = (
         _ufuncs.dawsn, ["x"],
         xp_capabilities(
             cpu_only=True,
+            exceptions=["cupy"],
             extra_note=_ufunc_kwargs_extra_note("dawsn", ["torch"]),
         ),
         torch_native=False,
@@ -2036,6 +2040,7 @@ _special_funcs = (
         _ufuncs.voigt_profile, ["x", "sigma", "gamma"],
         xp_capabilities(
             cpu_only=True,
+            exceptions=["cupy"],
             extra_note=_ufunc_kwargs_extra_note("voigt_profile", ["torch"]),
         ),
         torch_native=False,
@@ -2728,6 +2733,7 @@ _special_funcs = (
         _ufuncs.agm, ["a", "b"],
         xp_capabilities(
             cpu_only=True,
+            exceptions=["cupy"],
             extra_note=_ufunc_kwargs_extra_note("agm", ["torch"]),
         ),
         torch_native=False,
