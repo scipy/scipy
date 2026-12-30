@@ -194,16 +194,12 @@ static PyObject *SuperLU_getter(PyObject *selfp, void *data)
         PyObject *result = NULL;
         int want_U = (strcmp(name, "U") == 0);
 
-#ifdef Py_GIL_DISABLED
         Py_BEGIN_CRITICAL_SECTION(self);
-#endif
         if (self->cached_U != NULL) {
             result = want_U ? self->cached_U : self->cached_L;
             Py_INCREF(result);
         }
-#ifdef Py_GIL_DISABLED
         Py_END_CRITICAL_SECTION();
-#endif
 
         if (result == NULL) {
             PyObject *local_L = NULL;
@@ -215,9 +211,7 @@ static PyObject *SuperLU_getter(PyObject *selfp, void *data)
                 return NULL;
             }
 
-#ifdef Py_GIL_DISABLED
             Py_BEGIN_CRITICAL_SECTION(self);
-#endif
             if (self->cached_U == NULL) {
                 self->cached_L = local_L;
                 self->cached_U = local_U;
@@ -226,9 +220,7 @@ static PyObject *SuperLU_getter(PyObject *selfp, void *data)
             }
             result = want_U ? self->cached_U : self->cached_L;
             Py_INCREF(result);
-#ifdef Py_GIL_DISABLED
             Py_END_CRITICAL_SECTION();
-#endif
 
             Py_XDECREF(local_L);
             Py_XDECREF(local_U);
