@@ -60,7 +60,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define DUCC0_NAMESPACE ducc0
 #endif
 
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__clang__)
 #define DUCC0_NOINLINE [[gnu::noinline]]
 #define DUCC0_ALWAYS_INLINE [[gnu::always_inline]] inline
 #define DUCC0_LAMBDA_INLINE __attribute__((always_inline))

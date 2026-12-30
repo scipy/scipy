@@ -114,8 +114,7 @@ class thread_pool
     /** Estimated cost in ns of a parallel region on nthreads threads beyond
         its work (waking the workers, waiting for the last one); 0 for one
         thread. Callers weigh it against their work to choose a thread count. */
-    virtual double region_cost_ns(size_t nthreads) const
-      { return (nthreads<=1) ? 0. : 7500.+1000.*double(nthreads); }
+    virtual double region_cost_ns(size_t nthreads) const = 0;
     // NB: "work" needs to be "noexcept", but std::function doesn't allow to specify this
     virtual void parallel_for(size_t nthreads,
                               std::function<void(size_t)> work);
