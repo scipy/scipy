@@ -2249,17 +2249,51 @@ class exponnorm_gen(rv_continuous):
             use_erfcx, (x, K, u), logpdf_erfcx, logpdf_default)
 
     def _cdf(self, x, K):
-        u = (-x + 1.0 / K) / np.sqrt(2)
-        def cdf_erfcx(x, K, u):
-            return _norm_cdf(x) - 0.5 * np.exp(-0.5 * x ** 2) * sc.erfcx(u)
-        def cdf_default(x, K, u):
-            invK = 1.0 / K
+        invK = 1.0 / K
+
+        def cdf_taylor(x, invK):
+            # Taylor expansion of Phi(x) - g_x(t) in t = 1/K up to t**8, where
+            # g_x(t) = exp(t * (t/2 - x)) * Phi(x - t). Its derivatives satisfy
+            # g_x^(n+1)(0) = -x * g_x^(n)(0) + n * g_x^(n-1)(0) for n >= 1
+            # (cf. DLMF 7.18.7), so the terms q_n = g_x^(n)(0) * t**n / n! obey
+            # (n + 1) * q_{n+1} = t * (t * q_{n-1} - x * q_n).
+            def c1_neg(x):
+                u0 = -x / np.sqrt(2)
+                return _norm_pdf(x) * (1.0 - np.sqrt(np.pi) * u0 * sc.erfcx(u0))
+
+            def c1_nonneg(x):
+                return x * _norm_cdf(x) + _norm_pdf(x)
+
+            c1 = xpx.apply_where(x < 0, x, c1_neg, c1_nonneg)
+            q_prev, q = _norm_cdf(x), -c1 * invK
+            total = q
+            for n in range(1, 8):
+                q_prev, q = q, invK * (invK * q_prev - x * q) / (n + 1)
+                total = total + q
+            return -total
+
+        def cdf_erfcx(x, invK):
+            def erfcx_neg(x, invK):
+                u0 = -x / np.sqrt(2)
+                u = u0 + invK / np.sqrt(2)
+                return _norm_cdf(x) * (1.0 - sc.erfcx(u) / sc.erfcx(u0))
+
+            def erfcx_nonneg(x, invK):
+                u = (-x + invK) / np.sqrt(2)
+                return _norm_cdf(x) - 0.5 * np.exp(-0.5 * x ** 2) * sc.erfcx(u)
+
+            return xpx.apply_where(x < 0, (x, invK), erfcx_neg, erfcx_nonneg)
+
+        def cdf_default(x, invK):
             expval = invK * (0.5 * invK - x)
             logprod = expval + _norm_logcdf(x - invK)
             return _norm_cdf(x) - np.exp(logprod)
-        use_erfcx = np.logical_and(u >= 0, K < 1)
-        return xpx.apply_where(
-            use_erfcx, (x, K, u), cdf_erfcx, cdf_default)
+
+        def cdf_nontaylor(x, invK):
+            return xpx.apply_where(invK >= x, (x, invK), cdf_erfcx, cdf_default)
+
+        use_taylor = invK * np.maximum(x, 1.0) < 3e-2
+        return xpx.apply_where(use_taylor, (x, invK), cdf_taylor, cdf_nontaylor)
 
     def _sf(self, x, K):
         u = (-x + 1.0 / K) / np.sqrt(2)
