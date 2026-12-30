@@ -5454,8 +5454,8 @@ def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
     """
     Downsample the signal after applying an anti-aliasing filter.
 
-    By default, an order 8 Chebyshev type I filter is used. A 30 point FIR
-    filter with Hamming window is used if `ftype` is 'fir'.
+    By default, an order 8 Chebyshev type I filter is used. If `ftype` is 'fir',
+    an FIR filter with a Hamming window and a default length of ``20*q + 1`` is used.
 
     Parameters
     ----------
