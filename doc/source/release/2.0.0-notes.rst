@@ -478,6 +478,7 @@ Authors
 
 * Name (commits)
 * h-vetinari (1)
+* Mohammed H Abdullah (2) +
 * Kumar Aditya (1) +
 * Khushi Agrawal (1) +
 * Safa Ahmed (1) +
@@ -485,6 +486,7 @@ Authors
 * Wasim Akram (6) +
 * Jash Ambaliya (3) +
 * Amir (2) +
+* Kevin Anderson (1) +
 * William Andrea (1) +
 * Florian Aymanns (2) +
 * Azhar (1) +
@@ -495,13 +497,14 @@ Authors
 * berce (1) +
 * Rahul Billakanti (1) +
 * Parijat Biswas (1) +
-* Florian Bourgey (166)
-* Jake Bowhay (219)
+* bizi (3) +
+* Florian Bourgey (168)
+* Jake Bowhay (223)
 * Amadeus Brandes (1) +
 * Michael Bratsch (1)
-* Matthew Brett (1)
+* Matthew Brett (4)
 * Dietrich Brunn (44)
-* Evgeni Burovski (104)
+* Evgeni Burovski (105)
 * Matthias Bussonnier (4)
 * busysofa (1) +
 * Stanley C (1) +
@@ -510,7 +513,7 @@ Authors
 * Jack Chen (4) +
 * Yi-Han Chen (1) +
 * Aadya Chinubhai (54)
-* Lucas Colley (279)
+* Lucas Colley (284)
 * Tiago Cruz (1) +
 * Arthur Araujo da Silva (2) +
 * Boyi Dai (1) +
@@ -530,7 +533,7 @@ Authors
 * Gabriel Gerlero (1)
 * Abhirav Gholba (4) +
 * Giulio D'Erme (2) +
-* Ralf Gommers (171)
+* Ralf Gommers (180)
 * Max Gorbuk (1) +
 * Aryan Gorde (1) +
 * Rohit Goswami (2)
@@ -540,7 +543,7 @@ Authors
 * Shashwat Gupta (1) +
 * Matt Haberland (67)
 * Asem Hamid (1) +
-* Joren Hammudoglu (17)
+* Joren Hammudoglu (20)
 * Tristan Hearn (1)
 * Ian Henriksen (20)
 * Samuel Hills (1) +
@@ -571,7 +574,8 @@ Authors
 * Agriya Khetarpal (14)
 * Ijtihed Kilani (3) +
 * Yeonho Kim (7) +
-* Jakub Krasuski (2) +
+* Andrew Knyazev (1)
+* Jakub Krasuski (3) +
 * Amit Kumar (1) +
 * Sagar Kurada (2) +
 * Veronika Kurth (1) +
@@ -582,7 +586,7 @@ Authors
 * Jungeun Lee (1) +
 * lesshaste (2) +
 * Lance Li (1) +
-* Basil Liekens (24)
+* Basil Liekens (25)
 * linzch3 (1) +
 * Yicen Liu (1) +
 * Jesse Livezey (2)
@@ -600,10 +604,12 @@ Authors
 * Elle Musoke (3)
 * Samarth D N (1) +
 * Soumya Narang (1) +
-* PATEL PRITKUMAR NARESHBHAI (1) +
+* Patel Pritkumar Nareshbhai (1) +
 * Atanu Nath (1) +
+* Jai Singh Negi (2) +
 * Andrew Nelson (60)
 * Michael Newman (3) +
+* Cassius Nguyen (3) +
 * Thanh Nguyen (1) +
 * Taylor Nie (1)
 * Michael Niklas (6) +
@@ -624,7 +630,7 @@ Authors
 * Tom Ragonneau (1) +
 * Krishneet Raj (1)
 * Pradyot Ranjan (8) +
-* Tyler Reddy (83)
+* Tyler Reddy (126)
 * Martin Reinecke (2)
 * Nicholas Riley (1) +
 * Hannah Rittich (1) +
@@ -667,13 +673,13 @@ Authors
 * Charlie Tonneslan (1) +
 * Nikolas Valsamidis (15) +
 * Jules Vanaret (1) +
-* Jacob Vanderplas (4)
+* Jacob Vanderplas (5)
 * Siteshwar Vashisht (2) +
 * Christian Veenhuis (1)
+* Hengning Wang (3) +
 * wangentong (1) +
 * Martin Waser (1) +
 * Warren Weckesser (19)
-* whn (3) +
 * Michael Wittland (2) +
 * Benoît Wygas (4)
 * Ayush Yadav (9) +
@@ -686,7 +692,7 @@ Authors
 * ਗਗਨਦੀਪ ਸਿੰਘ (Gagandeep Singh) (2)
 * 陈志谦 (2) +
 
-    A total of 208 people contributed to this release.
+    A total of 214 people contributed to this release.
     People with a "+" by their names contributed a patch for the first time.
     This list of names is automatically generated, and may not be fully complete.
 
@@ -818,6 +824,7 @@ Issues closed for 2.0.0
 * `#24330 <https://github.com/scipy/scipy/issues/24330>`__: DOC: ``make dist`` fails because of missing marray
 * `#24510 <https://github.com/scipy/scipy/issues/24510>`__: ENH: sparse.linalg.LinearOperator: initialise with ``matmat``...
 * `#24566 <https://github.com/scipy/scipy/issues/24566>`__: BUG: ``scipy.special.betainc`` returns NaN in unexpected cases...
+* `#24605 <https://github.com/scipy/scipy/issues/24605>`__: BUG: ``eigh(..., subset_by_value=...)`` value-dependent breakdowns...
 * `#24693 <https://github.com/scipy/scipy/issues/24693>`__: BUG: make_splrep with bc_type='periodic' unnecessarily requires...
 * `#24722 <https://github.com/scipy/scipy/issues/24722>`__: DOC: optimize.root: inexact newton methods and the ``jac`` option
 * `#24747 <https://github.com/scipy/scipy/issues/24747>`__: MAINT/DOC: optimize.root: sparse arrays as ``jac`` unsupported...
@@ -866,6 +873,7 @@ Issues closed for 2.0.0
 * `#25616 <https://github.com/scipy/scipy/issues/25616>`__: TST: stats: device/dtype tests fail with ``array-api-strict==2.6``
 * `#25627 <https://github.com/scipy/scipy/issues/25627>`__: DOC: ``gaussian_kde`` examples set matplotlib ``label`` parameters...
 * `#25641 <https://github.com/scipy/scipy/issues/25641>`__: BUG: ndimage: some functions never call PyArray_ResolveWritebackIfCopy...
+* `#25647 <https://github.com/scipy/scipy/issues/25647>`__: MAINT: optimize: follow-up on #25606 review comments
 * `#25648 <https://github.com/scipy/scipy/issues/25648>`__: ENH: use Python raw memory allocators instead of system allocator
 * `#25663 <https://github.com/scipy/scipy/issues/25663>`__: DOC: Merge "SciPy API Development Guide" page into "Developer...
 * `#25668 <https://github.com/scipy/scipy/issues/25668>`__: BUG: special.spherical_jn: unexpected run-time difference for...
@@ -985,8 +993,19 @@ Issues closed for 2.0.0
 * `#27145 <https://github.com/scipy/scipy/issues/27145>`__: BUG: special.comb returns NaN for negative N with repetition=True
 * `#27156 <https://github.com/scipy/scipy/issues/27156>`__: BUG: special.pbdv_seq returns an extra order for 0 <= v < 1
 * `#27166 <https://github.com/scipy/scipy/issues/27166>`__: BUG: stats: TestCovariance started failing on main
+* `#27191 <https://github.com/scipy/scipy/issues/27191>`__: BUG: stats.qmc.LatinHypercube: random-cd runs to its iteration...
 * `#27244 <https://github.com/scipy/scipy/issues/27244>`__: BUG: linalg: eig and eigh raise AttributeError on invalid array_like...
+* `#27264 <https://github.com/scipy/scipy/issues/27264>`__: BUG: sparse.linalg.lobpcg: overwrites the input array X
+* `#27265 <https://github.com/scipy/scipy/issues/27265>`__: BUG: sparse.linalg.lobpcg: with constraints Y, residuals are...
 * `#27267 <https://github.com/scipy/scipy/issues/27267>`__: BUG: linalg.expm accuracy regression in 1.18.1 (~18,500 ULPs...
+* `#27268 <https://github.com/scipy/scipy/issues/27268>`__: BUG: sparse.linalg.lobpcg: Ritz values fall far below the smallest...
+* `#27269 <https://github.com/scipy/scipy/issues/27269>`__: BUG: sparse.linalg.lobpcg: maxiter=k runs k + 1 iterations
+* `#27270 <https://github.com/scipy/scipy/issues/27270>`__: BUG: sparse.linalg.lobpcg: tol=0 is silently replaced by the...
+* `#27271 <https://github.com/scipy/scipy/issues/27271>`__: BUG: sparse.linalg.lobpcg: an exception raised by B becomes AttributeError...
+* `#27272 <https://github.com/scipy/scipy/issues/27272>`__: BUG: sparse.linalg.lobpcg: NaN residual norms count as converged;...
+* `#27299 <https://github.com/scipy/scipy/issues/27299>`__: MAINT, REL: two issues identified during ``2.0.0`` RC1 release...
+* `#27384 <https://github.com/scipy/scipy/issues/27384>`__: DOC/REL: scikit-sparse in 2.0 rel notes
+* `#27493 <https://github.com/scipy/scipy/issues/27493>`__: CI, TYP: ``pyrefly`` check failing in CI
 
 ************************
 Pull requests for 2.0.0
@@ -1949,6 +1968,37 @@ Pull requests for 2.0.0
 * `#27198 <https://github.com/scipy/scipy/pull/27198>`__: BUG: io: restore imports of wavefile and arff
 * `#27208 <https://github.com/scipy/scipy/pull/27208>`__: MAINT: version pins/prep for ``2.0.0rc1``
 * `#27210 <https://github.com/scipy/scipy/pull/27210>`__: TST: skip unstable linalg tests on 32-bit platforms
+* `#27237 <https://github.com/scipy/scipy/pull/27237>`__: MAINT, DOC: ``2.0.0rc1`` backports/prep
 * `#27245 <https://github.com/scipy/scipy/pull/27245>`__: BUG: linalg: fix AttributeError on invalid array_like inputs...
 * `#27251 <https://github.com/scipy/scipy/pull/27251>`__: CI: move typecheck to job with minimal dep groups
 * `#27256 <https://github.com/scipy/scipy/pull/27256>`__: BUG: stats.qmc: prevent round-off loop in ``random-cd`` optimization
+* `#27283 <https://github.com/scipy/scipy/pull/27283>`__: BUG: several bug fix for ``sparse.linalg.lobpcg``
+* `#27288 <https://github.com/scipy/scipy/pull/27288>`__: TST: fix test warnings in wheel build jobs
+* `#27303 <https://github.com/scipy/scipy/pull/27303>`__: MAINT: add missing Python 3.15 trove classifier
+* `#27315 <https://github.com/scipy/scipy/pull/27315>`__: DOC: add release note entry for ``eig(vals)h``
+* `#27316 <https://github.com/scipy/scipy/pull/27316>`__: REL: set ``2.0.0rc2`` unreleased
+* `#27319 <https://github.com/scipy/scipy/pull/27319>`__: BUG: fix Python.h include order, and fix and test linter for...
+* `#27320 <https://github.com/scipy/scipy/pull/27320>`__: DOC: fix and complete special/stats entries in 2.0.0 release...
+* `#27321 <https://github.com/scipy/scipy/pull/27321>`__: DOC: tweak the "interpolate" section of the 2.0.0 release notes
+* `#27330 <https://github.com/scipy/scipy/pull/27330>`__: DOC/REL: assorted 2.0.0 release notes improvements
+* `#27342 <https://github.com/scipy/scipy/pull/27342>`__: BUG: cluster.vq: only warn for global PRNG if used
+* `#27343 <https://github.com/scipy/scipy/pull/27343>`__: DOC: add ``scipy.special.lambertw`` entry in 2.0.0 release notes
+* `#27344 <https://github.com/scipy/scipy/pull/27344>`__: [test] adjust tolerance in TestEigh:test_overwrite_f_contiguous
+* `#27378 <https://github.com/scipy/scipy/pull/27378>`__: MAINT: fft, signal: fix the ``ducc0`` duplicate build, introduced...
+* `#27380 <https://github.com/scipy/scipy/pull/27380>`__: BUG: selective warning for global PRNG
+* `#27398 <https://github.com/scipy/scipy/pull/27398>`__: BUG: cluster, integrate: accept sequences in ``cut_tree`` and...
+* `#27400 <https://github.com/scipy/scipy/pull/27400>`__: BUG: Fixes for Fortran-to-C port of Propack code
+* `#27406 <https://github.com/scipy/scipy/pull/27406>`__: BUG: stats.anderson_ksamp: support ``longdouble`` samples
+* `#27407 <https://github.com/scipy/scipy/pull/27407>`__: BUG: stats.circmedian: match the ``axis`` signature to the actual...
+* `#27410 <https://github.com/scipy/scipy/pull/27410>`__: DOC/REL: ``scikit-sparse`` release notes for 2.0
+* `#27411 <https://github.com/scipy/scipy/pull/27411>`__: TYP: ``spatial``\ : generic ``Rectangle`` type
+* `#27413 <https://github.com/scipy/scipy/pull/27413>`__: BUG: integrate: fix newton_cotes for integer and device inputs
+* `#27429 <https://github.com/scipy/scipy/pull/27429>`__: BUG: interpolate.RegularGridInterpolator: keep integer values...
+* `#27430 <https://github.com/scipy/scipy/pull/27430>`__: BUG: io.wavfile.read: don't read samples through fileno() of...
+* `#27431 <https://github.com/scipy/scipy/pull/27431>`__: DEP/TST: test and improve ``skip_file_prefixes`` use
+* `#27432 <https://github.com/scipy/scipy/pull/27432>`__: BLD: fix duplicate compilation targets for ``special`` and HiGHS
+* `#27450 <https://github.com/scipy/scipy/pull/27450>`__: BUG: sparse.coo_array: support 1-D and n-D in count_nonzero(axis=...)
+* `#27453 <https://github.com/scipy/scipy/pull/27453>`__: MAINT: bump xsf
+* `#27492 <https://github.com/scipy/scipy/pull/27492>`__: TYP: ``spatial.transform``\ : generic ``Slerp`` type
+* `#27494 <https://github.com/scipy/scipy/pull/27494>`__: TYP: Fix Pyrefly errors with NumPy 2.6.0
+* `#27503 <https://github.com/scipy/scipy/pull/27503>`__: BLD: bump scipy-openblas version to include 64x lower ``THREAD_TIMEOUT``
