@@ -2390,6 +2390,16 @@ class TestKstat:
         xp_assert_close(res, xp.asarray(ref))
 
 
+    @pytest.mark.parametrize('n', [1, 2, 3, 4])
+    def test_integer_input(self, n):
+        # gh-27002: integer input wrapped around or overflowed in the power
+        # sums, giving silently wrong results.
+        x = np.array([10, 20, 30, 40, 50], dtype=np.uint8)
+        xp_assert_close(stats.kstat(x, n), stats.kstat(x.astype(np.float64), n))
+        y = np.array([100000, 200000, 300000, 400000, 500000])
+        xp_assert_close(stats.kstat(y, n), stats.kstat(y.astype(np.float64), n))
+
+
 @make_xp_test_case(stats.kstatvar)
 class TestKstatVar:
     @pytest.mark.filterwarnings("ignore:invalid value encountered")  # Dask
@@ -2430,6 +2440,17 @@ class TestKstatVar:
         # *unbiased estimator* for var(k2)
         ref = (2*k2**2*n + (n-1)*k4) / (n * (n+1))
         xp_assert_close(res, xp.asarray(ref))
+
+
+    @pytest.mark.parametrize('n', [1, 2])
+    def test_integer_input(self, n):
+        # see TestKstat.test_integer_input (gh-27002)
+        x = np.array([10, 20, 30, 40, 50], dtype=np.uint8)
+        xp_assert_close(stats.kstatvar(x, n),
+                        stats.kstatvar(x.astype(np.float64), n))
+        y = np.array([100000, 200000, 300000, 400000, 500000])
+        xp_assert_close(stats.kstatvar(y, n),
+                        stats.kstatvar(y.astype(np.float64), n))
 
 
 class TestPpccPlot:
