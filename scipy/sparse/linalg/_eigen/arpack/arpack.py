@@ -546,8 +546,10 @@ class _SymmetricArpackParams(_ArpackParams):
                 raise ValueError("M_matvec must not be specified for mode=4")
             if Minv_matvec is None:
                 raise ValueError("Minv_matvec must be specified for mode=4")
+            # using self.OPa in self.OP creates a reference cycle
+            # that keeps operators alive after the call
             self.OPa = Minv_matvec
-            self.OP = lambda x: Minv_matvec(matvec(x)) # using self.OPa here creates a reference cycle that keeps ops. alive after the call
+            self.OP = lambda x: Minv_matvec(matvec(x))
             self.B = matvec
             self.bmat = 'G'
         elif mode == 5:
@@ -763,7 +765,8 @@ class _UnsymmetricArpackParams(_ArpackParams):
             else:
                 self.B = M_matvec
                 self.bmat = 'G'
-                # no `self` in the lambda: a cycle keeps the operators alive after the call
+                # using self.OPa in self.OP creates a reference cycle
+                # that keeps operators alive after the call
                 OPa = self.OPa
                 self.OP = lambda x: OPa(M_matvec(x))
         else:
