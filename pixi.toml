@@ -39,15 +39,44 @@ version = "*"
 
 [package.build.config]
 compilers = ["c", "cxx"]
+env = { PYTHON = "python" } # TODO: after https://github.com/prefix-dev/pixi/pull/7739, instead set:
+# build-with-host-python = false
 
-[package.host-dependencies]
+
+# When cross-compiling, Meson reads the details of the host `python` from its
+# `build-details.json` (PEP 739), as it cannot execute it.
+# This needs Python >=3.14, so select one with e.g.
+# `pixi publish -t linux-aarch64 --variant python=3.14 --target-dir output`.
+# Meson does not support this for macOS hosts yet, pending https://github.com/mesonbuild/meson/pull/16441.
+# The Jinja conditionals make these arguments no-ops for native builds.
+# NOTE: produced wheel tags are incorrect, pending https://github.com/mesonbuild/meson-python/pull/829.
+[package.build.target.unix.config]
+extra-args = [
+  "--prefix=$PREFIX", # TODO: remove after https://github.com/prefix-dev/pixi/pull/7739
+  "-Csetup-args={% if build_platform != host_platform %}--cross-file=$BUILD_PREFIX/meson_cross_file.txt{% else %}--native-file=/dev/null{% endif %}",
+  "-Csetup-args={% if build_platform != host_platform %}-Dpython.build_config=$STDLIB_DIR/build-details.json{% else %}--native-file=/dev/null{% endif %}",
+  "-Csetup-args=-Dpkg_config_path=$PREFIX/lib/pkgconfig,$SP_DIR/numpy/_core/lib/pkgconfig",
+]
+
+[package.build.target.win.config]
+extra-args = [
+  "--prefix=%PREFIX%", # TODO: remove after https://github.com/prefix-dev/pixi/pull/7739
+  "-Csetup-args=-Dpkg_config_path=%PREFIX%/Library/lib/pkgconfig,%PREFIX%/Library/share/pkgconfig,%SP_DIR%/numpy/_core/lib/pkgconfig",
+]
+
+[package.build-dependencies]
 python = "*"
+uv = "*" # TODO: remove after https://github.com/prefix-dev/pixi/pull/7739
 pkg-config = "*"
 ninja = "*"
 meson = "!=1.12.0"  # scipy/scipy#25904
 meson-python = "*"
 cython = "*"
 pythran = "*"
+numpy = "*"  # for Pythran, and for Cython to find `numpy/__init__.pxd`
+
+[package.host-dependencies]
+python = "*"
 pybind11 = "*"
 numpy = "*"
 # currently, we use openblas uniformly, matching our wheels,
