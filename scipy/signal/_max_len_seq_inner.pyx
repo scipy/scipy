@@ -22,8 +22,8 @@ def _max_len_seq_inner(const Py_ssize_t[::1] taps,
     cdef np.int8_t feedback
     cdef Py_ssize_t i
     for i in range(length):
-        feedback = state[idx]
-        seq[i] = feedback
+        feedback = 0
+        seq[i] = state[idx]
         for ti in range(n_taps):
             feedback ^= state[(taps[ti] + idx) % nbits]
         state[idx] = feedback

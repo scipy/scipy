@@ -25,11 +25,14 @@ class TestMLS:
         assert_raises(ValueError, max_len_seq, 64)
         # bad taps
         assert_raises(ValueError, max_len_seq, 10, taps=[-1, 1])
+        # tap index must be < nbits (gh-16384)
+        assert_raises(ValueError, max_len_seq, 5, taps=[2, 3, 5])
+        assert_raises(ValueError, max_len_seq, 5, taps=[5])
 
     def test_mls_output(self):
         # define some alternate working taps
-        alt_taps = {2: [1], 3: [2], 4: [3], 5: [4, 3, 2], 6: [5, 4, 1], 7: [4],
-                    8: [7, 5, 3]}
+        alt_taps = {2: [0, 1], 3: [0, 2], 4: [0, 3], 5: [0, 4, 3, 2],
+                    6: [0, 5, 4, 1], 7: [0, 4], 8: [0, 7, 5, 3]}
         # assume the other bit levels work, too slow to test higher orders...
         for nbits in range(2, 8):
             for state in [None, np.round(np.random.rand(nbits))]:
@@ -68,3 +71,20 @@ class TestMLS:
                                              length=out_len - n - 1)
                         new_m = np.concatenate((m1, m2, m3))
                         xp_assert_equal(orig_m, new_m)
+
+    def test_mls_taps_gh16384(self):
+        # Taps from the nbits=5 examples in gh-16384. Tap 0 must be listed
+        # explicitly; omitting it must not reproduce the same sequences.
+        s1 = [1, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1,
+              1, 1, 1, 1, 0, 0, 1, 0, 0, 1]
+        s2 = [1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 0, 0,
+              0, 1, 1, 0, 1, 1, 1, 0, 1, 0]
+        state = [1, 0, 0, 0, 0]
+        xp_assert_equal(max_len_seq(5, state=state, taps=[0, 1, 2, 3])[0],
+                        np.asarray(s1, dtype=np.int8))
+        xp_assert_equal(max_len_seq(5, state=state, taps=[0, 2])[0],
+                        np.asarray(s2, dtype=np.int8))
+        seq = max_len_seq(5, state=state, taps=[1, 2, 3])[0]
+        assert not np.array_equal(seq, s1)
+        seq = max_len_seq(5, state=state, taps=[2])[0]
+        assert not np.array_equal(seq, s2)

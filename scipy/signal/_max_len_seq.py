@@ -11,13 +11,14 @@ __all__ = ['max_len_seq']
 
 
 # These are definitions of linear shift register taps for use in max_len_seq()
-_mls_taps = {2: [1], 3: [2], 4: [3], 5: [3], 6: [5], 7: [6], 8: [7, 6, 1],
-             9: [5], 10: [7], 11: [9], 12: [11, 10, 4], 13: [12, 11, 8],
-             14: [13, 12, 2], 15: [14], 16: [15, 13, 4], 17: [14],
-             18: [11], 19: [18, 17, 14], 20: [17], 21: [19], 22: [21],
-             23: [18], 24: [23, 22, 17], 25: [22], 26: [25, 24, 20],
-             27: [26, 25, 22], 28: [25], 29: [27], 30: [29, 28, 7],
-             31: [28], 32: [31, 30, 10]}
+_mls_taps = {2: [0, 1], 3: [0, 2], 4: [0, 3], 5: [0, 3], 6: [0, 5], 7: [0, 6],
+             8: [0, 7, 6, 1], 9: [0, 5], 10: [0, 7], 11: [0, 9],
+             12: [0, 11, 10, 4], 13: [0, 12, 11, 8], 14: [0, 13, 12, 2],
+             15: [0, 14], 16: [0, 15, 13, 4], 17: [0, 14], 18: [0, 11],
+             19: [0, 18, 17, 14], 20: [0, 17], 21: [0, 19], 22: [0, 21],
+             23: [0, 18], 24: [0, 23, 22, 17], 25: [0, 22], 26: [0, 25, 24, 20],
+             27: [0, 26, 25, 22], 28: [0, 25], 29: [0, 27], 30: [0, 29, 28, 7],
+             31: [0, 28], 32: [0, 31, 30, 10]}
 
 
 def max_len_seq(nbits, state=None, length=None, taps=None):
@@ -39,7 +40,8 @@ def max_len_seq(nbits, state=None, length=None, taps=None):
         Number of samples to compute. If None, the entire length
         ``(2**nbits) - 1`` is computed.
     taps : array_like, optional
-        Polynomial taps to use (e.g., ``[7, 6, 1]`` for an 8-bit sequence).
+        Polynomial taps to use (e.g., ``[0, 7, 6, 1]`` for an 8-bit sequence).
+        Values must be between 0 and ``nbits - 1``.
         If None, taps will be automatically selected (for up to
         ``nbits == 32``).
 
@@ -112,9 +114,9 @@ def max_len_seq(nbits, state=None, length=None, taps=None):
         taps = np.array(_mls_taps[nbits], taps_dtype)
     else:
         taps = np.unique(np.array(taps, taps_dtype))[::-1]
-        if np.any(taps < 0) or np.any(taps > nbits) or taps.size < 1:
+        if np.any(taps < 0) or np.any(taps >= nbits) or taps.size < 1:
             raise ValueError('taps must be non-empty with values between '
-                             'zero and nbits (inclusive)')
+                             '0 and nbits - 1')
         taps = np.array(taps)  # needed for Cython and Pythran
     n_max = (2**nbits) - 1
     if length is None:
