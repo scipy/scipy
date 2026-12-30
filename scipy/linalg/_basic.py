@@ -1442,19 +1442,27 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     b1, overwrite_b = _ensure_aligned_and_native(b1, overwrite_b)
 
     m, n = a1.shape[-2:]
+    b_is_1D = b1.ndim == 1
 
     # Zero-sized problem, confuses LAPACK; bail out straight away
     if m == 0 or n == 0:
-        x = np.zeros((n,) + b1.shape[1:], dtype=np.common_type(a1, b1))
+        batch_shape = a1.shape[:-2]
+        res_shape = (n,) if b_is_1D else (n, b1.shape[-1])
+        x = np.zeros(batch_shape + res_shape, dtype=a1.dtype)
         if n == 0:
-            residues = np.linalg.norm(b1, axis=0)**2
+            residues = np.astype(
+                np.linalg.norm(b1, axis=-1 if b_is_1D else -2)**2, a1.dtype
+            )
         else:
-            residues = np.empty((0,))
-        return exit_numpy_sandwich((x, residues, 0, np.empty((0,))), xp, device)
+            residues = np.empty(batch_shape + (0,), dtype=a1.dtype)
+
+        ranks = np.zeros(batch_shape, dtype=np.int64 if HAS_ILP64 else np.int32)
+        S = np.empty(batch_shape + (0,), dtype=np.finfo(a1.dtype).dtype)
+
+        return exit_numpy_sandwich((x, residues, ranks, S), xp, device)
 
     # align the shape of b with a
     # 1. make b1 at least 2D
-    b_is_1D = b1.ndim == 1
     if b_is_1D:
         b1 = b1[:, None]
 

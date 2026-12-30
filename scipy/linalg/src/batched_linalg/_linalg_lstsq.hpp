@@ -129,7 +129,7 @@ _lstsq(PyArrayObject *ap_Am, PyArrayObject *ap_b, PyArrayObject *ap_S, PyArrayOb
     // outputs; S is NULL for gelsy
     real_type *ptr_S = ap_S ? (real_type *)PyArray_DATA(ap_S) : NULL;
     T *ptr_x = (T *)PyArray_DATA(ap_x);
-    npy_int64 *ptr_rank = (npy_int64 *)PyArray_DATA(ap_rank);
+    CBLAS_INT *ptr_rank = (CBLAS_INT *)PyArray_DATA(ap_rank);
 
     // --------------------------------------------------------------------
     // Workspace computation and allocation
@@ -262,7 +262,7 @@ _lstsq(PyArrayObject *ap_Am, PyArrayObject *ap_b, PyArrayObject *ap_S, PyArrayOb
 
         // the F-ordered solution goes to the C-ordered output unless it was computed in place in b
         if (!overwrite_b) { copy_slice_F_to_C(ptr_x, data_b, ldb, nrhs, ldb); }
-        *ptr_rank = (npy_int64)rank;
+        *ptr_rank = rank;
 
         // S is filled in place; advance the C-contiguous outputs
         if (ptr_S) { ptr_S += min_mn; }
