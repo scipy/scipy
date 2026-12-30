@@ -768,6 +768,9 @@ def symiirorder1(signal, c0, z1, precision=-1.0):
     device = xp_result_device(signal)
     # This function uses C internals
     signal = np.asarray(signal)
+    if np.iscomplexobj(c0) or np.iscomplexobj(z1):
+        # complex coefficients give a complex output, also for a real signal
+        signal = signal.astype(np.result_type(signal.dtype, np.complex64))
 
     if abs(z1) >= 1:
         raise ValueError('|z1| must be less than 1.0')

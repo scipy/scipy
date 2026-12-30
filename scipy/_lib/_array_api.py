@@ -211,7 +211,7 @@ def xp_copy_to_numpy(x: Array) -> np.ndarray:
 _default_xp_ctxvar: ContextVar[ModuleType] = ContextVar("_default_xp")
 
 @contextmanager
-def default_xp(xp: ModuleType) -> Generator[None, None, None]:
+def default_xp(xp: ModuleType) -> Generator[None]:
     """In all ``xp_assert_*`` and ``assert_*`` function calls executed within this
     context manager, test by default that the array namespace is
     the provided across all arrays, unless one explicitly passes the ``xp=``
@@ -1255,7 +1255,9 @@ def xp_interp(x1, x, y, *, left=None, right=None, xp=None):
     x1, x, y = xp_promote(x1, x, y, force_floating=True, xp=xp)
     out_shape = x1.shape
 
-    if is_numpy(xp) and x.ndim <= 1 and y.ndim <= 1:
+    # `np.interp` does not support `longdouble`
+    if (is_numpy(xp) and x.ndim <= 1 and y.ndim <= 1
+            and x1.dtype != np.longdouble):
         res = np.interp(x1, x, y, left=left, right=right)
         return res.astype(x1.dtype)
 

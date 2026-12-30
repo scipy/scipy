@@ -246,14 +246,14 @@ def bandwidth(a):
     This helper function simply runs over the array looking for the nonzero
     entries whether there exists a banded structure in the array or not. Hence,
     the performance depends on the density of nonzero entries and also
-    memory-layout. Fortran- or C- contiguous arrays are handled best and
-    otherwise suffers from extra random memory access cost.
+    memory-layout. Fortran- or C-contiguous arrays are handled best;
+    other layouts suffer from extra random memory access cost.
 
     The strategy is to look for only untested band elements in the upper
     and lower triangular parts separately; depending on the memory layout
     we scan row-wise or column-wise. Moreover, say we are scanning rows
     and in the 6th row, 4th entry is nonzero then, on the succeeding rows
-    the horizontal search is done only up to that band entries since we know
+    the horizontal search is done only up to that band entry since we know
     that band is occupied. Therefore, a completely dense matrix scan cost is
     in the order of n.
 

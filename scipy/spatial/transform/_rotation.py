@@ -2686,7 +2686,7 @@ class Rotation:
         ),
     },
 )
-class Slerp:
+class Slerp[T]:
     """Spherical Linear Interpolation of Rotations.
 
     The interpolation between consecutive rotations is performed as a rotation
