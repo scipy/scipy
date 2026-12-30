@@ -855,6 +855,16 @@ class TestConstructUtils:
                      array([[1, 0], [2, 0], [3, 0], [0, 4], [0, 5]]))
 
     @pytest.mark.filterwarnings("ignore:.* is being repl:DeprecationWarning")
+    @pytest.mark.parametrize("container", [coo_array, coo_matrix])
+    def test_block_diag_iterator(self, container):
+        """ block_diag keeps every block of a one-shot iterator """
+        blocks = [container([[1, 2], [3, 4]]), container([[5], [6]]), container([[7]])]
+        expected = construct.block_diag(blocks)
+        result = construct.block_diag(block for block in blocks)
+        assert type(result) is type(expected)
+        assert_equal(result.toarray(), expected.toarray())
+
+    @pytest.mark.filterwarnings("ignore:.* is being repl:DeprecationWarning")
     def test_block_diag_return_type(self):
         A, B = coo_array([[1, 2, 3]]), coo_matrix([[2, 3, 4]])
         assert isinstance(construct.block_diag([A, A]), sparray)
