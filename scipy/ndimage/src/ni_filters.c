@@ -35,12 +35,73 @@
 
 #define BUFFER_SIZE 256000
 
+/* block of a line that stays in the L1 cache */
+#define CORRELATE1D_BLOCK 512
+
+static void
+correlate1d_line(const double *restrict iline, double *restrict oline,
+                 npy_intp length, const double *fw, npy_intp size1,
+                 npy_intp size2, int symmetric)
+{
+    npy_intp start, jj, ll;
+
+    for (start = 0; start < length; start += CORRELATE1D_BLOCK) {
+        const double *restrict pi = iline + start;
+        double *restrict po = oline + start;
+        const npy_intp n = length - start < CORRELATE1D_BLOCK ?
+                           length - start : CORRELATE1D_BLOCK;
+
+        if (symmetric > 0) {
+            const double w0 = fw[0];
+            for (ll = 0; ll < n; ll++) {
+                po[ll] = pi[ll] * w0;
+            }
+            for (jj = -size1; jj < 0; jj++) {
+                const double w = fw[jj];
+                const double *restrict p1 = pi + jj;
+                const double *restrict p2 = pi - jj;
+                for (ll = 0; ll < n; ll++) {
+                    po[ll] += (p1[ll] + p2[ll]) * w;
+                }
+            }
+        }
+        else if (symmetric < 0) {
+            const double w0 = fw[0];
+            for (ll = 0; ll < n; ll++) {
+                po[ll] = pi[ll] * w0;
+            }
+            for (jj = -size1; jj < 0; jj++) {
+                const double w = fw[jj];
+                const double *restrict p1 = pi + jj;
+                const double *restrict p2 = pi - jj;
+                for (ll = 0; ll < n; ll++) {
+                    po[ll] += (p1[ll] - p2[ll]) * w;
+                }
+            }
+        }
+        else {
+            const double w0 = fw[size2];
+            const double *restrict p0 = pi + size2;
+            for (ll = 0; ll < n; ll++) {
+                po[ll] = p0[ll] * w0;
+            }
+            for (jj = -size1; jj < size2; jj++) {
+                const double w = fw[jj];
+                const double *restrict p1 = pi + jj;
+                for (ll = 0; ll < n; ll++) {
+                    po[ll] += p1[ll] * w;
+                }
+            }
+        }
+    }
+}
+
 int NI_Correlate1D(PyArrayObject *input, PyArrayObject *weights,
                    int axis, PyArrayObject *output, NI_ExtendMode mode,
                    double cval, npy_intp origin)
 {
     int symmetric = 0, more;
-    npy_intp ii, jj, ll, lines, length, size1, size2, filter_size;
+    npy_intp ii, lines, length, size1, size2, filter_size;
     double *ibuffer = NULL, *obuffer = NULL;
     npy_double *fw;
     NI_LineBuffer iline_buffer, oline_buffer;
@@ -99,28 +160,8 @@ int NI_Correlate1D(PyArrayObject *input, PyArrayObject *weights,
             double *iline = NI_GET_LINE(iline_buffer, ii) + size1;
             double *oline = NI_GET_LINE(oline_buffer, ii);
             /* the correlation calculation: */
-            if (symmetric > 0) {
-                for(ll = 0; ll < length; ll++) {
-                    oline[ll] = iline[0] * fw[0];
-                    for(jj = -size1 ; jj < 0; jj++)
-                        oline[ll] += (iline[jj] + iline[-jj]) * fw[jj];
-                    ++iline;
-                }
-            } else if (symmetric < 0) {
-                for(ll = 0; ll < length; ll++) {
-                    oline[ll] = iline[0] * fw[0];
-                    for(jj = -size1 ; jj < 0; jj++)
-                        oline[ll] += (iline[jj] - iline[-jj]) * fw[jj];
-                    ++iline;
-                }
-            } else {
-                for(ll = 0; ll < length; ll++) {
-                    oline[ll] = iline[size2] * fw[size2];
-                    for(jj = -size1; jj < size2; jj++)
-                        oline[ll] += iline[jj] * fw[jj];
-                    ++iline;
-                }
-            }
+            correlate1d_line(iline, oline, length, fw, size1, size2,
+                             symmetric);
         }
         /* copy lines from buffer to array: */
         if (!NI_LineBufferToArray(&oline_buffer)) {
