@@ -14361,8 +14361,10 @@ const char *stdtr_doc = R"(
     Returns the integral:
 
     .. math::
-        \frac{\Gamma((df+1)/2)}{\sqrt{\pi df} \Gamma(df/2)}
-        \int_{-\infty}^t (1+x^2/df)^{-(df+1)/2}\, dx
+        \frac{\Gamma((\nu+1)/2)}{\sqrt{\pi \nu} \Gamma(\nu/2)}
+        \int_{-\infty}^t (1+x^2/\nu)^{-(\nu+1)/2}\, dx
+
+    where :math:`\nu` is the number of degrees of freedom `df`.
 
     Parameters
     ----------
@@ -14413,7 +14415,7 @@ const char *stdtr_doc = R"(
     >>> fig, ax = plt.subplots()
     >>> parameters = [(1, "solid"), (3, "dashed"), (10, "dotted")]
     >>> for (df, linestyle) in parameters:
-    ...     ax.plot(x, stdtr(df, x), ls=linestyle, label=f"$df={df}$")
+    ...     ax.plot(x, stdtr(df, x), ls=linestyle, label=rf"$\nu={df}$")
     >>> ax.legend()
     >>> ax.set_title("Student t distribution cumulative distribution function")
     >>> plt.show()
