@@ -14,11 +14,12 @@ import numpy as np
 from numpy import array, float64
 from multiprocessing.pool import ThreadPool
 
-from scipy import optimize, linalg
+from scipy import optimize, linalg, sparse
 from scipy.special import lambertw
 from scipy.optimize._minpack_py import leastsq, curve_fit, fixed_point
 from scipy.optimize import OptimizeWarning
 from scipy.optimize._minimize import Bounds
+from scipy._lib._array_api import xp_assert_close, make_xp_test_case
 
 
 class ReturnShape:
@@ -174,6 +175,12 @@ class TestFSolve:
         with assert_raises(ValueError, match='I raised'):
             optimize.fsolve(func, x0=[0], fprime=deriv_func)
 
+    def test_sparse_jacobian(self):
+        match = r"^fsolve: 'fprime' must return a dense array\.$"
+        with pytest.raises(TypeError, match=match):
+            optimize.fsolve(lambda x: x, [1.0, 1.0],
+                            fprime=lambda x: sparse.eye_array(x.size))
+
     def test_float32(self):
         def func(x):
             return np.array([x[0] - 100, x[1] - 1000], dtype=np.float32) ** 2
@@ -221,6 +228,12 @@ class TestFSolve:
 
 
 class TestRootHybr:
+    def test_sparse_jacobian(self):
+        match = r"^root: 'jac' must return a dense array\.$"
+        with pytest.raises(TypeError, match=match):
+            optimize.root(lambda x: x, [1.0, 1.0], method="hybr",
+                          jac=lambda x: sparse.eye_array(x.size))
+
     def test_pressure_network_no_gradient(self):
         # root/hybr without gradient, equal pipes -> equal flows
         k = np.full(4, 0.5)
@@ -1126,76 +1139,88 @@ class TestCurveFit:
                       method=method)
 
 
+@make_xp_test_case(fixed_point)
 class TestFixedPoint:
-
-    def test_scalar_trivial(self):
+    def test_scalar_trivial(self, xp):
         # f(x) = 2x; fixed point should be x=0
         def func(x):
             return 2.0*x
-        x0 = 1.0
+        x0 = xp.asarray(1.0)
         x = fixed_point(func, x0)
-        assert_almost_equal(x, 0.0)
+        xp_assert_close(x, xp.asarray(0.0), atol=1e-12)
 
-    def test_scalar_basic1(self):
+    def test_scalar_basic1(self, xp):
         # f(x) = x**2; x0=1.05; fixed point should be x=1
         def func(x):
             return x**2
-        x0 = 1.05
+        x0 = xp.asarray(1.05, dtype=xp.float64)
         x = fixed_point(func, x0)
-        assert_almost_equal(x, 1.0)
+        xp_assert_close(x, xp.asarray(1.0, dtype=x0.dtype))
 
-    def test_scalar_basic2(self):
+    def test_scalar_basic2(self, xp):
         # f(x) = x**0.5; x0=1.05; fixed point should be x=1
         def func(x):
             return x**0.5
-        x0 = 1.05
+        x0 = xp.asarray(1.05)
         x = fixed_point(func, x0)
-        assert_almost_equal(x, 1.0)
+        xp_assert_close(x, xp.asarray(1.0))
 
-    def test_array_trivial(self):
+    def test_array_trivial(self, xp):
         def func(x):
             return 2.0*x
-        x0 = [0.3, 0.15]
-        with np.errstate(all='ignore'):
-            x = fixed_point(func, x0)
-        assert_almost_equal(x, [0.0, 0.0])
+        x0 = xp.asarray([0.3, 0.15])
+        x = fixed_point(func, x0)
+        xp_assert_close(x, xp.zeros_like(x0), atol=1e-12)
 
-    def test_array_basic1(self):
+    def test_array_like(self):
+        x = fixed_point(lambda x: x/2 + 0.75, [1, 2])
+        xp_assert_close(x, np.array([1.5, 1.5]))
+
+    @pytest.mark.parametrize("nonfinite", [float("nan"), float("inf"), -float("inf")])
+    def test_check_finite(self, nonfinite, xp):
+        x0 = xp.asarray([1.0, nonfinite])
+
+        with pytest.raises(ValueError, match="array must not contain infs or NaNs"):
+            fixed_point(lambda x: x, x0)
+
+    def test_array_basic1(self, xp):
         # f(x) = c * x**2; fixed point should be x=1/c
         def func(x, c):
             return c * x**2
-        c = array([0.75, 1.0, 1.25])
-        x0 = [1.1, 1.15, 0.9]
-        with np.errstate(all='ignore'):
-            x = fixed_point(func, x0, args=(c,))
-        assert_almost_equal(x, 1.0/c)
+        c = xp.asarray([0.75, 1.0, 1.25], dtype=xp.float64)
+        x0 = xp.asarray([1.1, 1.15, 0.9], dtype=xp.float64)
+        x = fixed_point(func, x0, args=(c,))
+        xp_assert_close(x, 1.0/c)
 
-    def test_array_basic2(self):
+    def test_array_basic2(self, xp):
         # f(x) = c * x**0.5; fixed point should be x=c**2
         def func(x, c):
             return c * x**0.5
-        c = array([0.75, 1.0, 1.25])
-        x0 = [0.8, 1.1, 1.1]
+        c = xp.asarray([0.75, 1.0, 1.25])
+        x0 = xp.asarray([0.8, 1.1, 1.1])
         x = fixed_point(func, x0, args=(c,))
-        assert_almost_equal(x, c**2)
+        xp_assert_close(x, c**2)
 
-    def test_lambertw(self):
+    def test_lambertw(self, xp):
         # python-list/2010-December/594592.html
-        xxroot = fixed_point(lambda xx: np.exp(-2.0*xx)/2.0, 1.0,
-                args=(), xtol=1e-12, maxiter=500)
-        assert_allclose(xxroot, np.exp(-2.0*xxroot)/2.0)
-        assert_allclose(xxroot, lambertw(1)/2)
+        def func(x):
+            return xp.exp(-2.0*x)/2.0
 
-    def test_no_acceleration(self):
+        x0 = xp.asarray(1.0, dtype=xp.float64)
+        x = fixed_point(func, x0, xtol=1e-12)
+        xp_assert_close(x, xp.asarray(func(x)))
+        xp_assert_close(x, xp.asarray(lambertw(1).real/2, dtype=x0.dtype))
+
+    def test_no_acceleration(self, xp):
         # GitHub issue 5460
         ks = 2
         kl = 6
         m = 1.3
-        n0 = 1.001
+        n0 = xp.asarray(1.001)
         i0 = ((m-1)/m)*(kl/ks/m)**(1/(m-1))
 
         def func(n):
-            return np.log(kl/ks/n) / np.log(i0*n/(n - 1)) + 1
+            return xp.log(kl/ks/n) / xp.log(i0*n/(n - 1)) + 1
 
         n = fixed_point(func, n0, method='iteration')
-        assert_allclose(n, m)
+        xp_assert_close(n, xp.asarray(m), check_0d=False)

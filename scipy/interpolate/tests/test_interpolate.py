@@ -2521,8 +2521,6 @@ class TestNdPPoly:
         v2 = _ppoly2d_eval(c, (x, y), xi, yi)
         xp_assert_close(v1, xp.asarray(v2), atol=1e-14, rtol=1e-14)
 
-    @skip_xp_backends("jax.numpy",
-                      reason="JAX devices can't be pickled; same for PPoly")
     def test_pickle(self, xp):
         rng = np.random.RandomState(1234)
 
@@ -2914,3 +2912,14 @@ def test_pickleable_2D(interp):
     Z1 = obj(eval_points)
     Z2 = pickle.loads(pickle.dumps(obj))(eval_points)
     xp_assert_close(Z1, Z2, atol=1e-12)
+
+
+@pytest.mark.parametrize("cls", [PPoly, BPoly])
+@make_xp_test_case(PPoly, BPoly)
+def test_pickle_piecewise_polynomial(cls, xp):
+    x = xp.asarray([0., 1.])
+    p = cls(xp.asarray([[2.], [3.]]), x)
+    p.extra = "metadata"
+    restored = pickle.loads(pickle.dumps(p))
+    assert restored.extra == p.extra
+    xp_assert_equal(restored(x), p(x))

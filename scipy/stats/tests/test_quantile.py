@@ -10,6 +10,7 @@ from scipy._lib._array_api import (
     is_jax,
     is_cupy,
     is_array_api_strict,
+    is_lazy_array,
     make_xp_test_case,
     xp_size,
     xp_copy,
@@ -95,6 +96,12 @@ class TestQuantile:
         message = "`weights` must have real dtype."
         with pytest.raises(ValueError, match=message):
             stats.quantile(x, p, weights=xp.astype(x, xp.complex64))
+
+        if not is_lazy_array(x):
+            message = "`weights` must contain only finite, non-negative values."
+            for weights in ([1, -1, 1], [1, xp.inf, 1], [1, xp.nan, 1]):
+                with pytest.raises(ValueError, match=message):
+                    stats.quantile(x, p, weights=xp.asarray(weights))
 
         message = "`axis` must be an integer or None."
         with pytest.raises(ValueError, match=message):
@@ -293,18 +300,24 @@ class TestQuantile:
     def test_transition(self, method, xp):
         # test that values of discontinuous estimators are correct when
         # p*n + m - 1 is integral.
-        if method == 'closest_observation' and np.__version__ < '2.0.1':
-            pytest.skip('Bug in np.quantile (numpy/numpy#26656) fixed in 2.0.1')
         x = np.arange(8., dtype=np.float64)
         p = np.arange(0, 1.03125, 0.03125)
         res = stats.quantile(xp.asarray(x), xp.asarray(p), method=method)
         ref = np.quantile(x, p, method=method[1:] if method.startswith('_') else method)
         xp_assert_equal(res, xp.asarray(ref, dtype=xp.float64))
 
+    def test_closest_observation_weighted_ties(self, xp):
+        x = np.array([1., 2., 3.])
+        weights = np.array([2, 1, 1])
+        p = xp.asarray([0.625, 0.875, 0.75])
+        method = 'closest_observation'
+        res = stats.quantile(xp.asarray(x), p, method=method,
+                             weights=xp.asarray(weights))
+        ref = stats.quantile(xp.asarray(np.repeat(x, weights)), p, method=method)
+        xp_assert_equal(res, ref)
+
     @pytest.mark.parametrize('zero_weights', [False, True])
     def test_weights_against_numpy(self, zero_weights, xp):
-        if np.__version__ < "2.1.3" and zero_weights:
-            pytest.skip('`Bug in np.quantile (numpy/numpy#27563) fixed in 2.1.3')
         dtype = xpx.default_dtype(xp)
         rng = np.random.default_rng(85468924398205602)
         method = 'inverted_cdf'

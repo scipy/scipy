@@ -83,6 +83,8 @@ import numpy as np
 
 import scipy.sparse
 
+from scipy._lib._array_api import xp_capabilities
+
 from ._byteordercodes import native_code, swapped_code
 
 from ._miobase import (MatFileReader, docfiller, matdims, read_dtype,
@@ -383,6 +385,7 @@ class MatFile5Reader(MatFileReader):
         return vars
 
 
+@xp_capabilities(out_of_scope=True)
 def varmats_from_mat(file_obj):
     """Pull variables out of mat 5 file as a sequence of mat file objects.
 

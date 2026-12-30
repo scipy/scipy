@@ -50,6 +50,10 @@ def _quantile_iv(x, p, method, axis, nan_policy, keepdims, weights, fun='quantil
     p = xp.asarray(p, device=xp_device(x))
     dtype = x.dtype
 
+    if (weights is not None and not is_lazy_array(weights)
+            and xp.any((weights < 0) | ~xp.isfinite(weights))):
+        raise ValueError("`weights` must contain only finite, non-negative values.")
+
     axis_none = axis is None
     ndim = max(x.ndim, p.ndim)
     if axis_none:
@@ -451,7 +455,9 @@ def _quantile_hf(y, p, n, method, weights, xp):
     elif method == 'averaged_inverted_cdf':
         g = (1 + xp.astype((g > 0), jg.dtype)) / 2
     elif method == 'closest_observation':
-        g = (1 - xp.astype((g == 0) & (j % 2 == 1), jg.dtype))
+        # At a tie, jg is the one-based lower rank before mapping to input indices.
+        even_rank = (j % 2 == 1) if weights is None else (jg % 2 == 0)
+        g = 1 - xp.astype((g == 0) & even_rank, jg.dtype)
     if method in {'inverted_cdf', 'averaged_inverted_cdf', 'closest_observation'}:
         g = xp.asarray(g)
         g = xpx.at(g, jg < 0).set(0)

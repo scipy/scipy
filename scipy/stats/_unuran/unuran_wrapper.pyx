@@ -591,8 +591,7 @@ cdef class Method:
         size : int or tuple, optional
             The shape of samples. Default is ``None`` in which case a scalar
             sample is returned.
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             A NumPy random number generator or seed for the underlying NumPy random
             number generator used to generate the stream of uniform random numbers.
@@ -642,8 +641,7 @@ cdef class Method:
 
         Parameters
         ----------
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             A NumPy random number generator or seed for the underlying NumPy random
             number generator used to generate the stream of uniform random numbers.
@@ -756,8 +754,7 @@ cdef class TransformedDensityRejection(Method):
     max_squeeze_hat_ratio : float, optional
         Set upper bound for the ratio (area below squeeze) / (area below hat).
         It must be a number between 0 and 1. Default is 0.99.
-    random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         A NumPy random number generator or seed for the underlying NumPy random
         number generator used to generate the stream of uniform random numbers.
@@ -1072,8 +1069,7 @@ cdef class SimpleRatioUniforms(Method):
         CDF at the mode. It can be given to increase the performance of the
         algorithm. The rejection constant is halved when CDF at mode is given.
         Default is ``None``.
-    random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         A NumPy random number generator or seed for the underlying NumPy random
         number generator used to generate the stream of uniform random numbers.
@@ -1305,8 +1301,7 @@ cdef class NumericalInversePolynomial(Method):
         is 2-32= 2.3e-10. Thus a value of 1.e-10 leads to an inversion algorithm that
         could be called exact. For most simulations slightly bigger values for the
         maximal error are enough as well. Default is 1e-10.
-    random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         A NumPy random number generator or seed for the underlying NumPy random
         number generator used to generate the stream of uniform random numbers.
@@ -1806,8 +1801,7 @@ cdef class NumericalInverseHermite(Method):
         special design points for computing the Hermite interpolation to guarantee that the
         maximal u-error can not be bigger than desired. Such points are points where the
         density is not differentiable or has a local extremum.
-    random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         A NumPy random number generator or seed for the underlying NumPy random
         number generator used to generate the stream of uniform random numbers.
@@ -2268,8 +2262,7 @@ cdef class DiscreteAliasUrn(Method):
         Size of the urn table *relative* to the size of the probability
         vector. It must not be less than 1. Larger tables result in faster
         generation times but require a more expensive setup. Default is 1.
-    random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         A NumPy random number generator or seed for the underlying NumPy random
         number generator used to generate the stream of uniform random numbers.
@@ -2511,8 +2504,7 @@ cdef class DiscreteGuideTable(Method):
         result in faster generation time but require a more expensive setup.
         Sizes larger than 3 are not recommended. If the relative size is set to
         0, sequential search is used. Default is 1.
-    random_state : {None, int, `numpy.random.Generator`,
-                    `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         A NumPy random number generator or seed for the underlying NumPy random
         number generator used to generate the stream of uniform random numbers.

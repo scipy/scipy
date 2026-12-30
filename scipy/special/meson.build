@@ -10,11 +10,15 @@ _ufuncs_pxi_pxd_sources = [
   fs.copyfile('_ufuncs_extra_code_common.pxi'),
 ]
 
-ufuncs_sources = [
-  'cython_special_wrappers.cpp',
-  'sf_error.cc',
-  'dd_real_wrappers.cpp'
-]
+# Compile the wrappers once and link them statically into both extensions.
+# Keep sf_error.cc separate so each extension retains its own error state.
+cython_special_wrappers_lib = static_library('cython_special_wrappers',
+  ['cython_special_wrappers.cpp', 'dd_real_wrappers.cpp'],
+  cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR', _cpp_Wno_array_bounds],
+  include_directories: ['..', '../_lib', '../_build_utils/src'],
+  dependencies: [boost_math_dep, xsf_dep, np_dep, lapack_dep, py3_dep],
+  gnu_symbol_visibility: 'inlineshidden',
+)
 
 ufuncs_cxx_sources = [
   'sf_error.cc',
@@ -28,12 +32,15 @@ cdflib_lib = static_library('cdflib',
 
 ufuncs_cpp_args = ['-DSP_SPECFUN_ERROR']
 
+# GCC 15 emits false-positive array-bounds warnings in Boost's
+# set_crossover_locations. Suppress them for targets using boost_special_functions.h.
+# See https://gcc.gnu.org/bugzilla/show_bug.cgi?id=123031.
 py3.extension_module('_special_ufuncs',
   ['_special_ufuncs.cpp', '_special_ufuncs_docs.cpp', 'sf_error.cc'],
   include_directories: ['..', '../_lib', '../_build_utils/src'],
   dependencies: [boost_math_dep, xsf_dep, np_dep, lapack_dep],
   link_args: version_link_args,
-  cpp_args: ['-DBOOST_MATH_STANDALONE=1'] + ufuncs_cpp_args,
+  cpp_args: ['-DBOOST_MATH_STANDALONE=1', _cpp_Wno_array_bounds] + ufuncs_cpp_args,
   install: true,
   subdir: 'scipy/special',
 )
@@ -88,11 +95,11 @@ uf_cython_gen_cpp = generator(cython,
 
 py3.extension_module('_ufuncs',
   [
-    ufuncs_sources,
+    'sf_error.cc',
     uf_cython_gen.process(cython_special[0]),  # _ufuncs.pyx
   ],
   c_args: [cython_c_args, Wno_maybe_uninitialized],
-  cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR'],
+  cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR', _cpp_Wno_array_bounds],
   include_directories: ['..', '../_lib', '../_build_utils/src'],
   dependencies: [
     boost_math_dep,
@@ -101,7 +108,7 @@ py3.extension_module('_ufuncs',
     lapack_dep
   ],
   link_args: version_link_args,
-  link_with: cdflib_lib,
+  link_with: [cython_special_wrappers_lib, cdflib_lib],
   install: true,
   subdir: 'scipy/special',
 )
@@ -139,15 +146,13 @@ py3.extension_module('_ellip_harm_2',
 py3.extension_module('cython_special',
   [
     uf_cython_gen.process('cython_special.pyx'),
-    'cython_special_wrappers.cpp',
-    'sf_error.cc',
-    'dd_real_wrappers.cpp'],
+    'sf_error.cc'],
   c_args: [cython_c_args, Wno_maybe_uninitialized],
-  cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR'],
+  cpp_args: ['-DBOOST_MATH_STANDALONE=1', '-DSP_SPECFUN_ERROR', _cpp_Wno_array_bounds],
   include_directories: ['..', '../_lib', '../_build_utils/src'],
   link_args: version_link_args,
   dependencies: [boost_math_dep, xsf_dep, np_dep, lapack_dep],
-  link_with: cdflib_lib,
+  link_with: [cython_special_wrappers_lib, cdflib_lib],
   install: true,
   subdir: 'scipy/special',
 )
@@ -194,6 +199,7 @@ python_sources = [
   '_add_newdocs.py',
   '_basic.py',
   '_ellip_harm.py',
+  '_fastgl.py',
   '_input_validation.py',
   '_lambertw.py',
   '_logsumexp.py',

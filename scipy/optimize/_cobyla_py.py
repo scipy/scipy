@@ -11,6 +11,7 @@ Functions
 """
 
 import numpy as np
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import wrapped_inspect_signature
 from ._optimize import (OptimizeResult, _check_unknown_options,
     _prepare_scalar_function)
@@ -20,6 +21,7 @@ from ._constraints import NonlinearConstraint
 __all__ = ['fmin_cobyla']
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_cobyla(func, x0, cons, args=(), consargs=None, rhobeg=1.0,
                 rhoend=1e-4, maxfun=1000, disp=None, catol=2e-4,
                 *, callback=None):
@@ -221,6 +223,12 @@ def _minimize_cobyla(fun, x0, args=(), constraints=(),
             Python version from the PRIMA package, with bug fixes and
             improvements being made.
 
+    Notes
+    -----
+    COBYLA, by its nature, is an infeasible method, meaning that it may explore points
+    that violate constraints, although the iterates are supposed to satisfy the
+    constraints asymptotically. Since bounds are applied via inequality constraints,
+    this may also mean that points lying outside the bounds are also explored.
 
     References
     ----------

@@ -1,6 +1,8 @@
 import functools
 import types
-from scipy._lib._array_api import is_cupy, is_jax, scipy_namespace_for, xp_capabilities
+from scipy._lib._array_api import (
+    is_cupy, is_jax, scipy_namespace_for, xp_capabilities, xp_capabilities_table
+)
 
 from ._signal_api import *   # noqa: F403
 from . import _signal_api
@@ -21,7 +23,7 @@ JAX_SIGNAL_FUNCS = [
 # some cupyx.scipy.signal functions are incompatible with their scipy counterparts
 CUPY_BLACKLIST = [
     'abcd_normalize', 'bessel', 'besselap', 'envelope', 'get_window', 'lfilter_zi',
-    'sosfilt_zi', 'remez',
+    'sosfilt_zi', 'remez', 'unit_impulse', 'czt_points', 'max_len_seq'
 ]
 
 def delegate_xp(delegator, module_name):
@@ -76,42 +78,23 @@ def delegate_xp(delegator, module_name):
 # there are no alternative backend tests for any of them in the current
 # test suite. Each will be documented as np_only until tests are added.
 untested = {
-    "argrelextrema",
-    "argrelmax",
-    "argrelmin",
     "band_stop_obj",
     "bode",
-    "check_NOLA",
     "coherence",
     "csd",
-    "czt",
-    "czt_points",
     "dbode",
     "dfreqresp",
     "dlsim",
     "dstep",
-    "find_peaks",
-    "find_peaks_cwt",
     "freqresp",
-    "iirdesign", # There's no reason this shouldn't work. It just needs tests.
     "istft",
-    "lombscargle",
     "lsim",
-    "max_len_seq",
-    "peak_prominences",
-    "peak_widths",
-    "periodogram",
     "place_poles",
-    "sepfir2d",
     "ss2tf",
     "ss2zpk",
     "step",
     "sweep_poly",
-    "symiirorder1",
-    "symiirorder2",
     "tf2ss",
-    "unit_impulse",
-    "zoom_fft",
     "zpk2ss",
 }
 
@@ -171,6 +154,19 @@ chirp_extra_note = \
 
     """
 
+lombscargle_extra_note = \
+    """CuPy delegates to ``cupyx.scipy.signal.lombscargle``, which supports only
+    boolean `normalize` values and does not accept `weights` or `floating_mean`.
+
+    """
+
+periodogram_extra_note = \
+    """
+    For single-precision input (``float32`` or ``complex64``),
+    JAX returns the sample frequencies in ``float32``, whereas SciPy and CuPy
+    return them in ``float64``.
+    """
+
 welch_extra_note = \
     """Support for CuPy and JAX is provided by delegation to
     ``cupyx.scipy.signal.welch`` and ``jax.scipy.signal.welch``.
@@ -180,8 +176,22 @@ welch_extra_note = \
     ``float64``.
     """
 
+argrelextrema_extra_note = (
+    """`comparator` must be able to operate on arrays from the input backend.
+    When ``data`` is a CuPy array with fewer than 3 dimensions, ``comparator``
+    must be one of ``cupy.less``, ``cupy.greater``, ``cupy.less_equal``,
+    ``cupy.greater_equal``, ``cupy.equal``, or ``cupy.not_equal``.
+
+    """
+)
+
 capabilities_overrides = {
     "abcd_normalize": xp_capabilities(extra_note=abcd_normalize_extra_note),
+    "argrelmin": xp_capabilities(jax_jit=False, allow_dask_compute=True),
+    "argrelmax": xp_capabilities(jax_jit=False, allow_dask_compute=True),
+    "argrelextrema": xp_capabilities(
+        jax_jit=False, allow_dask_compute=True, extra_note=argrelextrema_extra_note
+    ),
     "bessel": xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True),
     "bilinear": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                 jax_jit=False, allow_dask_compute=True,
@@ -226,6 +236,9 @@ capabilities_overrides = {
                                       jax_jit=False, allow_dask_compute=True),
     "cspline2d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
+    "czt": xp_capabilities(
+        skip_backends=[("dask.array", "FFT requires a single chunk")],
+    ),
     "deconvolve": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                   jax_jit=False, allow_dask_compute=True),
     "decimate": xp_capabilities(np_only=True, exceptions=["cupy"]),
@@ -244,6 +257,12 @@ capabilities_overrides = {
                                 allow_dask_compute=True, jax_jit=False),
     "findfreqs": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                                  jax_jit=False, allow_dask_compute=True),
+    "find_peaks": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "find_peaks_cwt": xp_capabilities(
+        cpu_only=True, jax_jit=False, allow_dask_compute=True
+    ),
     "firls": xp_capabilities(cpu_only=True, allow_dask_compute=True, jax_jit=False,
                              reason="lstsq"),
     "firwin": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
@@ -261,9 +280,15 @@ capabilities_overrides = {
                                  jax_jit=False, allow_dask_compute=True),
     "group_delay": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                    jax_jit=False, allow_dask_compute=True),
-    "invres": xp_capabilities(np_only=True, exceptions=["cupy"]),
-    "invresz": xp_capabilities(np_only=True, exceptions=["cupy"]),
+    "invfreqz": xp_capabilities(cpu_only=True, jax_jit=False,
+                                allow_dask_compute=True),
+    "invres": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                              jax_jit=False, allow_dask_compute=True),
+    "invresz": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                               jax_jit=False, allow_dask_compute=True),
     "iirfilter": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
+                                 jax_jit=False, allow_dask_compute=True),
+    "iirdesign": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
     "kaiser_atten": xp_capabilities(
         out_of_scope=True, reason="scalars in, scalars out"
@@ -276,6 +301,8 @@ capabilities_overrides = {
                                   jax_jit=False),
     "lfiltic": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                allow_dask_compute=True, jax_jit=False),
+    "lombscargle": xp_capabilities(allow_dask_compute=True, jax_jit=False,
+                                   extra_note=lombscargle_extra_note),
     "lp2bp": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
                              allow_dask_compute=True, jax_jit=False),
     "lp2bp_zpk": xp_capabilities(cpu_only=True, exceptions=["cupy", "torch"],
@@ -294,6 +321,8 @@ capabilities_overrides = {
                                  allow_dask_compute=True, jax_jit=False),
     "lti": xp_capabilities(np_only=True,
                             reason="works in CuPy but delegation isn't set up yet"),
+    "max_len_seq": xp_capabilities(out_of_scope=True,
+                                   reason="not a good fit currently"),
     "medfilt": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                allow_dask_compute=True, jax_jit=False,
                                reason="uses scipy.ndimage.rank_filter"),
@@ -311,22 +340,36 @@ capabilities_overrides = {
     "order_filter": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                     allow_dask_compute=True, jax_jit=False,
                                     reason="uses scipy.ndimage.rank_filter"),
+    "peak_prominences": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "peak_widths": xp_capabilities(
+        cpu_only=True, exceptions=["cupy"], jax_jit=False, allow_dask_compute=True
+    ),
+    "periodogram": xp_capabilities(cpu_only=True, exceptions=["cupy", "jax.numpy"],
+                                   allow_dask_compute=True,
+                                   extra_note=periodogram_extra_note),
     "qspline1d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                  jax_jit=False, allow_dask_compute=True),
     "qspline1d_eval": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                       jax_jit=False, allow_dask_compute=True),
-    "qspline2d": xp_capabilities(np_only=True, exceptions=["cupy"]),
+    "qspline2d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                 jax_jit=False, allow_dask_compute=True),
     "remez": xp_capabilities(cpu_only=True, allow_dask_compute=True, jax_jit=False),
     "resample_poly": xp_capabilities(
         cpu_only=True, exceptions=["cupy"],
         jax_jit=False, skip_backends=[("dask.array", "XXX something in dask")],
         extra_note=resample_poly_extra_note,
     ),
-    "residue": xp_capabilities(np_only=True, exceptions=["cupy"]),
-    "residuez": xp_capabilities(np_only=True, exceptions=["cupy"]),
+    "residue": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                               jax_jit=False, allow_dask_compute=True),
+    "residuez": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                jax_jit=False, allow_dask_compute=True),
     "savgol_filter": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                      jax_jit=False,
                                      reason="convolve1d is cpu-only"),
+    "sepfir2d": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                    jax_jit=False, allow_dask_compute=True),
     "sos2zpk": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                                allow_dask_compute=True),
     "sos2tf": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
@@ -349,11 +392,16 @@ capabilities_overrides = {
                                 jax_jit=False, allow_dask_compute=True),
     "spline_filter": xp_capabilities(cpu_only=True, exceptions=["cupy"],
                                      jax_jit=False, allow_dask_compute=True),
+    "symiirorder1": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                     jax_jit=False, allow_dask_compute=True),
+    "symiirorder2": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                    jax_jit=False, allow_dask_compute=True),
     "tf2sos": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                               allow_dask_compute=True),
     "tf2zpk": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                               allow_dask_compute=True),
-    "unique_roots": xp_capabilities(np_only=True, exceptions=["cupy"]),
+    "unique_roots": xp_capabilities(cpu_only=True, exceptions=["cupy"],
+                                    jax_jit=False, allow_dask_compute=True),
     "upfirdn": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                                allow_dask_compute=True,
                                reason="Cython implementation",
@@ -366,6 +414,9 @@ capabilities_overrides = {
     "wiener": xp_capabilities(cpu_only=True, exceptions=["cupy", "jax.numpy"],
                               allow_dask_compute=True, jax_jit=False,
                               reason="uses scipy.signal.correlate"),
+    "zoom_fft": xp_capabilities(
+        skip_backends=[("dask.array", "FFT requires a single chunk")],
+    ),
     "zpk2sos": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
                                allow_dask_compute=True),
     "zpk2tf": xp_capabilities(cpu_only=True, exceptions=["cupy"], jax_jit=False,
@@ -388,7 +439,7 @@ for obj_name in _signal_api.__all__:
     else:
         f = bare_obj
 
-    if not isinstance(f, types.ModuleType):
+    if not isinstance(f, types.ModuleType) and f not in xp_capabilities_table:
         capabilities = capabilities_overrides.get(
             obj_name, get_default_capabilities(obj_name, delegator)
         )

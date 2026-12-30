@@ -12,6 +12,7 @@ import warnings
 import numpy as np
 from numpy.linalg import inv, LinAlgError, norm, cond, svd
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch
 from ._basic import solve, solve_triangular, matrix_balance
 from .lapack import get_lapack_funcs, _ensure_dtype_cdsz
@@ -20,6 +21,7 @@ from ._decomp_lu import lu
 from ._decomp_qr import qr
 from ._decomp_qz import ordqz
 from ._decomp import _asarray_validated
+from ._misc import LinAlgWarning
 from ._special_matrices import block_diag
 
 __all__ = ['solve_sylvester',
@@ -28,7 +30,10 @@ __all__ = ['solve_sylvester',
            'solve_continuous_are', 'solve_discrete_are']
 
 
-@_apply_over_batch(('a', 2), ('b', 2), ('q', 2), signature='(i,i),(j,j),(i,j)->(i,j)')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), ('b', 2), ('q', 2), signature='(i,i),(j,j),(i,j)->(i,j)', as_numpy=True
+)
 def solve_sylvester(a, b, q):
     """
     Computes a solution (X) to the Sylvester equation :math:`AX + XB = Q`.
@@ -47,13 +52,19 @@ def solve_sylvester(a, b, q):
     x : (M, N) ndarray
         The solution to the Sylvester equation.
 
-    Raises
-    ------
-    LinAlgError
-        If solution was not found
+    Warns
+    -----
+    LinAlgWarning
+        If `a` and ``-b`` have common or very close eigenvalues. The equation
+        then has no solution or infinitely many, or a solution that is very
+        sensitive to the data, and `x` is computed from perturbed values. It
+        solves the equation only if the residual ``a @ x + x @ b - q`` is small.
 
     Notes
     -----
+    The equation has a unique solution if and only if no eigenvalue of `a` is
+    the negative of an eigenvalue of `b`.
+
     Computes a solution to the Sylvester matrix equation via the Bartels-
     Stewart algorithm. The A and B matrices first undergo Schur
     decompositions. The resulting matrices are used to construct an
@@ -106,17 +117,26 @@ def solve_sylvester(a, b, q):
                            'Sylvester equation solver (TRSYL)')
     y, scale, info = trsyl(r, s, f, tranb='C')
 
+    if info < 0:
+        raise LinAlgError(f"Illegal value encountered in the {-info} term")
+    elif info == 1:
+        # TRSYL replaced a near-zero eigenvalue sum by a small value and went on.
+        # Whether the result is usable depends on q, so warn instead of raising.
+        # stacklevel 4 skips the frames of _apply_over_batch.
+        warnings.warn("The Sylvester equation is singular or nearly singular: "
+                      "`a` and `-b` have common or very close eigenvalues. The "
+                      "solution was computed from perturbed values and may be "
+                      "inaccurate.", LinAlgWarning, stacklevel=4)
+
     # TRSYL solves op(R)*Y + Y*op(S) = scale*F with scale <= 1 chosen to
     # avoid overflow, so the solution of the alternative Sylvester equation is Y/scale.
     y /= scale
 
-    if info < 0:
-        raise LinAlgError(f"Illegal value encountered in the {-info} term")
-
     return np.dot(np.dot(u, y), v.conj().transpose())
 
 
-@_apply_over_batch(('a', 2), ('q', 2), signature="(i,i),(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), ('q', 2), signature="(i,i),(i,i)->(i,i)", as_numpy=True)
 def solve_continuous_lyapunov(a, q):
     """
     Solves the continuous Lyapunov equation :math:`AX + XA^H = Q`.
@@ -135,6 +155,16 @@ def solve_continuous_lyapunov(a, q):
     -------
     x : ndarray
         Solution to the continuous Lyapunov equation
+
+    Warns
+    -----
+    LinAlgWarning
+        If `a` and ``-a.conj().T`` have common or very close eigenvalues, for
+        example when `a` has an eigenvalue on or near the imaginary axis. The
+        equation then has no solution or infinitely many, or a solution that is
+        very sensitive to the data, and `x` is computed from perturbed values.
+        It solves the equation only if the residual
+        ``a @ x + x @ a.conj().T - q`` is small.
 
     See Also
     --------
@@ -208,10 +238,12 @@ def solve_continuous_lyapunov(a, q):
                          f'"illegal value in argument number {-info}.". See '
                          'LAPACK documentation for the ?TRSYL error codes.')
     elif info == 1:
-        warnings.warn('Input "a" has an eigenvalue pair whose sum is '
-                      'very close to or exactly zero. The solution is '
-                      'obtained via perturbing the coefficients.',
-                      RuntimeWarning, stacklevel=2)
+        # See solve_sylvester. LinAlgWarning subclasses the RuntimeWarning
+        # raised here before, so existing filters still catch it.
+        warnings.warn("The Lyapunov equation is singular or nearly singular: "
+                      "`a` and `-a.conj().T` have common or very close "
+                      "eigenvalues. The solution was computed from perturbed "
+                      "values and may be inaccurate.", LinAlgWarning, stacklevel=4)
     # TRSYL solves op(A)*Y + Y*op(B) = scale*C with scale <= 1 chosen to
     # avoid overflow, so the solution of the original equation is Y/scale.
     y /= scale
@@ -252,7 +284,8 @@ def _solve_discrete_lyapunov_bilinear(a, q):
     return solve_lyapunov(b.conj().transpose(), -c)
 
 
-@_apply_over_batch(('a', 2), ('q', 2), signature="(i,i),(i,i)->(i,i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), ('q', 2), signature="(i,i),(i,i)->(i,i)", as_numpy=True)
 def solve_discrete_lyapunov(a, q, method=None):
     """
     Solves the discrete Lyapunov equation :math:`AXA^H - X + Q = 0`.
@@ -345,6 +378,7 @@ def solve_discrete_lyapunov(a, q, method=None):
     return x
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
     r"""
     Solves the continuous-time algebraic Riccati equation (CARE).
@@ -357,11 +391,11 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
 
     The limitations for a solution to exist are :
 
-    * All eigenvalues of :math:`A` on the right half plane, should be
+    * All eigenvalues of :math:`A` on the right half plane should be
       controllable.
 
-    * The associated hamiltonian pencil (See Notes), should have
-      eigenvalues sufficiently away from the imaginary axis.
+    * The associated Hamiltonian pencil (see Notes) should have
+      eigenvalues sufficiently far away from the imaginary axis.
 
     Moreover, if ``e`` or ``s`` is not precisely ``None``, then the
     generalized version of CARE
@@ -414,7 +448,7 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
 
     Notes
     -----
-    The equation is solved by forming the extended hamiltonian matrix pencil,
+    The equation is solved by forming the extended Hamiltonian matrix pencil,
     as described in [1]_, :math:`H - \lambda J` given by the block matrices ::
 
         [ A    0    B ]             [ E   0    0 ]
@@ -426,7 +460,7 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
     In this algorithm, the fail conditions are linked to the symmetry
     of the product :math:`U_2 U_1^{-1}` and condition number of
     :math:`U_1`. Here, :math:`U` is the 2m-by-m matrix that holds the
-    eigenvectors spanning the stable subspace with 2-m rows and partitioned
+    eigenvectors spanning the stable subspace with 2m rows and partitioned
     into two m-row matrices. See [1]_ and [2]_ for more details.
 
     In order to improve the QZ decomposition accuracy, the pencil goes
@@ -438,7 +472,7 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
 
     References
     ----------
-    .. [1]  P. van Dooren , "A Generalized Eigenvalue Approach For Solving
+    .. [1]  P. van Dooren, "A Generalized Eigenvalue Approach For Solving
        Riccati Equations.", SIAM Journal on Scientific and Statistical
        Computing, Vol.2(2), :doi:`10.1137/0902010`
 
@@ -459,7 +493,7 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
     >>> a = np.array([[4, 3], [-4.5, -3.5]])
     >>> b = np.array([[1], [-1]])
     >>> q = np.array([[9, 6], [6, 4.]])
-    >>> r = 1
+    >>> r = np.array([[1]])
     >>> x = linalg.solve_continuous_are(a, b, q, r)
     >>> x
     array([[ 21.72792206,  14.48528137],
@@ -472,8 +506,10 @@ def solve_continuous_are(a, b, q, r, e=None, s=None, balanced=True):
     return _solve_continuous_are(a, b, q, r, e, s, balanced)
 
 
-@_apply_over_batch(('a', 2), ('b', 2), ('q', 2), ('r', 2), ('e', 2), ('s', 2),
-                   signature="(i,i),(i,i),(i,i),(i,i),(i,i),(i,i)->(i,i)")
+@_apply_over_batch(
+    ('a', 2), ('b', 2), ('q', 2), ('r', 2), ('e', 2), ('s', 2),
+    signature="(i,i),(i,j),(i,i),(j,j),(i,i),(i,j)->(i,i)", as_numpy=True
+)
 def _solve_continuous_are(a, b, q, r, e, s, balanced):
     # Validate input arguments
     a, b, q, r, e, s, m, n, r_or_c, gen_are = _are_validate_args(
@@ -564,6 +600,7 @@ def _solve_continuous_are(a, b, q, r, e, s, balanced):
     return (x + x.conj().T)/2
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
     r"""
     Solves the discrete-time algebraic Riccati equation (DARE).
@@ -576,11 +613,11 @@ def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
 
     The limitations for a solution to exist are :
 
-    * All eigenvalues of :math:`A` outside the unit disc, should be
+    * All eigenvalues of :math:`A` outside the unit disc should be
       controllable.
 
-    * The associated symplectic pencil (See Notes), should have
-      eigenvalues sufficiently away from the unit circle.
+    * The associated symplectic pencil (see Notes) should have
+      eigenvalues sufficiently far away from the unit circle.
 
     Moreover, if ``e`` and ``s`` are not both precisely ``None``, then the
     generalized version of DARE
@@ -644,21 +681,21 @@ def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
     In this algorithm, the fail conditions are linked to the symmetry
     of the product :math:`U_2 U_1^{-1}` and condition number of
     :math:`U_1`. Here, :math:`U` is the 2m-by-m matrix that holds the
-    eigenvectors spanning the stable subspace with 2-m rows and partitioned
+    eigenvectors spanning the stable subspace with 2m rows and partitioned
     into two m-row matrices. See [1]_ and [2]_ for more details.
 
     In order to improve the QZ decomposition accuracy, the pencil goes
     through a balancing step where the sum of absolute values of
     :math:`H` and :math:`J` rows/cols (after removing the diagonal entries)
     is balanced following the recipe given in [3]_. If the data has small
-    numerical noise, balancing may amplify their effects and some clean up
+    numerical noise, balancing may amplify its effects and some clean up
     is required.
 
     .. versionadded:: 0.11.0
 
     References
     ----------
-    .. [1]  P. van Dooren , "A Generalized Eigenvalue Approach For Solving
+    .. [1]  P. van Dooren, "A Generalized Eigenvalue Approach For Solving
        Riccati Equations.", SIAM Journal on Scientific and Statistical
        Computing, Vol.2(2), :doi:`10.1137/0902010`
 
@@ -693,8 +730,10 @@ def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
     return _solve_discrete_are(a, b, q, r, e, s, balanced)
 
 
-@_apply_over_batch(('a', 2), ('b', 2), ('q', 2), ('r', 2), ('e', 2), ('s', 2),
-                   signature="(i,i),(i,i),(i,i),(i,i),(i,i),(i,i)->(i,i)")
+@_apply_over_batch(
+    ('a', 2), ('b', 2), ('q', 2), ('r', 2), ('e', 2), ('s', 2),
+    signature="(i,i),(i,j),(i,i),(j,j),(i,i),(i,j)->(i,i)", as_numpy=True,
+)
 def _solve_discrete_are(a, b, q, r, e, s, balanced):
     # Validate input arguments
     a, b, q, r, e, s, m, n, r_or_c, gen_are = _are_validate_args(
@@ -795,7 +834,7 @@ def _are_validate_args(a, b, q, r, e, s, eq_type='care'):
 
     Essentially, it performs:
 
-        - a check whether the input is free of NaN and Infs
+        - a check whether the input is free of NaNs and Infs
         - a pass for the data through ``numpy.atleast_2d()``
         - squareness check of the relevant arrays
         - shape consistency check of the arrays

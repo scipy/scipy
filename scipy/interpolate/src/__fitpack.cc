@@ -411,6 +411,18 @@ qr_reduce(double *aptr, const int64_t m, const int64_t nz, // a(m, nz), packed
                 break;
             }
 
+            // the row is all zeros, stop further rotations
+            bool row_is_zero = true;
+            for (int64_t l=0; l < R.ncols; ++l) {
+                if (R(i, l) != 0.0) {
+                    row_is_zero = false;
+                    break;
+                }
+            }
+            if (row_is_zero) {
+                break;
+            }
+
             // in dense format: diag a1[j, j] vs a1[i, j]
             double c, s, r;
             DLARTG(&R(j, 0), &R(i, 0), &c, &s, &r);

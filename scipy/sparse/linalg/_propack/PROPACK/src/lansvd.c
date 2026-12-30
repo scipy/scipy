@@ -55,7 +55,7 @@ void slansvd(int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, CBLAS_IN
     rnorm = BLAS_FUNC(snrm2)(&m, &U[0], &int1);  // U(:,0) in 0-based indexing
     if (rnorm == 0.0f)
     {
-        sgetu0(0, m, n, 0, 1, &U[0], &rnorm, U, ldu, aprod, dparm, iparm, &ierr, ioption[0], &anorm, &work[iwrk], rng_state);
+        sgetu0(0, m, n, -1, 1, &U[0], &rnorm, U, ldu, aprod, dparm, iparm, &ierr, ioption[0], &anorm, &work[iwrk], rng_state);
     }
 
     *info = 0;
@@ -198,7 +198,7 @@ void dlansvd(int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, CBLAS_IN
     rnorm = BLAS_FUNC(dnrm2)(&m, &U[0], &int1);
     if (rnorm == 0.0)
     {
-        dgetu0(0, m, n, 0, 1, &U[0], &rnorm, U, ldu, aprod, dparm, iparm, &ierr, ioption[0], &anorm, &work[iwrk], rng_state);
+        dgetu0(0, m, n, -1, 1, &U[0], &rnorm, U, ldu, aprod, dparm, iparm, &ierr, ioption[0], &anorm, &work[iwrk], rng_state);
     }
 
     *info = 0;
@@ -344,7 +344,7 @@ void clansvd(int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, CBLAS_IN
     rnorm = BLAS_FUNC(scnrm2)(&m, &U[0], &int1);
     if (rnorm == 0.0f)
     {
-        cgetu0(0, m, n, 0, 1, &U[0], &rnorm, U, ldu, aprod, cparm, iparm, &ierr, ioption[0], &anorm, cwork, rng_state);
+        cgetu0(0, m, n, -1, 1, &U[0], &rnorm, U, ldu, aprod, cparm, iparm, &ierr, ioption[0], &anorm, cwork, rng_state);
     }
 
     *info = 0;
@@ -490,7 +490,7 @@ void zlansvd(int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, CBLAS_IN
     rnorm = BLAS_FUNC(dznrm2)(&m, &U[0], &int1);
     if (rnorm == 0.0)
     {
-        zgetu0(0, m, n, 0, 1, &U[0], &rnorm, U, ldu, aprod, zparm, iparm, &ierr, ioption[0], &anorm, zwork, rng_state);
+        zgetu0(0, m, n, -1, 1, &U[0], &rnorm, U, ldu, aprod, zparm, iparm, &ierr, ioption[0], &anorm, zwork, rng_state);
     }
 
     *info = 0;

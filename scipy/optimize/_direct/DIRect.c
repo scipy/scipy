@@ -803,7 +803,8 @@ L100:
 /* +-----------------------------------------------------------------------+ */
     i__1 = *n;
     for (i__ = 1; i__ <= i__1; ++i__) {
-    x[i__] = c__[i__ + minpos * i__1 - i__1-1] * l[i__] + l[i__] * u[i__];
+    /* Match the rounding in direct_dirinfcn_ to return the evaluated point. */
+    x[i__] = (c__[i__ + minpos * i__1 - i__1-1] + u[i__]) * l[i__];
     PyList_SetItem(x_seq, i__ - 1, PyFloat_FromDouble(x[i__]));
     u[i__] = oldu[i__ - 1];
     l[i__] = oldl[i__ - 1];

@@ -699,8 +699,7 @@ def bracket_root(f, xl0, xr0=None, *, xmin=None, xmax=None, factor=None,
 @xp_capabilities(
     skip_backends=[('dask.array', 'boolean indexing assignment'),
                    ('array_api_strict', 'Currently uses fancy indexing assignment.'),
-                   ('jax.numpy', 'JAX arrays do not support item assignment.'),
-                   ('torch', 'data-apis/array-api-compat#271')])
+                   ('jax.numpy', 'JAX arrays do not support item assignment.')])
 def bracket_minimum(f, xm0, *, xl0=None, xr0=None, xmin=None, xmax=None,
                     factor=None, args=(), kwargs=None, maxiter=1000,
                     preserve_shape=False):

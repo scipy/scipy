@@ -18,6 +18,7 @@ import numpy as np
 from scipy.sparse import coo_array, issparse, coo_matrix
 from scipy.io import _mmio
 from scipy._lib.deprecation import _NoValue
+from scipy._lib._array_api import xp_capabilities
 
 __all__ = ['mminfo', 'mmread', 'mmwrite']
 
@@ -298,6 +299,7 @@ def _validate_symmetry(symmetry):
     return symmetry
 
 
+@xp_capabilities(out_of_scope=True)
 def mmread(source, *, spmatrix=_NoValue):
     """
     Reads the contents of a Matrix Market file-like 'source' into a matrix.
@@ -410,6 +412,7 @@ def mmread(source, *, spmatrix=_NoValue):
         return coo_array(triplet, shape=shape)
 
 
+@xp_capabilities(out_of_scope=True)
 def mmwrite(target, a, comment=None, field=None, precision=None, symmetry="AUTO"):
     r"""
     Writes the sparse or dense array `a` to Matrix Market file-like `target`.
@@ -572,6 +575,7 @@ def mmwrite(target, a, comment=None, field=None, precision=None, symmetry="AUTO"
         raise ValueError(f"unknown matrix type: {type(a)}")
 
 
+@xp_capabilities(out_of_scope=True)
 def mminfo(source):
     """
     Return size and storage parameters from Matrix Market file-like 'source'.

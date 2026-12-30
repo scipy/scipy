@@ -5,6 +5,7 @@ from numpy import (atleast_2d, arange, zeros_like, imag, diag,
                    iscomplexobj, tril, triu, argsort)
 from numpy.exceptions import ComplexWarning
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch, HAS_ILP64
 from ._decomp import _asarray_validated
 from .lapack import get_lapack_funcs, _compute_lwork
@@ -12,12 +13,13 @@ from .lapack import get_lapack_funcs, _compute_lwork
 __all__ = ['ldl']
 
 
-@_apply_over_batch(('A', 2), signature="(i,i)->(i,i),(i,i),int(i)")
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('A', 2), signature="(i,i)->(i,i),(i,i),int(i)", as_numpy=True)
 def ldl(A, lower=True, hermitian=True, overwrite_a=False, check_finite=True):
     """ Computes the LDLt or Bunch-Kaufman factorization of a symmetric/
-    hermitian matrix.
+    Hermitian matrix.
 
-    This function returns a block diagonal matrix D consisting blocks of size
+    This function returns a block diagonal matrix D consisting of blocks of size
     at most 2x2 and also a possibly permuted unit lower triangular matrix
     ``L`` such that the factorization ``A = L D L^H`` or ``A = L D L^T``
     holds. If `lower` is False then (again possibly permuted) upper
@@ -97,7 +99,7 @@ def ldl(A, lower=True, hermitian=True, overwrite_a=False, check_finite=True):
     Examples
     --------
     Given an upper triangular array ``a`` that represents the full symmetric
-    array with its entries, obtain ``l``, 'd' and the permutation vector `perm`:
+    array with its entries, obtain ``lu``, ``d`` and the permutation vector ``perm``:
 
     >>> import numpy as np
     >>> from scipy.linalg import ldl
@@ -183,7 +185,7 @@ def _ldl_sanitize_ipiv(a, lower=True):
 
     In other words, we write 2 when the 2x2 block is first encountered and
     automatically write 0 to the next entry and skip the next spin of the
-    loop. Thus, a separate counter or array appends to keep track of block
+    loop. Thus, separate counters or array appends to keep track of block
     sizes are avoided. If needed, zeros can be filtered out later without
     losing the block structure.
 
@@ -249,7 +251,7 @@ def _ldl_get_d_and_l(ldu, pivs, lower=True, hermitian=True):
     Parameters
     ----------
     ldu : ndarray
-        The compact output returned by the LAPACK routing
+        The compact output returned by the LAPACK routine
     pivs : ndarray
         The sanitized array of {0, 1, 2} denoting the sizes of the pivots. For
         every 2 there is a succeeding 0.
@@ -323,7 +325,7 @@ def _ldl_construct_tri_factor(lu, swap_vec, pivs, lower=True):
     Returns
     -------
     lu : ndarray
-        The square outer factor which satisfies the L * D * L.T = A
+        The square outer factor which satisfies L * D * L.T = A
     perm : ndarray
         The permutation vector that brings the lu to the triangular form
 

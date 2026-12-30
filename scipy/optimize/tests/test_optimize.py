@@ -63,9 +63,10 @@ def test_check_grad():
 
     r = optimize.check_grad(expit, der_expit, x0)
     assert_almost_equal(r, 0)
-    # SPEC-007 leave one call with seed to check it still works
-    r = optimize.check_grad(expit, der_expit, x0,
-                            direction='random', seed=1234)
+    # use `seed` to check that DeprecationWarning is emitted
+    with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+        r = optimize.check_grad(expit, der_expit, x0,
+                                direction='random', seed=1234)
     assert_almost_equal(r, 0)
 
     r = optimize.check_grad(expit, der_expit, x0, epsilon=1e-6)
@@ -1819,6 +1820,13 @@ class TestLBFGSBBounds:
         assert res['success'], res['message']
         assert_allclose(res.x, self.solution, atol=1e-6)
 
+
+    def test_bounds_x0_different_len(self):
+        # Minimize with method='L-BFGS-B' with bounds
+        with pytest.raises(ValueError, match='length of x0*'):
+            optimize.fmin_l_bfgs_b(self.fun, [0],
+                                   bounds=self.bounds)
+
     @pytest.mark.parametrize('bounds', [
         ([(10, 1), (1, 10)]),
         ([(1, 10), (10, 1)]),
@@ -3218,10 +3226,13 @@ def test_minimize_does_not_mutate_bounds(method):
 def test_minimize_bounds_reusable_across_sizes():
     # consequence of the above: a dimension-agnostic `Bounds` was only usable once
     bounds = optimize.Bounds(0., np.inf)
-    optimize.minimize(optimize.rosen, [0.5, 0.5], method='trust-constr',
-                      bounds=bounds)
-    optimize.minimize(optimize.rosen, [0.5, 0.5, 0.5], method='trust-constr',
-                      bounds=bounds)
+    with warnings.catch_warnings():
+        # can be emitted near convergence, depending on the sparse solver/BLAS
+        warnings.filterwarnings("ignore", "delta_grad == 0.*", UserWarning)
+        optimize.minimize(optimize.rosen, [0.5, 0.5], method='trust-constr',
+                          bounds=bounds)
+        optimize.minimize(optimize.rosen, [0.5, 0.5, 0.5],
+                          method='trust-constr', bounds=bounds)
 
 
 @pytest.mark.parametrize('method', (
@@ -3596,8 +3607,10 @@ class TestAnnotations:
 
     def test_differential_evolution_annotations(self):
         bounds = [(-5, 5), (-5, 5)]
-        res = optimize.differential_evolution(rosen_annotated, bounds, seed=1,
-                                              callback=callable_annotated)
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            res = optimize.differential_evolution(rosen_annotated, bounds, seed=1,
+                                                  callback=callable_annotated)
         assert res.success, f"Unexpected error: {res.message}"
 
     def test_curve_fit_annotations(self):
@@ -3640,7 +3653,7 @@ class TestAnnotations:
                                       f_old: float,x_old: _DUMMY_TYPE) -> bool:
             return True
 
-        res = optimize.basinhopping(rosen_annotated, self.x0, niter=2, seed=1,
+        res = optimize.basinhopping(rosen_annotated, self.x0, niter=2, rng=1,
                                     accept_test=acceptable_test)
 
         assert res.success, f"Unexpected error: {res.message}"

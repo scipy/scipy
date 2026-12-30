@@ -6,6 +6,8 @@ If you make changes in this file, don't forget to change mio5_utils.pyx
 '''
 import numpy as np
 
+from scipy._lib._array_api import xp_capabilities
+
 from ._miobase import convert_dtypes
 
 
@@ -223,6 +225,7 @@ for _bytecode in '<>':
     MDTYPES[_bytecode] = _def
 
 
+@xp_capabilities(out_of_scope=True)
 class mat_struct:
     """Placeholder for holding read data from structs.
 
@@ -232,6 +235,7 @@ class mat_struct:
     pass
 
 
+@xp_capabilities(out_of_scope=True)
 class MatlabObject(np.ndarray):
     """Subclass of ndarray to signal this is a matlab object.
 
@@ -261,6 +265,7 @@ class MatlabObject(np.ndarray):
         # We do not need to return anything
 
 
+@xp_capabilities(out_of_scope=True)
 class MatlabFunction(np.ndarray):
     """Subclass for a MATLAB function.
 
@@ -278,6 +283,7 @@ class MatlabFunction(np.ndarray):
         return obj
 
 
+@xp_capabilities(out_of_scope=True)
 class MatlabOpaque(np.ndarray):
     """Subclass for a MATLAB opaque matrix.
 

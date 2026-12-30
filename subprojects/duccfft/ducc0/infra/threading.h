@@ -129,7 +129,11 @@ namespace detail_threading {
 thread_pool *set_active_pool(thread_pool *new_pool);
 thread_pool *get_active_pool();
 
-// define threading related types dependent on the underlying implementation
+// Define threading related types dependent on the underlying implementation.
+// CAUTION: these types may only be used for parallelism completely
+// contained within ducc! They are not suited to guard global state against
+// concurrent accesses, since they may be redefined to no-ops whenever
+// DUCC0_STDCXX_LOWLEVEL_THREADING is set (see a few lines below).
 #ifdef DUCC0_STDCXX_LOWLEVEL_THREADING
 using Mutex = std::mutex;
 using UniqueLock = std::unique_lock<std::mutex>;

@@ -1,5 +1,6 @@
 import math
 import numbers
+import warnings
 import numpy as np
 from scipy import stats
 from scipy import special as sc
@@ -418,8 +419,14 @@ def _validate_qmc_input(qmc_engine, d, seed):
             raise ValueError(message)
         d = qmc_engine.d if d is None else d
     elif qmc_engine is None:
+        # to preserve existing output, don't change to new argument until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
         d = 1 if d is None else d
-        qmc_engine = Halton(d, seed=seed)
+        with warnings.catch_warnings():
+            message = "Use of keyword argument `seed` is deprecated"
+            warnings.filterwarnings("ignore", message=message,
+                                    category=DeprecationWarning)
+            qmc_engine = Halton(d, seed=seed)
     else:
         message = (
             "`qmc_engine` must be an instance of "
@@ -465,8 +472,7 @@ class FastGeneratorInversion:
         high, raise a ValueError. If True, any shape parameters that are valid
         for the distribution are accepted. This can be useful for testing.
         The default is False.
-    random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             A NumPy random number generator or seed for the underlying NumPy
             random number generator used to generate the stream of uniform
@@ -632,7 +638,7 @@ class FastGeneratorInversion:
     In this particular, case, `scipy.stats.truncnorm` could also be used to
     generate truncated normal random variates.
 
-    """
+    """  # noqa: E501
 
     def __init__(
         self,
@@ -954,8 +960,7 @@ class FastGeneratorInversion:
         size : int, optional
             The number of random points over which the error is estimated.
             Default is ``100000``.
-        random_state : {None, int, `numpy.random.Generator`,
-                        `numpy.random.RandomState`}, optional
+        random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
             A NumPy random number generator or seed for the underlying NumPy
             random number generator used to generate the stream of uniform
@@ -1051,7 +1056,7 @@ class FastGeneratorInversion:
         >>> x_error
         4.507068014335139e-07  # may vary
 
-        """
+        """  # noqa: E501
         if not isinstance(size, numbers.Integral | np.integer):
             raise ValueError("size must be an integer.")
         # urng will be used to draw the samples for testing the error
@@ -1165,8 +1170,7 @@ class RatioUniforms:
         The upper bound of the bounding rectangle in the v-direction.
     c : float, optional
         Shift parameter of ratio-of-uniforms method, see Notes. Default is 0.
-    random_state : {None, int, `numpy.random.Generator`,
-                    `numpy.random.RandomState`}, optional
+    random_state : {None, int, `numpy.random.Generator`, `numpy.random.RandomState`}, optional
 
         If `seed` is None (or `np.random`), the `numpy.random.RandomState`
         singleton is used.
@@ -1270,7 +1274,7 @@ class RatioUniforms:
     >>> stats.kstest(r, 'expon')[1]
     0.21121052054580314
 
-    """
+    """  # noqa: E501
 
     def __init__(self, pdf, *, umax, vmin, vmax, c=0, random_state=None):
         if vmin >= vmax:

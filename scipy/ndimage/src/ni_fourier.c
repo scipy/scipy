@@ -36,7 +36,6 @@
 #include <assert.h>
 
 #include <numpy/npy_math.h>
-#include "npy_2_complexcompat.h"
 
 #if !defined(M_PI)
 #define M_PI 3.14159265358979323846

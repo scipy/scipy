@@ -5,7 +5,7 @@ import pytest
 from scipy.linalg import block_diag
 from scipy.sparse import csc_array
 from numpy.testing import (assert_array_almost_equal,
-                           assert_array_less, assert_)
+                           assert_array_less, assert_, assert_allclose)
 from scipy.optimize import (NonlinearConstraint,
                             LinearConstraint,
                             Bounds,
@@ -107,7 +107,7 @@ class MaratosTestArgs:
 
         if self.constr_jac is None:
             def jac(x):
-                return [[4*x[0], 4*x[1]]]
+                return [[2*x[0], 2*x[1]]]
         else:
             jac = self.constr_jac
 
@@ -154,7 +154,7 @@ class MaratosGradInFunc:
 
         if self.constr_jac is None:
             def jac(x):
-                return [[4*x[0], 4*x[1]]]
+                return [[2*x[0], 2*x[1]]]
         else:
             jac = self.constr_jac
 
@@ -165,6 +165,34 @@ class MaratosGradInFunc:
             hess = _constr_hess(self.constr_hess)
 
         return NonlinearConstraint(fun, 1, 1, jac, hess)
+
+
+def test_maratos_outputs():
+    # gh26960 checks that the values returned by the three Maratos classes agree
+
+    x = np.array([0.6, -0.8])
+    orig = Maratos()
+
+    args = (1, 2)
+    mta = MaratosTestArgs(*args)
+    assert_allclose(mta.fun(x, *args), orig.fun(x))
+    assert_allclose(mta.grad(x, *args), orig.grad(x))
+    assert_allclose(mta.hess(x, *args), orig.hess(x))
+
+    assert_allclose(mta.constr.fun(x), orig.constr.fun(x))
+    assert_allclose(mta.constr.jac(x), orig.constr.jac(x))
+    assert_allclose(mta.constr.hess(x, [2, 1]), orig.constr.hess(x, [2, 1]))
+
+    mta = MaratosGradInFunc()
+    f, g = mta.fun(x)
+    assert_allclose(f, orig.fun(x))
+    assert_allclose(g, orig.grad(x))
+    assert mta.grad
+    assert_allclose(mta.hess(x), orig.hess(x))
+
+    assert_allclose(mta.constr.fun(x), orig.constr.fun(x))
+    assert_allclose(mta.constr.jac(x), orig.constr.jac(x))
+    assert_allclose(mta.constr.hess(x, [2, 1]), orig.constr.hess(x, [2, 1]))
 
 
 class HyperbolicIneq:

@@ -645,17 +645,17 @@ def firwin2(numtaps, freq, gain, *, nfreqs=None, window='hamming',
     the value of 'numtaps` and `antisymmetric` flag.
     There are four possible combinations:
 
-       - odd  `numtaps`, `antisymmetric` is False, type I filter is produced
-       - even `numtaps`, `antisymmetric` is False, type II filter is produced
-       - odd  `numtaps`, `antisymmetric` is True, type III filter is produced
-       - even `numtaps`, `antisymmetric` is True, type IV filter is produced
+    - odd  `numtaps`, `antisymmetric` is False, type I filter is produced
+    - even `numtaps`, `antisymmetric` is False, type II filter is produced
+    - odd  `numtaps`, `antisymmetric` is True, type III filter is produced
+    - even `numtaps`, `antisymmetric` is True, type IV filter is produced
 
     Magnitude response of all but type I filters are subjects to following
     constraints:
 
-       - type II  -- zero at the Nyquist frequency
-       - type III -- zero at zero and Nyquist frequencies
-       - type IV  -- zero at zero frequency
+    - type II  -- zero at the Nyquist frequency
+    - type III -- zero at zero and Nyquist frequencies
+    - type IV  -- zero at zero frequency
 
     .. versionadded:: 0.9.0
 

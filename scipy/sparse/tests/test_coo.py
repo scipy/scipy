@@ -9,6 +9,7 @@ from scipy.sparse import (
     coo_array, random_array, SparseEfficiencyWarning, matrix_transpose
 )
 from scipy.sparse._csr import csr_array
+from scipy._lib._testutils import assert_mem_gain_limit
 from .._coo import _block_diag, _extract_block_diag
 
 
@@ -124,6 +125,7 @@ def test_1d_tuple_constructor_with_shape():
     assert res.shape == (4,)
     assert_equal(res.toarray(), np.array([0, 9, 8, 0]))
 
+
 def test_reshape_overflow():
     # see gh-22353 : new idx_dtype can need to be int64 instead of int32
     M, N = (1045507, 523266)
@@ -139,6 +141,7 @@ def test_reshape_overflow():
     C = A.reshape(N, M)
     assert C.coords[0].dtype == np.dtype('int32')
     assert C.coords[0][0] == N - 1
+
 
 def test_reshape():
     arr1d = coo_array([1, 0, 3])
@@ -340,6 +343,16 @@ def test_1d_matmul_vector():
     assert_equal(res, exp)
 
 
+@pytest.mark.parametrize("shape", [(3,), (1, 3)])
+def test_coo_matvec_single_result(shape):
+    dense = np.array([1, 2, 3]).reshape(shape)
+    sparse = coo_array(dense)
+    vector = np.array([4, 5, 6])
+
+    assert_equal(sparse @ vector, dense @ vector, strict=True)
+    assert_equal(vector @ sparse.T, vector @ dense.T, strict=True)
+
+
 def test_1d_matmul_multivector():
     den = np.array([0, -2, -3, 0])
     other = np.array([[0, 1, 2, 3], [3, 2, 1, 0]]).T
@@ -459,6 +472,43 @@ def test_nd_nnz(shape):
 
     arr = random_array(shape, density=0.6, rng=rng, dtype=int)
     assert arr.nnz == np.count_nonzero(arr.toarray())
+
+
+@pytest.mark.parametrize('shape', [(0,), (5,), (2, 3), (2, 3, 4),
+                                   (2, 0, 4), (0, 2, 3, 4), (2, 3, 4, 5)])
+def test_nd_count_nonzero_axis(shape):
+    rng = np.random.default_rng(23409823)
+    arr = random_array(shape, density=0.6, rng=rng, dtype=int)
+    dense = arr.toarray()
+
+    for ax in range(-arr.ndim, arr.ndim):
+        expected = np.count_nonzero(dense, axis=ax)
+        res = arr.count_nonzero(axis=ax)
+        assert_equal(res, expected)
+        assert np.shape(res) == np.shape(expected)
+
+    for bad_ax in (-arr.ndim - 1, arr.ndim):
+        with pytest.raises(ValueError, match='axis out of bounds'):
+            arr.count_nonzero(axis=bad_ax)
+    if arr.ndim == 1:
+        for bad_ax in (0.5, -0.5):
+            with pytest.raises(ValueError, match='axis out of bounds'):
+                arr.count_nonzero(axis=bad_ax)
+
+
+def test_nd_count_nonzero_axis_duplicates():
+    # Duplicates that cancel out must not be counted.
+    arr1d = coo_array(([1, -1, 2], ([0, 0, 2],)), shape=(4,))
+    assert arr1d.count_nonzero(axis=0) == 1
+    assert arr1d.count_nonzero(axis=-1) == 1
+
+    arr3d = coo_array(
+        ([1, -1, 3, 0], ([0, 0, 1, 0], [1, 1, 2, 0], [2, 2, 0, 1])),
+        shape=(2, 3, 4),
+    )
+    dense = arr3d.toarray()
+    for ax in range(arr3d.ndim):
+        assert_equal(arr3d.count_nonzero(axis=ax), np.count_nonzero(dense, axis=ax))
 
 
 @pytest.mark.parametrize('shape', [(0,), (7,), (4,7), (0,0,0), (3,6,2),
@@ -671,8 +721,8 @@ mat_mat_shapes = [
 def test_nd_matmul(mat_shape1, mat_shape2):
     rng = np.random.default_rng(23409823)
 
-    sp_x = random_array(mat_shape1, density=0.6, random_state=rng, dtype=int)
-    sp_y = random_array(mat_shape2, density=0.6, random_state=rng, dtype=int)
+    sp_x = random_array(mat_shape1, density=0.6, rng=rng, dtype=int)
+    sp_y = random_array(mat_shape2, density=0.6, rng=rng, dtype=int)
     den_x, den_y = sp_x.toarray(), sp_y.toarray()
     exp = den_x @ den_y
     # sparse-sparse
@@ -692,14 +742,14 @@ def test_nd_matmul(mat_shape1, mat_shape2):
 def test_nd_matmul_sparse_with_inconsistent_arrays():
     rng = np.random.default_rng(23409823)
 
-    sp_x = random_array((4,5,7,6,3), density=0.6, random_state=rng, dtype=int)
-    sp_y = random_array((1,5,3,2,5), density=0.6, random_state=rng, dtype=int)
+    sp_x = random_array((4,5,7,6,3), density=0.6, rng=rng, dtype=int)
+    sp_y = random_array((1,5,3,2,5), density=0.6, rng=rng, dtype=int)
     with pytest.raises(ValueError, match="matmul: dimension mismatch with signature"):
         sp_x @ sp_y
     with pytest.raises(ValueError, match="matmul: dimension mismatch with signature"):
         sp_x @ (sp_y.toarray())
 
-    sp_z = random_array((1,5,3,2), density=0.6, random_state=rng, dtype=int)
+    sp_z = random_array((1,5,3,2), density=0.6, rng=rng, dtype=int)
     with pytest.raises(ValueError, match="Batch dimensions are not broadcastable"):
         sp_x @ sp_z
     with pytest.raises(ValueError, match="Batch dimensions are not broadcastable"):
@@ -754,8 +804,8 @@ dot_shapes = [
 def test_dot_nd(a_shape, b_shape):
     rng = np.random.default_rng(23409823)
 
-    arr_a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
-    arr_b = random_array(b_shape, density=0.6, random_state=rng, dtype=int)
+    arr_a = random_array(a_shape, density=0.6, rng=rng, dtype=int)
+    arr_b = random_array(b_shape, density=0.6, rng=rng, dtype=int)
 
     axis_b = -2 if arr_b.ndim >= 2 else 0
     exp = np.tensordot(arr_a.toarray(), arr_b.toarray(), axes=[-1, axis_b])
@@ -783,8 +833,8 @@ tensordot_shapes_and_axes = [
 def test_tensordot(a_shape, b_shape, axes):
     rng = np.random.default_rng(23409823)
 
-    arr_a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
-    arr_b = random_array(b_shape, density=0.6, random_state=rng, dtype=int)
+    arr_a = random_array(a_shape, density=0.6, rng=rng, dtype=int)
+    arr_b = random_array(b_shape, density=0.6, rng=rng, dtype=int)
 
     exp = np.tensordot(arr_a.toarray(), arr_b.toarray(), axes=axes)
 
@@ -805,15 +855,15 @@ def test_tensordot(a_shape, b_shape, axes):
 def test_tensordot_with_invalid_args():
     rng = np.random.default_rng(23409823)
 
-    arr_a = random_array((3,4,5), density=0.6, random_state=rng, dtype=int)
-    arr_b = random_array((3,4,6), density=0.6, random_state=rng, dtype=int)
+    arr_a = random_array((3,4,5), density=0.6, rng=rng, dtype=int)
+    arr_b = random_array((3,4,6), density=0.6, rng=rng, dtype=int)
 
     axes = ([2], [2]) # sizes of 2nd axes of both shapes do not match
     with pytest.raises(ValueError, match="sizes of the corresponding axes must match"):
         arr_a.tensordot(arr_b, axes=axes)
 
-    arr_a = random_array((5,4,2,3,7), density=0.6, random_state=rng, dtype=int)
-    arr_b = random_array((4,6,3,2), density=0.6, random_state=rng, dtype=int)
+    arr_a = random_array((5,4,2,3,7), density=0.6, rng=rng, dtype=int)
+    arr_b = random_array((4,6,3,2), density=0.6, rng=rng, dtype=int)
 
     axes = ([2,0,1], [1,3]) # lists have different lengths
     with pytest.raises(ValueError, match="axes lists/tuples must be of the"
@@ -829,7 +879,7 @@ def test_tensordot_with_invalid_args():
 def test_broadcast_to(actual_shape, broadcast_shape):
     rng = np.random.default_rng(23409823)
 
-    arr = random_array(actual_shape, density=0.6, random_state=rng, dtype=int)
+    arr = random_array(actual_shape, density=0.6, rng=rng, dtype=int)
     res = arr._broadcast_to(broadcast_shape)
     exp = np.broadcast_to(arr.toarray(), broadcast_shape)
     assert_equal(res.toarray(), exp)
@@ -846,7 +896,7 @@ def test_broadcast_to_incompatible_shape():
                                      (5,9,3,2), (9,5,2,3,4),])
 def test_block_diag(shape):
     rng = np.random.default_rng(23409823)
-    sp_x = random_array(shape, density=0.6, random_state=rng, dtype=int)
+    sp_x = random_array(shape, density=0.6, rng=rng, dtype=int)
     den_x = sp_x.toarray()
 
     # converting n-d numpy array to an array of slices of 2-D matrices,
@@ -865,7 +915,7 @@ def test_block_diag(shape):
                                      (5,9,3,2), (9,5,2,3,4),])
 def test_extract_block_diag(shape):
     rng = np.random.default_rng(23409823)
-    sp_x = random_array(shape, density=0.6, random_state=rng, dtype=int)
+    sp_x = random_array(shape, density=0.6, rng=rng, dtype=int)
     res = _extract_block_diag(_block_diag(sp_x), shape)
 
     assert_equal(res.toarray(), sp_x.toarray())
@@ -877,8 +927,8 @@ add_sub_shapes = [
 @pytest.mark.parametrize(('a_shape', 'b_shape'), add_sub_shapes)
 def test_add_no_broadcasting(a_shape, b_shape):
     rng = np.random.default_rng(23409823)
-    a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
-    b = random_array(b_shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(a_shape, density=0.6, rng=rng, dtype=int)
+    b = random_array(b_shape, density=0.6, rng=rng, dtype=int)
 
     res = a + b
     exp = np.add(a.toarray(), b.toarray())
@@ -890,8 +940,8 @@ def test_add_no_broadcasting(a_shape, b_shape):
 @pytest.mark.parametrize(('a_shape', 'b_shape'), add_sub_shapes)
 def test_sub_no_broadcasting(a_shape, b_shape):
     rng = np.random.default_rng(23409823)
-    a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
-    b = random_array(b_shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(a_shape, density=0.6, rng=rng, dtype=int)
+    b = random_array(b_shape, density=0.6, rng=rng, dtype=int)
 
     res = a - b
     exp = np.subtract(a.toarray(), b.toarray())
@@ -914,7 +964,7 @@ argmax_argmin_shapes_axis = [
 @pytest.mark.parametrize(('shape', 'axis'), argmax_argmin_shapes_axis)
 def test_argmax_argmin(shape, axis):
     rng = np.random.default_rng(23409823)
-    a = random_array(shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(shape, density=0.6, rng=rng, dtype=int)
 
     res = a.argmax(axis=axis)
     exp = np.argmax(a.toarray(), axis=axis)
@@ -939,7 +989,7 @@ max_min_shapes_axis = [
 @pytest.mark.parametrize(('shape', 'axis'), max_min_shapes_axis)
 def test_min_max(shape, axis):
     rng = np.random.default_rng(23409823)
-    a = random_array(shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(shape, density=0.6, rng=rng, dtype=int)
 
     res_min = a.min(axis=axis)
     exp_min = np.min(a.toarray(), axis=axis)
@@ -980,7 +1030,7 @@ sum_mean_params = [
 @pytest.mark.parametrize(('shape', 'axis', 'out'), sum_mean_params)
 def test_sum(shape, axis, out):
     rng = np.random.default_rng(23409823)
-    a = random_array(shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(shape, density=0.6, rng=rng, dtype=int)
 
     res = a.sum(axis=axis, out=out)
     exp = np.sum(a.toarray(), axis=axis)
@@ -993,7 +1043,7 @@ def test_sum(shape, axis, out):
 @pytest.mark.parametrize(('shape', 'axis', 'out'), sum_mean_params)
 def test_mean(shape, axis, out):
     rng = np.random.default_rng(23409823)
-    a = random_array(shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(shape, density=0.6, rng=rng, dtype=int)
 
     res = a.mean(axis=axis, out=out)
     exp = np.mean(a.toarray(), axis=axis)
@@ -1005,7 +1055,7 @@ def test_mean(shape, axis, out):
 
 def test_pow_abs_round():
     rng = np.random.default_rng(23409823)
-    a = random_array((3,6,5,2,4), density=0.6, random_state=rng, dtype=int)
+    a = random_array((3,6,5,2,4), density=0.6, rng=rng, dtype=int)
     assert_allclose((a**3).toarray(), np.power(a.toarray(), 3))
     assert_allclose((a**7).toarray(), np.power(a.toarray(), 7))
     assert_allclose(round(a).toarray(), np.round(a.toarray()))
@@ -1024,8 +1074,8 @@ bitwise_op_and_compare_shapes = [
 @pytest.mark.parametrize(('a_shape', 'b_shape'), bitwise_op_and_compare_shapes)
 def test_boolean_comparisons(a_shape, b_shape):
     rng = np.random.default_rng(23409823)
-    a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
-    b = random_array(b_shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(a_shape, density=0.6, rng=rng, dtype=int)
+    b = random_array(b_shape, density=0.6, rng=rng, dtype=int)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseEfficiencyWarning)
         assert_equal((a==b).toarray(), a.toarray()==b.toarray())
@@ -1041,7 +1091,7 @@ def test_boolean_comparisons(a_shape, b_shape):
 
 def test_boolean_comparisons_with_scalar():
     rng = np.random.default_rng(23409823)
-    a = random_array((5,4,8,7), density=0.6, random_state=rng, dtype=int)
+    a = random_array((5,4,8,7), density=0.6, rng=rng, dtype=int)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseEfficiencyWarning)
         assert_equal((a==0).toarray(), a.toarray()==0)
@@ -1055,8 +1105,8 @@ def test_boolean_comparisons_with_scalar():
 @pytest.mark.parametrize(('a_shape', 'b_shape'), bitwise_op_and_compare_shapes)
 def test_multiply(a_shape, b_shape):
     rng = np.random.default_rng(23409823)
-    a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
-    b = random_array(b_shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(a_shape, density=0.6, rng=rng, dtype=int)
+    b = random_array(b_shape, density=0.6, rng=rng, dtype=int)
     res = a * b
     exp = np.multiply(a.toarray(), b.toarray())
     assert_equal(res.toarray(), exp)
@@ -1064,7 +1114,7 @@ def test_multiply(a_shape, b_shape):
 
 def test_multiply_with_scalar():
     rng = np.random.default_rng(23409823)
-    a = random_array((3,5,4), density=0.6, random_state=rng, dtype=int)
+    a = random_array((3,5,4), density=0.6, rng=rng, dtype=int)
     res = a * 7
     exp = np.multiply(a.toarray(), 7)
     assert_equal(res.toarray(), exp)
@@ -1073,7 +1123,7 @@ def test_multiply_with_scalar():
 @pytest.mark.parametrize(('a_shape', 'b_shape'), bitwise_op_and_compare_shapes)
 def test_divide(a_shape, b_shape):
     rng = np.random.default_rng(23409823)
-    a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(a_shape, density=0.6, rng=rng, dtype=int)
     b = np.arange(1, 1 + math.prod(b_shape)).reshape(b_shape)
     res = a / b
     exp = a.toarray() / b
@@ -1085,7 +1135,7 @@ def test_divide(a_shape, b_shape):
 
 def test_divide_with_scalar():
     rng = np.random.default_rng(23409823)
-    a = random_array((3,5,4), density=0.6, random_state=rng, dtype=int)
+    a = random_array((3,5,4), density=0.6, rng=rng, dtype=int)
     res = a / 7
     exp = a.toarray() / 7
     assert_allclose(res.toarray(), exp)
@@ -1094,8 +1144,8 @@ def test_divide_with_scalar():
 @pytest.mark.parametrize(('a_shape', 'b_shape'), bitwise_op_and_compare_shapes)
 def test_maximum(a_shape, b_shape):
     rng = np.random.default_rng(23409823)
-    a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
-    b = random_array(b_shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(a_shape, density=0.6, rng=rng, dtype=int)
+    b = random_array(b_shape, density=0.6, rng=rng, dtype=int)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseEfficiencyWarning)
         res = a.maximum(b)
@@ -1106,8 +1156,8 @@ def test_maximum(a_shape, b_shape):
 @pytest.mark.parametrize(('a_shape', 'b_shape'), bitwise_op_and_compare_shapes)
 def test_minimum(a_shape, b_shape):
     rng = np.random.default_rng(23409823)
-    a = random_array(a_shape, density=0.6, random_state=rng, dtype=int)
-    b = random_array(b_shape, density=0.6, random_state=rng, dtype=int)
+    a = random_array(a_shape, density=0.6, rng=rng, dtype=int)
+    b = random_array(b_shape, density=0.6, rng=rng, dtype=int)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseEfficiencyWarning)
         res = a.minimum(b)
@@ -1439,3 +1489,33 @@ def test_bool_set():
     A, D = A_orig.copy(), D_orig.copy()
     D[idxnp] = A[idxnp] = -88
     assert_equal(A.toarray(), D)
+
+@pytest.mark.thread_unsafe(reason="tracemalloc is thread_unsafe")
+def test_set_arrayXarray_memory_dense():
+    # Check copies of data made for setitem with arrayXarray index and sparse rhs
+    A = coo_array((100, 100), dtype=np.int8)
+    N = 30
+    rhs = coo_array(np.ones((N, N), dtype=np.int8))
+    index_N = np.arange(40, 40 + N)
+
+    scale = 8
+    # N x N x (8(int64) x 2 + 1(int8))
+    exp_net_mem_chg = N * N * 17
+
+
+    with assert_mem_gain_limit(scale * exp_net_mem_chg):
+        A[index_N[:, None], index_N] = rhs
+
+@pytest.mark.thread_unsafe(reason="tracemalloc is thread_unsafe")
+def test_set_arrayXarray_memory_scalar():
+    # Check copies of data made for setitem with arrayXarray index and scalar rhs
+    A = coo_array((100, 100), dtype=np.int8)
+    N = 30
+    index_N = np.arange(40, 40 + N)
+
+    scale = 9
+    # N x N x (8(int64) x 2 + 1(int8))
+    exp_net_mem_chg = N * N * 17
+
+    with assert_mem_gain_limit(scale * exp_net_mem_chg):
+        A[index_N[:, None], index_N] = 1

@@ -1107,7 +1107,8 @@ class TestNSum:
             with np.errstate(divide='ignore'):
                 return 1 / x
 
-        res = nsum(f, xp.asarray(0), xp.asarray(10), maxterms=0)
+        res = nsum(f, xp.asarray(0, dtype=xp.float64), xp.asarray(10, dtype=xp.float64),
+                   maxterms=0)
         assert xp.isinf(res.sum)
         assert xp.isinf(res.error)
         assert res.status == -2

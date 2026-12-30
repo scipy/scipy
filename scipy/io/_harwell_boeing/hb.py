@@ -23,6 +23,7 @@ import warnings
 
 import numpy as np
 from scipy._lib.deprecation import _NoValue
+from scipy._lib._array_api import xp_capabilities
 from scipy.sparse import csc_array, csc_matrix
 from ._fortran_format_parser import FortranFormatParser, IntFormat, ExpFormat
 
@@ -463,6 +464,7 @@ class HBFile:
         return _write_data(m, self._fid, self._hb_info)
 
 
+@xp_capabilities(out_of_scope=True)
 def hb_read(path_or_open_file, *, spmatrix=_NoValue):
     """Read HB-format file.
 
@@ -552,6 +554,7 @@ def hb_read(path_or_open_file, *, spmatrix=_NoValue):
     return data
 
 
+@xp_capabilities(out_of_scope=True)
 def hb_write(path_or_open_file, m, hb_info=None):
     """Write HB-format file.
 

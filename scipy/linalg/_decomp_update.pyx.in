@@ -53,6 +53,7 @@ from libc.string cimport memset
 cimport numpy as cnp
 
 from numpy.linalg import LinAlgError
+from scipy._lib._array_api import xp_capabilities
 
 # This is used in place of, e.g., cnp.NPY_ARRAY_C_CONTIGUOUS, to indicate that
 # a C F or non contiguous array is acceptable.
@@ -983,7 +984,7 @@ cdef int qr_rank_p_update(int m, int n, int p, blas_t* q, int* qs, blas_t* r,
 cdef void hessenberg_qr(int m, int n, blas_t* q, int* qs, blas_t* r, int* rs,
                         int k) noexcept nogil:
     """Reduce an upper hessenberg matrix r, to upper triangular, starting in
-       row j.  Apply these transformation to q as well. Both full and economic
+       row j.  Apply these transformations to q as well. Both full and economic
        decompositions are supported here.
     """
     cdef int j
@@ -1004,7 +1005,7 @@ cdef void hessenberg_qr(int m, int n, blas_t* q, int* qs, blas_t* r, int* rs,
 cdef void p_subdiag_qr(int m, int o, int n, blas_t* q, int* qs, blas_t* r, int* rs,
                        int k, int p, blas_t* work) noexcept nogil:
     """ Reduce a matrix r to upper triangular form by eliminating the lower p
-        subdiagionals using reflectors. Both full and economic decompositions
+        subdiagonals using reflectors. Both full and economic decompositions
         are supported here.  In either case, q is (m,o) and r is (o,n)
 
         q and r must be fortran order here, with work at least max(m,n) long.
@@ -1397,7 +1398,9 @@ cdef void* extract(cnp.ndarray arr, int* arrs) noexcept:
             arrs[1] = 0
     return cnp.PyArray_DATA(arr)
 
-@_apply_over_batch(('Q', 2), ('R', 2), ('k', 0))
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('Q', 2), ('R', 2), ('k', 0), as_numpy=True)
 @cython.embedsignature(True)
 def qr_delete(Q, R, k, int p=1, which='row', overwrite_qr=False,
               check_finite=True):
@@ -1615,7 +1618,9 @@ def qr_delete(Q, R, k, int p=1, which='row', overwrite_qr=False,
     else:
         raise ValueError("'which' must be either 'row' or 'col'")
 
-@_apply_over_batch(('Q', 2), ('R', 2), ('u', '1|2'), ('k', 0))
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('Q', 2), ('R', 2), ('u', '1|2'), ('k', 0), as_numpy=True)
 @cython.embedsignature(True)
 def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False, check_finite=True):
     """
@@ -1639,7 +1644,7 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False, check_fi
         Determines if rows or columns will be inserted, defaults to 'row'
     rcond : float
         Lower bound on the reciprocal condition number of ``Q`` augmented with
-        ``u/||u||`` Only used when updating economic mode (thin, (M,N) (N,N))
+        ``u/||u||``. Only used when updating economic mode (thin, (M,N) (N,N))
         decompositions.  If None, machine precision is used.  Defaults to
         None.
     overwrite_qru : bool, optional
@@ -1660,7 +1665,7 @@ def qr_insert(Q, R, u, k, which='row', rcond=None, overwrite_qru=False, check_fi
 
     Raises
     ------
-    LinAlgError :
+    LinAlgError
         If updating a (M,N) (N,N) factorization and the reciprocal condition
         number of Q augmented with ``u/||u||`` is smaller than rcond.
 
@@ -2030,7 +2035,9 @@ RCONDS = ['&frc', '&drc', '&cfrc', '&cdrc']
                     raise MemoryError("Unable to allocate memory for array")
         return q1, rnew
 
-@_apply_over_batch(('Q', 2), ('R', 2), ('u', '1|2'), ('v', '1|2'))
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('Q', 2), ('R', 2), ('u', '1|2'), ('v', '1|2'), as_numpy=True)
 @cython.embedsignature(True)
 def qr_update(Q, R, u, v, overwrite_qruv=False, check_finite=True):
     """

@@ -17,6 +17,7 @@ from ._upfirdn import upfirdn, _output_len, _upfirdn_modes
 from scipy import linalg, fft as sp_fft
 from scipy import ndimage
 from scipy.fft._helper import _init_nd_shape_and_axes
+from scipy.fft._duccfft.pyduccfft import _fftconv
 import numpy as np
 from scipy.special import lambertw
 from .windows import get_window
@@ -27,7 +28,9 @@ from ._sosfilt import _sosfilt
 
 from scipy._lib._array_api import (
     xp_result_device, array_namespace, is_torch, is_numpy, xp_copy, xp_size,
-    xp_promote, xp_result_type, xp_swapaxes, xp_device,)
+    xp_promote, xp_result_type, xp_swapaxes, xp_device,
+    enter_numpy_sandwich, exit_numpy_sandwich,
+)
 from scipy._external.array_api_compat import is_array_api_obj
 import scipy._external.array_api_extra as xpx
 
@@ -125,7 +128,7 @@ def correlate(in1, in2, mode='full', method='auto'):
            Output size will be ``N``, the same size as `in1`, centered
            with respect to the 'full' output.
            Boundary effects may be visible.
-    method : str {'auto', 'direct', 'fft'}, optional
+    method : str {'auto', 'direct', 'fft', 'oa'}, optional
         A string indicating which method to use to calculate the correlation.
 
         ``direct``
@@ -134,6 +137,12 @@ def correlate(in1, in2, mode='full', method='auto'):
         ``fft``
            The Fast Fourier Transform is used to perform the correlation more
            quickly (only available for numerical arrays.)
+        ``oa``
+           The overlap-add method is used, by calling `oaconvolve`. This can
+           be much faster than ``fft`` when one input is much larger than the
+           other.
+
+           .. versionadded:: 2.0.0
         ``auto``
            Automatically chooses direct or Fourier method based on an estimate
            of which is faster (default).  See `convolve` Notes for more detail.
@@ -254,7 +263,7 @@ def correlate(in1, in2, mode='full', method='auto'):
                          " 'same', or 'full'.") from e
 
     # this either calls fftconvolve or this function with method=='direct'
-    if method in ('fft', 'auto'):
+    if method in ('fft', 'auto', 'oa'):
         return convolve(in1, _reverse_and_conj(in2, xp), mode, method)
 
     elif method == 'direct':
@@ -310,7 +319,7 @@ def correlate(in1, in2, mode='full', method='auto'):
 
     else:
         raise ValueError("Acceptable method flags are 'auto',"
-                         " 'direct', or 'fft'.")
+                         " 'direct', 'fft', or 'oa'.")
 
 
 def correlation_lags(in1_len, in2_len, mode='full'):
@@ -956,6 +965,22 @@ def oaconvolve(in1, in2, mode="full", axes=None):
     s1 = in1.shape
     s2 = in2.shape
 
+    # Fast path: whole overlap-add in C++ for numpy inputs convolved along a
+    # single axis (1-D, or N-D with len(axes)==1), matching real/complex dtype,
+    # and equal non-convolution dimensions. Everything else falls through.
+    if (is_numpy(xp)
+            and len(axes) == 1
+            and xp.isdtype(in1.dtype, ('real floating', 'complex floating'))
+            and in1.dtype == in2.dtype
+            and all(in1.shape[a] == in2.shape[a]
+                    for a in range(in1.ndim) if a != axes[0])):
+        res = _fftconv.oaconvolve(in1, in2, mode, axes[0],
+                                 nthreads=sp_fft.get_workers())
+        # The extension returns None for unsupported dtypes or when
+        # the block size calculation favors a single FFT.
+        if res is not None:
+            return res
+
     if not axes:
         ret = in1 * in2
         return _apply_conv_mode(ret, s1, s2, mode, axes, xp)
@@ -1286,8 +1311,13 @@ def choose_conv_method(in1, in2, mode='full', measure=False):
     Returns
     -------
     method : str
-        A string indicating which convolution method is fastest, either
-        'direct' or 'fft'
+        A string indicating which convolution method is fastest, one of
+        'direct', 'fft', or 'oa'.
+
+        .. versionchanged:: 2.0.0
+            May now also return 'oa' (overlap-add) when ``measure=True``
+            finds ``oaconvolve`` fastest. The default (predicted) path
+            selects only 'direct' or 'fft'.
     times : dict, optional
         A dictionary containing the times (in seconds) needed for each method.
         This value is only returned if ``measure=True``.
@@ -1365,11 +1395,11 @@ def choose_conv_method(in1, in2, mode='full', measure=False):
 
     if measure:
         times = {}
-        for method in ['fft', 'direct']:
+        for method in ['fft', 'direct', 'oa']:
             times[method] = _timeit_fast(lambda: convolve(volume, kernel,
                                          mode=mode, method=method))
 
-        chosen_method = 'fft' if times['fft'] < times['direct'] else 'direct'
+        chosen_method = min(times, key=times.get)
         return chosen_method, times
 
     # for integer input,
@@ -1389,6 +1419,22 @@ def choose_conv_method(in1, in2, mode='full', measure=False):
             return 'fft'
 
     return 'direct'
+
+
+def _finalize_freq_conv(out, volume, kernel, xp):
+    """Post-process an FFT-based convolution result (fftconvolve/oaconvolve):
+    round for integer and boolean results, warn on NaN/inf, and cast to result dtype.
+    """
+    result_type = xp.result_type(volume, kernel)
+    # Even tiny FFT residuals would cast to True at exact zeros.
+    if xp.isdtype(result_type, ('integral', 'bool')):
+        out = xp.round(out)
+    if xp.any(~xp.isfinite(volume)) or xp.any(~xp.isfinite(kernel)):
+        warnings.warn("Use of FFT convolution on input with NAN or inf"
+                      " results in NAN or inf output. Consider using"
+                      " method='direct' instead.",
+                      category=RuntimeWarning, stacklevel=3)
+    return xp.astype(out, result_type)
 
 
 def convolve(in1, in2, mode='full', method='auto'):
@@ -1418,7 +1464,7 @@ def convolve(in1, in2, mode='full', method='auto'):
            Output size will be ``N``, the same size as `in1`, centered
            with respect to the 'full' output.
            Boundary effects may be visible.
-    method : str {'auto', 'direct', 'fft'}, optional
+    method : str {'auto', 'direct', 'fft', 'oa'}, optional
         A string indicating which method to use to calculate the convolution.
 
         ``direct``
@@ -1427,6 +1473,12 @@ def convolve(in1, in2, mode='full', method='auto'):
         ``fft``
            The Fourier Transform is used to perform the convolution by calling
            `fftconvolve`.
+        ``oa``
+           The overlap-add method is used, by calling `oaconvolve`. This can
+           be much faster than ``fft`` when one input is much larger than the
+           other.
+
+           .. versionadded:: 2.0.0
         ``auto``
            Automatically chooses direct or Fourier method based on an estimate
            of which is faster (default).  See Notes for more detail.
@@ -1518,17 +1570,10 @@ def convolve(in1, in2, mode='full', method='auto'):
 
     if method == 'fft':
         out = fftconvolve(volume, kernel, mode=mode)
-        result_type = xp.result_type(volume, kernel)
-        if xp.isdtype(result_type, 'integral'):
-            out = xp.round(out)
-
-        if xp.isnan(xp.reshape(out, (-1,))[0]) or xp.isinf(xp.reshape(out, (-1,))[0]):
-            warnings.warn("Use of fft convolution on input with NAN or inf"
-                          " results in NAN or inf output. Consider using"
-                          " method='direct' instead.",
-                          category=RuntimeWarning, stacklevel=2)
-
-        return xp.astype(out, result_type)
+        return _finalize_freq_conv(out, volume, kernel, xp)
+    elif method == 'oa':
+        out = oaconvolve(volume, kernel, mode=mode)
+        return _finalize_freq_conv(out, volume, kernel, xp)
     elif method == 'direct':
         # fastpath to faster numpy.convolve for 1d inputs when possible
         if _np_conv_ok(volume, kernel, mode, xp):
@@ -1540,8 +1585,8 @@ def convolve(in1, in2, mode='full', method='auto'):
 
         return correlate(volume, _reverse_and_conj(kernel, xp), mode, 'direct')
     else:
-        raise ValueError("Acceptable method flags are 'auto',"
-                         " 'direct', or 'fft'.")
+        raise ValueError("Acceptable method flags are 'auto', 'direct',"
+                         " 'fft', or 'oa'.")
 
 
 def order_filter(a, domain, rank):
@@ -3153,6 +3198,7 @@ def unique_roots(p, tol=1e-3, rtype='min'):
         raise ValueError("`rtype` must be one of "
                          "{'max', 'maximum', 'min', 'minimum', 'avg', 'mean'}")
 
+    (p,), xp, device = enter_numpy_sandwich(p)
     p = np.asarray(p)
 
     points = np.empty((len(p), 2))
@@ -3175,7 +3221,9 @@ def unique_roots(p, tol=1e-3, rtype='min'):
 
         used[group] = True
 
-    return np.asarray(p_unique), np.asarray(p_multiplicity)
+    return exit_numpy_sandwich(
+        (np.asarray(p_unique), np.asarray(p_multiplicity)), xp, device
+    )
 
 
 def invres(r, p, k, tol=1e-3, rtype='avg'):
@@ -3234,6 +3282,7 @@ def invres(r, p, k, tol=1e-3, rtype='avg'):
     residue, invresz, unique_roots
 
     """
+    (r, p, k), xp, device = enter_numpy_sandwich(r, p, k)
     r = np.atleast_1d(r)
     p = np.atleast_1d(p)
     k = np.trim_zeros(np.atleast_1d(k), 'f')
@@ -3250,7 +3299,7 @@ def invres(r, p, k, tol=1e-3, rtype='avg'):
     for residue, factor in zip(r, factors):
         numerator = np.polyadd(numerator, residue * factor)
 
-    return numerator, denominator
+    return exit_numpy_sandwich((numerator, denominator), xp, device)
 
 
 def _compute_factors(roots, multiplicity, include_powers=False):
@@ -3381,6 +3430,7 @@ def residue(b, a, tol=1e-3, rtype='avg'):
            review of computational methodology and efficiency", Journal of
            Computational and Applied Mathematics, Vol. 9, 1983.
     """
+    (b, a), xp, device = enter_numpy_sandwich(b, a)
     b = np.asarray(b)
     a = np.asarray(a)
     if (np.issubdtype(b.dtype, np.complexfloating)
@@ -3399,7 +3449,9 @@ def residue(b, a, tol=1e-3, rtype='avg'):
 
     poles = np.roots(a)
     if b.size == 0:
-        return np.zeros(poles.shape), _cmplx_sort(poles)[0], np.array([])
+        return exit_numpy_sandwich(
+            (np.zeros(poles.shape), _cmplx_sort(poles)[0], np.array([])), xp, device
+        )
 
     if len(b) < len(a):
         k = np.empty(0)
@@ -3417,7 +3469,7 @@ def residue(b, a, tol=1e-3, rtype='avg'):
         poles[index:index + mult] = pole
         index += mult
 
-    return residues / a[0], poles, k
+    return exit_numpy_sandwich((residues / a[0], poles, k), xp, device)
 
 
 def residuez(b, a, tol=1e-3, rtype='avg'):
@@ -3511,6 +3563,7 @@ def residuez(b, a, tol=1e-3, rtype='avg'):
     >>> k
     array([ 1.6, -0.2])
     """
+    (b, a), xp, device = enter_numpy_sandwich(b, a)
     b = np.asarray(b)
     a = np.asarray(a)
     if (np.issubdtype(b.dtype, np.complexfloating)
@@ -3532,7 +3585,9 @@ def residuez(b, a, tol=1e-3, rtype='avg'):
 
     poles = np.roots(a)
     if b.size == 0:
-        return np.zeros(poles.shape), _cmplx_sort(poles)[0], np.array([])
+        return exit_numpy_sandwich(
+            (np.zeros(poles.shape), _cmplx_sort(poles)[0], np.array([])), xp, device
+        )
 
     b_rev = b[::-1]
     a_rev = a[::-1]
@@ -3557,7 +3612,7 @@ def residuez(b, a, tol=1e-3, rtype='avg'):
 
     residues *= (-poles) ** powers / a_rev[0]
 
-    return residues, poles, k_rev[::-1]
+    return exit_numpy_sandwich((residues, poles, k_rev[::-1]), xp, device)
 
 
 def _group_poles(poles, tol, rtype):
@@ -3675,6 +3730,7 @@ def invresz(r, p, k, tol=1e-3, rtype='avg'):
     >>> b, a
     (array([ 2. , -1. ,  0.1]), array([ 1. , -0.5]))
     """
+    (r, p, k), xp, device = enter_numpy_sandwich(r, p, k)
     r = np.atleast_1d(r)
     p = np.atleast_1d(p)
     k = np.trim_zeros(np.atleast_1d(k), 'b')
@@ -3691,7 +3747,7 @@ def invresz(r, p, k, tol=1e-3, rtype='avg'):
     for residue, factor in zip(r, factors):
         numerator = np.polyadd(numerator, residue * factor[::-1])
 
-    return numerator[::-1], denominator
+    return exit_numpy_sandwich((numerator[::-1], denominator), xp, device)
 
 
 def resample(x, num, t=None, axis=0, window=None, domain='time'):
@@ -4458,7 +4514,8 @@ def detrend(data: np.ndarray, axis: int = -1,
     data = np.asarray(data)
     dtype = data.dtype.char
     if dtype not in 'dfDF':
-        dtype = 'd'
+        # e.g. integers, longdouble or clongdouble; keep complex data complex
+        dtype = 'D' if np.iscomplexobj(data) else 'd'
     if type in ['constant', 'c']:
         ret = data - np.mean(data, axis, keepdims=True)
         return xp.asarray(ret, device=device)

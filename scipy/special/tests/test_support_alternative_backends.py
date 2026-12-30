@@ -14,7 +14,8 @@ from scipy.special._support_alternative_backends import _special_funcs
 from scipy._lib._array_api_no_0d import xp_assert_close
 from scipy._lib._array_api import (is_cupy, is_dask, is_jax, is_torch,
                                    make_xp_pytest_param, make_xp_test_case,
-                                   get_native_namespace_name)
+                                   get_native_namespace_name, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close)
 from scipy._external.array_api_compat import numpy as np
 import scipy._external.array_api_extra as xpx
 
@@ -42,26 +43,6 @@ def _fix_ref_dtype(ref, xp, dtypes):
         return cast(ref)
 
     return ref
-
-
-def _tuple_aware_to_xp(x, xp):
-    # convert array x to xp array and tuple of arrays to tuple of xp arrays
-    if isinstance(x, tuple):
-        return tuple(xp.asarray(x_i) for x_i in x)
-    return xp.asarray(x)
-
-
-def _tuple_aware_xp_assert_close(actual, desired, **kwargs):
-    # like xp_assert_close, but can handle tuples of arrays. This inherits default
-    # ``kwarg`` values from `_array_api_no_0d.xp_assert_close` which is imported
-    # above in this test file.
-    if isinstance(desired, tuple):
-        assert isinstance(actual, tuple)
-        assert len(actual) == len(desired)
-    else:
-        actual, desired = (actual,), (desired,)
-    for actual_i, desired_i in zip(actual, desired):
-        xp_assert_close(actual_i, desired_i, **kwargs)
 
 
 def _skip_or_tweak_alternative_backends(
@@ -293,8 +274,8 @@ def test_support_alternative_backends(xp, func, nfo, base_dtype, shapes):
         # adjustments, this should be factored out properly.
         atol = 1e-7
         rtol = 1e-5
-    _tuple_aware_xp_assert_close(
-        res, _tuple_aware_to_xp(ref, xp), rtol=rtol, atol=atol,
+    tuple_aware_xp_assert_close(
+        res, tuple_aware_to_xp(ref, xp), rtol=rtol, atol=atol,
         check_0d=nfo.produces_0d
     )
 
@@ -351,8 +332,8 @@ def test_torch_mixed_python_scalars(xp, func, nfo, scalar_index,
     expected = nfo.func(*args_np)
     actual = func(*args_xp)
 
-    _tuple_aware_xp_assert_close(
-        actual, _tuple_aware_to_xp(expected, xp),
+    tuple_aware_xp_assert_close(
+        actual, tuple_aware_to_xp(expected, xp),
         check_0d=True,
     )
 
@@ -404,7 +385,7 @@ def test_support_alternative_backends_mismatched_dtypes(xp, func, nfo):
     ref = _fix_ref_dtype(ref, xp, dtypes)
     ref_dtype = ref[0].dtype if isinstance(ref, tuple) else ref.dtype
     atol = 10 * np.finfo(ref_dtype).eps
-    _tuple_aware_xp_assert_close(res, _tuple_aware_to_xp(ref, xp), atol=atol)
+    tuple_aware_xp_assert_close(res, tuple_aware_to_xp(ref, xp), atol=atol)
 
 
 @pytest.mark.filterwarnings("ignore:numpy.core is deprecated:DeprecationWarning")
@@ -486,7 +467,7 @@ def test_ufunc_kwargs(func, nfo):
         )
 
     y = func(*args, out=out)
-    _tuple_aware_xp_assert_close(y, out)
+    tuple_aware_xp_assert_close(y, out)
 
     # out= with out.dtype != args.dtype
     lower_dtypes = [
@@ -505,7 +486,7 @@ def test_ufunc_kwargs(func, nfo):
     with np.errstate(over="ignore"):
         # ignore overflow because out may not be representable as float32
         y = func(*args, out=out)
-    _tuple_aware_xp_assert_close(y, out)
+    tuple_aware_xp_assert_close(y, out)
 
     if func.__name__ in {"bdtr", "bdtrc", "bdtri"}:
         # The below function evaluation will trigger a deprecation warning
@@ -701,9 +682,9 @@ def test_spheroidal_wave_functions(xp, func, nfo):
     ref = nfo.func(*args_np)
     res = nfo.wrapper(*args_xp)
 
-    _tuple_aware_xp_assert_close(
+    tuple_aware_xp_assert_close(
         res,
-        _tuple_aware_to_xp(ref, xp),
+        tuple_aware_to_xp(ref, xp),
         atol=10 * np.finfo(np.float64).eps,
         check_0d=nfo.produces_0d,
     )

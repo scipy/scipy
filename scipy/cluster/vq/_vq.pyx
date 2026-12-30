@@ -223,7 +223,9 @@ def vq(np.ndarray obs, np.ndarray codes):
     # Initialize outdists and outcodes array.
     # Outdists should be initialized as INF.
     outdists = np.empty((nobs,), dtype=obs.dtype)
-    outcodes = np.empty((nobs,), dtype=np.int32)
+    # Start with a valid code: _vq leaves the code unset if every distance
+    # is NaN/INF (gh-24216).
+    outcodes = np.zeros((nobs,), dtype=np.int32)
     outdists.fill(np.inf)
 
     if obs.dtype.type is np.float32:
@@ -274,6 +276,8 @@ cdef np.ndarray _update_cluster_means(vq_type *obs, int32_t *labels,
     obs_p = obs
     for i in range(nobs):
         label = labels[i]
+        if label < 0 or label >= nc:
+            raise ValueError(f"label {label} is out of range for {nc} clusters")
         cb_p = cb + nfeat * label
 
         for j in range(nfeat):
@@ -348,6 +352,8 @@ def update_cluster_means(np.ndarray obs, np.ndarray labels, int nc):
         cb = np.zeros((nc, nfeat), dtype=obs.dtype)
     else:
         raise ValueError('ndim different than 1 or 2 are not supported')
+    if labels.shape[0] != obs.shape[0]:
+        raise ValueError('labels must have one entry per observation')
 
     if obs.dtype.type is np.float32:
         has_members = _update_cluster_means(<float32_t *>obs.data,

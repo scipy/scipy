@@ -24,10 +24,30 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 #
-# Brainlessly translated to Python
+# @author Rob Parrish, The Sherrill Group, CCMST Georgia Tech
+# @email robparrish@gmail.com
+# @date 03/24/2010
+#
+# @citation - Translated from a Fortran code kindly provided by Christoph van
+# Wuellen (Ruhr-Universitaet, Bochum, Germany), which in turn came from the
+# original C routines coded by Dmitri Laikov (Moscow State University,
+# Moscow, Russia). The MATLAB implementation of this code is designed for
+# benchmarking of new DFT integration techniques to be implemented in the
+# open source Psi4 ab initio quantum chemistry program.
+#
+# As per Professor Wuellen's request, any papers published using this code
+# or its derivatives are requested to include the following citation:
+#
+# [1] V.I. Lebedev, and D.N. Laikov
+#    "A quadrature formula for the sphere of the 131st
+#     algebraic order of accuracy"
+#    Doklady Mathematics, Vol. 59, No. 3, 1999, pp. 477-481.
+#
+# Brainlessly translated to Python from the Matlab code:
+# https://fr.mathworks.com/matlabcentral/fileexchange/27097-getlebedevsphere
 
+from math import pi, sqrt
 import numpy as np
-from numpy import pi, zeros, sqrt
 
 from scipy._lib._array_api import xp_capabilities
 
@@ -95,10 +115,10 @@ def get_lebedev_sphere(degree):
 
     leb_tmp = Leb()
 
-    leb_tmp.x = zeros(degree)
-    leb_tmp.y = zeros(degree)
-    leb_tmp.z = zeros(degree)
-    leb_tmp.w = zeros(degree)
+    leb_tmp.x = np.zeros(degree)
+    leb_tmp.y = np.zeros(degree)
+    leb_tmp.z = np.zeros(degree)
+    leb_tmp.w = np.zeros(degree)
 
     start = 0
     a = 0.0
@@ -5357,8 +5377,8 @@ def get_lebedev_recurrence_points(type_, start, a, b, v, leb):
     return leb, start
 
 
-@xp_capabilities(np_only=True)
-def lebedev_rule(n):
+@xp_capabilities(skip_backends=[("jax.numpy", "immutable arrays")],)
+def lebedev_rule(n, *, xp=None, device=None):
     r"""Lebedev quadrature.
 
     Compute the sample points and weights for Lebedev quadrature [1]_
@@ -5368,6 +5388,14 @@ def lebedev_rule(n):
     ----------
     n : int
         Quadrature order. See Notes for supported values.
+    xp : array_namespace, optional
+        Optional array namespace.
+        Should be compatible with the array API standard, or supported by
+        array-api-compat.
+        Default: ``numpy``
+    device : any
+        optional device specification for output. Should match one of the
+        supported device specification in ``xp``.
 
     Returns
     -------
@@ -5434,6 +5462,9 @@ def lebedev_rule(n):
     >>> plt.show()
 
     """
+    if xp is None:
+        xp = np
+
     degree = [6, 14, 26, 38, 50, 74, 86, 110, 146, 170, 194, 230, 266, 302, 350,
               434, 590, 770, 974, 1202, 1454, 1730, 2030, 2354, 2702, 3074, 3470,
               3890, 4334, 4802, 5294, 5810]
@@ -5450,4 +5481,4 @@ def lebedev_rule(n):
     x = np.stack((res.x, res.y, res.z))
     w = res.w
 
-    return x, w
+    return xp.asarray(x, device=device), xp.asarray(w, device=device)

@@ -1,4 +1,5 @@
 import numpy as np
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch
 from scipy.linalg._decomp_svd import svd
 
@@ -11,7 +12,10 @@ def _polar_signature(a, side='right'):
             else "(i,j)->(i,j),(j,j)")
 
 
-@_apply_over_batch(('a', 2), signature=_polar_signature, zero_size_fill=0.0)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), signature=_polar_signature, zero_size_fill=0.0, as_numpy=True
+)
 def polar(a, side="right"):
     """
     Compute the polar decomposition.

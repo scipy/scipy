@@ -1,15 +1,15 @@
 import sys
 import math
 import numpy as np
-from numpy import sqrt, cos, sin, arctan, exp, log, pi
-from numpy.testing import (assert_,
-        assert_allclose, assert_array_less, assert_almost_equal, assert_equal)
 import pytest
 
 from scipy.integrate import quad, dblquad, tplquad, nquad
 from scipy.special import erf, erfc
 from scipy._lib._ccallback import LowLevelCallable
-from scipy._lib._array_api import make_xp_test_case
+from scipy._lib._array_api import (
+    make_xp_test_case, xp_assert_close, xp_assert_equal, xp_assert_less,
+    assert_almost_equal
+)
 from scipy._lib._testutils import IS_WASM
 
 import ctypes
@@ -21,9 +21,24 @@ import scipy.integrate._test_multivariate as clib_test
 
 def assert_quad(value_and_err, tabled_value, error_tolerance=1.5e-8):
     value, err = value_and_err
-    assert_allclose(value, tabled_value, atol=err, rtol=0)
+    xp_assert_close(
+        value, tabled_value, atol=err, rtol=0, check_0d=False, check_dtype=False
+    )
     if error_tolerance is not None:
-        assert_array_less(err, error_tolerance)
+        xp_assert_less(err, error_tolerance, check_dtype=False)
+
+
+def assert_dict_equal(dct, expected_dct, scalar_keys=None):
+    if scalar_keys is None:
+        scalar_keys = []
+    assert dct.keys() == expected_dct.keys()
+    for key in dct:
+        if key in scalar_keys:
+            assert dct[key] == expected_dct[key]
+        elif isinstance(dct[key], dict):
+            assert_dict_equal(dct[key], expected_dct[key], scalar_keys)
+        else:
+            xp_assert_equal(dct[key], expected_dct[key])
 
 
 def get_clib_test_routine(name, restype, *argtypes):
@@ -98,16 +113,16 @@ class TestCtypesQuad:
         for j, func in enumerate(all_sigs):
             callback = LowLevelCallable(func)
             if func in legacy_only_sigs:
-                pytest.raises(ValueError, quad, callback, 0, pi)
+                pytest.raises(ValueError, quad, callback, 0, math.pi)
             else:
-                assert_allclose(quad(callback, 0, pi)[0], 2.0)
+                xp_assert_close(quad(callback, 0, math.pi)[0], 2.0)
 
         # Plain ctypes items work only for legacy signatures
         for j, func in enumerate(legacy_sigs):
             if func in legacy_sigs:
-                assert_allclose(quad(func, 0, pi)[0], 2.0)
+                xp_assert_close(quad(func, 0, math.pi)[0], 2.0)
             else:
-                pytest.raises(ValueError, quad, func, 0, pi)
+                pytest.raises(ValueError, quad, func, 0, math.pi)
 
 
 @make_xp_test_case(quad)
@@ -122,7 +137,7 @@ class TestMultivariateCtypesQuad:
 
     def test_typical(self):
         # 1) Typical function with two extra arguments:
-        assert_quad(quad(self._multivariate_typical, 0, pi, (2, 1.8)),
+        assert_quad(quad(self._multivariate_typical, 0, math.pi, (2, 1.8)),
                     0.30614353532540296487)
 
     def test_indefinite(self):
@@ -142,41 +157,42 @@ class TestQuad:
     def test_typical(self):
         # 1) Typical function with two extra arguments:
         def myfunc(x, n, z):       # Bessel function integrand
-            return cos(n*x-z*sin(x))/pi
-        assert_quad(quad(myfunc, 0, pi, (2, 1.8)), 0.30614353532540296487)
+            return np.cos(n*x - z*np.sin(x)) / math.pi
+        assert_quad(quad(myfunc, 0, math.pi, (2, 1.8)), 0.30614353532540296487)
 
     def test_indefinite(self):
         # 2) Infinite integration limits --- Euler's constant
         def myfunc(x):           # Euler's constant integrand
-            return -exp(-x)*log(x)
+            return -np.exp(-x)*np.log(x)
         assert_quad(quad(myfunc, 0, np.inf), 0.577215664901532860606512)
 
     def test_singular(self):
         # 3) Singular points in region of integration.
         def myfunc(x):
             if 0 < x < 2.5:
-                return sin(x)
+                return np.sin(x)
             elif 2.5 <= x <= 5.0:
-                return exp(-x)
+                return np.exp(-x)
             else:
                 return 0.0
 
         assert_quad(quad(myfunc, 0, 10, points=[2.5, 5.0]),
-                    1 - cos(2.5) + exp(-2.5) - exp(-5.0))
+                    1 - np.cos(2.5) + np.exp(-2.5) - np.exp(-5.0))
 
     def test_sine_weighted_finite(self):
         # 4) Sine weighted integral (finite limits)
         def myfunc(x, a):
-            return exp(a*(x-1))
+            return np.exp(a*(x-1))
 
         ome = 2.0**3.4
+        expct = (20*np.sin(ome) - ome*np.cos(ome) + ome*np.exp(-20)) / (20**2 + ome**2)
         assert_quad(quad(myfunc, 0, 1, args=20, weight='sin', wvar=ome),
-                    (20*sin(ome)-ome*cos(ome)+ome*exp(-20))/(20**2 + ome**2))
+                    expct)
 
     def test_sine_weighted_infinite(self):
         # 5) Sine weighted integral (infinite limits)
         def myfunc(x, a):
-            return exp(-x*a)
+            return np.exp(-x*a)
 
         a = 4.0
         ome = 3.0
@@ -186,7 +202,7 @@ class TestQuad:
     def test_cosine_weighted_infinite(self):
         # 6) Cosine weighted integral (negative infinite limits)
         def myfunc(x, a):
-            return exp(x*a)
+            return np.exp(x*a)
 
         a = 2.5
         ome = 2.3
@@ -206,34 +222,34 @@ class TestQuad:
             a, b = bound, np.inf
             slope = -1.0
 
-        expected = exp(slope * bound)
+        expected = np.exp(slope * bound)
         if reverse:
             a, b = b, a
             expected = -expected
 
-        assert_quad(quad(lambda x: exp(slope * x), a, b, weight='cos', wvar=0),
+        assert_quad(quad(lambda x: np.exp(slope * x), a, b, weight='cos', wvar=0),
                     expected)
 
     def test_algebraic_log_weight(self):
         # 6) Algebraic-logarithmic weight.
         def myfunc(x, a):
-            return 1/(1+x+2**(-a))
+            return 1 / (1 + x + 2**(-a))
 
         a = 1.5
         assert_quad(quad(myfunc, -1, 1, args=a, weight='alg',
                          wvar=(-0.5, -0.5)),
-                    pi/sqrt((1+2**(-a))**2 - 1))
+                    np.pi/np.sqrt((1+2**(-a))**2 - 1))
 
     def test_cauchypv_weight(self):
         # 7) Cauchy principal value weighting w(x) = 1/(x-c)
         def myfunc(x, a):
-            return 2.0**(-a)/((x-1)**2+4.0**(-a))
+            return 2.0**(-a) / ((x-1)**2 + 4.0**(-a))
 
         a = 0.4
-        tabledValue = ((2.0**(-0.4)*log(1.5) -
-                        2.0**(-1.4)*log((4.0**(-a)+16) / (4.0**(-a)+1)) -
-                        arctan(2.0**(a+2)) -
-                        arctan(2.0**a)) /
+        tabledValue = ((2.0**(-0.4)*np.log(1.5) -
+                        2.0**(-1.4)*np.log((4.0**(-a)+16) / (4.0**(-a)+1)) -
+                        np.arctan(2.0**(a+2)) -
+                        np.arctan(2.0**a)) /
                        (4.0**(-a) + 1))
         assert_quad(quad(myfunc, 0, 5, args=0.4, weight='cauchy', wvar=2.0),
                     tabledValue, error_tolerance=1.9e-8)
@@ -244,7 +260,7 @@ class TestQuad:
 
         val_1, err_1 = quad(f, 0, np.inf, args=(2, 3))
         val_2, err_2 = quad(f, np.inf, 0, args=(2, 3))
-        assert_allclose(val_1, -val_2, atol=max(err_1, err_2))
+        xp_assert_close(val_1, -val_2, atol=max(err_1, err_2))
 
     def test_b_less_than_a_2(self):
         def f(x, s):
@@ -252,7 +268,7 @@ class TestQuad:
 
         val_1, err_1 = quad(f, -np.inf, np.inf, args=(2,))
         val_2, err_2 = quad(f, np.inf, -np.inf, args=(2,))
-        assert_allclose(val_1, -val_2, atol=max(err_1, err_2))
+        xp_assert_close(val_1, -val_2, atol=max(err_1, err_2))
 
     def test_b_less_than_a_3(self):
         def f(x):
@@ -260,7 +276,7 @@ class TestQuad:
 
         val_1, err_1 = quad(f, 0, 1, weight='alg', wvar=(0, 0))
         val_2, err_2 = quad(f, 1, 0, weight='alg', wvar=(0, 0))
-        assert_allclose(val_1, -val_2, atol=max(err_1, err_2))
+        xp_assert_close(val_1, -val_2, atol=max(err_1, err_2))
 
     def test_b_less_than_a_full_output(self):
         def f(x):
@@ -269,7 +285,7 @@ class TestQuad:
         res_1 = quad(f, 0, 1, weight='alg', wvar=(0, 0), full_output=True)
         res_2 = quad(f, 1, 0, weight='alg', wvar=(0, 0), full_output=True)
         err = max(res_1[1], res_2[1])
-        assert_allclose(res_1[0], -res_2[0], atol=err)
+        xp_assert_close(res_1[0], -res_2[0], atol=err)
 
     @pytest.mark.parametrize("complex_func", [True, False])
     def test_b_equals_a(self, complex_func):
@@ -289,10 +305,12 @@ class TestQuad:
                                    complex_func=complex_func)
         assert (zero, err) == (0., 0.)
         if complex_func:
-            assert_equal(infodict, {"real": expected_infodict,
+            assert_dict_equal(infodict, {"real": expected_infodict,
                                     "imag": expected_infodict})
         else:
-            assert_equal(infodict, expected_infodict)
+            assert_dict_equal(
+                infodict, expected_infodict, scalar_keys=['neval', 'last']
+            )
 
     def test_complex(self):
         def tfunc(x):
@@ -316,8 +334,8 @@ class TestQuad:
                      complex_func=False,
                      **kwargs)
 
-        np.testing.assert_equal(res_c[0], res_r[0] + 1j*res_i[0])
-        np.testing.assert_equal(res_c[1], res_r[1] + 1j*res_i[1])
+        xp_assert_equal(res_c[0], res_r[0] + 1j*res_i[0])
+        xp_assert_equal(res_c[1], res_r[1] + 1j*res_i[1])
 
         assert len(res_c[2]['real']) == len(res_r[2:]) == 3
         assert res_c[2]['real'][2] == res_r[4]
@@ -625,7 +643,7 @@ class TestNQuad:
         res = nquad(func1, [[0, 1], [-1, 1], [.13, .8], [-.15, 1]],
                     opts=[opts_basic, {}, {}, {}], full_output=True)
         assert_quad(res[:-1], 1.5267454070738635)
-        assert_(res[-1]['neval'] > 0 and res[-1]['neval'] < 4e5)
+        assert res[-1]['neval'] > 0 and res[-1]['neval'] < 4e5
 
     @pytest.mark.fail_slow(5)
     def test_variable_limits(self):

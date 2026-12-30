@@ -8,8 +8,11 @@ from pytest import raises as assert_raises
 from scipy.linalg import solve_sylvester
 from scipy.linalg import solve_continuous_lyapunov, solve_discrete_lyapunov
 from scipy.linalg import solve_continuous_are, solve_discrete_are
-from scipy.linalg import block_diag, solve, LinAlgError
+from scipy.linalg import block_diag, solve, LinAlgError, LinAlgWarning
 from scipy.linalg.lapack import _ensure_dtype_cdsz
+from scipy._lib._array_api import (
+    make_xp_pytest_param, tuple_aware_to_xp, xp_assert_close
+)
 
 
 # dtypes for testing size-0 case following precedent set in gh-20295
@@ -173,6 +176,22 @@ class TestSolveLyapunov:
         assert_allclose((a @ x + x @ a.conj().T) / 1e295, -np.eye(2),
                         rtol=1e-12, atol=1e-12)
 
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64,
+                                       np.complex64, np.complex128])
+    def test_continuous_singular_warns(self, dtype):
+        # gh-23066: the eigenvalues +-1j of `a` are on the imaginary axis, so the
+        # equation is singular and TRSYL returns info=1.
+        a = np.array([[0., 1.], [-1., 0.]], dtype=dtype)
+        # No solution exists for this right-hand side.
+        with pytest.warns(LinAlgWarning, match="singular") as rec:
+            solve_continuous_lyapunov(a, np.eye(2, dtype=dtype))
+        assert rec[0].filename == __file__
+        # Infinitely many exist for this one, and one of them is returned.
+        q = np.diag([1., -1.]).astype(dtype)
+        with pytest.warns(LinAlgWarning, match="singular"):
+            x = solve_continuous_lyapunov(a, q)
+        assert_allclose(a @ x + x @ a.conj().T, q, atol=1e-5)
+
 
 class TestSolveContinuousAre:
     mat6 = _load_data('carex_6_data.npz')
@@ -195,13 +214,13 @@ class TestSolveContinuousAre:
         (np.diag([1.], 1),
          np.array([[0], [1]]),
          block_diag(1., 2.),
-         1,
+         np.array([[1]]),
          None),
         # Test Case 1: carex #2
         (np.array([[4, 3], [-4.5, -3.5]]),
          np.array([[1], [-1]]),
          np.array([[9, 6], [6, 4.]]),
-         1,
+         np.array([[1]]),
          None),
         # Test Case 2: carex #3
         (np.array([[0, 1, 0, 0],
@@ -266,7 +285,7 @@ class TestSolveContinuousAre:
         (np.array([[1, 0], [0, -2.]]),
          np.array([[1e-6], [0]]),
          np.ones((2, 2)),
-         1.,
+         np.array([[1.]]),
          'Bad residual accuracy'),
         # Test Case 7: carex #8
         (block_diag(-0.1, -0.02),
@@ -278,7 +297,7 @@ class TestSolveContinuousAre:
         (np.array([[0, 1e6], [0, 0]]),
          np.array([[0], [1.]]),
          np.eye(2),
-         1.,
+         np.array([[1.]]),
          None),
         # Test Case 9: carex #10
         (np.array([[1.0000001, 1], [1., 1.0000001]]),
@@ -290,7 +309,7 @@ class TestSolveContinuousAre:
         (np.array([[3, 1.], [4, 2]]),
          np.array([[1], [1]]),
          np.array([[-11, -5], [-5, -2.]]),
-         1.,
+         np.array([[1.]]),
          None),
         # Test Case 11: carex #12
         (np.array([[7000000., 2000000., -0.],
@@ -309,7 +328,7 @@ class TestSolveContinuousAre:
                    [0, 0, 0, -1e6]]),
          np.array([[0, 0, 0, 1e6]]).T,
          np.diag([1, 0, 1, 0]),
-         1.,
+         np.array([[1.]]),
          None),
         # Test Case 13: carex #14
         (np.array([[-1e-6, 1, 0, 0],
@@ -318,7 +337,7 @@ class TestSolveContinuousAre:
                    [0, 0, -1, 1e-6]]),
          np.ones((4, 1)),
          np.ones((4, 4)),
-         1.,
+         np.array([[1.]]),
          None),
         # Test Case 14: carex #15
         (mat15['A'], mat15['B'], mat15['Q'], mat15['R'], None),
@@ -333,7 +352,7 @@ class TestSolveContinuousAre:
         (np.diag(np.ones((20, )), 1),
          np.flipud(np.eye(21, 1)),
          np.eye(21, 1) * np.eye(21, 1).T,
-         1,
+         np.array([[1]]),
          'Bad Residual Accuracy'),
         # Test Case 17: carex #18
         (mat18['A'], mat18['B'], mat18['Q'], mat18['R'], None),
@@ -896,6 +915,26 @@ class TestSolveSylvester:
         assert_allclose((a @ x + x @ b) / 1e295, np.eye(2),
                         rtol=1e-12, atol=1e-12)
 
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64,
+                                       np.complex64, np.complex128])
+    def test_singular_warns(self, dtype):
+        # gh-23066: 3 is an eigenvalue of `a` and -3 one of `b`, so the equation
+        # is singular and TRSYL returns info=1. Triangular inputs keep the Schur
+        # forms exact.
+        a = np.array([[1., 2.], [0., 3.]], dtype=dtype)
+        b = np.array([[-3., 0.], [1., 2.]], dtype=dtype)
+        # No solution exists for this right-hand side.
+        q = np.array([[1., 2.], [3., 4.]], dtype=dtype)
+        with pytest.warns(LinAlgWarning, match="singular") as rec:
+            solve_sylvester(a, b, q)
+        assert rec[0].filename == __file__
+        # Infinitely many exist for this one, and one of them is returned.
+        x0 = np.array([[1., -1.], [2., 0.]], dtype=dtype)
+        q = a @ x0 + x0 @ b
+        with pytest.warns(LinAlgWarning, match="singular"):
+            x = solve_sylvester(a, b, q)
+        assert_allclose(a @ x + x @ b, q, atol=1e-5)
+
     # Feel free to adjust this to test fewer dtypes or random selections rather than
     # the Cartesian product. It doesn't take very long to test all combinations,
     # though, so we'll start there and trim it down as we see fit.
@@ -942,3 +981,38 @@ class TestSolveSylvester:
         x = solve_sylvester(a, b, q)
         assert_allclose(a @ x + x @ b, q, atol=atol)
         assert x.dtype == dtype
+
+
+_A = [[-0.4, 0.1], [0.2, -0.3]]
+_B = [[1.], [0.5]]
+_Q = [[2., 0.1], [0.1, 1.]]
+_R = [[1.]]
+
+
+_ALTERNATIVE_BACKEND_CASES = {
+    solve_sylvester: ((_A, _R, _B), {}),
+    solve_continuous_lyapunov: ((_A, _Q), {}),
+    solve_discrete_lyapunov: ((_A, _Q), {}),
+    solve_continuous_are: ((_A, _B, _Q, _R), {}),
+    solve_discrete_are: ((_A, _B, _Q, _R), {}),
+}
+
+
+@pytest.mark.parametrize("func", [
+    make_xp_pytest_param(func) for func in _ALTERNATIVE_BACKEND_CASES
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, batch_shape, xp):
+    args, kwargs = _ALTERNATIVE_BACKEND_CASES[func]
+    args_np = tuple(np.asarray(arg) for arg in args)
+    args_np = (
+        np.broadcast_to(args_np[0], batch_shape + args_np[0].shape).copy(),
+        *args_np[1:],
+    )
+
+    ref = func(*args_np, **kwargs)
+    args_xp = tuple_aware_to_xp(args_np, xp)
+    res = func(*args_xp, **kwargs)
+    ref = xp.asarray(ref)
+
+    xp_assert_close(res, ref)

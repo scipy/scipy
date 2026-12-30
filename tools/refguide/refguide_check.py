@@ -210,7 +210,7 @@ def get_all_dict(module):
     return not_deprecated, deprecated, others
 
 
-def compare(all_dict, others, names, module_name):
+def compare(all_dict, others, names, module_name, deprecated=()):
     """Return sets of objects only in __all__, refguide, or completely missing."""
     only_all = set()
     for name in all_dict:
@@ -227,7 +227,10 @@ def compare(all_dict, others, names, module_name):
         if name not in all_dict:
             for pat in REFGUIDE_ALL_SKIPLIST:
                 if re.match(pat, module_name + '.' + name):
-                    if name not in others:
+                    if name in deprecated:
+                        # reported (not as an error) by `check_items`
+                        only_ref.add(name)
+                    elif name not in others:
                         missing.add(name)
                     break
             else:
@@ -257,7 +260,9 @@ def check_items(all_dict, names, deprecated, others, module_name, dots=True):
     output += f"Non-deprecated objects in __all__: {num_all}\n"
     output += f"Objects in refguide: {num_ref}\n\n"
 
-    only_all, only_ref, missing = compare(all_dict, others, names, module_name)
+    only_all, only_ref, missing = compare(
+        all_dict, others, names, module_name, deprecated
+    )
     dep_in_ref = only_ref.intersection(deprecated)
     only_ref = only_ref.difference(deprecated)
 

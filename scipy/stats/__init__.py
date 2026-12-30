@@ -601,6 +601,14 @@ Deprecated Functionality
 
    stats.mstats
 
+Base classes for statistical distributions
+------------------------------------------
+
+.. toctree::
+   :maxdepth: 2
+
+   stats._infrastructure
+
 """  # noqa: E501
 
 from ._warnings_errors import (ConstantInputWarning, NearConstantInputWarning,
@@ -631,6 +639,7 @@ from ._covariance import Covariance
 from ._sensitivity_analysis import *
 from ._survival import *
 from ._univariate_distribution._extensions import (
+    # pyrefly:ignore[bad-assignment]
     make_distribution, Mixture, order_statistic, truncate, exp, log, abs
 )
 from ._univariate_distribution._distributions import (Normal, Logistic, Uniform,

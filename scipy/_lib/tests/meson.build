@@ -12,6 +12,7 @@ python_sources = [
   'test_import_cycles.py',
   'test_public_api.py',
   'test_scipy_version.py',
+  'test_warning_attribution.py',
   'test_warnings.py',
   'test_array_api.py',
   'test_xp_capabilities.py',

@@ -1,10 +1,14 @@
 """QR decomposition functions."""
 import numpy as np
 
-from scipy._lib._util import _apply_over_batch, _deprecate_dtypes, HAS_ILP64
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
+)
+from scipy._lib._util import (
+    _apply_over_batch, _deprecate_dtypes, HAS_ILP64, _SCIPY_FILE_PREFIXES
+)
 from scipy._lib.deprecation import _NoValue
 
-import os
 import warnings
 
 # Local imports
@@ -32,6 +36,7 @@ def safecall(f, name, *args, **kwargs):
     return ret[:-2]
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
     check_finite=True):
     """
@@ -66,7 +71,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
         qr decomposition. If pivoting, compute the decomposition
         ``A[..., :, P] = Q @ R`` as above, but where P is chosen such that the
         diagonal of R is non-increasing. Equivalently, albeit less efficiently,
-        an explicit P matrix may be formed explicitly by permuting the rows or columns
+        an explicit P matrix may be formed by permuting the rows or columns
         (depending on the side of the equation on which it is to be used) of
         an identity matrix. See Examples.
     check_finite : bool, optional
@@ -158,6 +163,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
 
     modeFlag = modes[mode] # convert the string to an int for the C enum
 
+    (a,), xp, device = enter_numpy_sandwich(a)
     if check_finite:
         a1 = np.asarray_chkfinite(a)
     else:
@@ -180,7 +186,7 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
                 "scipy.linalg.qr: the `lwork` keyword is deprecated and no longer in"
                 "use as of SciPy 1.18.0 and will be removed in SciPy 2.1.0",
                 DeprecationWarning,
-                skip_file_prefixes=(os.path.dirname(__file__),)
+                skip_file_prefixes=_SCIPY_FILE_PREFIXES,
             )
 
     # First normalize dtypes to ensure consistent return types
@@ -216,13 +222,14 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
             Rj = R,
 
         if mode == 'r':
-            return Rj
+            return exit_numpy_sandwich(Rj, xp, device)
         elif mode == 'raw':
             qr = np.empty_like(a1, shape=batch_shape + (M, N))
             tau = np.zeros_like(a1, shape=batch_shape + (K,))
-            return ((qr, tau),) + Rj
+            return (exit_numpy_sandwich((qr, tau), xp, device),
+                    *exit_numpy_sandwich(Rj, xp, device))
 
-        return (Q,) + Rj
+        return exit_numpy_sandwich((Q,) + Rj, xp, device)
 
     overwrite_a = overwrite_a or (_datacopied(a1, a))
     overwrite_a = overwrite_a and (a1.ndim == 2) and a1.flags["F_CONTIGUOUS"]
@@ -240,17 +247,19 @@ def qr(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=False,
         Rj = (R,)
 
     if modeFlag == modes["raw"]:
-        Q = (Q, tau)
+        return (exit_numpy_sandwich((Q, tau), xp, device),
+                *exit_numpy_sandwich(Rj, xp, device))
     elif modeFlag == modes["economic"] and M < N:
         Q = Q[..., :, :M]
 
     if modeFlag == modes["r"]:
-        return Rj
+        return exit_numpy_sandwich(Rj, xp, device)
     else:
-        return (Q,) + Rj
+        return exit_numpy_sandwich((Q,) + Rj, xp, device)
 
 
-@_apply_over_batch(('a', 2), ('c', '1|2'))
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(('a', 2), ('c', '1|2'), as_numpy=True)
 def qr_multiply(a, c, mode='right', pivoting=False, conjugate=False,
                 overwrite_a=False, overwrite_c=False):
     """
@@ -417,7 +426,10 @@ def _rq_signature(a, overwrite_a=False, lwork=_NoValue, mode="full", pivoting=Fa
         return "(i,j)->(i,j)"
 
 
-@_apply_over_batch(('a', 2), signature=_rq_signature, zero_size_fill=None)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), signature=_rq_signature, zero_size_fill=None, as_numpy=True
+)
 def rq(a, overwrite_a=False, lwork=_NoValue, mode='full', check_finite=True):
     """
     Compute RQ decomposition of a matrix.
@@ -498,7 +510,7 @@ def rq(a, overwrite_a=False, lwork=_NoValue, mode='full', check_finite=True):
             "scipy.linalg.rq: the `lwork` keyword is deprecated and no longer in use"
             " as of SciPy 2.0.0 and will be removed in SciPy 2.2.0",
             DeprecationWarning,
-            skip_file_prefixes=(os.path.dirname(__file__),)
+            skip_file_prefixes=_SCIPY_FILE_PREFIXES,
         )
 
     lwork = None

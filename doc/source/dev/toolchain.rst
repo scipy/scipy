@@ -28,7 +28,8 @@ section for an example.)
 - BLAS and LAPACK numerical libraries need to be installed.
 - Compilers for C and C++ code are needed, as well as for Cython & Pythran (the latter is opt-out currently)
 - The Python environment needs the ``numpy`` package to be installed.
-- Testing requires the ``pytest`` and ``hypothesis`` Python packages.
+- Testing requires the ``pytest`` Python package; ``hypothesis`` is optional
+  (property-based tests are skipped when it is not installed).
 - Building the documentation requires the ``matplotlib``, Sphinx and MyST-NB_ packages along with PyData theme.
 
 .. _MyST-NB: https://myst-nb.readthedocs.io/
@@ -59,6 +60,7 @@ mid-year release of SciPy.
     ================  =======================================================================
      Date             Pythons supported
     ================  =======================================================================
+     2027              Py3.13+
      2026              Py3.12+
      2025              Py3.11+
      2024              Py3.10+
@@ -426,7 +428,7 @@ There are some additional optional dependencies.
  Library        Version   URL
 =============== ======== ==========================================
 mpmath          Recent    http://mpmath.org/
-scikit-umfpack  Recent    https://pypi.org/project/scikit-umfpack/
+scikit-sparse   Recent    https://pypi.org/project/scikit-sparse/
 pooch           Recent    https://pypi.org/project/pooch/
 =============== ======== ==========================================
 
@@ -450,7 +452,7 @@ Testing and benchmarking require recent versions of:
  Tool                      Version    URL
 =========================  ========  ====================================
 pytest                     Recent     https://docs.pytest.org/en/latest/
-Hypothesis                 Recent     https://hypothesis.readthedocs.io/
+Hypothesis (optional)      Recent     https://hypothesis.readthedocs.io/
 asv (airspeed velocity)    Recent     https://asv.readthedocs.io/
 =========================  ========  ====================================
 
@@ -489,9 +491,8 @@ A Recent version of:
 =============  ========  =============================================
  Tool          Version    URL
 =============  ========  =============================================
-setuptools     Recent     https://pypi.org/project/setuptools/
-wheel          Recent     https://pythonwheels.com
-multibuild     Recent     https://github.com/matthew-brett/multibuild
+meson-python   Recent     https://pypi.org/project/meson-python/
+cibuildwheel   Recent     https://pypi.org/project/cibuildwheel/
 =============  ========  =============================================
 
 :ref:`making-a-release` and :ref:`distributing-a-release` contain information on

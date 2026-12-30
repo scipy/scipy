@@ -41,9 +41,9 @@ from collections import deque
 import numpy as np
 from . import _hierarchy, _optimal_leaf_ordering  # type:ignore[attr-defined]
 import scipy.spatial.distance as distance
-from scipy._lib._array_api import (_asarray, array_namespace, is_dask,
+from scipy._lib._array_api import (array_namespace, is_dask,
                                    is_lazy_array, xp_capabilities, xp_copy,
-                                   xp_device, xp_result_device)
+                                   xp_device, xp_result_device, xp_isscalar)
 from scipy._lib._disjoint_set import DisjointSet
 import scipy._external.array_api_extra as xpx
 
@@ -924,7 +924,7 @@ def linkage(y, method='single', metric='euclidean', optimal_ordering=False):
     >>> plt.show()
     """
     xp = array_namespace(y)
-    y = _asarray(y, order='C', dtype=xp.float64, xp=xp)
+    y = xp.asarray(y, dtype=xp.float64)
     lazy = is_lazy_array(y)
 
     if method not in _LINKAGE_METHODS:
@@ -1219,7 +1219,14 @@ def _order_cluster_tree(Z):
     return sorted(reversed(nodes), key=lambda node: heights[node.id - nobs])
 
 
-@xp_capabilities(np_only=True, reason="non-standard indexing")
+@xp_capabilities(
+    cpu_only=True,
+    skip_backends=[
+        ("jax.numpy", "immutable arrays"),
+        ("array_api_strict", "fancy indexing setitem"),
+        ("dask.array", "unknown shapes"),
+    ],
+)
 def cut_tree(Z, n_clusters=None, height=None):
     """
     Given a linkage matrix Z, return the cut tree.
@@ -1278,7 +1285,8 @@ def cut_tree(Z, n_clusters=None, height=None):
            [4, 7]])  # random
 
     """
-    xp = array_namespace(Z)
+    xp = array_namespace(Z, n_clusters, height)
+    Z = xp.asarray(Z)
     nobs = num_obs_linkage(Z)
     nodes = _order_cluster_tree(Z)
 
@@ -1288,24 +1296,25 @@ def cut_tree(Z, n_clusters=None, height=None):
     elif height is None and n_clusters is None:  # return the full cut tree
         cols_idx = xp.arange(nobs, device=xp_device(Z))
     elif height is not None:
-        height = xp.asarray(height)
+        height = xp.asarray(height, device=xp_device(Z))
         heights = xp.sort(maxdists(Z))
         cols_idx = xp.searchsorted(heights, height)
     else:
-        n_clusters = xp.asarray(n_clusters)
+        n_clusters = xp.asarray(n_clusters, device=xp_device(Z))
         cols_idx = nobs - xp.searchsorted(
             xp.arange(nobs, device=xp_device(Z)), n_clusters)
 
-    try:
-        n_cols = len(cols_idx)
-    except TypeError:  # scalar
+    if xp_isscalar(cols_idx):
         n_cols = 1
-        cols_idx = xp.asarray([cols_idx], device=xp_device(Z))
+        cols_idx = xp.asarray(cols_idx, device=xp_device(Z))[None, ...]
+    else:
+        n_cols = cols_idx.shape[0]
+
 
     groups = xp.zeros((n_cols, nobs), dtype=xp.int64, device=xp_device(Z))
     last_group = xp.arange(nobs, device=xp_device(Z))
     if 0 in cols_idx:
-        groups[np.nonzero(0 == cols_idx)[0]] = last_group
+        groups[xp.nonzero(0 == cols_idx)[0]] = last_group
 
     for i, node in enumerate(nodes):
         idx = node.pre_order()
@@ -1314,7 +1323,7 @@ def cut_tree(Z, n_clusters=None, height=None):
         this_group[idx] = xp.min(last_group[idx])
         this_group[this_group > xp.max(last_group[idx])] -= 1
         if i + 1 in cols_idx:
-            groups[np.nonzero(i + 1 == cols_idx)[0]] = this_group
+            groups[xp.nonzero(i + 1 == cols_idx)[0]] = this_group
         last_group = this_group
 
     return groups.T
@@ -1382,7 +1391,7 @@ def to_tree(Z, rd=False):
 
     """
     xp = array_namespace(Z)
-    Z = _asarray(Z, order='C', xp=xp)
+    Z = xp.asarray(Z)
     _is_valid_linkage(Z, throw=True, name='Z', materialize=True, xp=xp)
 
     # Number of original objects is equal to the number of rows plus 1.
@@ -1465,8 +1474,8 @@ def optimal_leaf_ordering(Z, y, metric='euclidean'):
 
     """
     xp = array_namespace(Z, y)
-    Z = _asarray(Z, order='C', xp=xp)
-    y = _asarray(y, order='C', dtype=xp.float64, xp=xp)
+    Z = xp.asarray(Z)
+    y = xp.asarray(y, dtype=xp.float64)
     lazy = is_lazy_array(Z)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
 
@@ -1610,8 +1619,7 @@ def cophenet(Z, Y=None):
 
     """
     xp = array_namespace(Z, Y)
-    # Ensure float64 C-contiguous array. Cython code doesn't deal with striding.
-    Z = _asarray(Z, order='C', dtype=xp.float64, xp=xp)
+    Z = xp.asarray(Z, dtype=xp.float64)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
 
     def cy_cophenet(Z, validate):
@@ -1630,7 +1638,7 @@ def cophenet(Z, Y=None):
     if Y is None:
         return zz
 
-    Y = _asarray(Y, order='C', xp=xp)
+    Y = xp.asarray(Y)
     distance.is_valid_y(Y, throw=True, name='Y')
 
     z = xp.mean(zz)
@@ -1701,7 +1709,7 @@ def inconsistent(Z, d=2):
 
     """
     xp = array_namespace(Z)
-    Z = _asarray(Z, order='C', dtype=xp.float64, xp=xp)
+    Z = xp.asarray(Z, dtype=xp.float64)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
 
     if d != np.floor(d) or d < 0:
@@ -1729,12 +1737,12 @@ def from_mlab_linkage(Z):
 
     The conversion does two things:
 
-     * the indices are converted from ``1..N`` to ``0..(N-1)`` form,
-       and
+    * the indices are converted from ``1..N`` to ``0..(N-1)`` form,
+      and
 
-     * a fourth column ``Z[:,3]`` is added where ``Z[i,3]`` represents the
-       number of original observations (leaves) in the non-singleton
-       cluster ``i``.
+    * a fourth column ``Z[:,3]`` is added where ``Z[i,3]`` represents the
+      number of original observations (leaves) in the non-singleton
+      cluster ``i``.
 
     This function is useful when loading in linkages from legacy data
     files generated by MATLAB.
@@ -1793,7 +1801,7 @@ def from_mlab_linkage(Z):
 
     """
     xp = array_namespace(Z)
-    Z = _asarray(Z, dtype=xp.float64, order='C', xp=xp)
+    Z = xp.asarray(Z, dtype=xp.float64)
 
     # If it's empty, return it.
     if Z.shape in ((), (0, )):
@@ -1912,7 +1920,7 @@ def to_mlab_linkage(Z):
 
     """
     xp = array_namespace(Z)
-    Z = _asarray(Z, dtype=xp.float64, xp=xp)
+    Z = xp.asarray(Z, dtype=xp.float64)
     if Z.shape in ((), (0, )):
         return xp_copy(Z, xp=xp)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
@@ -2000,7 +2008,7 @@ def is_monotonic(Z):
 
     """
     xp = array_namespace(Z)
-    Z = _asarray(Z, xp=xp)
+    Z = xp.asarray(Z)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
 
     # We expect the i'th value to be greater than its successor.
@@ -2102,7 +2110,7 @@ def is_valid_im(R, warning=False, throw=False, name=None):
 
     """
     xp = array_namespace(R)
-    R = _asarray(R, xp=xp)
+    R = xp.asarray(R)
     return _is_valid_im(R, warning=warning, throw=throw, name=name,
                         materialize=True, xp=xp)
 
@@ -2238,7 +2246,7 @@ def is_valid_linkage(Z, warning=False, throw=False, name=None):
 
     """
     xp = array_namespace(Z)
-    Z = _asarray(Z, xp=xp)
+    Z = xp.asarray(Z)
     return _is_valid_linkage(Z, warning=warning, throw=throw,
                              name=name, materialize=True, xp=xp)
 
@@ -2378,7 +2386,7 @@ def num_obs_linkage(Z):
 
     """
     xp = array_namespace(Z)
-    Z = _asarray(Z, xp=xp)
+    Z = xp.asarray(Z)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
     return Z.shape[0] + 1
 
@@ -2434,8 +2442,8 @@ def correspond(Z, Y):
 
     """
     xp = array_namespace(Z, Y)
-    Z = _asarray(Z, xp=xp)
-    Y = _asarray(Y, xp=xp)
+    Z = xp.asarray(Z)
+    Y = xp.asarray(Y)
     _is_valid_linkage(Z, throw=True, xp=xp)
     distance.is_valid_y(Y, throw=True)
     return distance.num_obs_y(Y) == num_obs_linkage(Z)
@@ -2592,7 +2600,7 @@ def fcluster(Z, t, criterion='inconsistent', depth=2, R=None, monocrit=None):
     """
     xp = array_namespace(Z)
     device = xp_result_device(Z)
-    Z = _asarray(Z, order='C', dtype=xp.float64, xp=xp)
+    Z = xp.asarray(Z, dtype=xp.float64)
     _is_valid_linkage(Z, throw=True, name='Z', materialize=True, xp=xp)
 
     n = Z.shape[0] + 1
@@ -2603,7 +2611,7 @@ def fcluster(Z, t, criterion='inconsistent', depth=2, R=None, monocrit=None):
                          f"clusters, to be at least 1; got {t}.")
 
     if monocrit is not None:
-        monocrit = np.asarray(monocrit, order='C', dtype=np.float64)
+        monocrit = np.asarray(monocrit, dtype=np.float64)
 
     Z = np.asarray(Z)
     monocrit = np.asarray(monocrit)
@@ -2611,10 +2619,8 @@ def fcluster(Z, t, criterion='inconsistent', depth=2, R=None, monocrit=None):
         if R is None:
             R = inconsistent(Z, depth)
         else:
-            R = _asarray(R, order='C', dtype=xp.float64, xp=xp)
+            R = xp.asarray(R, dtype=xp.float64)
             _is_valid_im(R, throw=True, name='R', materialize=True, xp=xp)
-            # Since the C code does not support striding using strides.
-            # The dimensions are used instead.
             R = np.asarray(R)
         _hierarchy.cluster_in(Z, R, T, float(t), int(n))
     elif criterion == 'distance':
@@ -2718,7 +2724,7 @@ def fclusterdata(X, t, criterion='inconsistent',
 
     """
     xp = array_namespace(X)
-    X = _asarray(X, order='C', dtype=xp.float64, xp=xp)
+    X = xp.asarray(X, dtype=xp.float64)
 
     if X.ndim != 2:
         raise TypeError('The observation matrix X must be an n by m array.')
@@ -2728,7 +2734,7 @@ def fclusterdata(X, t, criterion='inconsistent',
     if R is None:
         R = inconsistent(Z, d=depth)
     else:
-        R = _asarray(R, order='C', xp=xp)
+        R = xp.asarray(R)
     T = fcluster(Z, criterion=criterion, depth=depth, R=R, t=t)
     return T
 
@@ -2783,7 +2789,7 @@ def leaves_list(Z):
 
     """
     xp = array_namespace(Z)
-    Z = _asarray(Z, order='C', xp=xp)
+    Z = xp.asarray(Z)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
 
     def cy_leaves_list(Z, validate):
@@ -3328,7 +3334,7 @@ def dendrogram(Z, p=30, truncate_mode=None, color_threshold=None,
     #         None orders leaf nodes based on the order they appear in the
     #         pre-order traversal.
     xp = array_namespace(Z)
-    Z = _asarray(Z, order='C', xp=xp)
+    Z = xp.asarray(Z)
 
     if orientation not in ["top", "left", "bottom", "right"]:
         raise ValueError("orientation must be one of 'top', 'left', "
@@ -3799,8 +3805,8 @@ def is_isomorphic(T1, T2):
     """
     xp = array_namespace(T1, T2)
     device = xp_result_device(T1, T2)
-    T1 = _asarray(T1, xp=xp, device=device)
-    T2 = _asarray(T2, xp=xp, device=device)
+    T1 = xp.asarray(T1, device=device)
+    T2 = xp.asarray(T2, device=device)
 
     if T1.ndim != 1:
         raise ValueError('T1 must be one-dimensional.')
@@ -3901,7 +3907,7 @@ def maxdists(Z):
 
     """
     xp = array_namespace(Z)
-    Z = _asarray(Z, order='C', dtype=xp.float64, xp=xp)
+    Z = xp.asarray(Z, dtype=xp.float64)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
 
     def cy_maxdists(Z, validate):
@@ -3993,8 +3999,8 @@ def maxinconsts(Z, R):
 
     """
     xp = array_namespace(Z, R)
-    Z = _asarray(Z, order='C', dtype=xp.float64, xp=xp)
-    R = _asarray(R, order='C', dtype=xp.float64, xp=xp)
+    Z = xp.asarray(Z, dtype=xp.float64)
+    R = xp.asarray(R, dtype=xp.float64)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
     _is_valid_im(R, throw=True, name='R', xp=xp)
 
@@ -4095,8 +4101,8 @@ def maxRstat(Z, R, i):
 
     """
     xp = array_namespace(Z, R)
-    Z = _asarray(Z, order='C', dtype=xp.float64, xp=xp)
-    R = _asarray(R, order='C', dtype=xp.float64, xp=xp)
+    Z = xp.asarray(Z, dtype=xp.float64)
+    R = xp.asarray(R, dtype=xp.float64)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
     _is_valid_im(R, throw=True, name='R', xp=xp)
 
@@ -4235,8 +4241,8 @@ def leaders(Z, T):
     impossible to execute it inside `@jax.jit`.
     """
     xp = array_namespace(Z, T)
-    Z = _asarray(Z, order='C', dtype=xp.float64, xp=xp)
-    T = _asarray(T, order='C', xp=xp)
+    Z = xp.asarray(Z, dtype=xp.float64)
+    T = xp.asarray(T)
     _is_valid_linkage(Z, throw=True, name='Z', xp=xp)
 
     if T.dtype != xp.int32:

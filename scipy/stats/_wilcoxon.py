@@ -1,4 +1,5 @@
 import numpy as np
+from numpy.exceptions import AxisError
 
 from ._resampling import PermutationMethod, permutation_test
 from ._stats_py import _get_pvalue, _rankdata, _SimpleNormal
@@ -67,7 +68,6 @@ def _wilcoxon_iv(x, y, zero_method, correction, alternative, method, axis):
     axis = int(axis)
 
     message = '`axis` must be compatible with the shape(s) of `x` (and `y`)'
-    AxisError = getattr(np, 'AxisError', None) or np.exceptions.AxisError
     try:
         if y is None:
             d = x

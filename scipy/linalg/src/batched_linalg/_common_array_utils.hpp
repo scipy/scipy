@@ -197,7 +197,7 @@ BatchStatus dispatch_dtype(const int typenum, F &&f) noexcept
 
 
 // Structure tags; python side maps assume_a strings to these values
-enum St : Py_ssize_t
+enum class St : Py_ssize_t
 {
     NONE = -1,
     GENERAL = 0,
@@ -463,7 +463,7 @@ norm1_(T* A, const npy_intp n)
 
 template<typename T>
 real_of_t<T>
-norm1_sym_herm_upper(T* A, T* work, const npy_intp n)
+norm1_sym_herm_lower(T* A, T* work, const npy_intp n)
 {
     using real_type = real_of_t<T>;
 
@@ -471,12 +471,10 @@ norm1_sym_herm_upper(T* A, T* work, const npy_intp n)
     real_type temp = 0.0;
     real_type *rwork = (real_type *)work;
 
-    // Write absolute values of first row of A to work
-    for (i = 0; i < n; i++) { rwork[i] = std::abs(A[i]);
-     }
-    // Add absolute values of remaining rows of A to work
-    for (i = 1; i < n; i++) {
-        // only loop over the upper triangle
+    for (i = 0; i < n; i++) { rwork[i] = 0.0; }
+
+    for (i = 0; i < n; i++) {
+        // F order: A[i*n + j] is the (j, i) entry, so j > i is the lower triangle
         rwork[i] += std::abs(A[i*n + i]);
         for (j = i+1; j < n; j++) {
             temp = std::abs(A[i*n + j]);
@@ -492,7 +490,7 @@ norm1_sym_herm_upper(T* A, T* work, const npy_intp n)
 
 template<typename T>
 real_of_t<T>
-norm1_sym_herm_lower(T* A, T* work, const npy_intp n)
+norm1_sym_herm_upper(T* A, T* work, const npy_intp n)
 {
     using real_type = real_of_t<T>;
 
@@ -503,6 +501,7 @@ norm1_sym_herm_lower(T* A, T* work, const npy_intp n)
     for (i = 0; i < n; i++) { rwork[i] = 0.0; }
 
     for (i=0; i < n; i++) {
+        // F order: A[i*n + j] is the (j, i) entry, so j < i is the upper triangle
         rwork[i] += std::abs(A[i*n + i]);
         for (j=0; j < i; j++) {
             temp = std::abs(A[i*n + j]);
@@ -520,8 +519,8 @@ norm1_sym_herm_lower(T* A, T* work, const npy_intp n)
 template<typename T>
 real_of_t<T>
 norm1_sym_herm(const char uplo, T *A, T *work, const npy_intp n) {
-    // NB: transpose for the F order; uplo is 'U' or 'L' by construction
-    return (uplo == 'U') ? norm1_sym_herm_lower(A, work, n) : norm1_sym_herm_upper(A, work, n);
+    // A is F-ordered; uplo is 'U' or 'L' by construction
+    return (uplo == 'U') ? norm1_sym_herm_upper(A, work, n) : norm1_sym_herm_lower(A, work, n);
 }
 
 
@@ -539,7 +538,7 @@ norm1_tridiag(T* dl, T *d, T *du, T *work, const npy_intp n) {
     for (i=0; i<n-1; i++) {
         rwork[i] += std::abs(dl[i]);
     }
-    for (i=1; i<n-1; i++) {
+    for (i=1; i<n; i++) {
         rwork[i] += std::abs(du[i-1]);
     }
 

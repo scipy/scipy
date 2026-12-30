@@ -6,7 +6,7 @@
 namespace sp_linalg {
 
 // QR mode tags; python side maps mode strings to these values
-enum QR_mode : Py_ssize_t
+enum class QR_mode : Py_ssize_t
 {
     FULL = 1,
     R = 11,

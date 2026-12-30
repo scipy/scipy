@@ -7,6 +7,7 @@ from scipy.linalg._cythonized_array_utils cimport (
     np_numeric_t
     )
 
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _apply_over_batch
 
 __all__ = ['issymmetric', 'ishermitian']
@@ -36,7 +37,10 @@ cdef inline void swap_c_and_f_layout(lapack_t *a, lapack_t *b, int r, int c) noe
 # ============================================================================
 
 
-@_apply_over_batch(('a', 2), signature="(i,i)->bool()", zero_size_fill=True)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), signature="(i,i)->bool()", zero_size_fill=True, as_numpy=True
+)
 @cython.embedsignature(True)
 def issymmetric(a, atol=None, rtol=None):
     """Check if a square 2D array is symmetric.
@@ -55,7 +59,7 @@ def issymmetric(a, atol=None, rtol=None):
     Returns
     -------
     sym : bool
-        Returns True if the array symmetric.
+        Returns True if the array is symmetric.
 
     Raises
     ------
@@ -69,7 +73,7 @@ def issymmetric(a, atol=None, rtol=None):
 
     Notes
     -----
-    For square empty arrays the result is returned True by convention. Complex
+    For square empty arrays the result is ``True`` by convention. Complex
     valued arrays are tested for symmetricity and not for being Hermitian (see
     examples)
 
@@ -79,11 +83,11 @@ def issymmetric(a, atol=None, rtol=None):
     [inf, 2]]`` will return ``True``. On the other hand `numpy.nan` is never
     symmetric, say, ``[[1, nan], [nan, 2]]`` will return ``False``.
 
-    When ``atol`` and/or ``rtol`` are set to , then the comparison is performed
+    When ``atol`` and/or ``rtol`` are set, the comparison is performed
     by `numpy.allclose` and the tolerance values are passed to it. Otherwise an
     exact comparison against zero is performed by internal functions. Hence
     performance can improve or degrade depending on the size and dtype of the
-    array. If one of ``atol`` or ``rtol`` given the other one is automatically
+    array. If one of ``atol`` or ``rtol`` is given, the other one is automatically
     set to zero.
 
     Examples
@@ -167,7 +171,10 @@ cdef inline bint is_sym_her_real_noncontig_internal(const np_numeric_t[:, :]A) n
     return True
 
 
-@_apply_over_batch(('a', 2), signature="(i,i)->bool()", zero_size_fill=True)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), signature="(i,i)->bool()", zero_size_fill=True, as_numpy=True
+)
 @cython.embedsignature(True)
 def ishermitian(a, atol=None, rtol=None):
     """Check if a square 2D array is Hermitian.
@@ -186,7 +193,7 @@ def ishermitian(a, atol=None, rtol=None):
     Returns
     -------
     her : bool
-        Returns True if the array Hermitian.
+        Returns True if the array is Hermitian.
 
     Raises
     ------
@@ -200,17 +207,17 @@ def ishermitian(a, atol=None, rtol=None):
 
     Notes
     -----
-    For square empty arrays the result is returned True by convention.
+    For square empty arrays the result is ``True`` by convention.
 
     `numpy.inf` will be treated as a number, that is to say ``[[1, inf],
     [inf, 2]]`` will return ``True``. On the other hand `numpy.nan` is never
     symmetric, say, ``[[1, nan], [nan, 2]]`` will return ``False``.
 
-    When ``atol`` and/or ``rtol`` are set to , then the comparison is performed
+    When ``atol`` and/or ``rtol`` are set, the comparison is performed
     by `numpy.allclose` and the tolerance values are passed to it. Otherwise an
     exact comparison against zero is performed by internal functions. Hence
     performance can improve or degrade depending on the size and dtype of the
-    array. If one of ``atol`` or ``rtol`` given the other one is automatically
+    array. If one of ``atol`` or ``rtol`` is given, the other one is automatically
     set to zero.
 
     Examples

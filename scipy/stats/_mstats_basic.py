@@ -37,11 +37,12 @@ from numpy.ma import masked, nomask
 import math
 
 import itertools
+import textwrap
 import warnings
 from collections import namedtuple
 
 from . import distributions
-from scipy._lib._util import _rename_parameter, _contains_nan, _dedent_for_py313
+from scipy._lib._util import _rename_parameter, _contains_nan
 from scipy._lib._bunch import _make_tuple_bunch
 import scipy.special as special
 import scipy.stats._stats_py
@@ -2163,7 +2164,7 @@ def trimr(a, limits=None, inclusive=(True, True), axis=None):
         return ma.apply_along_axis(_trimr1D, axis, a, lolim,uplim,loinc,upinc)
 
 
-trimdoc = _dedent_for_py313("""
+trimdoc = textwrap.dedent("""
     Parameters
     ----------
     a : sequence

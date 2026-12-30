@@ -2,6 +2,8 @@ import pytest
 import numpy as np
 from numpy.linalg import norm
 from numpy.testing import (assert_, assert_allclose, assert_equal)
+from scipy._lib._array_api import (make_xp_test_case, tuple_aware_to_xp,
+                                   tuple_aware_xp_assert_close)
 from scipy.linalg import polar, eigh
 
 
@@ -108,3 +110,18 @@ def test_empty(dt, shape, side):
     assert u.shape == shape
     assert p.shape == p_shape
     assert np.all(p == 0)
+
+
+@make_xp_test_case(polar)
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(side, batch_shape, xp):
+    a_np = np.array([[1., 2., 3.], [3., 4., 0.]])
+    a_np = np.broadcast_to(a_np, batch_shape + a_np.shape).copy()
+    a = xp.asarray(a_np)
+
+    ref = polar(a_np, side=side)
+    res = polar(a, side=side)
+    ref = tuple_aware_to_xp(ref, xp)
+
+    tuple_aware_xp_assert_close(res, ref)

@@ -14,6 +14,7 @@ import copy
 from warnings import warn
 
 import numpy as np
+from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import wrapped_inspect_signature
 
 # unconstrained minimization
@@ -34,7 +35,7 @@ from ._tnc import _minimize_tnc
 from ._cobyla_py import _minimize_cobyla
 from ._cobyqa_py import _minimize_cobyqa
 from ._slsqp_py import _minimize_slsqp
-from ._constraints import (old_bound_to_new, new_bounds_to_old,
+from ._constraints import (standardize_bounds,
                            old_constraint_to_new, new_constraint_to_old,
                            NonlinearConstraint, LinearConstraint, Bounds,
                            PreparedConstraint)
@@ -829,6 +830,7 @@ def minimize(fun, x0, args=(), method=None, jac=None, hess=None,
     return res
 
 
+@xp_capabilities(out_of_scope=True)
 def minimize_scalar(fun, bracket=None, bounds=None, args=(),
                     method=None, tol=None, options=None):
     """Local minimization of scalar function of one variable.
@@ -1118,18 +1120,6 @@ def _validate_bounds(bounds, x0, meth):
     except Exception as e:
         raise ValueError(msg) from e
 
-    return bounds
-
-def standardize_bounds(bounds, x0, meth):
-    """Converts bounds to the form required by the solver."""
-    if meth in {'trust-constr', 'powell', 'nelder-mead', 'cobyla', 'cobyqa',
-                'new'}:
-        if not isinstance(bounds, Bounds):
-            lb, ub = old_bound_to_new(bounds)
-            bounds = Bounds(lb, ub)
-    elif meth in ('l-bfgs-b', 'tnc', 'slsqp', 'old'):
-        if isinstance(bounds, Bounds):
-            bounds = new_bounds_to_old(bounds.lb, bounds.ub, x0.shape[0])
     return bounds
 
 

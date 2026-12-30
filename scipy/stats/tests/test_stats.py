@@ -8,11 +8,12 @@
 """
 import math
 import os
+import pickle
 import warnings
 from collections import namedtuple
+from functools import partial
 from itertools import product
-import hypothesis.extra.numpy as npst
-import hypothesis
+from scipy._lib._hypothesis_helpers import HAS_HYPOTHESIS, hypothesis, npst
 import contextlib
 
 from numpy.testing import (assert_, assert_equal,
@@ -644,10 +645,11 @@ class TestPearsonr:
         y = rng.normal(size=(2, 100))
         res = stats.pearsonr(x, y, alternative=alternative, axis=-1)
 
-        # preserve use of old random_state during SPEC 7 transition
         rng = np.random.default_rng(724358723498249852)
-        method = stats.BootstrapMethod(random_state=rng)
-        res_ci = res.confidence_interval(method=method)
+        # use `random_state` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            method = stats.BootstrapMethod(random_state=rng)
+            res_ci = res.confidence_interval(method=method)
         ref_ci = res.confidence_interval()
         assert_allclose(res_ci, ref_ci, atol=1.5e-2)
 
@@ -4121,6 +4123,7 @@ class TestTTest_1samp:
 
     @skip_xp_backends(np_only=True, reason='Too slow.')
     @pytest.mark.xslow
+    @pytest.mark.skipif(not HAS_HYPOTHESIS, reason="hypothesis is not installed")
     @hypothesis.given(alpha=hypothesis.strategies.floats(1e-15, 1-1e-15),
                       data_axis=ttest_data_axis_strategy())
     @pytest.mark.parametrize('alternative', ['less', 'greater'])
@@ -9923,3 +9926,24 @@ def test_rename_mode_method(fun, xp):
     err = rf"{fun.__name__}\(\) got multiple values for argument"
     with pytest.raises(TypeError, match=err):
         fun(*args, method='exact', mode='exact')
+
+
+# Bind the eager function before the xp fixture wraps scipy.stats functions.
+_ttest_1samp_for_pickle = partial(stats.ttest_1samp)
+
+
+@make_xp_test_case(stats.ttest_1samp)
+def test_pickle_ttest_result(xp):
+    result = _ttest_1samp_for_pickle(xp.asarray([[1., 2., 4.], [2., 4., 5.]]),
+                                    0., axis=-1)
+    result.extra = ("test result", 1)
+    restored = pickle.loads(pickle.dumps(result))
+    assert type(restored) is type(result)
+    assert restored.extra == result.extra
+    xp_assert_equal(restored.statistic, result.statistic)
+    xp_assert_equal(restored.pvalue, result.pvalue)
+    xp_assert_equal(restored.df, result.df)
+    if not is_jax(xp):  # The generic stdtrit mutates arrays.
+        ci, expected = (r.confidence_interval() for r in (restored, result))
+        xp_assert_close(ci.low, expected.low)
+        xp_assert_close(ci.high, expected.high)

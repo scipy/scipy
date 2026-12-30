@@ -64,7 +64,7 @@ def set_global_backend(backend, coerce=False, only=False, try_last=False):
 
     .. deprecated:: 2.0
         The use of uarray to control the FFT backend is deprecated as of SciPy 2.0
-        and will be removed in SciPy 2.2. See :ref:`array-api-coverage` for details
+        and will be removed in SciPy 2.2. See :ref:`array-api` for details
         on using alternative array types through the Python array API standard.
 
     This utility method replaces the default backend for permanent use. It
@@ -124,7 +124,7 @@ def register_backend(backend):
 
     .. deprecated:: 2.0
         The use of uarray to control the FFT backend is deprecated as of SciPy 2.0
-        and will be removed in SciPy 2.2. See :ref:`array-api-coverage` for details
+        and will be removed in SciPy 2.2. See :ref:`array-api` for details
         on using alternative array types through the Python array API standard.
 
     Parameters
@@ -172,7 +172,7 @@ def set_backend(backend, coerce=False, only=False):
 
     .. deprecated:: 2.0
         The use of uarray to control the FFT backend is deprecated as of SciPy 2.0
-        and will be removed in SciPy 2.2. See :ref:`array-api-coverage` for details
+        and will be removed in SciPy 2.2. See :ref:`array-api` for details
         on using alternative array types through the Python array API standard.
 
     Parameters
@@ -217,7 +217,7 @@ def skip_backend(backend):
 
     .. deprecated:: 2.0
         The use of uarray to control the FFT backend is deprecated as of SciPy 2.0
-        and will be removed in SciPy 2.2. See :ref:`array-api-coverage` for details
+        and will be removed in SciPy 2.2. See :ref:`array-api` for details
         on using alternative array types through the Python array API standard.
 
     Parameters
