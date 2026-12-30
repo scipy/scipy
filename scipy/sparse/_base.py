@@ -1588,7 +1588,19 @@ class _spbase(SparseABC):
             denom = math.prod(self.shape)
         else:
             denom = math.prod(self.shape[ax] for ax in axis)
-        res = (inter_self * (1.0 / denom)).sum(axis=axis, dtype=inter_dtype, out=out)
+        if denom == 0:
+            # Match NumPy: the mean of an empty slice is NaN, or an empty
+            # result when the output shape is empty. Dividing the zero
+            # sum by zero gives that, along with NumPy's RuntimeWarning.
+            res = inter_self.sum(axis=axis, dtype=inter_dtype, out=out)
+            if out is not None:
+                np.divide(res, denom, out=res, casting='unsafe')
+            else:
+                res = res / denom
+        else:
+            res = (inter_self * (1.0 / denom)).sum(
+                axis=axis, dtype=inter_dtype, out=out
+            )
         if dtype is not None and out is None:
             return res.astype(dtype, copy=False)
         return res
