@@ -52,6 +52,10 @@ New features
 ``scipy.signal`` improvements
 =============================
 
+- `scipy.signal.remez` now accepts callables for `desired` and `weight`,
+  allowing the target gain and error weighting to vary within each band.
+  A single response function can also return both gain and weight.
+
 
 ``scipy.sparse`` improvements
 =============================

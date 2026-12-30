@@ -10,6 +10,7 @@ is granted under the SciPy License.
 
 #include "_sigtools.hh"
 #include <stdlib.h>
+#include <cmath>
 
 #define PYERR(message) {PyErr_SetString(PyExc_ValueError, message); goto fail;}
 
@@ -121,11 +122,9 @@ static double freq_eval(int k, int n, double *grid, double *x, double *y, double
  *  THE COEFFICIENTS OF THE BEST APPROXIMATION.
  *-----------------------------------------------------------------------
  */
-static int remez(double *dev, double des[], double grid[], double edge[],
-	   double wt[], int ngrid, int nbands, int iext[], double alpha[],
-	   int nfcns, int itrmax, double *work, int dimsize, int *niter_out)
-		/* dev, iext, alpha                         are output types */
-		/* des, grid, edge, wt, ngrid, nbands, nfcns are input types */
+static int remez(double *dev, double des[], double grid[], bool full_band,
+                 double wt[], int ngrid, int iext[], double alpha[],
+                 int nfcns, int itrmax, double *work, int dimsize, int *niter_out)
 {
     int k, k1, kkk, kn, knz, klow, kup, nz, nzz, nm1;
     int cn;
@@ -336,7 +335,7 @@ static int remez(double *dev, double des[], double grid[], double edge[],
     l = 1;
     kkk = 0;
 
-    if (edge[1] == 0.0 && edge[2*nbands] == 0.5) kkk = 1;
+    if (full_band) kkk = 1;
 
     if (nfcns <= 3) kkk = 1;
     if (kkk !=     1) {
@@ -427,38 +426,88 @@ L425:
 }
 
 
-/*
- *-----------------------------------------------------------------------
- * FUNCTION: eff
- *  FUNCTION TO CALCULATE THE DESIRED MAGNITUDE RESPONSE
- *  AS A FUNCTION OF FREQUENCY.
- *  AN ARBITRARY FUNCTION OF FREQUENCY CAN BE
- *  APPROXIMATED IF THE USER REPLACES THIS FUNCTION
- *  WITH THE APPROPRIATE CODE TO EVALUATE THE IDEAL
- *  MAGNITUDE.  NOTE THAT THE PARAMETER FREQ IS THE
- *  VALUE OF NORMALIZED FREQUENCY NEEDED FOR EVALUATION.
- *-----------------------------------------------------------------------
- */
-static double eff(double freq, double *fx, int lband, int jtype)
+/* Copy a scalar or one value per grid frequency into the solver workspace. */
+static int
+remez_values(PyObject *result, npy_intp n, double *out, bool is_weight)
 {
-      if (jtype != 2) return fx[lband];
-      else            return fx[lband] * freq;
+    auto *values = (PyArrayObject *)PyArray_FromAny(
+        result, PyArray_DescrFromType(NPY_DOUBLE), 0, 0, NPY_ARRAY_CARRAY_RO, NULL);
+    if (values == NULL) {
+        return -1;
+    }
+
+    int ndim = PyArray_NDIM(values);
+    if (ndim > 1 || (ndim == 1 && PyArray_DIM(values, 0) != n)) {
+        PyErr_Format(PyExc_ValueError,
+                     "The returned %s must be a scalar or an array "
+                     "with the same shape as the frequency grid.",
+                     is_weight ? "weight" : "gain");
+        Py_DECREF(values);
+        return -1;
+    }
+    auto *v = (const double *)PyArray_DATA(values);
+    for (npy_intp i = 0; i < n; ++i) {
+        double value = v[ndim == 0 ? 0 : i];
+        if (!std::isfinite(value) || (is_weight && value <= 0)) {
+            PyErr_SetString(PyExc_ValueError, is_weight
+                ? "The returned weights must be finite and positive."
+                : "The returned gains must be finite.");
+            Py_DECREF(values);
+            return -1;
+        }
+        out[i] = value;
+    }
+    Py_DECREF(values);
+    return 0;
 }
 
-/*
- *-----------------------------------------------------------------------
- * FUNCTION: wate
- *  FUNCTION TO CALCULATE THE WEIGHT FUNCTION AS A FUNCTION
- *  OF FREQUENCY.  SIMILAR TO THE FUNCTION eff, THIS FUNCTION CAN
- *  BE REPLACED BY A USER-WRITTEN ROUTINE TO CALCULATE ANY
- *  DESIRED WEIGHTING FUNCTION.
- *-----------------------------------------------------------------------
+/* Evaluate a vectorized response or weight on the final in-band grid.
+ * Give each callback its own array in the user's frequency units: it may
+ * modify or retain the argument beyond the lifetime of the workspace.
  */
-static double wate(double freq, double *fx, double *wtx, int lband, int jtype)
+static int
+remez_eval(PyObject *func, const double *grid, npy_intp n, double fs,
+           const double *bands, int numbands, double *out, bool is_weight,
+           double *paired_weight = nullptr)
 {
-      if (jtype != 2)          return wtx[lband];
-      if (fx[lband] >= 0.0001) return wtx[lband] / freq;
-      return                          wtx[lband];
+    auto *freq = (PyArrayObject *)PyArray_SimpleNew(1, &n, NPY_DOUBLE);
+    if (freq == NULL) {
+        return -1;
+    }
+    auto *data = (double *)PyArray_DATA(freq);
+    // Restore the exact input edges so comparisons in the callback do
+    // not depend on rounding in (edge / fs) * fs.
+    int k = 0;
+    for (npy_intp i = 0; i < n; ++i) {
+        while (k < 2*numbands && bands[k] / fs < grid[i]) {
+            ++k;
+        }
+        data[i] = (k < 2*numbands && bands[k] / fs == grid[i])
+                  ? bands[k] : grid[i] * fs;
+    }
+    PyObject *result = PyObject_CallOneArg(func, (PyObject *)freq);
+    Py_DECREF(freq);
+    if (result == NULL) {
+        return -1;
+    }
+    int status;
+    if (!is_weight && PyTuple_Check(result) && PyTuple_GET_SIZE(result) == 2) {
+        if (paired_weight == nullptr) {
+            PyErr_SetString(PyExc_ValueError,
+                            "Omit `weight` when `desired` returns (gain, weight).");
+            Py_DECREF(result);
+            return -1;
+        }
+        status = remez_values(PyTuple_GET_ITEM(result, 0), n, out, false);
+        if (status == 0) {
+            status = remez_values(PyTuple_GET_ITEM(result, 1), n, paired_weight, true);
+        }
+    }
+    else {
+        status = remez_values(result, n, out, is_weight);
+    }
+    Py_DECREF(result);
+    return status;
 }
 
 /*********************************************************/
@@ -469,16 +518,17 @@ static double wate(double freq, double *fx, double *wtx, int lband, int jtype)
  *  Adapted from main() by Travis Oliphant
  */
 
-static int pre_remez(double *h2, int numtaps, int numbands, double *bands,
-                     double *response, double *weight, int type, int maxiter,
+static int pre_remez(double *h2, int numtaps, int numbands, const double *bands,
+                     const double *fx, const double *wtx, double fs,
+                     PyObject *desired, PyObject *weight, int type, int maxiter,
                      int grid_density, int *niter_out, int *ngrid_out,
                      int *nfcns_out) {
 
   int jtype, nbands, nfilt, lgrid, nz;
   int neg, nodd, nm1;
-  int j, k, l, lband, dimsize;
-  double delf, change, fup, temp;
-  double *tempstor, *edge, *h, *fx, *wtx;
+  int j, k, dimsize;
+  double delf, change, temp;
+  double *tempstor, *h;
   double *des, *grid, *wt, *alpha, *work;
   double dev;
   int ngrid;
@@ -491,11 +541,7 @@ static int pre_remez(double *h2, int numtaps, int numbands, double *bands,
   nfilt = numtaps;
   jtype = type; nbands = numbands;
   /* Note:  code assumes these arrays start at 1 */
-  edge = bands-1;
   h = h2 - 1;
-  fx = response - 1;
-  wtx = weight - 1;
-
   total_dsize = (dimsize+1)*7 + 3*(wrksize+1);
   total_isize = (dimsize+1);
   /* Need space for:  (all arrays ignore the first element).
@@ -527,41 +573,27 @@ static int pre_remez(double *h2, int numtaps, int numbands, double *bands,
      * SET UP THE DENSE GRID. THE NUMBER OF POINTS IN THE GRID
      * IS (FILTER LENGTH + 1)*GRID DENSITY/2
      */
-    grid[1] = edge[1];
-    delf = lgrid * nfcns;
-    delf = 0.5 / delf;
-    if (neg != 0) {
-	if (edge[1] < delf) grid[1] = delf;
-    }
+    delf = 0.5 / (lgrid * nfcns);
     j = 1;
-    l = 1;
-    lband = 1;
-
-    /*
-     * CALCULATE THE DESIRED MAGNITUDE RESPONSE AND THE WEIGHT
-     * FUNCTION ON THE GRID
-     */
-    for (;;) {
-	fup = edge[l + 1];
-	do {
-	    temp = grid[j];
-	    des[j] = eff(temp,fx,lband,jtype);
-	    wt[j] = wate(temp,fx,wtx,lband,jtype);
-	    if (++j > wrksize) {
+    for (int band = 0; band < nbands; ++band) {
+        grid[j] = bands[2*band] / fs;
+        if (band == 0 && neg && grid[j] < delf) {
+            grid[j] = delf;
+        }
+        double fup = bands[2*band + 1] / fs;
+        do {
+            if (fx != NULL) {
+                des[j] = fx[band];
+            }
+            wt[j] = wtx != NULL ? wtx[band] : 1.0;
+            if (++j > wrksize) {
                 /* too many points, or too dense grid */
                 PyMem_RawFree(tempstor);
                 return -1;
             }
-	    grid[j] = temp + delf;
-	} while (grid[j] <= fup);
-
-	grid[j-1] = fup;
-	des[j-1] = eff(fup,fx,lband,jtype);
-	wt[j-1] = wate(fup,fx,wtx,lband,jtype);
-	++lband;
-	l += 2;
-	if (lband > nbands) break;
-	grid[j] = edge[l];
+            grid[j] = grid[j - 1] + delf;
+        } while (grid[j] <= fup);
+        grid[j - 1] = fup;
     }
 
     ngrid = j - 1;
@@ -576,6 +608,25 @@ static int pre_remez(double *h2, int numtaps, int numbands, double *bands,
 	*nfcns_out = nfcns;
 	PyMem_RawFree(tempstor);
 	return -3;
+    }
+
+    // Only a missing weight allows the response to supply both arrays.
+    double *paired_weight = weight == Py_None ? wt + 1 : nullptr;
+    if ((fx == NULL && remez_eval(desired, grid + 1, ngrid, fs, bands,
+                                  nbands, des + 1, false, paired_weight) < 0) ||
+        (weight != Py_None && wtx == NULL &&
+         remez_eval(weight, grid + 1, ngrid, fs, bands, nbands, wt + 1, true) < 0)) {
+        PyMem_RawFree(tempstor);
+        return -4;
+    }
+
+    if (jtype == DIFFERENTIATOR) {
+        for (j = 1; j <= ngrid; ++j) {
+            if (des[j] >= 0.0001) {
+                wt[j] /= grid[j];
+            }
+            des[j] *= grid[j];
+        }
     }
 
     /*
@@ -615,7 +666,8 @@ static int pre_remez(double *h2, int numtaps, int numbands, double *bands,
     nm1 = nfcns - 1;
     nz  = nfcns + 1;
 
-    if (remez(&dev, des, grid, edge, wt, ngrid, numbands, iext, alpha, nfcns,
+    bool full_band = bands[0] == 0.0 && bands[2*nbands - 1] / fs == 0.5;
+    if (remez(&dev, des, grid, full_band, wt, ngrid, iext, alpha, nfcns,
               maxiter, work, dimsize, niter_out) < 0) {
         PyMem_RawFree(tempstor);
         return -1;
@@ -870,23 +922,28 @@ static PyObject *_sigtools_remez(PyObject *NPY_UNUSED(dummy), PyObject *args)
 
     a_bands = (PyArrayObject *)PyArray_ContiguousFromObject(bands, NPY_DOUBLE,1,1);
     if (a_bands == NULL) goto fail;
-    a_des = (PyArrayObject *)PyArray_ContiguousFromObject(des, NPY_DOUBLE,1,1);
-    if (a_des == NULL) goto fail;
-    a_weight = (PyArrayObject *)PyArray_ContiguousFromObject(weight, NPY_DOUBLE,1,1);
-    if (a_weight == NULL) goto fail;
+    if (!PyCallable_Check(des)) {
+        a_des = (PyArrayObject *)PyArray_ContiguousFromObject(des, NPY_DOUBLE, 1, 1);
+        if (a_des == NULL) goto fail;
+    }
+    if (weight != Py_None && !PyCallable_Check(weight)) {
+        a_weight = (PyArrayObject *)PyArray_ContiguousFromObject(
+            weight, NPY_DOUBLE, 1, 1);
+        if (a_weight == NULL) goto fail;
+    }
 
-    numbands = PyArray_DIMS(a_des)[0];
-    if ((PyArray_DIMS(a_bands)[0] != 2*numbands) ||
-        (PyArray_DIMS(a_weight)[0] != numbands)) {
-	    PyErr_SetString(PyExc_ValueError,
-                        "The inputs desired and weight must have same length.\n  "
-                        "The input bands must have twice this length.");
+    numbands = PyArray_DIM(a_bands, 0) / 2;
+    if (numbands == 0 || PyArray_DIM(a_bands, 0) % 2 != 0 ||
+        (a_des != NULL && PyArray_DIM(a_des, 0) != numbands) ||
+        (a_weight != NULL && PyArray_DIM(a_weight, 0) != numbands)) {
+        PyErr_SetString(PyExc_ValueError,
+                        "Provide two band edges per band and one value per band "
+                        "for each non-callable `desired` and `weight`.");
         goto fail;
     }
 
     /*
-     * Check the bands input to see if it is monotonic, divide by
-     * fs to take from range 0 to 0.5 and check to see if in that range
+     * Check that band edges are monotonic and lie in [0, fs/2].
      */
     dptr = (double *)PyArray_DATA(a_bands);
     oldvalue = 0;
@@ -902,7 +959,6 @@ static PyObject *_sigtools_remez(PyObject *NPY_UNUSED(dummy), PyObject *args)
             goto fail;
         }
         oldvalue = *dptr;
-        *dptr = oldvalue / fs;  /* Change so that sampling frequency is 1.0 */
         dptr++;
     }
 
@@ -912,18 +968,19 @@ static PyObject *_sigtools_remez(PyObject *NPY_UNUSED(dummy), PyObject *args)
 
     err = pre_remez((double *)PyArray_DATA(h), numtaps, numbands,
                     (double *)PyArray_DATA(a_bands),
-                    (double *)PyArray_DATA(a_des),
-                    (double *)PyArray_DATA(a_weight),
-                    type, maxiter, grid_density, &niter, &ngrid, &nfcns);
+                    a_des ? (double *)PyArray_DATA(a_des) : NULL,
+                    a_weight ? (double *)PyArray_DATA(a_weight) : NULL,
+                    fs, des, weight, type, maxiter, grid_density,
+                    &niter, &ngrid, &nfcns);
     if (err < 0) {
         if (err == -1) {
-            snprintf(mystr, sizeof(mystr), "Failure to converge at iteration %d, try reducing transition band width.\n", niter);
-	        PyErr_SetString(PyExc_ValueError, mystr);
-	        goto fail;
+            snprintf(mystr, sizeof(mystr),
+                     "Failure to converge at iteration %d, try reducing "
+                     "transition band width.\n", niter);
+            PyErr_SetString(PyExc_ValueError, mystr);
         }
         else if (err == -2) {
             PyErr_NoMemory();
-            goto fail;
         }
         else if (err == -3) {
             snprintf(mystr, sizeof(mystr),
@@ -932,15 +989,16 @@ static PyObject *_sigtools_remez(PyObject *NPY_UNUSED(dummy), PyObject *args)
                 "(one per extremal frequency) are required. Widen the bands, "
                 "reduce numtaps, or increase grid_density.", ngrid, nfcns + 1);
             PyErr_SetString(PyExc_ValueError, mystr);
-            goto fail;
         }
+        /* For -4, propagate the exception from the callback. */
+        goto fail;
     }
 
     Py_DECREF(a_bands);
-    Py_DECREF(a_des);
-    Py_DECREF(a_weight);
+    Py_XDECREF(a_des);
+    Py_XDECREF(a_weight);
 
-	return PyArray_Return(h);
+    return PyArray_Return(h);
 
 fail:
     Py_XDECREF(a_bands);

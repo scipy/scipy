@@ -6,7 +6,7 @@ from .common import Benchmark, safe_import
 
 with safe_import():
     from scipy.signal import (lfilter, firwin, decimate, butter, sosfilt,
-                              medfilt2d, freqz)
+                              medfilt2d, freqz, remez)
 
 
 class Decimate(Benchmark):
@@ -118,3 +118,33 @@ class FreqzRfft(Benchmark):
 
     def time_freqz(self, whole, nyquist, worN):
         freqz(self.y, whole=whole, include_nyquist=nyquist, worN=worN)
+
+
+class Remez(Benchmark):
+    param_names = ['numtaps']
+    params = [31, 127, 255]
+
+    def setup(self, numtaps):
+        self.bands = [0, 0.2, 0.22, 0.5]
+
+    @staticmethod
+    def gain(f):
+        return f <= 0.2
+
+    @staticmethod
+    def weight(f):
+        return np.where(f >= 0.22, 10., 1.)
+
+    @staticmethod
+    def response(f):
+        passband = f <= 0.2
+        return passband, np.where(passband, 1., 10.)
+
+    def time_per_band(self, numtaps):
+        remez(numtaps, self.bands, [1, 0], weight=[1, 10])
+
+    def time_callable(self, numtaps):
+        remez(numtaps, self.bands, self.gain, weight=self.weight)
+
+    def time_combined_response(self, numtaps):
+        remez(numtaps, self.bands, self.response)

@@ -504,6 +504,177 @@ class TestRemez:
     def test_bad_args(self):
         assert_raises(ValueError, remez, 11, [0.1, 0.4], [1], type='pooka')
 
+    def test_defaults(self):
+        bands = [0, 0.2, 0.3, 0.5]
+        actual = remez(31, bands, [1, 0])
+        expected = remez(31, bands, [1, 0], weight=[1, 1], type='bandpass',
+                         maxiter=25, grid_density=16, fs=1)
+        xp_assert_equal(actual, expected)
+
+    @pytest.mark.parametrize('kind', ['bandpass', 'differentiator', 'hilbert'])
+    @pytest.mark.parametrize('numtaps', [30, 31])
+    def test_callable_matches_constants(self, numtaps, kind, xp):
+        bands = xp.asarray([0., 3000., 4000., 11025.])
+        kwargs = dict(type=kind, fs=22050, grid_density=21)
+        expected = remez(numtaps, bands, xp.asarray([1., 0.]),
+                         weight=xp.asarray([1., 3.]), **kwargs)
+
+        def desired(f):
+            # (3000 / fs) * fs rounds above 3000. Keep the original edges.
+            assert 3000 in f and 4000 in f
+            assert np.all((f <= 3000) | (f >= 4000))
+            assert (f[0] == 0) == (kind == 'bandpass')
+            includes_nyquist = numtaps % 2 == (1 if kind == 'bandpass' else 0)
+            assert (f[-1] == 11025) == includes_nyquist
+            return f <= 3000
+
+        def weight(f):
+            return np.where(f >= 4000, 3., 1.)
+
+        actual = remez(numtaps, bands, desired, weight=weight, **kwargs)
+        xp_assert_equal(actual, expected)
+
+        def response(f):
+            return desired(f), weight(f)
+
+        xp_assert_equal(remez(numtaps, bands, response, **kwargs), expected)
+
+    def test_combined_response(self):
+        calls = 0
+
+        def response(f):
+            nonlocal calls
+            calls += 1
+            passband = f <= 1000
+            return passband, np.where(passband, 1., 10 * f / 2000)
+
+        def weight(f):
+            return np.where(f >= 2000, 10 * f / 2000, 1.)
+
+        bands = [0, 1000, 2000, 50_000]
+        actual = remez(280, bands, response, fs=100_000)
+        assert calls == 1
+        expected = remez(280, bands, [1, 0], weight=weight, fs=100_000)
+        xp_assert_equal(actual, expected)
+
+    @pytest.mark.parametrize('weight', [[1, 2], lambda f: 1.])
+    def test_combined_response_conflict(self, weight):
+        with pytest.raises(ValueError, match="Omit `weight`"):
+            remez(31, [0, 0.2, 0.3, 0.5], lambda f: (f < 0.25, 1.), weight=weight)
+
+    def test_combined_response_invalid(self):
+        bands = [0, 0.2, 0.3, 0.5]
+        with pytest.raises(ValueError, match="gain.*same shape"):
+            remez(31, bands, lambda f: (f[:-1], 1.))
+        with pytest.raises(ValueError, match="weight.*same shape"):
+            remez(31, bands, lambda f: (f < 0.25, f[:-1]))
+        with pytest.raises(ValueError, match="positive"):
+            remez(31, bands, lambda f: (f < 0.25, 0.))
+
+    def test_callable_response(self):
+        # Check the approximation on a finer grid than the design grid.
+        def gain(f):
+            return np.where(f <= 3000, 1 + (f / 3000)**2, 0)
+
+        def weight(f):
+            return np.where(f >= 4000, 10 * f / 4000, 1)
+
+        taps = remez(61, [0, 3000, 4000, 11025], gain, weight=weight, fs=22050)
+        f, h = freqz(taps, worN=8192, fs=22050)
+        error = abs(abs(h) - gain(f)) * weight(f)
+        # Weighted peak errors should agree across the passband and both
+        # halves of the stopband, despite the decreasing stopband ripple.
+        peak = error[f <= 3000].max()
+        assert peak < 0.022
+        for lo, hi in [(4000, 7500), (7500, 11025)]:
+            assert error[(lo <= f) & (f < hi)].max() == pytest.approx(peak, rel=0.03)
+
+    def test_inverse_frequency_gain(self):
+        def gain(f):
+            return 10_000 / np.maximum(f, 10_000)
+
+        taps = remez(101, [0, 50_000], desired=gain, fs=100_000)
+        f, h = freqz(taps, worN=8192, fs=100_000)
+        assert np.max(np.abs(np.abs(h) - gain(f))) < 0.006
+
+    def test_inverse_frequency_stopband_ripple(self):
+        def weight(f):
+            return np.where(f >= 2000, 10 * f / 2000, 1)
+
+        bands = [0, 1000, 2000, 50_000]
+        for weights in ([1, 10], weight):
+            taps = remez(280, bands, [1, 0], weight=weights, fs=100_000)
+            f, h = freqz(taps, worN=32768, fs=100_000)
+            peaks, _ = signal.find_peaks(np.abs(h))
+            peaks = peaks[f[peaks] >= 2000]
+            assert peaks.size > 100
+            # The peak amplitude times frequency should be constant for
+            # a 1/f envelope. Constant weights give equal peak amplitudes.
+            envelope = np.abs(h[peaks])
+            if callable(weights):
+                envelope *= f[peaks]
+            assert envelope.max() / envelope.min() < 1.02
+
+    def test_callable_mixed(self):
+        bands = [0, 0.2, 0.3, 0.5]
+        expected = remez(31, bands, [1, 0])
+        actual = remez(31, bands, lambda f: f < 0.25)
+        xp_assert_equal(actual, expected)
+        actual = remez(31, bands, [1, 0], weight=lambda f: 1)
+        xp_assert_equal(actual, expected)
+        actual = remez(31, bands, lambda f: (f < 0.25, 1))
+        xp_assert_equal(actual, expected)
+
+    def test_callable_grid_is_independent(self):
+        saved = []
+
+        def desired(f):
+            saved.append(f)
+            f[:] = f < 0.25
+            return f
+
+        def weight(f):
+            return np.where(f < 0.25, 1, 5)
+
+        bands = [0, 0.2, 0.3, 0.5]
+        actual = remez(31, bands, desired, weight=weight)
+        expected = remez(31, bands, [1, 0], weight=[1, 5])
+        xp_assert_equal(actual, expected)
+        assert len(saved) == 1
+        assert np.all((saved[0] == 0) | (saved[0] == 1))
+
+    @pytest.mark.parametrize('arg', ['desired', 'weight'])
+    def test_callable_invalid(self, arg):
+        kwargs = dict(desired=[1, 0], weight=[1, 1])
+        bands = [0, 0.2, 0.3, 0.5]
+        for func in [lambda f: f[:-1], lambda f: f[:, None]]:
+            kwargs[arg] = func
+            with pytest.raises(ValueError, match="same shape"):
+                remez(31, bands, **kwargs)
+        kwargs[arg] = lambda f: np.nan
+        with pytest.raises(ValueError, match="finite"):
+            remez(31, bands, **kwargs)
+        kwargs[arg] = lambda f: 1j*f
+        with pytest.raises(TypeError):
+            remez(31, bands, **kwargs)
+
+        def fail(f):
+            raise RuntimeError("callback error")
+
+        kwargs[arg] = fail
+        with pytest.raises(RuntimeError, match="callback error"):
+            remez(31, bands, **kwargs)
+
+    def test_callable_invalid_weight(self):
+        with pytest.raises(ValueError, match="positive"):
+            remez(31, [0, 0.2, 0.3, 0.5], [1, 0], weight=lambda f: f)
+
+    def test_callable_invalid_bands(self):
+        with pytest.raises(ValueError, match="two band edges"):
+            remez(31, [0, 0.2, 0.3], lambda f: f)
+        with pytest.raises(ValueError, match="one value per band"):
+            remez(31, [0, 0.2, 0.3, 0.5], lambda f: f, weight=[1])
+
     def test_hilbert(self):
         N = 11  # number of taps in the filter
         a = 0.1  # width of the transition band
