@@ -55,8 +55,8 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
     a : (..., M, N) array_like
         Matrix to decompose.
     full_matrices : bool, optional
-        If True (default), `U` and `Vh` are of shape ``(M, M)``, ``(N, N)``.
-        If False, the shapes are ``(M, K)`` and ``(K, N)``, where
+        If True (default), `U` and `Vh` are of shape ``(..., M, M)``, ``(..., N, N)``.
+        If False, the shapes are ``(..., M, K)`` and ``(..., K, N)``, where
         ``K = min(M, N)``.
     compute_uv : bool, optional
         Whether to compute also ``U`` and ``Vh`` in addition to ``s``.
@@ -76,17 +76,17 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False,
 
     Returns
     -------
-    U : ndarray
+    U : (..., M, M) or (..., M, K) ndarray
         Unitary matrix having left singular vectors as columns.
-        Of shape ``(M, M)`` or ``(M, K)``, depending on `full_matrices`.
-        Only present when ``compute_uv=True``.
-    s : ndarray
+        The shape is dependent on `full_matrices`. Only present when
+        ``compute_uv=True``.
+    s : (..., K,) ndarray
         The singular values, sorted in non-increasing order.
-        Of shape (K,), with ``K = min(M, N)``.
-    Vh : ndarray
+        ``K = min(M, N)``.
+    Vh : (..., N, N) or (..., K, N) ndarray
         Unitary matrix having right singular vectors as rows.
-        Of shape ``(N, N)`` or ``(K, N)`` depending on `full_matrices`.
-        Only present when ``compute_uv=True``.
+        The shape is dependent on `full_matrices`. Only present when
+        ``compute_uv=True``.
 
     Raises
     ------

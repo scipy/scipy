@@ -1288,9 +1288,9 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     Parameters
     ----------
     a : (..., M, N) array_like
-        Left-hand side array
-    b : (M,) or (..., M, K) array_like
-        Right hand side array
+        Left-hand side array.
+    b : (..., M,) or (..., M, K) array_like
+        Right hand side array.
     cond : float, optional
         Cutoff for 'small' singular values; used to determine effective
         rank of a. Singular values smaller than
@@ -1316,16 +1316,16 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
 
     Returns
     -------
-    x : (N,) or (..., N, K) ndarray
+    x : (..., N,) or (..., N, K) ndarray
         Least-squares solution.
-    residues : (K,) ndarray or float
+    residues : (..., K,) ndarray or float
         If `lapack_driver` is ``'gelss'`` or ``'gelsd'`` this contains the square of
         the 2-norm for each column in ``b - a x`` if ``M > N`` and ``rank == N``. If
         the rank condition is violated, ``NaN`` is returned instead. If `lapack_driver`
         is ``'gelsy'`` or ``M <= N`` a (0,)-shaped array is returned.
     rank : int
         Effective rank of `a`.
-    s : (min(M, N),) ndarray or None
+    s : (..., min(M, N),) ndarray or None
         Singular values of `a`. The condition number of ``a`` is
         ``s[0] / s[-1]``.
 
