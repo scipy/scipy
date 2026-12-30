@@ -882,6 +882,7 @@ class SHGO:
 
         self.res.nit = self.iters_done  # + 1
         self.fn = self.HC.V.nfev
+        self.res.nfev = self.fn + self.res.nlfev
 
     def find_minima(self):
         """

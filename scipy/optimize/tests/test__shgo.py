@@ -1280,3 +1280,49 @@ def test_minimizer_pool_ordering(sampling_method, local_iter, array_value,
         assert len(starts) == 1
     else:
         assert len(starts) > 3
+
+
+@pytest.mark.parametrize(
+    'sampling_method, iters',
+    [(m, i) for m in ('sobol', 'halton') for i in (1, 2, 3)]
+    + [('simplicial', i) for i in (1, 2, 3, 100)],
+)
+def test_nfev_includes_trailing_sampling_evals(sampling_method, iters):
+    # gh-27334: res.nfev must include sampling evaluations even when later
+    # iterations find no new local minimiser candidates.
+    calls = []
+
+    def f(x):
+        calls.append(x[0])
+        return x[0] ** 2
+
+    res = shgo(f, [(0, 1)], iters=iters, sampling_method=sampling_method)
+    assert res.nfev == len(calls)
+
+
+def test_nfev_with_constraints_and_infeasible_region():
+    # gh-27334: res.nfev matches actual objective calls for constrained and
+    # infeasible problems.
+    calls = []
+
+    def f(x):
+        calls.append(x[0])
+        return x[0] ** 2
+
+    res = shgo(
+        f,
+        [(0, 1)],
+        iters=3,
+        constraints={'type': 'ineq', 'fun': lambda x: x[0] - 0.2},
+    )
+    assert res.nfev == len(calls)
+
+    calls.clear()
+    res_infeasible = shgo(
+        f,
+        [(0, 1)],
+        iters=2,
+        constraints={'type': 'ineq', 'fun': lambda x: x[0] - 2.0},
+    )
+    assert not res_infeasible.success
+    assert res_infeasible.nfev == len(calls)
