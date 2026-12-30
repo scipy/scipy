@@ -353,7 +353,7 @@ class RegularGridInterpolator:
         self._check_dimensionality(self._grid, self._values)
         self.fill_value = self._check_fill_value(self._values, fill_value)
         if self._descending_dimensions:
-            self._values = np.flip(values, axis=self._descending_dimensions)
+            self._values = np.flip(self._values, axis=self._descending_dimensions)
         if self.method == "pchip" and np.iscomplexobj(self._values):
             msg = ("`PchipInterpolator` only works with real values. If you are trying "
                    "to use the real components of the passed array, use `np.real` on "
