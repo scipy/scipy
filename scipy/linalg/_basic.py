@@ -117,7 +117,7 @@ def solve(a, b, lower=False, overwrite_a=False,
 
     Returns
     -------
-    x : ndarray, shape (N, NRHS) or (..., N)
+    x : ndarray, shape (..., N, NRHS) or (..., N)
         The solution array.
 
     Raises
