@@ -10,13 +10,14 @@ import pytest
 from pytest import raises as assert_raises
 
 from scipy.cluster.vq import ClusterError, kmeans, kmeans2, vq, whiten
-from scipy.cluster.vq._vq_impl import _py_vq, _krandinit, _vq
+from scipy.cluster.vq._vq_impl import _kpp, _krandinit, _py_vq, _vq
 
 from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api import (
     eager_warns, is_lazy_array, make_xp_test_case,
     xp_copy, xp_assert_close, xp_assert_equal
 )
+from scipy.spatial.distance import cdist
 
 
 xfail_xp_backends = pytest.mark.xfail_xp_backends
@@ -417,6 +418,44 @@ class TestKMeans:
         data = xp.asarray(data)
         res, _ = kmeans2(data, 2, minit='++', rng=rng)
         xp_assert_equal(xp.sign(res), xp.sign(xp.asarray(centers)))
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64"])
+    @pytest.mark.parametrize("case", ["normal", "1-D", "duplicates", "k > n",
+                                      "identical", "nan"])
+    # identical or NaN observations give NaN probabilities
+    @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
+    def test_kpp_matches_direct_computation(self, case, dtype, xp):
+        # `_kpp` only updates the distances to the nearest centroid. Check it
+        # against the distances to all previous centroids.
+        rng = np.random.default_rng(8234751)
+        n, k = (12, 20) if case == "k > n" else (150, 20)
+        data = rng.standard_normal((n, 3))
+        if case == "1-D":
+            data = data[:, 0]
+        elif case == "duplicates":
+            data = data[rng.integers(10, size=n), :]
+        elif case == "identical":
+            data[...] = data[0, :]
+        elif case == "nan":
+            data[7, 1] = np.nan
+        data = data.astype(dtype)
+
+        rng, ref_rng = np.random.default_rng(42), np.random.default_rng(42)
+        res = _kpp(xp.asarray(data), k, rng, xp)
+
+        obs = data.reshape(n, -1)
+        # the centroids have the default dtype, which can be float32 for torch
+        init_dtype = np.asarray(res).dtype
+        idx = [ref_rng.integers(n)]
+        for _ in range(k - 1):
+            centroids = obs[idx, :].astype(init_dtype)
+            D2 = cdist(centroids, obs, metric='sqeuclidean').min(axis=0)
+            cumprobs = np.cumsum(D2 / np.sum(D2))
+            idx.append(np.searchsorted(cumprobs, ref_rng.uniform()))
+
+        xp_assert_equal(res, xp.asarray(data[idx, ...], dtype=res.dtype))
+        # the same number of random values was drawn
+        assert rng.uniform() == ref_rng.uniform()
 
     def test_kmeans_diff_convergence(self, xp):
         # Regression test for gh-8727
