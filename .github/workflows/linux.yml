@@ -463,6 +463,42 @@ jobs:
           spin test --no-build --coverage -j2 --mode full -- --cov --cov-report term-missing
 
   #################################################################################
+  test_system_libs:
+    name: Conda & umfpack/scikit-sparse, fast, py3.13/npAny, spin
+    needs: get_commit_message
+    if: >
+      needs.get_commit_message.outputs.message == 1
+      && (github.repository == 'scipy/scipy' || github.repository == '')
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        with:
+          pixi-version: v0.87.0
+          cache: false
+          environments: py313-system-libs-linux-arm
+
+      - name: Set up ccache
+        uses: ./.github/ccache
+        with:
+          job_name: ${{ github.job }}
+          workflow_name: ${{ github.workflow }}
+
+      - name: Test SciPy
+        shell: bash -l {0}
+        run: |
+          export OMP_NUM_THREADS=2
+          pixi run test-system-libs -j2
+
+      - name: Ccache statistics
+        shell: bash -l {0}
+        run: pixi exec ccache -s
+
+  #################################################################################
   linux_32bit:
     name: 32-bit, fast, py3.13/npMin, spin
     needs: get_commit_message
