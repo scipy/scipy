@@ -661,6 +661,13 @@ namespace lapack {
             ARRAY_OUT(T, vt, 2, true, ctx.zeros(vt0, vt1));
             ARRAY_HIDDEN(T, work, lwork);
 
+            /* Work around Reference-LAPACK/lapack#1465 (broken in 3.12.x): `?bdsvdx`/`?gesvdx`
+             * can write past `s[minmn - 1]` (up to `minmn + 1` for range='A'/'I' and up to
+             * `2 * minmn` for range='V' with vl=0), so pass a larger scratch buffer. */
+            CBLAS_INT s_work_len;
+            if (!work_size(2LL * minmn, &s_work_len)) { return nullptr; }
+            ARRAY_HIDDEN(R, s_work, s_work_len);
+
             CBLAS_INT iwork_len;
             if (!work_size(12LL * minmn, &iwork_len)) {
                 return nullptr;
@@ -683,17 +690,21 @@ namespace lapack {
                 ARRAY_HIDDEN(R, rwork, rwork_len);
 
                 lapack::gesvdx(jobu, jobvt, range, m, n, a.data<T>(), lda,
-                               vl, vu, il, iu, &ns, s.data<R>(),
+                               vl, vu, il, iu, &ns, s_work.data<R>(),
                                u.data<T>(), ldu, vt.data<T>(), ldvt,
                                work.data<T>(), lwork, rwork.data<R>(),
                                iwork.data<CBLAS_INT>(), &info);
             }
             else {
                 lapack::gesvdx(jobu, jobvt, range, m, n, a.data<T>(), lda,
-                               vl, vu, il, iu, &ns, s.data<R>(),
+                               vl, vu, il, iu, &ns, s_work.data<R>(),
                                u.data<T>(), ldu, vt.data<T>(), ldvt,
                                work.data<T>(), lwork,
                                iwork.data<CBLAS_INT>(), &info);
+            }
+            if (minmn > 0) {
+                std::memcpy(s.data<R>(), s_work.data<R>(),
+                            static_cast<std::size_t>(minmn) * sizeof(R));
             }
 
             return make_result(u, s, vt, static_cast<long long>(ns), static_cast<long long>(info));

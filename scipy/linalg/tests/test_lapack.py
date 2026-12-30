@@ -3920,3 +3920,33 @@ def test_gesvdx_lwork_invalid_arguments(dtype, kwargs):
     gesvdx_lwork = get_lapack_funcs('gesvdx_lwork', dtype=dtype)
     with assert_raises(ValueError):
         gesvdx_lwork(**kwargs)
+
+
+@pytest.mark.parametrize('dtype', DTYPES)
+def test_gesvdx_rank_deficient_gh26824(dtype):
+    # Regression test for gh-26824 (Reference-LAPACK/lapack#1465): ?bdsvdx can
+    # write past s[min(m, n) - 1] on rank-deficient/zero matrices (up to
+    # min(m, n) + 1 for range='A'/'I' and up to 2 * min(m, n) for range='V'
+    # with vl=0).
+    rng = np.random.default_rng(123456)
+    a = rng.normal(size=(5, 5)).astype(np.int64).astype(dtype)
+    gesvdx, = get_lapack_funcs(('gesvdx',), (a,))
+    expected = np.linalg.svd(a, compute_uv=False)
+    tol = 100 * np.finfo(dtype).eps
+
+    for kwargs in (dict(range='A'), dict(range='I', il=1, iu=5)):
+        u, s, vt, ns, info = gesvdx(a, **kwargs)
+        assert info == 0
+        assert ns == 5
+        assert s.shape == (5,)
+        assert_allclose(s, expected, rtol=tol, atol=tol * expected[0])
+        assert_allclose(u @ np.diag(s) @ vt, a, atol=tol * np.linalg.norm(a))
+
+    for n in (8, 32):
+        z = np.zeros((n, n), dtype=dtype)
+        _, s, _, ns, info = gesvdx(z, compute_u=0, compute_vh=0,
+                                   range='V', vl=0.0, vu=1.0)
+        assert info == 0
+        assert 0 <= ns <= n
+        assert s.shape == (n,)
+        assert_allclose(s[:ns], 0.0, atol=tol)
