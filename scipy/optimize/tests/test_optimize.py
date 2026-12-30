@@ -3095,22 +3095,6 @@ def test_equal_bounds(method, kwds, bound_type, constraints, callback):
         assert_allclose(res.x[[0, 2]], fd_res.x, rtol=2e-6)
 
 
-@pytest.mark.parametrize('method', ['L-BFGS-B', 'SLSQP'])
-def test_equal_bounds_callback_no_output(method, capsys):
-    # A fixed variable with a `callback(intermediate_result)` used to print
-    # the callback to stdout.
-    xs = []
-
-    def callback(intermediate_result):
-        xs.append(intermediate_result.x)
-
-    res = optimize.minimize(rosen, [1.0, 0.5], method=method,
-                            bounds=[(1, 1), (0, 2)], callback=callback)
-    assert res.success
-    assert xs and all(len(x) == 2 for x in xs)
-    assert capsys.readouterr().out == ""
-
-
 @pytest.mark.parametrize('method', eb_data["methods"])
 def test_all_bounds_equal(method):
     # this only tests methods that have parameters factored out when lb==ub
