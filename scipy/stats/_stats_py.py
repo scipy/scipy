@@ -2910,9 +2910,9 @@ def zmap(scores, compare, axis=0, ddof=0, nan_policy='propagate'):
 
         mn = _xp_mean(compare, axis=axis, keepdims=True, nan_policy=nan_policy)
         compare_demean = _demean(compare, mn, axis, xp=xp)
+        where = (ma.where if isinstance(compare, ma.MaskedArray)
+                 else xp.where)
         if xp_size(compare_demean) > 0:
-            where = (ma.where if isinstance(compare, ma.MaskedArray)
-                     else xp.where)
             abs_demean = xp.abs(compare_demean)
             if nan_policy == 'omit':
                 abs_demean = where(xp.isnan(abs_demean),
@@ -2937,7 +2937,22 @@ def zmap(scores, compare, axis=0, ddof=0, nan_policy='propagate'):
     with np.errstate(invalid='ignore', divide='ignore'):
         scores_demean = _demean(scores, mn, axis, xp=xp,
                                 precision_warning=False)
-        z = (scores_demean / scale_safe) / scaled_std
+        finfo = xp.finfo(scale_safe.dtype)
+        ones = xp.ones_like(scale_safe)
+        scaled_std_abs = xp.abs(scaled_std.filled(1.0)
+                                if isinstance(scaled_std, ma.MaskedArray)
+                                else scaled_std)
+        safe_s = xp.where(xp.isfinite(scaled_std_abs) & (scaled_std_abs > 1),
+                          scaled_std_abs, ones)
+        can_mul = scale_safe <= finfo.max / safe_s
+        std = xp.where(can_mul, scale_safe, ones) * scaled_std
+        std_abs = xp.abs(std.filled(1.0) if isinstance(std, ma.MaskedArray)
+                         else std)
+        use_std = (~(xp.isfinite(scaled_std_abs) & (scaled_std_abs > 0))
+                   | (can_mul & (std_abs >= finfo.smallest_normal)))
+        d1 = where(use_std, std, scale_safe)
+        d2 = where(use_std, ones, scaled_std)
+        z = (scores_demean / d1) / d2
 
     # If we know that scores and compare are identical, we can infer that
     # some slices should have NaNs.

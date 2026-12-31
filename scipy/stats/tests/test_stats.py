@@ -3053,6 +3053,22 @@ class TestZmap:
         assert_equal(res.mask, ref.mask)
         assert_allclose(res.compressed(), ref.compressed())
 
+    def test_zmap_extreme_scale_ratio_gh27496(self, xp):
+        # Regression test: avoid intermediate overflow in scores_demean / scale
+        # when scores and compare differ by >300 orders of magnitude.
+        scores = xp.asarray([2e148], dtype=xp.float64)
+        compare = xp.asarray([-1e-160, 1e-160], dtype=xp.float64)
+        res = stats.zmap(scores, compare, ddof=1)
+        ref = xp.asarray([2e148 / (2**0.5 * 1e-160)], dtype=xp.float64)
+        xp_assert_close(res, ref)
+
+        # Also verify the two-step fallback when scale * scaled_std overflows.
+        scores_big = xp.asarray([1.5e308], dtype=xp.float64)
+        compare_big = xp.asarray([-1.5e308, 1.5e308], dtype=xp.float64)
+        res_big = stats.zmap(scores_big, compare_big, ddof=1)
+        ref_big = xp.asarray([1.0 / 2**0.5], dtype=xp.float64)
+        xp_assert_close(res_big, ref_big)
+
 
 @make_xp_test_case(stats.zscore)
 class TestZscore:
