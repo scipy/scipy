@@ -12,7 +12,7 @@ from numpy.testing import (assert_array_almost_equal,
 from pytest import raises as assert_raises
 
 from scipy.io.arff import loadarff
-from scipy.io.arff._arffread import read_header, ParseArffError
+from scipy.io.arff._arffread import read_header, ParseArffError, split_data_line
 
 
 data_path = pjoin(os.path.dirname(__file__), 'data')
@@ -419,3 +419,32 @@ class TestQuotedNominalSpaces:
 
         assert_array_equal(self.data["age"], age_expected)
         assert_array_equal(self.data["smoker"], smoker_expected)
+
+
+def test_split_data_line_sniff_sample_is_bounded(monkeypatch):
+    # Regression test for gh-27517. The sniffer was given the whole first
+    # data line and took quadratic time on a line repeating a quote and a
+    # comma. It must only receive a bounded sample.
+    import scipy.io.arff._arffread as arffread
+
+    samples = []
+    real_sniffer = arffread.csv.Sniffer
+
+    class RecordingSniffer(real_sniffer):
+        def sniff(self, sample, delimiters=None):
+            samples.append(sample)
+            return super().sniff(sample, delimiters=delimiters)
+
+    monkeypatch.setattr(arffread.csv, "Sniffer", RecordingSniffer)
+
+    line = '",' * 16000
+    row, dialect = split_data_line(line)
+    assert len(samples) == 1
+    assert len(samples[0]) <= 1026
+    assert dialect.delimiter == ","
+
+    # A long line of quoted fields still parses in full.
+    line = ",".join("'a'" for _ in range(5000))
+    row, dialect = split_data_line(line)
+    assert row == ["a"] * 5000
+    assert dialect.quotechar == "'"
