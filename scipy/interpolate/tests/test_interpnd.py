@@ -560,3 +560,18 @@ def test_reproduction_NaN_on_input_points(
         assert xp.any(xp.isnan(results))
     else:
         assert xp.all(xp.isfinite(results))
+
+
+def test_linear_nd_maxdims():
+    # Regression test for gh-27160: ndim == 64 must not overflow stack buffer c,
+    # and ndim > 64 must raise ValueError instead of crashing.
+    ndim = 64
+    pts = np.vstack([np.zeros((1, ndim)), np.eye(ndim)])
+    vals = np.arange(ndim + 1, dtype=float)
+    interp = LinearNDInterpolator(pts, vals)
+    res = interp(pts.mean(axis=0, keepdims=True))
+    xp_assert_close(res, np.array([vals.mean()]))
+
+    pts_65 = np.vstack([np.zeros((1, 65)), np.eye(65)])
+    with pytest.raises(ValueError, match="Need at most"):
+        LinearNDInterpolator(pts_65, np.arange(66, dtype=float))
