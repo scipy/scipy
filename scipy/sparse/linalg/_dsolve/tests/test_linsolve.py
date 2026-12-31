@@ -24,7 +24,7 @@ from scipy.sparse.linalg._dsolve import (spsolve, splu, spilu,
         is_sptriangular, spbandwidth)
 import scipy.sparse
 
-from scipy._lib._testutils import check_free_memory, IS_WASM
+from scipy._lib._testutils import check_free_memory, IS_WASM, _run_concurrent_barrier
 
 
 # sksparse.umfpack is not a SciPy dependency but it is optionally used in
@@ -1221,6 +1221,7 @@ def test_is_sptriangular_and_spbandwidth(nnz, fmt):
         assert spbandwidth(D) == scipy.linalg.bandwidth(D.toarray())
 
 
+@pytest.mark.thread_unsafe(reason="Test spawns worker threads")
 @pytest.mark.skipif(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
 def test_splu_LU_concurrent_access():
     n = 50
@@ -1231,25 +1232,12 @@ def test_splu_LU_concurrent_access():
     nthreads = 8
     iterations = 100 if sys._is_gil_enabled() else 500
 
+    def worker(i, lu):
+        return lu.L if i % 2 else lu.U
+
     for _ in range(iterations):
         lu = splu(A)
-        barrier = threading.Barrier(nthreads)
-        errors = queue.Queue()
-
-        def access(i):
-            try:
-                barrier.wait()
-                mat = lu.L if i % 2 else lu.U
-                assert mat.shape == (n, n)
-            except Exception as exc:
-                errors.put(exc)
-
-        threads = [
-            threading.Thread(target=access, args=(i,)) for i in range(nthreads)
-        ]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-        if not errors.empty():
-            raise errors.get()
+        results = _run_concurrent_barrier(nthreads, worker, lu)
+        for i, mat in enumerate(results):
+            expected = lu.L if i % 2 else lu.U
+            assert mat is expected
