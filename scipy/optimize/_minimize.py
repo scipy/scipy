@@ -743,7 +743,6 @@ def minimize(fun, x0, args=(), method=None, jac=None, hess=None,
                     sig = wrapped_inspect_signature(callback)
                     if set(sig.parameters) == {'intermediate_result'}:
                         # callback(intermediate_result)
-                        print(callback)
                         callback = _Patch_Callback_Equal_Variables(
                             callback, i_fixed, x_fixed
                         )
