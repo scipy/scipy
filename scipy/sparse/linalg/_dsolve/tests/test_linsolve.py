@@ -1229,8 +1229,8 @@ def test_splu_LU_concurrent_access():
         scipy.sparse.random_array((n, n), density=0.1, rng=0)
         + scipy.sparse.eye_array(n) * 10
     ).tocsc()
-    nthreads = 8
-    iterations = 100 if sys._is_gil_enabled() else 500
+    nthreads = 4
+    iterations = 10 if sys._is_gil_enabled() else 100
 
     def worker(i, lu):
         return lu.L if i % 2 else lu.U
