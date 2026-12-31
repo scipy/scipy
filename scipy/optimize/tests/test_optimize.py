@@ -548,6 +548,65 @@ class CheckOptimizeParameterized(CheckOptimize):
         )
         assert_allclose(res.x, [0, 1])
 
+    def test_neldermead_x0_lb(self):
+        # Regression test for gh-27227: reflect initial simplex off lower bound
+        def quad(x):
+            return np.sum(x**2)
+
+        res = optimize.minimize(
+            quad,
+            [-1.],
+            bounds=[(-1., 1.)],
+            method='nelder-mead'
+        )
+        assert_allclose(res.x, [0.], atol=1e-4)
+
+        res = optimize.minimize(
+            quad,
+            [-1., 1.],
+            bounds=[(-1., 1.), (1., 3.)],
+            method='nelder-mead'
+        )
+        assert_allclose(res.x, [0., 1.], atol=1e-4)
+
+        # Unbounded above should not trigger RuntimeWarning from inf arithmetic
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            res = optimize.minimize(
+                quad,
+                [-1.],
+                bounds=[(-1., np.inf)],
+                method='nelder-mead'
+            )
+        assert_allclose(res.x, [0.], atol=1e-4)
+
+        # Narrow intervals: reflection past the opposite bound must be clipped,
+        # not reflected back onto the starting bound
+        res_hi = optimize.minimize(
+            quad,
+            [1.0],
+            bounds=[(0.99, 1.0)],
+            method='nelder-mead'
+        )
+        assert_allclose(res_hi.x, [0.99], atol=1e-4)
+
+        res_lo = optimize.minimize(
+            lambda x: (x[0] - 1.0)**2,
+            [-1.0],
+            bounds=[(-1.0, -0.99)],
+            method='nelder-mead'
+        )
+        assert_allclose(res_lo.x, [-0.99], atol=1e-4)
+
+        # Equal bounds stay fixed
+        res_eq = optimize.minimize(
+            quad,
+            [0.0],
+            bounds=[(0.0, 0.0)],
+            method='nelder-mead'
+        )
+        assert_allclose(res_eq.x, [0.0])
+
     def test_ncg_negative_maxiter(self):
         # Regression test for gh-8241
         opts = {'maxiter': -1}
