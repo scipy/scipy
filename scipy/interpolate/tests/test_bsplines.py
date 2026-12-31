@@ -757,6 +757,17 @@ class TestBSpline:
 @make_xp_test_case((BSpline, "insert_knot"))
 class TestInsert:
 
+    @pytest.mark.parametrize('boundary', [0.0, 1.0])
+    @pytest.mark.parametrize('multiplicity', [1, 2])
+    def test_insert_repeated_boundary(self, boundary, multiplicity, xp):
+        # gh-27184: inserting repeated end knots preserves the spline.
+        x = xp.linspace(0, 1, 7)
+        spline = make_interp_spline(x, x**2, k=3)
+        inserted = spline.insert_knot(boundary, m=multiplicity)
+        points = xp.asarray([-0.1, 0.0, 0.5, 1.0, 1.1])
+
+        xp_assert_close(inserted(points), spline(points), atol=1e-14)
+
     @pytest.mark.parametrize('xval', [0.0, 1.0, 2.5, 4, 6.5, 7.0])
     def test_insert(self, xval, xp):
         # insert a knot, incl edges (0.0, 7.0) and exactly at an existing knot (4.0)

@@ -102,6 +102,23 @@ _find_interval(const double* tptr, int64_t len_t,
     if (((xval < tb) || (xval > te)) && !extrapolate) {
         return -1;
     }
+
+    // Positive-degree splines with extra end knots can have empty boundary
+    // intervals. Use the adjacent nonempty piece at such an end.
+    if (k > 0 && tb < te) {
+        if (xval < tb && t(k + 1) == tb) {
+            const auto knots = std::equal_range(tptr, tptr + len_t, tb);
+            if (knots.second - knots.first > k + 1) {
+                xval = tb;
+            }
+        }
+        if (xval >= te && t(n - 1) == te) {
+            const auto knots = std::equal_range(tptr, tptr + len_t, te);
+            if (knots.second - knots.first > k + 1) {
+                return knots.first - tptr - 1;
+            }
+        }
+    }
     int64_t l = (k < prev_l) && (prev_l < n) ? prev_l : k;
 
     // xval is in support, search for interval s.t. t[interval] <= xval < t[l+1]
