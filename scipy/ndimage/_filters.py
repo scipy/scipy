@@ -1200,8 +1200,29 @@ def generic_gradient_magnitude(input, derivative, output=None,
 
     Returns
     -------
-    generic_gradient_magnitude : ndarray
+        generic_gradient_magnitude : ndarray
         Filtered array. Has the same shape as `input`.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from scipy import ndimage
+    >>> input = np.array([[0, 0, 0],
+    ...                   [0, 1, 0],
+    ...                   [0, 0, 0]])
+    >>> ndimage.generic_gradient_magnitude(input, ndimage.sobel)
+    array([[1, 2, 1],
+           [2, 0, 2],
+           [1, 2, 1]])
+
+    The gradient is zero at the bright pixel itself, and largest at
+    its direct neighbours, where the values change the most. Any
+    gradient function can be used as `derivative`:
+
+    >>> ndimage.generic_gradient_magnitude(input, ndimage.prewitt)
+    array([[1, 1, 1],
+           [1, 0, 1],
+           [1, 1, 1]])
 
     """
     if extra_keywords is None:
