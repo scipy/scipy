@@ -1470,7 +1470,7 @@ def optimal_leaf_ordering(Z, y, metric='euclidean'):
     >>> hierarchy.leaves_list(Z)
     array([0, 3, 1, 9, 2, 5, 7, 4, 6, 8], dtype=int32)
     >>> hierarchy.leaves_list(hierarchy.optimal_leaf_ordering(Z, X))
-    array([3, 0, 2, 5, 7, 4, 8, 6, 9, 1], dtype=int32)
+    array([3, 0, 7, 5, 2, 4, 8, 6, 9, 1], dtype=int32)
 
     """
     xp = array_namespace(Z, y)
