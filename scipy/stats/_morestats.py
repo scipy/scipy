@@ -1876,6 +1876,10 @@ def yeojohnson_llf(lmb, data, *, axis=0, nan_policy='propagate', keepdims=False)
 @_axis_nan_policy_factory(lambda x: x, n_outputs=1, default_axis=0,
                           result_to_tuple=lambda x, _: (x,))
 def _yeojohnson_llf(data, *, lmb, axis=0):
+    return _yeojohnson_llf_core(data, lmb=lmb, axis=axis)
+
+
+def _yeojohnson_llf_core(data, *, lmb, axis=0):
     xp = array_namespace(data)
     dtype = xp_result_type(lmb, data, force_floating=True, xp=xp)
     data = xp.asarray(data, dtype=dtype)
@@ -1974,7 +1978,11 @@ def yeojohnson_normmax(x, brack=None, *, nan_policy='propagate'):
 
     """
     def _neg_llf(lmbda, data):
-        llf = np.asarray(yeojohnson_llf(lmbda, data))
+        # For 1D data, the axis is fixed and NaNs have already been handled.
+        if data.ndim == 1:
+            llf = np.asarray(_yeojohnson_llf_core(data, lmb=lmbda))
+        else:
+            llf = np.asarray(yeojohnson_llf(lmbda, data))
         # reject likelihoods that are inf which are likely due to small
         # variance in the transformed space
         llf[np.isinf(llf)] = -np.inf
