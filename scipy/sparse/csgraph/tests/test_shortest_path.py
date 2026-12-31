@@ -570,3 +570,49 @@ def test_20904(min_only, directed, return_predecessors, index_dtype, indices):
         min_only=min_only,
         return_predecessors=return_predecessors,
     )
+
+
+@pytest.mark.parametrize("method", methods)
+@pytest.mark.parametrize("directed", (True, False))
+@pytest.mark.parametrize("overwrite", (False, True))
+def test_fortran_and_non_contiguous_input(method, directed, overwrite):
+    base = (directed_G if directed else undirected_G).copy()
+    expected_sp = directed_SP if directed else undirected_SP
+    expected_pred = directed_pred if directed else undirected_pred
+
+    f_graph = np.asfortranarray(base)
+    f_orig = f_graph.copy()
+    sp, pred = shortest_path(
+        f_graph,
+        method=method,
+        directed=directed,
+        return_predecessors=True,
+        overwrite=overwrite,
+    )
+    assert_array_almost_equal(sp, expected_sp)
+    assert_array_almost_equal(pred, expected_pred)
+    assert_array_equal(f_graph, f_orig)
+
+    # Non-contiguous strided slice
+    padded = np.zeros((base.shape[0] * 2, base.shape[1] * 2), dtype=float)
+    padded[::2, ::2] = base
+    strided = padded[::2, ::2]
+    assert not strided.flags.c_contiguous
+    assert_array_almost_equal(
+        shortest_path(strided, method=method, directed=directed, overwrite=overwrite),
+        expected_sp,
+    )
+
+    # Fortran-contiguous MaskedArray
+    masked_f = np.ma.masked_equal(np.asfortranarray(base), 0)
+    assert_array_almost_equal(
+        shortest_path(masked_f, method=method, directed=directed, overwrite=overwrite),
+        expected_sp,
+    )
+
+
+def test_overwrite_c_contiguous():
+    c_graph = directed_G.copy(order="C")
+    sp = shortest_path(c_graph, method="FW", directed=True, overwrite=True)
+    assert np.shares_memory(sp, c_graph)
+    assert_array_almost_equal(sp, directed_SP)

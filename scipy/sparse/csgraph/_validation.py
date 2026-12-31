@@ -43,7 +43,12 @@ def validate_graph(csgraph, directed, dtype=DTYPE,
     elif np.ma.isMaskedArray(csgraph):
         if dense_output:
             mask = csgraph.mask
-            csgraph = np.array(csgraph.data, dtype=dtype, copy=copy_if_dense)
+            csgraph = np.array(
+                csgraph.data,
+                dtype=dtype,
+                copy=True if copy_if_dense else None,
+                order="C",
+            )
             csgraph[mask] = null_value_out
         else:
             csgraph = csgraph_from_masked(csgraph)
@@ -55,7 +60,7 @@ def validate_graph(csgraph, directed, dtype=DTYPE,
                                                 nan_null=nan_null,
                                                 infinity_null=infinity_null)
             mask = csgraph.mask
-            csgraph = np.asarray(csgraph.data, dtype=dtype)
+            csgraph = np.asarray(csgraph.data, dtype=dtype, order="C")
             csgraph[mask] = null_value_out
         else:
             csgraph = csgraph_from_dense(csgraph, null_value=null_value_in,
