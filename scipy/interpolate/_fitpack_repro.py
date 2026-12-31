@@ -1443,6 +1443,38 @@ def make_splprep(x, *, w=None, u=None, ub=None, ue=None,
     of data, see `generate_knots` for details.
 
     .. versionadded:: 1.15.0
+    
+    Examples
+    --------
+    Generate some noisy data:
+
+    >>> import matplotlib.pyplot as plt
+    >>> import numpy as np
+    >>> rng = np.random.default_rng()
+    >>> m, sigma = 200, 0.15
+    >>> t = np.linspace(0, 3 * np.pi, m)
+    >>> truth = np.array([t, np.sin(t) + 0.3 * t])
+    >>> noisy = truth + rng.normal(0, sigma, truth.shape)
+
+    Parameter s bounds the SUM of squared residuals over all points and both coordinates,
+    so with w=1 the natural scale is s ~ 2 * m * sigma**2:
+
+    >>> s_ref = 2 * m * sigma**2
+    >>> cases = [(0.3 * s_ref, "under-smoothed", "C0"),
+    ...         (s_ref, "well chosen", "C3"),
+    ...         (8 * s_ref, "over-smoothed", "C2")]
+    >>> tt = np.linspace(t[0], t[-1], 1000)
+
+    For comparison, we construct the spline for three values of s:
+    
+    >>> from scipy.interpolate import make_splprep
+    >>> plt.plot(*noisy, ".", color="silver", label="noisy data")
+    >>> plt.plot(*np.array([tt, np.sin(tt) + 0.3 * tt]), "k--", lw=2, label="truth", zorder=4)
+    >>> for s, name, color in cases:
+    ...    spl, _ = make_splprep(noisy, u=t, s=s)
+    ...    plt.plot(*spl(tt), color=color, lw=2, label=f"{name}")
+    >>> plt.legend()
+    >>> plt.show()
 
     References
     ----------
