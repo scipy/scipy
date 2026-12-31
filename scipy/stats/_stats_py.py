@@ -2952,7 +2952,13 @@ def zmap(scores, compare, axis=0, ddof=0, nan_policy='propagate'):
                    | (can_mul & (std_abs >= finfo.smallest_normal)))
         d1 = where(use_std, std, scale_safe)
         d2 = where(use_std, ones, scaled_std)
-        z = (scores_demean / d1) / d2
+        z = scores_demean / d1
+        if is_jax(xp):
+            # Prevent XLA AlgebraicSimplifier under jax.jit from fusing
+            # (scores_demean / d1) / d2 into scores_demean / (d1 * d2).
+            import jax
+            z = jax.lax.optimization_barrier(z)
+        z = z / d2
 
     # If we know that scores and compare are identical, we can infer that
     # some slices should have NaNs.
