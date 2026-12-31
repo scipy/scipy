@@ -597,7 +597,7 @@ _linalg_lstsq(PyObject* Py_UNUSED(dummy), PyObject* args) {
     }
 
     // rank has the batch shape
-    OwnedArray ap_rank((PyArrayObject *)PyArray_SimpleNew(ndim - 2, shape_1, NPY_INT64));
+    OwnedArray ap_rank((PyArrayObject *)PyArray_SimpleNew(ndim - 2, shape_1, sizeof(CBLAS_INT) == 8 ? NPY_INT64 : NPY_INT32));
     if (!ap_rank) { return NULL; }
 
     BatchStatus status;

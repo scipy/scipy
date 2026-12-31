@@ -117,7 +117,7 @@ def solve(a, b, lower=False, overwrite_a=False,
 
     Returns
     -------
-    x : ndarray, shape (N, NRHS) or (..., N)
+    x : ndarray, shape (..., N, NRHS) or (..., N)
         The solution array.
 
     Raises
@@ -1288,9 +1288,9 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     Parameters
     ----------
     a : (..., M, N) array_like
-        Left-hand side array
-    b : (M,) or (..., M, K) array_like
-        Right hand side array
+        Left-hand side array.
+    b : (..., M,) or (..., M, K) array_like
+        Right hand side array.
     cond : float, optional
         Cutoff for 'small' singular values; used to determine effective
         rank of a. Singular values smaller than
@@ -1316,16 +1316,16 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
 
     Returns
     -------
-    x : (N,) or (..., N, K) ndarray
+    x : (..., N,) or (..., N, K) ndarray
         Least-squares solution.
-    residues : (K,) ndarray or float
+    residues : (..., K,) ndarray or float
         If `lapack_driver` is ``'gelss'`` or ``'gelsd'`` this contains the square of
         the 2-norm for each column in ``b - a x`` if ``M > N`` and ``rank == N``. If
         the rank condition is violated, ``NaN`` is returned instead. If `lapack_driver`
         is ``'gelsy'`` or ``M <= N`` a (0,)-shaped array is returned.
     rank : int
         Effective rank of `a`.
-    s : (min(M, N),) ndarray or None
+    s : (..., min(M, N),) ndarray or None
         Singular values of `a`. The condition number of ``a`` is
         ``s[0] / s[-1]``.
 
@@ -1442,19 +1442,27 @@ def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False,
     b1, overwrite_b = _ensure_aligned_and_native(b1, overwrite_b)
 
     m, n = a1.shape[-2:]
+    b_is_1D = b1.ndim == 1
 
     # Zero-sized problem, confuses LAPACK; bail out straight away
     if m == 0 or n == 0:
-        x = np.zeros((n,) + b1.shape[1:], dtype=np.common_type(a1, b1))
+        batch_shape = a1.shape[:-2]
+        res_shape = (n,) if b_is_1D else (n, b1.shape[-1])
+        x = np.zeros(batch_shape + res_shape, dtype=a1.dtype)
         if n == 0:
-            residues = np.linalg.norm(b1, axis=0)**2
+            residues = np.astype(
+                np.linalg.norm(b1, axis=-1 if b_is_1D else -2)**2, a1.dtype
+            )
         else:
-            residues = np.empty((0,))
-        return exit_numpy_sandwich((x, residues, 0, np.empty((0,))), xp, device)
+            residues = np.empty(batch_shape + (0,), dtype=a1.dtype)
+
+        ranks = np.zeros(batch_shape, dtype=np.int64 if HAS_ILP64 else np.int32)
+        S = np.empty(batch_shape + (0,), dtype=np.finfo(a1.dtype).dtype)
+
+        return exit_numpy_sandwich((x, residues, ranks, S), xp, device)
 
     # align the shape of b with a
     # 1. make b1 at least 2D
-    b_is_1D = b1.ndim == 1
     if b_is_1D:
         b1 = b1[:, None]
 
