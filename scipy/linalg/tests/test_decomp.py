@@ -1133,8 +1133,10 @@ class TestEigh:
         ref = eigh(*args, **kw)
         copies = tuple(np.asfortranarray(x) for x in args)
         res = eigh(*copies, overwrite_a=True, overwrite_b=True, **kw)
+        # Allow small floating-point rounding differences (~1 ULP) between in-place
+        # F-contiguous and copied inputs, seen with driver='gvd' on some x86 CPUs.
         for x, y in zip(res, ref):
-            assert_equal(x, y)
+            assert_allclose(x, y, rtol=1e-14, atol=1e-14)
 
     def test_wrong_inputs(self):
         # Nonsquare a

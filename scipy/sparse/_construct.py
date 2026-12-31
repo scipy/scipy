@@ -15,7 +15,8 @@ import warnings
 from warnings import warn
 import numpy as np
 
-from scipy._lib._util import check_random_state, rng_integers, _transition_to_rng
+from scipy._lib._util import (check_random_state, rng_integers, _transition_to_rng,
+                              _SCIPY_FILE_PREFIXES)
 from ._sputils import upcast, get_index_dtype, isscalarlike, isintlike
 
 from ._sparsetools import csr_hstack
@@ -1812,8 +1813,7 @@ def random(m, n, density=0.01, format='coo', dtype=None,
 
     This function will be removed no earlier than v2.2.
     """
-    prefixes = (os.path.dirname(__file__),)
-    warn(msg, category=DeprecationWarning, skip_file_prefixes=prefixes)
+    warn(msg, category=DeprecationWarning, skip_file_prefixes=_SCIPY_FILE_PREFIXES)
 
     if n is None:
         n = m
@@ -1893,8 +1893,7 @@ def rand(m, n, density=0.01, format="coo", dtype=None, rng=None):
 
     This function will be removed no earlier than v2.2.
     """
-    prefixes = (os.path.dirname(__file__),)
-    warn(msg, category=DeprecationWarning, skip_file_prefixes=prefixes)
+    warn(msg, category=DeprecationWarning, skip_file_prefixes=_SCIPY_FILE_PREFIXES)
 
     # to preserve existing output, don't change to new kwarg until
     # SPEC 7 deprecations expire (nominally SciPy 2.4)
@@ -1902,4 +1901,7 @@ def rand(m, n, density=0.01, format="coo", dtype=None, rng=None):
         message = "Positional use of `rng`"
         warnings.filterwarnings("ignore", message=message,
                                 category=FutureWarning)
+        # `rand` has already emitted its own deprecation warning
+        warnings.filterwarnings("ignore", message="`random` is being replaced",
+                                category=DeprecationWarning)
         return random(m, n, density, format, dtype, rng)

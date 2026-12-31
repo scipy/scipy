@@ -1,13 +1,14 @@
 #ifndef __BSR_H__
 #define __BSR_H__
 
+#include "csr.h"
+
 #include <vector>
 #include <algorithm>
 #include <functional>
 #include <numeric>
 #include <type_traits>
 
-#include "csr.h"
 #include "dense.h"
 
 static inline npy_intp diagonal_size(const npy_intp k,

@@ -16,6 +16,24 @@ from . import _vq  # type:ignore[attr-defined]
 __all__ = ['ClusterError', 'kmeans', 'kmeans2', 'py_vq', 'vq', 'whiten']
 
 
+# `kmeans` and `kmeans2` only use the PRNG if it needs to set random starting
+# centroids.  The `_transition_to_rng` decorator needs to know if the global
+# PRNG will be used or not, so it knows whether to warn.
+def _kmeans_uses_global_rng(args):
+    return _size(args['k_or_guess']) == 1
+
+
+# kmeans2 accepts 1D arrays, so centroids can be single element arrays.
+def _kmeans2_uses_global_rng(args):
+    return args['minit'] != 'matrix' and _size(args['k']) == 1
+
+
+def _size(k):
+    # `xp_size` for arrays from any array library; `np.size` for Python
+    # scalars and sequences, which have no `shape`.
+    return xp_size(k) if hasattr(k, 'shape') else np.size(k)
+
+
 class ClusterError(Exception):
     """
     An ``Exception`` raised during clustering.
@@ -281,7 +299,7 @@ def _kmeans(obs, guess, thresh=1e-5, xp=None):
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
-@_transition_to_rng("seed")
+@_transition_to_rng("seed", uses_global_rng=_kmeans_uses_global_rng)
 def kmeans(obs, k_or_guess, iter=20, thresh=1e-5, check_finite=True,
            *, rng=None):
     """
@@ -600,7 +618,7 @@ _valid_miss_meth = {'warn': _missing_warn, 'raise': _missing_raise}
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
-@_transition_to_rng("seed")
+@_transition_to_rng("seed", uses_global_rng=_kmeans2_uses_global_rng)
 def kmeans2(data, k, iter=10, thresh=1e-5, minit='random',
             missing='warn', check_finite=True, *, rng=None):
     """

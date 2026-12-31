@@ -40,6 +40,9 @@ jobs:
           set -euo pipefail
           pixi run lint --diff-against origin/$GITHUB_BASE_REF
 
+      - name: Test lint tools
+        run: pixi run test-lint-tools
+
       - name: Check that Python.h is first in any file including it.
         shell: bash
         run: pixi run check-python-h

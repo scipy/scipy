@@ -132,7 +132,7 @@ features = ["run-deps", "test-deps", "gdb"]
 solve-group = "debug"
 
 [environments.lint]
-# tasks: lint, check-python-h, tach-check, tach-check-external
+# tasks: lint, test-lint-tools, check-python-h, tach-check, tach-check-external
 features = ["lint", "default-platforms"]
 
 [environments.typecheck]
@@ -586,6 +586,7 @@ description = "Debug with gdb"
 ### Linting ###
 
 [feature.lint.dependencies]
+pytest = "*"
 lefthook = "*"
 actionlint-with-all = "*"
 ruff = "*"
@@ -612,6 +613,10 @@ description = "Run main lint checks"
 cmd = "python check_python_h_first.py"
 cwd = "tools/linting"
 description = "Check that `Python.h` is included before any stdlib headers"
+
+[feature.lint.tasks.test-lint-tools]
+cmd = "python -m pytest tools/linting/tests"
+description = "Run regression tests for lint tools"
 
 [feature.lint.tasks.tach-check]
 cmd = "tach check --exact"
@@ -719,7 +724,7 @@ description = "Check loaded shared libraries with MKL (ILP64, cython-blas ILP64)
 
 
 [feature.scipy-openblas32.pypi-dependencies]
-scipy-openblas32 = "==0.3.34.237.0"
+scipy-openblas32 = "==0.3.34.481.8"
 
 [feature.scipy-openblas32.tasks.build-scipy-openblas32]
 cmd = "spin build --build-dir=build-scipy-openblas32 --with-scipy-openblas=32"
@@ -731,7 +736,7 @@ depends-on = "build-scipy-openblas32"
 description = "Test SciPy with scipy-openblas32"
 
 [feature.scipy-openblas64.pypi-dependencies]
-scipy-openblas64 = "==0.3.34.237.0"
+scipy-openblas64 = "==0.3.34.481.8"
 
 [feature.scipy-openblas64.tasks.build-scipy-openblas64]
 cmd = "spin build --build-dir=build-scipy-openblas64 --with-scipy-openblas=64 -S-Duse-ilp64=true -S-Dblas-symbol-suffix=64_"

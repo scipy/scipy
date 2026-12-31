@@ -322,6 +322,9 @@ class TestUtils:
             disc_reference = qmc.discrepancy(sample)
             assert_allclose(disc, disc_reference)
 
+        # Swapping a row with itself must return the exact input discrepancy
+        assert _perturb_discrepancy(sample, 0, 0, 0, disc) == disc
+
     def test_discrepancy_alternative_implementation(self):
         """Alternative definitions from Matt Haberland."""
 
@@ -762,6 +765,28 @@ class TestHalton(QMCEngineTests):
 class TestLHS(QMCEngineTests):
     qmce = qmc.LatinHypercube
     can_scramble = True
+
+    @pytest.mark.parametrize("n", [3, 6])
+    @pytest.mark.parametrize("scramble", [True, False])
+    def test_random_cd_no_roundoff_loop(self, n, scramble, monkeypatch):
+        # Regression test for gh-27191: round-off fluctuations in
+        # _perturb_discrepancy must not reset n_nochange indefinitely.
+        import scipy.stats._qmc as qmc_mod
+
+        orig = qmc_mod._perturb_discrepancy
+        for seed in range(5):
+            calls = [0]
+
+            def count_calls(*args, **kwargs):
+                calls[0] += 1
+                return orig(*args, **kwargs)
+
+            monkeypatch.setattr(qmc_mod, "_perturb_discrepancy", count_calls)
+            engine = self.engine(d=2, scramble=scramble,
+                                 optimization="random-cd", rng=seed)
+            engine.random(n)
+            assert calls[0] < 1000
+
 
     def test_continuing(self, *args):
         pytest.skip("Not applicable: not a sequence.")

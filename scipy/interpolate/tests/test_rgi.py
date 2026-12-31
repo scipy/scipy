@@ -604,6 +604,21 @@ class TestRegularGridInterpolator:
 
         xp_assert_equal(ascending_result, descending_result)
 
+    @pytest.mark.parametrize("method", ["linear", "pchip", "cubic"])
+    def test_descending_points_integer_values(self, method):
+        # gh-27425: integer values were flipped before being converted to
+        # float, so a descending grid kept them as integers.
+        x = np.arange(5.0)
+        y = np.arange(4.0)
+        values = np.arange(20).reshape(5, 4) ** 2
+        pts = np.array([[0.5, 0.5], [2.3, 1.7], [3.5, 2.5]])
+        ascending = RegularGridInterpolator((x, y), values.astype(float),
+                                            method=method)
+        descending = RegularGridInterpolator((x[::-1], y),
+                                             values[::-1], method=method)
+        assert np.issubdtype(descending.values.dtype, np.floating)
+        xp_assert_close(descending(pts), ascending(pts))
+
     def test_invalid_points_order(self):
         def val_func_2d(x, y):
             return 2 * x ** 3 + 3 * y ** 2

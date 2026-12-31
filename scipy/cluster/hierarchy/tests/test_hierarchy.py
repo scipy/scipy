@@ -1326,6 +1326,12 @@ def test_cut_tree_non_monotonic_height(xp):
                              fcluster(Z, h, criterion='distance'))
 
 
+@pytest.mark.parametrize("kwargs", [{}, {"n_clusters": 2}, {"height": 1.5}])
+def test_cut_tree_list_input(kwargs):
+    Z = [[0.0, 1.0, 1.0, 2.0], [2.0, 3.0, 2.0, 3.0]]
+    xp_assert_equal(cut_tree(Z, **kwargs), cut_tree(np.asarray(Z), **kwargs))
+
+
 @make_xp_test_case(optimal_leaf_ordering)
 def test_optimal_leaf_ordering(xp):
     # test with the distance vector y

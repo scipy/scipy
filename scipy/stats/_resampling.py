@@ -296,9 +296,14 @@ class BootstrapResult:
     standard_error: float | np.ndarray
 
 
+# With `n_resamples=0`, `bootstrap` only uses the resamples in `bootstrap_result`.
+def _bootstrap_uses_global_rng(args):
+    return args['n_resamples'] != 0
+
+
 @xp_capabilities(skip_backends=[("dask.array", "Dask doesn't have take_along_axis.")],
                  jax_jit=False)  # a few failed assertions - not sure what's going on
-@_transition_to_rng('random_state')
+@_transition_to_rng('random_state', uses_global_rng=_bootstrap_uses_global_rng)
 def bootstrap(data, statistic, *, n_resamples=9999, batch=None,
               vectorized=None, paired=False, axis=0, confidence_level=0.95,
               alternative='two-sided', method='BCa', bootstrap_result=None,
