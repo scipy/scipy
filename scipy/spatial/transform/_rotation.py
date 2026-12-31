@@ -2082,15 +2082,13 @@ class Rotation:
         Parameters
         ----------
         left : `Rotation` instance, optional
-            Object containing the left rotation(s). Default value (None)
-            corresponds to the identity rotation. A single rotation is a group
-            with one element. The last axis of its shape is the group axis;
-            all leading axes are batch axes that broadcast against the batch
-            axes of this object (all axes of its shape except the last).
+            Object containing the left rotation(s). Must be a single rotation or a
+            1-D stack of rotations (a group); a single rotation is treated as a
+            group with one element. Default value (None) corresponds to the
+            identity rotation.
         right : `Rotation` instance, optional
-            Object containing the right rotation(s). Default value (None)
-            corresponds to the identity rotation. Shape rules are the same as
-            for `left`.
+            Object containing the right rotation(s). Same shape requirements as
+            `left`. Default value (None) corresponds to the identity rotation.
         return_indices : bool, optional
             Whether to return the indices of the rotations from `left` and
             `right` used for reduction.
@@ -2098,37 +2096,43 @@ class Rotation:
         Returns
         -------
         reduced : `Rotation` instance
-            Object containing reduced rotations. Its shape is the broadcast
-            batch shape followed by the number of rotations in this object.
+            Object containing reduced rotations. Its shape is the shape of this
+            object.
         left_best, right_best: int ndarray
-            Indices of elements from `left` and `right` used for reduction,
-            with shape ``(*batch, n)``, where ``n`` is the number of rotations
-            in this object. For a single rotation ``n = 1``, so the indices
-            keep a trailing axis of length 1.
+            Indices of elements from `left` and `right` used for reduction. Their
+            shape is the shape of this object.
+
+        Raises
+        ------
+        ValueError
+            If `left` or `right` has more than one dimension.
         """
-        # A single rotation is a group with one element
+        # `left` and `right` are 1-D groups; a single rotation is a group of one
+        for name, group in (("left", left), ("right", right)):
+            if group is not None and group.as_quat().ndim > 2:
+                raise ValueError(
+                    f"`{name}` must be a single Rotation or a 1-D stack of "
+                    f"Rotations, got a Rotation with shape {group.shape}."
+                )
         if left is not None:
             left = xpx.atleast_nd(left.as_quat(), ndim=2, xp=self._xp)
         if right is not None:
             right = xpx.atleast_nd(right.as_quat(), ndim=2, xp=self._xp)
-        # The Cython backend only supports 2D quaternions
-        cython_compatible = (
-            self._quat.ndim < 3
-            and (left is None or left.ndim < 3)
-            and (right is None or right.ndim < 3)
-        )
-        backend = select_backend(self._xp, cython_compatible=cython_compatible)
-        reduced, left_idx, right_idx = backend.reduce(
+        reduced, left_idx, right_idx = self._backend.reduce(
             self._quat, left=left, right=right
         )
         # Backends return reduced quaternions with an axis for the rotations to reduce
         no_groups = left is None and right is None
         if self._single or (self._quat.ndim == 1 and not no_groups):
             reduced = reduced[..., 0, :]
-        rot = Rotation._from_raw_quat(reduced, xp=self._xp, backend=backend)
+        rot = Rotation._from_raw_quat(reduced, xp=self._xp, backend=self._backend)
         if return_indices:
             left_idx = left_idx if left is not None else None
             right_idx = right_idx if right is not None else None
+            if self._single or self._quat.ndim == 1:
+                # Indices follow the shape of this object, like the reduced rotation
+                left_idx = left_idx[0] if left_idx is not None else None
+                right_idx = right_idx[0] if right_idx is not None else None
             return rot, left_idx, right_idx
         return rot
 

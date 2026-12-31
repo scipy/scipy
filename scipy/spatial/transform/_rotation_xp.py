@@ -559,17 +559,14 @@ def reduce(
         return quat, None, None
     # DECISION: We cannot have variable number of return arguments for jit compiled
     # functions. We therefore always return the indices, and filter out later.
-    # The last leading axis of `quat` is the axis of rotations to reduce, and the last
-    # leading axis of `left` and `right` is the group axis. All preceding leading
-    # axes are batch axes that broadcast against each other.
+    # The last leading axis of `quat` is the axis of rotations to reduce. `left` and
+    # `right` are 2D groups (n_group, 4); leading axes of `quat` are batch axes.
     xp = array_namespace(quat)
     quat = xpx.atleast_nd(quat, ndim=2, xp=xp)
     if left is None:
         left = _identity_group(quat, xp)
     if right is None:
         right = _identity_group(quat, xp)
-    left = xpx.atleast_nd(left, ndim=2, xp=xp)
-    right = xpx.atleast_nd(right, ndim=2, xp=xp)
 
     # We want to calculate the real components of q = l * p * r. It can
     # be shown that:
@@ -627,17 +624,9 @@ def _identity_group(quat: Array, xp) -> Array:
 
 
 def _select_group_element(group: Array, idx: Array, xp) -> Array:
-    """Pick group[..., idx[..., i], :] for each i, broadcasting the batch axes.
-
-    `group` has shape (..., n_group, 4) and `idx` has shape (..., n_quat). Integer
-    array indexing is not available for batched indices in the Array API, so we mask
-    and sum over the group axis (all but one term are zero).
-    """
-    positions = xp.arange(group.shape[-2], device=xp_device(group))
-    mask = idx[..., None] == positions  # (..., n_quat, n_group)
-    group = group[..., None, :, :]
-    picked = xp.where(mask[..., None], group, xp.zeros_like(group))
-    return xp.sum(picked, axis=-2)
+    """Pick group[idx[..., i], :] for each i, for a 2D `group` of shape (n_group, 4)."""
+    picked = xp.take(group, xp.reshape(idx, (-1,)), axis=0)
+    return xp.reshape(picked, (*idx.shape, 4))
 
 
 def apply(quat: Array, points: Array, inverse: bool = False) -> Array:
