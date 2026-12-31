@@ -2,6 +2,7 @@
 #include <string>
 #include <cstdint>
 #include <vector>
+#include <cmath>
 #include <algorithm>
 #include "__fitpack.h"
 
@@ -77,6 +78,59 @@ _deBoor_D(const double *t, double x, int k, int ell, int m, double *result) {
     }
 }
 
+/*
+ * Compute the element `i`, `j` of the inverse of a four-banded matrix.
+ * a => cholesky factorization of the four-banded matrix.
+ *
+ */
+void _find_b_inv_elem(
+    int64_t a_len,    // `n` => number of rows in the original matrix.
+    int64_t i,
+    int64_t j,
+    const double* uptr,
+    const double* dptr,
+    double* bptr
+) {
+    ConstRealArray2D u = ConstRealArray2D(uptr, 4, a_len);    // (4, n) packed storage.
+    ConstRealArray1D d = ConstRealArray1D(dptr, a_len);   // shape = len(u[-1]) = a_len.
+    RealArray2D b = RealArray2D(bptr, 4, a_len);    // (4, n) packed storage.
+
+    int64_t rng = std::min<int64_t>(3, a_len - i - 1);
+    double rng_sum = 0.0;
+    int64_t diag;
+    int64_t ind;
+
+    if (j == 0) {
+        for (int64_t k=1; k < rng + 1; k++)
+            rng_sum = rng_sum - (
+                u(4 -1 * (k + 1), i + k) * b(4 -1 * (k + 1), i + k)
+            );
+        rng_sum  += d(i);
+        b(4 -1, i) = rng_sum;
+    } else {
+        for (int64_t k=1; k < rng + 1; k++) {
+            diag = k > j ? k - j: j -k;
+            ind = i + std::min(k, j);
+            rng_sum = rng_sum - (
+                u(4 -1 * (k + 1), i + k) * b(4 -1 * (diag + 1), ind + diag)
+            );
+        }
+        b(4 -1*(j + 1), i + j) = rng_sum;
+    }
+}
+
+/*
+ * Fill the 4 central bands of the inverse. b must be zeroed.
+ */
+void
+compute_b_inv(const double* uptr, const double* dptr, double* bptr, int64_t n)
+{
+    for (int64_t i = n - 1; i >= 0; i--) {
+        for (int64_t j = std::min<int64_t>(3, n - i - 1); j >= 0; j--) {
+            _find_b_inv_elem(n, i, j, uptr, dptr, bptr);
+        }
+    }
+}
 
 /*
  *  Find an interval such that t[interval] <= xval < t[interval+1].
