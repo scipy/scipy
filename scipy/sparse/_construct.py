@@ -1487,6 +1487,7 @@ def block_diag(mats, format=None, dtype=None):
            [0, 0, 6, 0],
            [0, 0, 0, 7]])
     """
+    mats = list(mats)  # `mats` is traversed more than once
     if any(isinstance(a, sparray) for a in mats):
         container = coo_array
     elif all(isinstance(a, np.ndarray) for a in mats):  # use default
