@@ -1200,7 +1200,7 @@ def generic_gradient_magnitude(input, derivative, output=None,
 
     Returns
     -------
-        generic_gradient_magnitude : ndarray
+    generic_gradient_magnitude : ndarray
         Filtered array. Has the same shape as `input`.
 
     Examples
