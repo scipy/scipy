@@ -1,6 +1,11 @@
 import pytest
 import numpy as np
 from numpy.testing import assert_equal, assert_allclose
+from scipy._lib._array_api import (
+    make_xp_test_case,
+    xp_assert_close,
+    xpx,
+)
 from scipy import stats
 from scipy.stats import _survival
 
@@ -471,3 +476,86 @@ class TestLogRank:
         msg = r"`x` must be"
         with pytest.raises(ValueError, match=msg):
             stats.logrank(x=[[1, 2]], y=sample)
+
+
+@make_xp_test_case(stats.ecdf)
+class TestECDFArrayAPI:
+    @pytest.mark.parametrize(
+        "sample_in",
+        [
+            [6.23, 5.58, 7.06, 6.42, 5.20],
+            [0, 2, 1, 2, 3, 4],
+            [1.0],
+            [],
+        ],
+    )
+    def test_ecdf_and_evaluate(self, sample_in, xp):
+        dtype = xpx.default_dtype(xp)
+        ref = stats.ecdf(np.asarray(sample_in))
+
+        sample = xp.asarray(sample_in)
+        res = stats.ecdf(sample)
+
+        xp_assert_close(res.cdf.quantiles, xp.asarray(ref.cdf.quantiles, dtype=dtype))
+        xp_assert_close(
+            res.cdf.evaluate([1.0, 2.0]),
+            xp.asarray(ref.cdf.evaluate([1.0, 2.0]), dtype=dtype),
+        )
+        xp_assert_close(
+            res.cdf.probabilities, xp.asarray(ref.cdf.probabilities, dtype=dtype)
+        )
+        xp_assert_close(res.sf.quantiles, xp.asarray(ref.sf.quantiles, dtype=dtype))
+        xp_assert_close(
+            res.sf.probabilities, xp.asarray(ref.sf.probabilities, dtype=dtype)
+        )
+
+        # Evaluate at 1-D, 2-D, and inf points
+        pts_np = np.array([-np.inf, 0.0, 2.0, 6.0, np.inf])
+        pts = xp.asarray(pts_np, dtype=dtype)
+        xp_assert_close(
+            res.cdf.evaluate(pts), xp.asarray(ref.cdf.evaluate(pts_np), dtype=dtype)
+        )
+        xp_assert_close(
+            res.sf.evaluate(pts), xp.asarray(ref.sf.evaluate(pts_np), dtype=dtype)
+        )
+
+        pts2d_np = np.array([[-np.inf, 1.5], [6.0, np.inf]])
+        pts2d = xp.asarray(pts2d_np, dtype=dtype)
+        xp_assert_close(
+            res.cdf.evaluate(pts2d),
+            xp.asarray(ref.cdf.evaluate(pts2d_np), dtype=dtype),
+        )
+
+    @pytest.mark.parametrize("method", ["linear", "log-log"])
+    def test_confidence_interval(self, method, xp):
+        dtype = xpx.default_dtype(xp)
+        sample_np = np.array([6.23, 5.58, 7.06, 6.42, 5.20])
+        ref = stats.ecdf(sample_np)
+        sample = xp.asarray(sample_np, dtype=dtype)
+        res = stats.ecdf(sample)
+
+        msg = "The confidence interval is undefined at some observations."
+        with pytest.warns(RuntimeWarning, match=msg):
+            ref_ci = ref.cdf.confidence_interval(method=method)
+        with pytest.warns(RuntimeWarning, match=msg):
+            ci = res.cdf.confidence_interval(method=method)
+
+        tol = dict(rtol=1e-5, atol=1e-6) if dtype == xp.float32 else {}
+        xp_assert_close(
+            ci.low.probabilities,
+            xp.asarray(ref_ci.low.probabilities, dtype=dtype),
+            **tol,
+        )
+        xp_assert_close(
+            ci.high.probabilities,
+            xp.asarray(ref_ci.high.probabilities, dtype=dtype),
+            **tol,
+        )
+
+    def test_input_validation_xp(self, xp):
+        with pytest.raises(ValueError, match="one-dimensional"):
+            stats.ecdf(xp.asarray([[1.0, 2.0]]))
+        with pytest.raises(ValueError, match="must not contain nan"):
+            stats.ecdf(xp.asarray([1.0, float("nan")]))
+        with pytest.raises(ValueError, match="only finite values"):
+            stats.ecdf(xp.asarray([1.0, float("inf")]))

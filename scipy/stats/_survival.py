@@ -4,7 +4,13 @@ import warnings
 
 import numpy as np
 from scipy import special, interpolate
-from scipy._lib._array_api import xp_capabilities
+from scipy._lib._array_api import (
+    array_namespace,
+    is_numpy,
+    xp_capabilities,
+    xp_device,
+    xpx,
+)
 from scipy.stats._censored_data import CensoredData
 from scipy.stats._common import ConfidenceInterval
 from scipy.stats._stats_py import _SimpleNormal, _get_pvalue
@@ -46,14 +52,18 @@ class EmpiricalDistributionFunction:
         self._sf = p if kind == 'sf' else 1 - p
         self._kind = kind
 
-        f0 = 1 if kind == 'sf' else 0  # leftmost function value
-        f1 = 1 - f0
-        # fill_value can't handle edge cases at infinity
-        x = np.insert(q, [0, len(q)], [-np.inf, np.inf])
-        y = np.insert(p, [0, len(p)], [f0, f1])
-        # `or` conditions handle the case of empty x, points
-        self._f = interpolate.interp1d(x, y, kind='previous',
-                                       assume_sorted=True)
+        xp = array_namespace(q, p)
+        if is_numpy(xp):
+            f0 = 1 if kind == 'sf' else 0  # leftmost function value
+            f1 = 1 - f0
+            # fill_value can't handle edge cases at infinity
+            x = np.insert(q, [0, len(q)], [-np.inf, np.inf])
+            y = np.insert(p, [0, len(p)], [f0, f1])
+            # `or` conditions handle the case of empty x, points
+            self._f = interpolate.interp1d(x, y, kind='previous',
+                                           assume_sorted=True)
+        else:
+            self._f = None
 
     def evaluate(self, x):
         """Evaluate the empirical CDF/SF function at the input.
@@ -68,7 +78,27 @@ class EmpiricalDistributionFunction:
         y : ndarray
             The CDF/SF evaluated at the input
         """
-        return self._f(x)
+        if self._f is not None:
+            return self._f(x)
+
+        xp = array_namespace(self.quantiles, self.probabilities)
+        f0 = 1.0 if self._kind == 'sf' else 0.0
+        f1 = 1.0 - f0
+        dtype = self.probabilities.dtype
+        device = xp_device(self.probabilities)
+        x_arr = xp.asarray(x, dtype=self.quantiles.dtype, device=device)
+        orig_shape = x_arr.shape
+        x_flat = xp.reshape(x_arr, (-1,))
+
+        y_ext = xp.concat([
+            xp.asarray([f0], dtype=dtype, device=device),
+            self.probabilities,
+            xp.asarray([f1], dtype=dtype, device=device),
+        ])
+        idx = xp.searchsorted(self.quantiles, x_flat, side='right')
+        idx = xp.where(x_flat == xp.inf, self.quantiles.shape[0] + 1, idx)
+        res = xp.take(y_ext, idx)
+        return xp.reshape(res, orig_shape)
 
     def plot(self, ax=None, **matplotlib_kwargs):
         """Plot the empirical distribution function
@@ -167,13 +197,15 @@ class EmpiricalDistributionFunction:
         method_fun = methods[method.lower()]
         low, high = method_fun(confidence_level)
 
+        xp = array_namespace(self.quantiles, self.probabilities)
         message = ("The confidence interval is undefined at some observations."
                    " This is a feature of the mathematical formula used, not"
                    " an error in its implementation.")
-        if np.any(np.isnan(low) | np.isnan(high)):
+        if xp.any(xp.isnan(low) | xp.isnan(high)):
             warnings.warn(message, RuntimeWarning, stacklevel=2)
 
-        low, high = np.clip(low, 0, 1), np.clip(high, 0, 1)
+        low = xp.clip(low, min=0.0, max=1.0)
+        high = xp.clip(high, min=0.0, max=1.0)
         low = EmpiricalDistributionFunction(self.quantiles, low, None, None,
                                             self._kind)
         high = EmpiricalDistributionFunction(self.quantiles, high, None, None,
@@ -181,15 +213,19 @@ class EmpiricalDistributionFunction:
         return ConfidenceInterval(low, high)
 
     def _linear_ci(self, confidence_level):
-        sf, d, n = self._sf, self._d, self._n
+        xp = array_namespace(self.quantiles, self.probabilities)
+        sf = self._sf
+        d = xp.astype(self._d, sf.dtype)
+        n = xp.astype(self._n, sf.dtype)
+
         # When n == d, Greenwood's formula divides by zero.
         # When s != 0, this can be ignored: var == inf, and CI is [0, 1]
         # When s == 0, this results in NaNs. Produce an informative warning.
         with np.errstate(divide='ignore', invalid='ignore'):
-            var = sf ** 2 * np.cumsum(d / (n * (n - d)))
+            var = sf ** 2 * xp.cumulative_sum(d / (n * (n - d)))
 
-        se = np.sqrt(var)
-        z = special.ndtri(1 / 2 + confidence_level / 2)
+        se = xp.sqrt(var)
+        z = float(special.ndtri(1 / 2 + confidence_level / 2))
 
         z_se = z * se
         low = self.probabilities - z_se
@@ -198,20 +234,23 @@ class EmpiricalDistributionFunction:
         return low, high
 
     def _loglog_ci(self, confidence_level):
-        sf, d, n = self._sf, self._d, self._n
+        xp = array_namespace(self.quantiles, self.probabilities)
+        sf = self._sf
+        d = xp.astype(self._d, sf.dtype)
+        n = xp.astype(self._n, sf.dtype)
 
         with np.errstate(divide='ignore', invalid='ignore'):
-            var = 1 / np.log(sf) ** 2 * np.cumsum(d / (n * (n - d)))
+            var = 1 / xp.log(sf) ** 2 * xp.cumulative_sum(d / (n * (n - d)))
 
-        se = np.sqrt(var)
-        z = special.ndtri(1 / 2 + confidence_level / 2)
+        se = xp.sqrt(var)
+        z = float(special.ndtri(1 / 2 + confidence_level / 2))
 
         with np.errstate(divide='ignore'):
-            lnl_points = np.log(-np.log(sf))
+            lnl_points = xp.log(-xp.log(sf))
 
         z_se = z * se
-        low = np.exp(-np.exp(lnl_points + z_se))
-        high = np.exp(-np.exp(lnl_points - z_se))
+        low = xp.exp(-xp.exp(lnl_points + z_se))
+        high = xp.exp(-xp.exp(lnl_points - z_se))
         if self._kind == "cdf":
             low, high = 1-high, 1-low
 
@@ -251,7 +290,12 @@ def _iv_CensoredData(
     return sample
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(
+    skip_backends=[('dask.array', "can't compute chunk size"),
+                   ('cupy', "data-apis/array-api-compat#312")],
+    jax_jit=False,
+    extra_note="CensoredData inputs are currently supported for NumPy only.",
+)
 def ecdf(sample: "npt.ArrayLike | CensoredData") -> ECDFResult:
     """Empirical cumulative distribution function of a sample.
 
@@ -397,6 +441,19 @@ def ecdf(sample: "npt.ArrayLike | CensoredData") -> ECDFResult:
     >>> plt.show()
 
     """
+    if not isinstance(sample, CensoredData):
+        xp = array_namespace(sample)
+        if not is_numpy(xp):
+            sample = xp.asarray(sample)
+            if sample.ndim != 1:
+                raise ValueError('`sample` must be a one-dimensional sequence.')
+            if xp.any(xp.isnan(sample)):
+                raise ValueError('`sample` must not contain nan.')
+            if xp.any(xp.isinf(sample)):
+                raise ValueError('`sample` must contain only finite values.')
+            res = _ecdf_uncensored(sample, xp=xp)
+            t, cdf, sf, n, d = res
+            return ECDFResult(t, cdf, sf, n, d)
     sample = _iv_CensoredData(sample)
 
     if sample.num_censored() == 0:
@@ -413,19 +470,32 @@ def ecdf(sample: "npt.ArrayLike | CensoredData") -> ECDFResult:
     return ECDFResult(t, cdf, sf, n, d)
 
 
-def _ecdf_uncensored(sample):
-    sample = np.sort(sample)
-    x, counts = np.unique(sample, return_counts=True)
+def _ecdf_uncensored(sample, xp=None):
+    if xp is None:
+        xp = array_namespace(sample)
+    dtype = (sample.dtype if xp.isdtype(sample.dtype, 'real floating')
+             else xpx.default_dtype(xp))
+    sample = xp.astype(sample, dtype, copy=False)
+    sample = xp.sort(sample)
+    if is_numpy(xp):
+        x, counts = np.unique(sample, return_counts=True)
+    else:
+        x, counts = xp.unique_counts(sample)
 
     # [1].81 "the fraction of [observations] that are less than or equal to x
-    events = np.cumsum(counts)
-    n = sample.size
-    cdf = events / n
+    events = xp.cumulative_sum(counts)
+    n = sample.shape[0]
+    cdf = xp.astype(events, dtype) / n
 
     # [1].89 "the relative frequency of the sample that exceeds x in value"
     sf = 1 - cdf
 
-    at_risk = np.concatenate(([n], n - events[:-1]))
+    device = xp_device(sample)
+    n_arr = xp.asarray([n], dtype=counts.dtype, device=device)
+    if events.shape[0] > 0:
+        at_risk = xp.concat((n_arr, n - events[:-1]))
+    else:
+        at_risk = n_arr
     return x, cdf, sf, at_risk, counts
 
 
