@@ -366,6 +366,19 @@ class TestQuantile:
         xp_assert_close(res, ref)
         xp_assert_equal(x, x0)  # no input mutation
 
+    @pytest.mark.parametrize('include_nan', [False, True])
+    def test_zero_weights_with_infinity(self, include_nan, xp):
+        # Both rows contain the same observations and weights in different orders.
+        x = [[100., np.inf, 2.], [np.inf, 100., 2.]]
+        weights = [[0, 2, 3], [2, 0, 3]]
+        if include_nan:
+            x = [row + [np.nan] for row in x]
+            weights = [row + [1] for row in weights]
+
+        res = stats.quantile(xp.asarray(x), 0.7, axis=-1, weights=xp.asarray(weights),
+                             method='inverted_cdf', nan_policy='omit')
+        xp_assert_equal(res, xp.asarray([np.inf, np.inf], dtype=res.dtype))
+
     @pytest.mark.filterwarnings("ignore:torch.searchsorted:UserWarning")
     @pytest.mark.parametrize('method',
         ['inverted_cdf', 'averaged_inverted_cdf', 'closest_observation', 'hazen',
