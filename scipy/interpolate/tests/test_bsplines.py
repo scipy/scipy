@@ -2602,6 +2602,18 @@ class TestSmoothingSpline:
         with pytest.raises(ValueError, match=exception_message):
             make_smoothing_spline(x, y)
 
+    @pytest.mark.parametrize("lam", [None, 0, 0.1])
+    @pytest.mark.parametrize("use_t", [False, True])
+    def test_complex_y(self, lam, use_t):
+        x = np.linspace(0, 5, 20)
+        y = np.sin(x) + 0.1 * np.cos(7 * x)
+        t = np.r_[[0] * 4, 2.5, [5] * 4] if use_t else None
+
+        spl = make_smoothing_spline(x, (1 + 2j) * y, lam=lam, t=t)
+        spl_real = make_smoothing_spline(x, y, lam=lam, t=t)
+
+        xp_assert_close(spl(x), (1 + 2j) * spl_real(x))
+
     def test_compare_with_GCVSPL(self):
         """
         Data is generated in the following way:

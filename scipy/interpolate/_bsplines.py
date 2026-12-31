@@ -3006,7 +3006,7 @@ def _make_smoothing_spline_user_knots_gcv(xtwx_banded, X, y, w, xtwy, omega):
             xtwx_banded, lam, omega, xtwy, compute_trace=True,
             check_conditioning=False,
         )
-        rss = np.sum(w[:, None] * np.square(y - X @ c)) / n
+        rss = np.sum(w[:, None] * np.abs(y - X @ c)**2) / n
         denom = (1 - tr / n)**2
         # With more coefficients than data (m > n, e.g. knots at the data
         # sites) the fit approaches interpolation as lam -> 0, so tr -> n and
@@ -3144,7 +3144,7 @@ def _make_smoothing_spline_user_knots(x, y, w, lam, t, axis, *, xp, device=None)
                 XtWX_banded, lam, omega, XtWy, compute_trace=False,
             )
         else:
-            c = np.empty((m, y_flat.shape[1]))
+            c = np.empty((m, y_flat.shape[1]), dtype=y_flat.dtype)
             for i in range(y_flat.shape[1]):
                 c[:, i], _ = _solve_smoothing_spline_coefficients(
                     XtWX_banded, lams[i], omega, XtWy[:, i], compute_trace=False,
@@ -3328,7 +3328,7 @@ def make_smoothing_spline(x, y, w=None, lam=None, *, t=None, axis=0):
     device = xp_result_device(x, y, w, t)
 
     x = np.ascontiguousarray(x, dtype=float)
-    y = np.ascontiguousarray(y, dtype=float)
+    y = np.ascontiguousarray(y, dtype=_get_dtype(np.asarray(y).dtype))
 
     if any(x[1:] - x[:-1] <= 0):
         raise ValueError('``x`` should be an ascending array')
