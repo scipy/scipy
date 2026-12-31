@@ -386,6 +386,8 @@ def floyd_warshall(csgraph, directed=True,
     dist_matrix = validate_graph(csgraph, directed, DTYPE,
                                  csr_output=False,
                                  copy_if_dense=not overwrite)
+    # _floyd_warshall only accepts C-contiguous arrays
+    dist_matrix = np.ascontiguousarray(dist_matrix)
     if not issparse(csgraph):
         # for dense array input, zero entries represent non-edge
         dist_matrix[dist_matrix == 0] = INFINITY
