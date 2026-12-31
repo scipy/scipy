@@ -427,11 +427,22 @@ def split_data_line(line, dialect=None):
     # Remove potential trailing whitespace
     line = line.strip()
 
-    sniff_line = line
+    # Only pass a bounded sample to the sniffer. Its quote and delimiter
+    # guessing is quadratic on some inputs, for example a long first data
+    # line repeating a quote and a comma, and dialect detection does not
+    # need the whole line. 1024 characters is ample for the two delimiters
+    # and two quote characters supported here.
+    sniff_line = line[:1024]
+    if len(line) > len(sniff_line):
+        # Close a quote left open by the truncation, so that a long
+        # quoted first field still shows its quote character.
+        for quote in ("'", '"'):
+            if sniff_line.count(quote) % 2:
+                sniff_line += quote
 
     # Add a delimiter if none is present, so that the csv.Sniffer
     # does not complain for a single-field CSV.
-    if not any(d in line for d in delimiters):
+    if not any(d in sniff_line for d in delimiters):
         sniff_line += ","
 
     if dialect is None:
