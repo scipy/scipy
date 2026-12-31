@@ -193,6 +193,15 @@ def spsolve(A, b, permc_spec=None, use_umfpack=True, *, trans='N', rhs_block_siz
     relatively expensive.  In that case, consider converting A to a dense
     matrix and using scipy.linalg.solve or its variants.
 
+    When using the SuperLU path (e.g., ``use_umfpack=False`` or
+    ``sksparse.umfpack`` is unavailable) with ``trans='N'`` and dense ``b``,
+    `spsolve` checks whether ``A`` is triangular via `is_sptriangular` and
+    dispatches to `spsolve_triangular` if ``A.nnz >= 1500`` and ``N < 2**31``.
+    Inputs with ``A.nnz < 1500`` use `splu` instead because wrapper overhead
+    outweighs the triangular-solve speedup on small matrices, and ``N < 2**31``
+    guards the signed 32-bit integer index limit of the underlying SuperLU
+    ``gstrs`` routine.
+
     References
     ----------
     .. [1] T. A. Davis, J. R. Gilbert, S. Larimore, E. Ng, Algorithm 836:
