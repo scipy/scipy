@@ -356,7 +356,7 @@ def jn_zeros(n, nt):
     See Also
     --------
     jv: Real-order Bessel functions of the first kind
-    jnp_zeros: Zeros of :math:`Jn'`
+    jnp_zeros: Zeros of :math:`J_n'`
 
     References
     ----------
@@ -415,7 +415,7 @@ def jnp_zeros(n, nt):
     Returns
     -------
     ndarray
-        First `nt` zeros of the Bessel function.
+        First `nt` zeros of the Bessel function derivative.
 
     See Also
     --------

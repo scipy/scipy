@@ -1036,7 +1036,8 @@ def newton_cotes(rn, equal=0):
         rn = xp.arange(N + 1)  # skip device check
         equal = 1
     else:
-        N = xp.asarray(rn).shape[0] - 1
+        rn = xp.asarray(rn)
+        N = rn.shape[0] - 1
         if equal:
             rn = xp.arange(N + 1, device=xp_device(rn))
         elif xp.all(xp.diff(rn) == 1):
@@ -1044,8 +1045,8 @@ def newton_cotes(rn, equal=0):
 
     if equal and N in _builtincoeffs:
         na, da, vi, nb, db = _builtincoeffs[N]
-        an = xp.asarray(na)
-        an = an * xp.asarray(vi, dtype=xp.float64) / da
+        an = xp.asarray(vi, dtype=xp.float64, device=xp_device(rn))
+        an = na * an / da
         return an, float(nb) / db
 
     if (rn[0] != 0) or (rn[-1] != N):

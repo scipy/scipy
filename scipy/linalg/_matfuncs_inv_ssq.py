@@ -115,7 +115,7 @@ def _unwindk(z):
     """
     Compute the scalar unwinding number.
 
-    Uses Eq. (5.3) in [1]_, and should be equal to (z - log(exp(z)) / (2 pi i).
+    Uses Eq. (5.3) in [1]_, and should be equal to (z - log(exp(z))) / (2 pi i).
     Note that this definition differs in sign from the original definition
     in equations (5, 6) in [2]_.  The sign convention is justified in [3]_.
 
@@ -131,7 +131,7 @@ def _unwindk(z):
 
     References
     ----------
-    .. [1] Nicholas J. Higham and Lijing lin (2011)
+    .. [1] Nicholas J. Higham and Lijing Lin (2011)
            "A Schur-Pade Algorithm for Fractional Powers of a Matrix."
            SIAM Journal on Matrix Analysis and Applications,
            32 (3). pp. 1056-1078. ISSN 0895-4798
@@ -234,7 +234,7 @@ def _fractional_power_superdiag_entry(l1, l2, t12, p):
 
     References
     ----------
-    .. [1] Nicholas J. Higham and Lijing lin (2011)
+    .. [1] Nicholas J. Higham and Lijing Lin (2011)
            "A Schur-Pade Algorithm for Fractional Powers of a Matrix."
            SIAM Journal on Matrix Analysis and Applications,
            32 (3). pp. 1056-1078. ISSN 0895-4798
@@ -488,7 +488,7 @@ def _fractional_power_pade(R, t, m):
 
     References
     ----------
-    .. [1] Nicholas J. Higham and Lijing lin (2011)
+    .. [1] Nicholas J. Higham and Lijing Lin (2011)
            "A Schur-Pade Algorithm for Fractional Powers of a Matrix."
            SIAM Journal on Matrix Analysis and Applications,
            32 (3). pp. 1056-1078. ISSN 0895-4798
@@ -539,7 +539,7 @@ def _remainder_matrix_power_triu(T, t):
            "An Improved Schur-Pade Algorithm for Fractional Powers
            of a Matrix and their Frechet Derivatives."
 
-    .. [2] Nicholas J. Higham and Lijing lin (2011)
+    .. [2] Nicholas J. Higham and Lijing Lin (2011)
            "A Schur-Pade Algorithm for Fractional Powers of a Matrix."
            SIAM Journal on Matrix Analysis and Applications,
            32 (3). pp. 1056-1078. ISSN 0895-4798
@@ -617,7 +617,7 @@ def _remainder_matrix_power(A, t):
            "An Improved Schur-Pade Algorithm for Fractional Powers
            of a Matrix and their Frechet Derivatives."
 
-    .. [2] Nicholas J. Higham and Lijing lin (2011)
+    .. [2] Nicholas J. Higham and Lijing Lin (2011)
            "A Schur-Pade Algorithm for Fractional Powers of a Matrix."
            SIAM Journal on Matrix Analysis and Applications,
            32 (3). pp. 1056-1078. ISSN 0895-4798
@@ -746,7 +746,7 @@ def _logm_triu(T):
            "Functions of Matrices: Theory and Computation"
            ISBN 978-0-898716-46-7
 
-    .. [3] Nicholas J. Higham and Lijing lin (2011)
+    .. [3] Nicholas J. Higham and Lijing Lin (2011)
            "A Schur-Pade Algorithm for Fractional Powers of a Matrix."
            SIAM Journal on Matrix Analysis and Applications,
            32 (3). pp. 1056-1078. ISSN 0895-4798

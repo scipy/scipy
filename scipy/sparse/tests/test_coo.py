@@ -474,6 +474,43 @@ def test_nd_nnz(shape):
     assert arr.nnz == np.count_nonzero(arr.toarray())
 
 
+@pytest.mark.parametrize('shape', [(0,), (5,), (2, 3), (2, 3, 4),
+                                   (2, 0, 4), (0, 2, 3, 4), (2, 3, 4, 5)])
+def test_nd_count_nonzero_axis(shape):
+    rng = np.random.default_rng(23409823)
+    arr = random_array(shape, density=0.6, rng=rng, dtype=int)
+    dense = arr.toarray()
+
+    for ax in range(-arr.ndim, arr.ndim):
+        expected = np.count_nonzero(dense, axis=ax)
+        res = arr.count_nonzero(axis=ax)
+        assert_equal(res, expected)
+        assert np.shape(res) == np.shape(expected)
+
+    for bad_ax in (-arr.ndim - 1, arr.ndim):
+        with pytest.raises(ValueError, match='axis out of bounds'):
+            arr.count_nonzero(axis=bad_ax)
+    if arr.ndim == 1:
+        for bad_ax in (0.5, -0.5):
+            with pytest.raises(ValueError, match='axis out of bounds'):
+                arr.count_nonzero(axis=bad_ax)
+
+
+def test_nd_count_nonzero_axis_duplicates():
+    # Duplicates that cancel out must not be counted.
+    arr1d = coo_array(([1, -1, 2], ([0, 0, 2],)), shape=(4,))
+    assert arr1d.count_nonzero(axis=0) == 1
+    assert arr1d.count_nonzero(axis=-1) == 1
+
+    arr3d = coo_array(
+        ([1, -1, 3, 0], ([0, 0, 1, 0], [1, 1, 2, 0], [2, 2, 0, 1])),
+        shape=(2, 3, 4),
+    )
+    dense = arr3d.toarray()
+    for ax in range(arr3d.ndim):
+        assert_equal(arr3d.count_nonzero(axis=ax), np.count_nonzero(dense, axis=ax))
+
+
 @pytest.mark.parametrize('shape', [(0,), (7,), (4,7), (0,0,0), (3,6,2),
                                    (1,0,3), (7,9,3,2,4,5)])
 def test_nd_transpose(shape):

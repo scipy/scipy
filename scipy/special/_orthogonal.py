@@ -27,13 +27,13 @@ The coefficients can be found as:
 
     A_n = -a2n / a3n
     \\qquad
-    B_n = ( a4n / a3n \\sqrt{h_n-1 / h_n})^2
+    B_n = ( a4n / a3n \\sqrt{h_{n-1} / h_n})^2
 
 where
 
 .. math::
 
-    h_n = \\int_a^b w(x) f_n(x)^2
+    h_n = \\int_a^b w(x) f_n(x)^2 \\, dx
 
 assume:
 
@@ -524,7 +524,7 @@ def roots_sh_jacobi(n, p1, q1, mu=False):
     >>> roots, weights, sum_of_weights = roots_sh_jacobi(5, p, q, mu=True)
 
     Verify that the values in `roots` are roots of the shifted Jacobi
-    polynomial :math:`G^{1.5, -0.5}_5(x)`.
+    polynomial :math:`G^{(2, 0.5)}_5(x)`.
 
     >>> from scipy.special import eval_sh_jacobi
     >>> eval_sh_jacobi(5, p, q, roots)
@@ -534,7 +534,7 @@ def roots_sh_jacobi(n, p1, q1, mu=False):
     All values are indeed very close to zero.
 
     The sum of the weights is given by the integral from 0 to 1 of
-    :math:`(1-x)^{p-q}x^{q-1}` which evalutes to
+    :math:`(1-x)^{p-q}x^{q-1}` which evaluates to
     :math:`\Gamma(q)\Gamma(p-q+1)/\Gamma(p+1)`.
 
     >>> sum_of_weights
@@ -544,7 +544,7 @@ def roots_sh_jacobi(n, p1, q1, mu=False):
     1.1780972450961726
 
     Roots and weights obtained from the shifted Jacobi polynomial
-    :math:`G^{p, q}_n(x)` are used in Gauss-Jacobi quadrature where
+    :math:`G^{(p, q)}_n(x)` are used in Gauss-Jacobi quadrature where
     the integral from 0 to 1 of :math:`f(x)(1-x)^{p-q}x^{q-1}` is evaluated.
     Roots and weights for order :math:`n` are expected to yield the exact
     result for polynomials :math:`f(x)` of a maximal order of :math:`2n-1`.
@@ -558,7 +558,7 @@ def roots_sh_jacobi(n, p1, q1, mu=False):
     >>> 7*pi/1024
     0.021475731030398976
 
-    In general, Gauss-Chebyshev quadrature will only yield an approximate value of the
+    In general, Gauss-Jacobi quadrature will only yield an approximate value of the
     integral. Consider the integral from 0 to 1 of :math:`\cos(x)(1-x)^{p-q}x^{q-1}`.
 
     >>> import numpy as np
@@ -694,7 +694,7 @@ def roots_genlaguerre(n, alpha, mu=False):
     degree generalized Laguerre polynomial, :math:`L^{\alpha}_n(x)`.
     These sample points and weights correctly integrate polynomials of
     degree :math:`2n - 1` or less over the interval :math:`[0,
-    \infty]` with weight function :math:`w(x) = x^{\alpha}
+    \infty)` with weight function :math:`w(x) = x^{\alpha}
     e^{-x}`. See 22.3.9 in [AS]_ for details.
 
     Parameters
@@ -940,7 +940,7 @@ def roots_laguerre(n, mu=False):
     quadrature. The sample points are the roots of the nth degree
     Laguerre polynomial, :math:`L_n(x)`. These sample points and
     weights correctly integrate polynomials of degree :math:`2n - 1`
-    or less over the interval :math:`[0, \infty]` with weight function
+    or less over the interval :math:`[0, \infty)` with weight function
     :math:`w(x) = e^{-x}`. See 22.2.13 in [AS]_ for details.
 
     Parameters
@@ -1132,7 +1132,7 @@ def roots_hermite(n, mu=False):
     quadrature. The sample points are the roots of the nth degree
     Hermite polynomial, :math:`H_n(x)`. These sample points and
     weights correctly integrate polynomials of degree :math:`2n - 1`
-    or less over the interval :math:`[-\infty, \infty]` with weight
+    or less over the interval :math:`(-\infty, \infty)` with weight
     function :math:`w(x) = e^{-x^2}`. See 22.2.14 in [AS]_ for
     details.
 
@@ -1604,7 +1604,7 @@ def _roots_hermite_asy(n):
     The sample points are the roots of the nth degree Hermite polynomial,
     :math:`H_n(x)`. These sample points and weights correctly integrate
     polynomials of degree :math:`2n - 1` or less over the interval
-    :math:`[-\infty, \infty]` with weight function :math:`f(x) = e^{-x^2}`.
+    :math:`(-\infty, \infty)` with weight function :math:`f(x) = e^{-x^2}`.
 
     This method relies on asymptotic expansions which work best for n > 150.
     The algorithm has linear runtime making computation for very large n
@@ -1733,7 +1733,7 @@ def roots_hermitenorm(n, mu=False):
     quadrature. The sample points are the roots of the nth degree
     Hermite polynomial, :math:`He_n(x)`. These sample points and
     weights correctly integrate polynomials of degree :math:`2n - 1`
-    or less over the interval :math:`[-\infty, \infty]` with weight
+    or less over the interval :math:`(-\infty, \infty)` with weight
     function :math:`w(x) = e^{-x^2/2}`. See 22.2.15 in [AS]_ for more
     details.
 
@@ -2040,7 +2040,7 @@ def roots_gegenbauer(n, alpha, mu=False):
     np.float64(0.29265420747367116)
 
     This result is indeed very close to the exact value of
-    :math:`3\sqrt{\pi}\Gamma(\alpha+1/2)/4\Gamma(\alpha+3)`.
+    :math:`\frac{3\sqrt{\pi}\Gamma(\alpha+1/2)}{4\Gamma(\alpha+3)}`.
 
     >>> (3*sqrt(pi)/4) * gamma(alpha+0.5) / gamma(alpha+3)
     0.2926542074736711
@@ -2857,7 +2857,7 @@ def roots_chebys(n, mu=False):
     array([0.26179939, 0.78539816, 1.04719755, 0.78539816, 0.26179939])
 
     Verify that the values in `roots` are roots of the Chebyshev polynomial of
-    first kind :math:`S_5(x)`.
+    the second kind :math:`S_5(x)`.
 
     >>> from scipy.special import eval_chebys
     >>> eval_chebys(5, roots)
@@ -3015,7 +3015,7 @@ def roots_sh_chebyt(n, mu=False):
 
     Compute the sample points and weights for Gauss-Chebyshev
     quadrature. The sample points are the roots of the nth degree
-    shifted Chebyshev polynomial of the first kind, :math:`T_n(x)`.
+    shifted Chebyshev polynomial of the first kind, :math:`T^*_n(x)`.
     These sample points and weights correctly integrate polynomials of
     degree :math:`2n - 1` or less over the interval :math:`[0, 1]`
     with weight function :math:`w(x) = 1/\sqrt{x - x^2}`. See 22.2.8
@@ -3187,7 +3187,7 @@ def roots_sh_chebyu(n, mu=False):
 
     Computes the sample points and weights for Gauss-Chebyshev
     quadrature. The sample points are the roots of the nth degree
-    shifted Chebyshev polynomial of the second kind, :math:`U_n(x)`.
+    shifted Chebyshev polynomial of the second kind, :math:`U^*_n(x)`.
     These sample points and weights correctly integrate polynomials of
     degree :math:`2n - 1` or less over the interval :math:`[0, 1]`
     with weight function :math:`w(x) = \sqrt{x - x^2}`. See 22.2.9 in
@@ -3369,7 +3369,7 @@ def roots_legendre(n, mu=False):
     Legendre polynomial :math:`P_n(x)`. These sample points and
     weights correctly integrate polynomials of degree :math:`2n - 1`
     or less over the interval :math:`[-1, 1]` with weight function
-    :math:`w(x) = 1`. See 2.2.10 in [AS]_ for more details. The calculation
+    :math:`w(x) = 1`. See 22.2.10 in [AS]_ for more details. The calculation
     uses Bogaert's iteration-free method [IB]_.
 
     Parameters

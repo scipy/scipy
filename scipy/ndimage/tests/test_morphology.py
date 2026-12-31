@@ -2532,6 +2532,18 @@ class TestNdimageMorphology:
                                               [9, 9, 9, 8, 8]]),
         )
 
+    @pytest.mark.parametrize('func', [
+        make_xp_pytest_param(ndimage.grey_erosion),
+        make_xp_pytest_param(ndimage.grey_dilation),
+    ])
+    def test_grey_footprint_all_zeros(self, func, xp):
+        # gh-27252: segfault for an all-zero footprint when structure is given
+        array = xp.ones((4, 4))
+        footprint = xp.zeros((3, 3), dtype=xp.bool)
+        structure = xp.zeros((3, 3))
+        with assert_raises(ValueError, match="(?i)all-zero footprint"):
+            func(array, footprint=footprint, structure=structure)
+
     @make_xp_test_case(ndimage.grey_opening)
     def test_grey_opening01(self, xp):
         array = xp.asarray([[3, 2, 5, 1, 4],
@@ -3106,6 +3118,15 @@ def test_distance_transform_cdt_invalid_metric(xp):
     with pytest.raises(ValueError, match=msg):
         ndimage.distance_transform_cdt(xp.ones((5, 5)),
                                        metric="garbage")
+
+
+@make_xp_test_case(ndimage.distance_transform_cdt)
+@pytest.mark.parametrize('metric', [1.0, np.ones(3), np.ones((3, 3, 3))])
+def test_distance_transform_cdt_metric_rank(metric, xp):
+    # gh-27425: a 0-d metric, or one of another rank, used to segfault
+    msg = 'metric must have the same rank as input'
+    with pytest.raises(ValueError, match=msg):
+        ndimage.distance_transform_cdt(xp.eye(3), metric=xp.asarray(metric))
 
 
 def _byteswapped_output(shape, dtype):

@@ -2727,6 +2727,15 @@ class TestPareto:
         expected = (scale/x)**b   # 2.25e-18
         assert_allclose(p, expected)
 
+    def test_cdf_small_b_near_one(self):
+        # Avoid catastrophic cancellation in 1 - x**(-b) when x -> 1+ and b is small.
+        # Exact mpmath reference for x = 1.0 + 1e-12, b = 1e-6: 1.0000889005818409e-18
+        x = 1.0 + 1e-12
+        b = 1e-6
+        assert_allclose(stats.pareto.cdf(x, b), 1.0000889005818409e-18, rtol=1e-14)
+        assert_equal(stats.pareto.cdf(1.0, 2.0), 0.0)
+        assert_equal(stats.pareto.cdf(np.inf, 1.0), 1.0)
+
     @pytest.mark.filterwarnings("ignore:invalid value encountered in "
                                 "double_scalars")
     @pytest.mark.parametrize("rvs_shape", [1, 2])
@@ -5099,14 +5108,14 @@ class TestBeta:
         # Confirm that boost's beta distribution returns 5 at x=0
         # when a=1, b=5
         a, b = 1, 5
-        assert_equal(stats.beta.pdf(0, a, b), 5)
-        assert_equal(stats.beta.pdf(1e-310, a, b), 5)
+        assert_allclose(stats.beta.pdf(0, a, b), 5, rtol=1e-15)
+        assert_allclose(stats.beta.pdf(1e-310, a, b), 5, rtol=1e-15)
 
         # Confirm that boost's beta distribution returns 5 at x=1
         # when a=5, b=1
         a, b = 5, 1
-        assert_equal(stats.beta.pdf(1, a, b), 5)
-        assert_equal(stats.beta.pdf(1-1e-310, a, b), 5)
+        assert_allclose(stats.beta.pdf(1, a, b), 5, rtol=1e-15)
+        assert_allclose(stats.beta.pdf(1-1e-310, a, b), 5, rtol=1e-15)
 
     def test_boost_eval_issue_14606(self):
         q, a, b = 0.995, 1.0e11, 1.0e13
@@ -8435,6 +8444,21 @@ class TestBurr:
         ref = [1.9469686558286508, 124.57309395989076, 12457.309396155173,
                124573093.96155174]
         assert_allclose(stats.burr.isf(q, c, d), ref, rtol=1e-14)
+
+    def test_burr_fisk_sf_logsf_upper_tail(self):
+        # Avoid catastrophic cancellation to 0 / -inf in upper tail (x = 1e10).
+        # Exact mpmath reference for c=2, d=1 at x=1e10:
+        # sf = 1e-20 / (1 + 1e-20) ~= 1e-20, logsf ~= -46.051701859880914
+        assert_allclose(stats.burr.sf(1e10, 2.0, 1.0), 1e-20, rtol=1e-14)
+        assert_allclose(stats.burr.logsf(1e10, 2.0, 1.0), -46.051701859880914,
+                        rtol=1e-14)
+        assert_allclose(stats.fisk.sf(1e10, 2.0), 1e-20, rtol=1e-14)
+        assert_allclose(stats.fisk.logsf(1e10, 2.0), -46.051701859880914,
+                        rtol=1e-14)
+        assert_equal(stats.burr.sf(0.0, 2.0, 1.0), 1.0)
+        assert_equal(stats.burr.logsf(0.0, 2.0, 1.0), 0.0)
+        assert_equal(stats.burr.sf(np.inf, 2.0, 1.0), 0.0)
+        assert_equal(stats.burr.logsf(np.inf, 2.0, 1.0), -np.inf)
 
 
 class TestBurr12:

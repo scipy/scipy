@@ -1,5 +1,6 @@
 # pylint: disable=missing-docstring
 import math
+import warnings
 import numpy as np
 import pytest
 from scipy._lib._array_api import (
@@ -420,6 +421,19 @@ class TestSymIIR:
         expected = symiirorder1(xp.astype(s, xpx.default_dtype(xp)), 0.5, 0.5)
         out = symiirorder1(s, 0.5, 0.5)
         xp_assert_close(out, expected)
+
+    @pytest.mark.parametrize("c0, z1", [(0.5 + 0.25j, 0.5), (0.5, 0.5 + 0.25j)])
+    def test_symiir1_complex_coefficients_real_signal(self, c0, z1):
+        # gh-27425: for a real signal the imaginary part of a complex `c0` or
+        # `z1` was dropped (with a ComplexWarning).
+        s = np.sin(np.arange(50.0))
+        expected = symiirorder1(s.astype(np.complex128), c0, z1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", np.exceptions.ComplexWarning)
+            out = symiirorder1(s, c0, z1)
+        assert out.dtype == np.complex128
+        np.testing.assert_allclose(out, expected)
+        assert np.any(np.abs(out.imag) > 1e-3)
 
     @make_xp_test_case(symiirorder2)
     @xfail_xp_backends("cupy", reason="cupy does not accept integer arrays")

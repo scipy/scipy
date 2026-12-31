@@ -1107,7 +1107,7 @@ class TestOAConvolve:
         if is_numpy(xp):
             # Defense against future mis-routing: the C++ layer itself must
             # decline multi-axis convolution directly (axes=None -> both axes).
-            from scipy.signal import _fftconv
+            from scipy.fft._duccfft.pyduccfft import _fftconv
             res = _fftconv.oaconvolve(np.asarray(a), np.asarray(b), "full", None)
             assert res is None
 
@@ -4969,6 +4969,19 @@ class TestDetrend:
         # breakpoint index > shape[axis]: raises
         with assert_raises(ValueError):
             detrend(data, type="linear", bp=3)
+
+    def test_linear_clongdouble(self):
+        # gh-27425: clongdouble data was cast to float64, which dropped the
+        # imaginary part (with a ComplexWarning).
+        t = np.arange(8.0)
+        data = (2*t + 1) + 1j*(np.sin(t) - 3*t)
+        expected = detrend(data.astype(np.complex128))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", np.exceptions.ComplexWarning)
+            res = detrend(data.astype(np.clongdouble))
+        assert np.iscomplexobj(res)
+        np.testing.assert_allclose(res, expected, atol=1e-12)
+        assert np.any(np.abs(res.imag) > 0.1)
 
     @pytest.mark.parametrize('bp', [np.array([0, 2]), [0, 2]])
     def test_detrend_array_bp(self, bp, xp):

@@ -1822,6 +1822,8 @@ def _min_or_max_filter(input, size, footprint, structure, output, mode,
             footprint = np.ones(structure.shape, bool)
         else:
             footprint = np.asarray(footprint, dtype=bool)
+            if not footprint.any():
+                raise ValueError("All-zero footprint is not supported.")
     input = np.asarray(input)
     if np.iscomplexobj(input):
         raise TypeError("Complex type not supported")
