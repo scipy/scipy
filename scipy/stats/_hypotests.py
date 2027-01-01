@@ -313,8 +313,17 @@ def poisson_means_test(k1, n1, k2, n2, *, diff=0, alternative='two-sided'):
     # "\hat{\lambda_{2k}} may be less than or equal to zero ... and in this
     # case the null hypothesis cannot be rejected ... [and] it is not necessary
     # to compute the p-value". [1] page 26 below eq. (3.6).
+    # [1] tests H1: lambda1 - lambda2 > diff, and this only holds for that
+    # alternative. A nonpositive estimate means that the observed difference
+    # lies far below diff, which is evidence for the "less" alternative, so
+    # for "less" and "two-sided" the estimate is clipped to the boundary of
+    # the parameter space, lambda2 = 0, and the p-value is computed there.
+    # With diff = 0 the estimate is only nonpositive if both counts are 0,
+    # and then there is no evidence against the null hypothesis.
     if lmbd_hat2 <= 0:
-        return _stats_py.SignificanceResult(0, 1)
+        if alternative == 'greater' or diff == 0:
+            return _stats_py.SignificanceResult(0, 1)
+        lmbd_hat2 = 0.0
 
     # The unbiased variance estimate [1] (3.2)
     var = k1 / (n1 ** 2) + k2 / (n2 ** 2)
