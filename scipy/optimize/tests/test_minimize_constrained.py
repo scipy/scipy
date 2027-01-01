@@ -962,6 +962,93 @@ def test_issue_18882():
         )
     assert (not res.success) and (res.constr_violation > 1e-8)
 
+
+def test_gh26130_trust_constr_precision():
+    # Regression test for gh-26130: trust-constr stalled at ~sqrt(eps) accuracy
+    # when the optimal objective value was nonzero and floating-point roundoff
+    # masked the predicted reduction near the minimum.
+    res = minimize(
+        fun=lambda x: np.cos(x[0]),
+        jac=lambda x: np.array([-np.sin(x[0])]),
+        hess=lambda x: np.array([[-np.cos(x[0])]]),
+        x0=[2.931166344],
+        method="trust-constr",
+        options={"gtol": 1e-15, "xtol": 1e-15},
+    )
+    assert res.success
+    assert res.status == 1
+    assert_allclose(res.x, [np.pi], rtol=1e-14, atol=0)
+
+    # Linear equality constraint with nonzero optimal objective value
+    res_eq = minimize(
+        fun=lambda x: -10.0 + (x[0] - 1.0)**2 + (x[1] - 2.0)**2,
+        jac=lambda x: np.array([2 * (x[0] - 1.0), 2 * (x[1] - 2.0)]),
+        hess=lambda x: np.array([[2.0, 0.0], [0.0, 2.0]]),
+        x0=[1.0 + 1e-8, 2.0 - 1e-8],
+        constraints=[
+            NonlinearConstraint(
+                lambda x: x[0] + x[1],
+                3.0,
+                3.0,
+                jac=lambda x: [[1.0, 1.0]],
+                hess=lambda x, v: np.zeros((2, 2)),
+            )
+        ],
+        method="trust-constr",
+        options={"gtol": 1e-15, "xtol": 1e-15},
+    )
+    assert res_eq.success
+    assert res_eq.status == 1
+    assert_allclose(res_eq.x, [1.0, 2.0], rtol=1e-14, atol=0)
+
+    # Nonlinear equality constraint with nonzero optimal objective value
+    res_nl = minimize(
+        fun=lambda x: -10.0 + (x[0] - 1.0)**2 + x[1]**2,
+        jac=lambda x: np.array([2 * (x[0] - 1.0), 2 * x[1]]),
+        hess=lambda x: np.array([[2.0, 0.0], [0.0, 2.0]]),
+        x0=[np.cos(1e-7), np.sin(1e-7)],
+        constraints=[
+            NonlinearConstraint(
+                lambda x: x[0]**2 + x[1]**2,
+                1.0,
+                1.0,
+                jac=lambda x: [[2 * x[0], 2 * x[1]]],
+                hess=lambda x, v: v[0] * np.array([[2.0, 0.0], [0.0, 2.0]]),
+            )
+        ],
+        method="trust-constr",
+        options={"gtol": 1e-14, "xtol": 1e-14},
+    )
+    assert res_nl.success
+    assert res_nl.status == 1
+    assert_allclose(res_nl.x, [1.0, 0.0], rtol=0, atol=1e-14)
+
+    # Bound-constrained interior point with nonzero optimal objective value
+    res_ip = minimize(
+        fun=lambda x: np.cos(x[0]),
+        jac=lambda x: np.array([-np.sin(x[0])]),
+        hess=lambda x: np.array([[-np.cos(x[0])]]),
+        x0=[2.931166344],
+        bounds=Bounds([0.0], [2 * np.pi]),
+        method="trust-constr",
+        options={"gtol": 1e-14, "xtol": 1e-14, "barrier_tol": 1e-14},
+    )
+    assert res_ip.success
+    assert res_ip.status == 1
+    assert_allclose(res_ip.x, [np.pi], rtol=1e-14, atol=0)
+
+    # Inconsistent gradient must not cause the roundoff guard to accept bad steps
+    res_bad_grad = minimize(
+        fun=lambda x: -1.0 + 0.5 * (x[0] - 1.0)**2,
+        jac=lambda x: np.array([x[0] - 2.0]),
+        hess=lambda x: np.array([[1.0]]),
+        x0=[1.0],
+        method="trust-constr",
+        options={"gtol": 1e-12, "xtol": 1e-12},
+    )
+    assert_allclose(res_bad_grad.x, [1.0], rtol=0, atol=1e-12)
+
+
 class TestBoundedNelderMead:
 
     @pytest.mark.parametrize('bounds, x_opt',

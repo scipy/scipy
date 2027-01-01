@@ -522,7 +522,7 @@ def projected_cg(H, c, Z, Y, b, trust_radius=np.inf,
 
     # Set default tolerance
     if tol is None:
-        tol = max(min(0.01 * np.sqrt(rt_g), 0.1 * rt_g), CLOSE_TO_ZERO)
+        tol = min(0.01 * np.sqrt(rt_g), 0.1 * rt_g)
     # Set default lower and upper bounds
     if lb is None:
         lb = np.full(n, -np.inf)
@@ -542,8 +542,8 @@ def projected_cg(H, c, Z, Y, b, trust_radius=np.inf,
     last_feasible_x = np.zeros_like(x)
     k = 0
     for i in range(max_iter):
-        # Stop criteria - Tolerance : r.T g < tol
-        if rt_g < tol:
+        # Stop criteria - Tolerance : r.T g <= tol
+        if rt_g <= tol:
             stop_cond = 4
             break
         k += 1
