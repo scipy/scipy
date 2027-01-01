@@ -10,6 +10,8 @@ import operator
 import os
 import dataclasses
 import functools
+import inspect
+import re
 import textwrap
 
 from collections.abc import Generator
@@ -46,7 +48,6 @@ from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy._lib._array_api_override import array_namespace
 from scipy._lib._sparse import LinearOperatorABC
 
-from scipy._lib._docscrape import FunctionDoc
 import scipy._external.array_api_extra as xpx
 import scipy._external.array_api_extra.testing as xpt
 
@@ -873,6 +874,88 @@ def _make_capabilities_note(fun_name, capabilities, extra_note=None):
     return textwrap.dedent(note)
 
 
+_SECTION_HEADER_RE = re.compile(
+    r"^(?P<indent>[ \t]*)(?P<name>[^\s].*?)[ \t]*\n"
+    r"(?P=indent)(?P<underline>-+|=+)[ \t]*$",
+    re.MULTILINE,
+)
+_INDEX_DIRECTIVE_RE = re.compile(r"^(?P<indent>[ \t]*)\.\. index::", re.MULTILINE)
+
+
+def _docstring_indent(doc):
+    indents = []
+    for line in doc.splitlines()[1:]:
+        stripped = line.lstrip(" \t")
+        if stripped:
+            indents.append(line[: len(line) - len(stripped)])
+    return min(indents, key=len) if indents else ""
+
+
+def _indent_note(note, indent):
+    text = note.strip("\n")
+    if not indent:
+        return text
+    return "\n".join(f"{indent}{line}" if line else "" for line in text.splitlines())
+
+
+def _append_notes_section(doc, note):
+    """Append ``note`` to the ``Notes`` section of a NumPy-style docstring.
+
+    Avoids parsing and re-rendering the entire docstring with ``FunctionDoc``.
+    """
+    sections = []
+    for m in _SECTION_HEADER_RE.finditer(doc):
+        if len(m.group("underline")) >= len(m.group("name")):
+            # Only treat lines at the start or preceded by a blank line as headers.
+            line_start = m.start()
+            if line_start == 0:
+                prev_blank = True
+            else:
+                prev_nl = doc.rfind("\n", 0, line_start - 1)
+                prev_line = doc[prev_nl + 1 : line_start - 1]
+                prev_blank = not prev_line.strip()
+            if prev_blank:
+                sections.append((m.group("name"), m.group("indent"), m.start(), m.end()))
+
+    for m in _INDEX_DIRECTIVE_RE.finditer(doc):
+        sections.append((".. index::", m.group("indent"), m.start(), m.end()))
+
+    sections.sort(key=lambda s: s[2])
+
+    notes_idx = None
+    insert_before = None
+    for idx, (name, indent, start, _end) in enumerate(sections):
+        if name == "Notes" and notes_idx is None:
+            notes_idx = (idx, indent, start)
+        elif name in ("References", "Examples", ".. index::") and insert_before is None:
+            insert_before = (indent, start)
+
+    if notes_idx is not None:
+        idx, indent, _start = notes_idx
+        note_text = _indent_note(note, indent)
+        if idx + 1 < len(sections):
+            next_start = sections[idx + 1][2]
+            before = doc[:next_start].rstrip()
+            return f"{before}\n\n{note_text}\n\n{doc[next_start:]}"
+        before = doc.rstrip()
+        return f"{before}\n\n{note_text}\n"
+
+    if insert_before is not None:
+        indent, start = insert_before
+        note_text = _indent_note(note, indent)
+        header = f"{indent}Notes\n{indent}-----"
+        before = doc[:start].rstrip()
+        return f"{before}\n\n{header}\n{note_text}\n\n{doc[start:]}"
+
+    indent = _docstring_indent(doc)
+    note_text = _indent_note(note, indent)
+    header = f"{indent}Notes\n{indent}-----"
+    before = doc.rstrip()
+    if before:
+        return f"{before}\n\n{header}\n{note_text}\n"
+    return f"{header}\n{note_text}\n"
+
+
 def xp_capabilities(
     *,
     # Alternative capabilities table.
@@ -980,13 +1063,13 @@ def xp_capabilities(
         # Don't use a wrapper, as in some cases @xp_capabilities is
         # applied to a ufunc
         capabilities_table[f] = capabilities
-        if not update_docstring:
+        if not update_docstring or (np_only and not out_of_scope):
             return f
-        doc = FunctionDoc(f)
-        if not np_only or out_of_scope:
-            note = _make_capabilities_note(f.__name__, sphinx_capabilities, extra_note)
-            doc['Notes'].append(note)
-        doc = str(doc).split("\n", 1)[1].lstrip(" \n")  # remove signature
+        doc = f.__doc__
+        if doc is None:
+            doc = inspect.getdoc(f) or ""
+        note = _make_capabilities_note(f.__name__, sphinx_capabilities, extra_note)
+        doc = _append_notes_section(doc, note)
         try:
             f.__doc__ = doc
         except (AttributeError, TypeError):
