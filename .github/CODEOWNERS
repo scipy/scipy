@@ -27,7 +27,7 @@ scipy/_external  @lucascolley
 
 # Developer workspace
 *pixi*  @lucascolley
-tach.toml  @rgommers
+tach.toml  @rgommers @lucascolley
 
 # Array API
 *array_api*  @lucascolley
