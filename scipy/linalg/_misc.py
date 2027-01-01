@@ -1,14 +1,18 @@
 import numpy as np
 from numpy.linalg import LinAlgError
 from .blas import get_blas_funcs
-from .lapack import get_lapack_funcs, _ensure_aligned_and_native
-from ._batched_linalg import _bandwidth
+from .lapack import (
+    get_lapack_funcs, _ensure_aligned_and_native, _normalize_lapack_dtype, HAS_ILP64
+)
+from ._batched_linalg import _bandwidth, _vector_norm, _matrix_norm
 from scipy._lib._array_api import (
     enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
 )
-from scipy._lib._util import _deprecate_dtypes
+from scipy._lib._util import _asarray_validated, _deprecate_dtypes
 
-__all__ = ['LinAlgError', 'LinAlgWarning', 'norm', 'bandwidth']
+__all__ = [
+    'LinAlgError', 'LinAlgWarning', 'bandwidth', 'norm', 'matrix_norm', 'vector_norm'
+]
 
 
 class LinAlgWarning(RuntimeWarning):
@@ -185,6 +189,237 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     return exit_numpy_sandwich(
         np.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims), xp, device
     )
+
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+def vector_norm(a, axis=None, keepdims=False, ord=2, check_finite=True):
+    """
+    Specialized implementation of vector norm.
+
+    Parameters
+    ----------
+    a : array_like
+        The input array, should be at least 1D. The axes over which the norm
+        is computed is determined by the `axis` argument.
+
+    axis : {int, tuple of ints, None}, optional
+        The axes of the input array to treat as one single vector. `None`
+        implies the entire array is treated as a single vector.
+
+    keepdims : bool, optional
+        If this is set to True, the axes over which the norms are computed over
+        are left in the result as dimensions with size one. With this option
+        the result will broadcast correctly against the original `a`.
+
+    ord : {inf, -inf, int, float}, optional
+        Which order of the norm to compute, see also the table under ``Notes``.
+
+    check_finite : bool, optional
+        Whether to check that the input matrix contains only finite numbers.
+        Disabling may give a performance gain, but may result in problems
+        (crashes, non-termination) if the inputs do contain infinities or NaNs.
+
+    Returns
+    -------
+    n : float or ndarray
+        Vector norm of the input array, dimensions of the output are determined
+        by the option keepdims.
+
+    Raises
+    ------
+    ValueError
+        When the input array is less than 1D, or when the axis argument is
+        invalid.
+
+    See also
+    --------
+    norm : general norm computation
+    matrix_norm : specialized matrix norm computation
+
+    Notes
+    -----
+    For values of ``ord <= 0``, the result is, strictly speaking, not a
+    mathematical 'norm', but it may still be useful for various numerical
+    purposes.
+
+    =====  ==========================
+    ord    norm for vectors
+    =====  ==========================
+    None   2-norm
+    inf    max(abs(a))
+    -inf   min(abs(a))
+    0      sum(a != 0)
+    other  sum(abs(a)**ord)**(1./ord)
+    =====  ==========================
+    """
+    (a,), xp, device = enter_numpy_sandwich(a)
+
+    a1 = _asarray_validated(a, check_finite=check_finite)
+    _deprecate_dtypes("vector_norm", a1)
+    a1, _ = _normalize_lapack_dtype(a1, False)
+    a1, _ = _ensure_aligned_and_native(a1, False)
+
+    if a1.ndim < 1:
+        raise ValueError(f"Expected at least a 1D array, got a.ndim={a1.ndim}")
+
+    if axis is None:
+        res_shape = () if not keepdims else tuple([1 for _ in range(a1.ndim)])
+    else:
+        axis = np.array(axis).reshape((-1,))
+        if np.any((axis >= a1.ndim) | (axis < -a1.ndim)):
+            raise ValueError(
+                "Axis argument should contain valid indices into the shape, got a.shape"
+                f"={a1.shape} and axis={axis.tolist()}"
+            )
+
+        res_shape = np.array(a1.shape)
+        if keepdims:
+            res_shape[axis] = 1
+        else:
+            mask = np.ones((a1.ndim,), dtype=bool)
+            mask[axis] = False
+            res_shape = res_shape[mask]
+
+    if a1.size == 0:
+        res_dtype = np.finfo(a1.dtype).dtype if ord != 0 else (
+            np.dtype("int64") if HAS_ILP64 else np.dtype("int32")
+        )
+        res = res_dtype.type(0) if len(res_shape) == 0 else (
+            np.zeros(res_shape, dtype=res_dtype)
+        )
+        return exit_numpy_sandwich(res, xp, device)
+
+    # Low level routine expects the data along the trailing (single) axis
+    if axis is None:
+        a1 = a1.reshape((-1,))
+    else:
+        axis = axis % a1.ndim
+        core_dims = tuple(i for i in range(a1.ndim) if i not in axis)
+        core_shape = tuple(a1.shape[i] for i in core_dims)
+        a1 = a1.transpose(core_dims + tuple(axis)).reshape(core_shape + (-1,))
+
+    if ord == 0:
+        res = np.sum(a1 != 0, axis=-1).astype(np.int64 if HAS_ILP64 else np.int32)
+    else:
+        res = _vector_norm(a1, ord)
+    return exit_numpy_sandwich(res.reshape(res_shape), xp, device)
+
+
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+def matrix_norm(a, keepdims=False, ord="fro", check_finite=True):
+    """
+    Specialized implementation of matrix norm.
+
+    Parameters
+    ----------
+    a : array_like
+        The input array, should be at least 2D. The two last dimensions are
+        assumed to be the matrix dimensions.
+
+    keepdims : bool, optional
+        If this is set to True, the axes which are normed over are left in the
+        result as dimensions with size one. With this option the result will
+        broadcast correctly against the original `a`.
+
+    ord : {inf, -inf, int, float, "fro", "nuc"}, optional
+        Which order of the norm to compute, see also the table under ``Notes``.
+
+    check_finite : bool, optional
+        Whether to check that the input matrix contains only finite numbers.
+        Disabling may give a performance gain, but may result in problems
+        (crashes, non-termination) if the inputs do contain infinities or NaNs.
+
+    Returns
+    -------
+    n : float or ndarray
+        Vector norm of the input array, dimensions of the output are determined by
+        the option keepdims.
+
+    Raises
+    ------
+    ValueError
+        When the input is not 2D, an unsupported order is passed in, or when an
+        internal LAPACK error occurred.
+
+    See also
+    --------
+    norm : general norm computation
+    vector_norm : specialized vector norm computation
+
+    Notes
+    -----
+    The following norms are supported
+
+
+    =====  ===============================
+    ord    norm for matrices
+    =====  ===============================
+    None   Frobenius norm
+    'fro'  Frobenius norm
+    'nuc'  nuclear norm
+    inf    max(sum(abs(a), axis=-1))
+    -inf   min(sum(abs(a), axis=-1))
+    1      max(sum(abs(a), axis=-2))
+    -1     min(sum(abs(a), axis=-2))
+    2      2-norm (largest singular value)
+    -2     smallest singular value
+    =====  ===============================
+
+    The Frobenius norm is given by [1]_:
+
+        :math:`||A||_F = [\\sum_{i,j} abs(a_{i,j})^2]^{1/2}`
+
+    The nuclear norm is the sum of the singular values.
+
+    References
+    ----------
+    .. [1] G. H. Golub and C. F. Van Loan, *Matrix Computations*,
+           Baltimore, MD, Johns Hopkins University Press, 1985, pg. 15
+    """
+    # keep in sync with the C++ side
+    ord_mapping = {
+        "fro"   : 0,
+        "nuc"   : 1,
+        1       : 10,
+        -1      : 11,
+        2       : 20,
+        -2      : 21,
+        np.inf  : 30,
+        -np.inf : 31,
+    }
+    order = ord_mapping.get(ord, None)
+
+    if order is None:
+        raise ValueError(
+            f"Unknown matrix norm, supported norms are {ord_mapping.keys()}"
+        )
+
+    (a,), xp, device = enter_numpy_sandwich(a)
+    a1 = _asarray_validated(a, check_finite=check_finite)
+    _deprecate_dtypes("matrix_norm", a1)
+    a1, _ = _normalize_lapack_dtype(a1, False)
+    a1, _ = _ensure_aligned_and_native(a1, False)
+    res_shape = a1.shape[:-2] + (() if not keepdims else (1, 1))
+
+    if a1.ndim < 2:
+        raise ValueError(f"Expected at least a 2D array, got a.ndim = {a1.ndim}")
+
+    if a1.size == 0:
+        res_dtype = np.finfo(a1.dtype).dtype
+        res = res_dtype.type(0) if len(res_shape) == 0 else (
+            np.zeros(res_shape, dtype=np.finfo(a1.dtype).dtype)
+        )
+        return exit_numpy_sandwich(res, xp, device)
+
+    res, err_lst = _matrix_norm(a1, order)
+    if err_lst:
+        msgs = [
+            f"Slice {i} returned LAPACK info {dct["lapack_info"]}"
+            for i, dct in enumerate(err_lst)
+        ]
+        raise ValueError(", ".join(msgs))
+
+    return exit_numpy_sandwich(res.reshape(res_shape), xp, device)
 
 
 def _datacopied(arr, original):
