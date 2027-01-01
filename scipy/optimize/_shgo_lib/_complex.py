@@ -1062,7 +1062,7 @@ class Complex:
         """
         if self.dim > 1:
             for s in simplices:
-                edges = itertools.combinations(s, self.dim)
+                edges = itertools.combinations(s, 2)
                 for e in edges:
                     self.V[tuple(vertices[e[0]])].connect(
                         self.V[tuple(vertices[e[1]])])
