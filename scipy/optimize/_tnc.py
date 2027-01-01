@@ -138,11 +138,34 @@ def fmin_tnc(func, x0, fprime=None, args=(), approx_grad=0,
         offsets are (up+low)/2 for interval bounded variables
         and x for the others.
     messages : int, optional
-        Bit mask used to select messages display during
-        minimization values defined in the MSGS dict. Defaults to
-        MGS_ALL.
+        Controls which messages are printed during minimization when
+        `disp` is None. Defaults to ``15`` (all messages). Unlike a bit
+        mask, only the following values select specific message subsets:
+
+        =====  ================================================
+        Value  Messages displayed
+        =====  ================================================
+        0      No messages
+        1      One line per iteration
+        2      Informational messages
+        3      Exit reasons
+        other  All messages (iterations, info, and exit reasons)
+        =====  ================================================
+
     disp : int, optional
-        Integer interface to messages. 0 = no message, 5 = all messages
+        Integer interface to `messages`. If not None, this overrides
+        `messages`:
+
+        =====  ================================================
+        Value  Messages displayed
+        =====  ================================================
+        0      No messages
+        1      One line per iteration
+        2      Informational messages
+        3      No messages
+        4      Exit reasons
+        5      All messages (also used for any other value)
+        =====  ================================================
     maxCGit : int, optional
         Maximum number of hessian*vector evaluations per main
         iteration. If maxCGit == 0, the direction chosen is
