@@ -2619,6 +2619,12 @@ def cdist(XA, XB, metric='euclidean', *, out=None, **kwargs):
 
     Notes
     -----
+    For the 'seuclidean' and 'mahalanobis' metrics, the default ``V`` and ``VI``
+    are computed from `XA` and `XB` stacked together, whereas `pdist` computes
+    them from its single input. With these defaults, ``cdist(X, X, metric)``
+    therefore generally differs from ``squareform(pdist(X, metric))``. Pass the
+    same ``V`` or ``VI`` to both functions to get matching results.
+
     The following are common calling conventions:
 
     1. ``Y = cdist(XA, XB, 'euclidean')``
