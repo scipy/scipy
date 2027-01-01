@@ -286,17 +286,22 @@ class ducc_thread_pool: public thread_pool
     // Workers that are already running are not affected.
     void start_workers_locked()
       {
+      // The "std::max<size_t>(1, demand_)" below could be replaced by
+      // a simple "demand_" for all situations that can turn up inside ducc.
+      // However there may be situations for other users of this thread pool
+      // where failing to allocate at least a single thread in the pool can
+      // lead to a deadlock. So I'm leaving this in.
       size_t wanted = std::min(workers_.size(), std::max<size_t>(1, demand_));
       while (nstarted_<wanted)
         {
-        auto *worker = &workers_[nstarted_];
+        auto &worker = workers_[nstarted_];
         size_t ithread = nstarted_+1;
-        worker->busy_flag.clear();
-        worker->work = nullptr;
+        worker.busy_flag.clear();
+        worker.work = nullptr;
         try
           {
-          worker->thread = std::thread([worker, this, ithread]
-            { worker->worker_main(shutdown_, unscheduled_tasks_, overflow_work_, ithread); });
+          worker.thread = std::thread([pwrk=&worker, this, ithread]
+            { pwrk->worker_main(shutdown_, unscheduled_tasks_, overflow_work_, ithread); });
           }
         catch (const std::system_error &)
           { return; }  // out of threads; make do with the ones we have
@@ -349,10 +354,12 @@ class ducc_thread_pool: public thread_pool
       if (nthreads_new==workers_.size()) return;
       MR_assert(!in_parallel_region,
         "trying to resize the thread pool from within a parallel region");
+      {
       lock_t lock(mut_);
       shutdown_locked();
       std::vector<worker>(nthreads_new).swap(workers_);
       shutdown_ = false;
+      }
       }
 
     //virtual
@@ -409,6 +416,7 @@ class ducc_thread_pool: public thread_pool
       // new one whenever it finds none idle: workers finish their work slightly
       // before they are marked as idle, so back-to-back calls would keep adding
       // threads.
+      {
       struct demand_guard
         {
         std::atomic<size_t> &demand;
@@ -418,6 +426,7 @@ class ducc_thread_pool: public thread_pool
         ~demand_guard() { demand -= n; }
         } guard(demand_, nthreads-1);
       thread_pool::parallel_for(nthreads, std::move(work));
+      }
       }
 
     //virtual

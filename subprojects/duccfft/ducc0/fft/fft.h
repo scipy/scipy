@@ -116,19 +116,6 @@ struct util1d // hack to avoid duplicate symbols
         return n;
       }
     }
-#ifdef DUCC0_COMPACT_FFT
-  // Returns the smallest composite of 2, 3, 5, and 7, which is >= n.
-  DUCC0_NOINLINE static size_t good_size_cmplx(size_t n)
-    {
-    if (n<=6) return n;
-
-    size_t bestfac=2*n;  // guaranteed upper limit to the solution
-    for (size_t f7=1; f7<bestfac; f7*=7)
-      for (size_t f75=f7; f75<bestfac; f75*=5)
-        if ((bestfac=iter23(n, f75, bestfac))==n) return n;
-    return bestfac;
-    }
-#else
   // Returns the smallest composite of 2, 3, 5, 7, and 11 which is >= n.
   // (Not 13: 13-smooth lengths were mostly slower than the next 11-smooth.)
   DUCC0_NOINLINE static size_t good_size_cmplx(size_t n)
@@ -142,7 +129,6 @@ struct util1d // hack to avoid duplicate symbols
           if ((bestfac=iter23(n, f1175, bestfac))==n) return n;
     return bestfac;
     }
-#endif
   // Returns the smallest composite of required_factor, 2, 3, 5, 7, and 11
   // which is >= n.
   DUCC0_NOINLINE static size_t good_size_cmplx(size_t n,

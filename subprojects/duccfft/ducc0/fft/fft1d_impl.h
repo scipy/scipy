@@ -1505,7 +1505,9 @@ template<typename Tfs> Tcpass<Tfs> cfftpass<Tfs>::make_pass(size_t l1,
     case  8: return make_shared<cfftpR< 8,Tfs>>(l1, ido, roots);
 #ifndef DUCC0_COMPACT_FFT
     case  9: return make_shared<cfftpR< 9,Tfs>>(l1, ido, roots);
+#endif
     case 11: return make_shared<cfftpR<11,Tfs>>(l1, ido, roots);
+#ifndef DUCC0_COMPACT_FFT
     case 13: return make_shared<cfftpR<13,Tfs>>(l1, ido, roots);
 #endif
     }
