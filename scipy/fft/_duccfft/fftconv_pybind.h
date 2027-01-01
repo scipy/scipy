@@ -1,8 +1,13 @@
+#pragma once
+
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
+#include <cstdint>
 #include <string_view>
-#include "_fftconv.h"
+#include "fftconv.h"
+
+namespace fftconv::bindings {
 
 namespace py = pybind11;
 
@@ -33,7 +38,12 @@ static long parse_single_axis(py::object axes, py::ssize_t ndim) {
 template<typename T>
 static py::object run_nd(py::array_t<T, py::array::c_style | py::array::forcecast> a,
                          py::array_t<T, py::array::c_style | py::array::forcecast> b,
-                         long axis, fftconv::ConvMode mode) {
+                         long axis, fftconv::ConvMode mode, size_t nthreads) {
+    // C-contiguous inputs can still be unaligned. The core copies through
+    // typed pointers; decline these inputs so the Python FFT path aligns them.
+    if (reinterpret_cast<std::uintptr_t>(a.data()) % alignof(T) != 0
+            || reinterpret_cast<std::uintptr_t>(b.data()) % alignof(T) != 0)
+        return py::none();
     const py::ssize_t ndim = a.ndim();
     size_t outer = 1, inner = 1;
     for (py::ssize_t d = 0; d < axis; ++d)        outer *= static_cast<size_t>(a.shape(d));
@@ -53,14 +63,15 @@ static py::object run_nd(py::array_t<T, py::array::c_style | py::array::forcecas
     {
         py::gil_scoped_release rel;
         ok = fftconv::oaconvolve_axis<T>(a.data(), outer, n, inner, b.data(), m,
-                                         out.mutable_data(), mode, 1);
+                                         out.mutable_data(), mode, nthreads);
     }
     if (!ok) return py::none();  // decline -> Python fallback
     return out;
 }
 
 static py::object oaconvolve(py::object in1, py::object in2,
-                             std::string_view mode_str, py::object axes) {
+                             std::string_view mode_str, py::object axes,
+                             size_t nthreads) {
     auto a = py::array::ensure(in1);
     auto b = py::array::ensure(in2);
     if (!a || !b) return py::none();
@@ -81,15 +92,15 @@ static py::object oaconvolve(py::object in1, py::object in2,
         return py::none();
 
     if (py::isinstance<py::array_t<double>>(a) && py::isinstance<py::array_t<double>>(b))
-        return run_nd<double>(in1, in2, axis, mode);
+        return run_nd<double>(in1, in2, axis, mode, nthreads);
     if (py::isinstance<py::array_t<float>>(a) && py::isinstance<py::array_t<float>>(b))
-        return run_nd<float>(in1, in2, axis, mode);
+        return run_nd<float>(in1, in2, axis, mode, nthreads);
     if (py::isinstance<py::array_t<std::complex<double>>>(a)
             && py::isinstance<py::array_t<std::complex<double>>>(b))
-        return run_nd<std::complex<double>>(in1, in2, axis, mode);
+        return run_nd<std::complex<double>>(in1, in2, axis, mode, nthreads);
     if (py::isinstance<py::array_t<std::complex<float>>>(a)
             && py::isinstance<py::array_t<std::complex<float>>>(b))
-        return run_nd<std::complex<float>>(in1, in2, axis, mode);
+        return run_nd<std::complex<float>>(in1, in2, axis, mode, nthreads);
     return py::none();  // mixed / other dtype -> Python fallback
 }
 
@@ -101,11 +112,15 @@ static py::tuple calc_oa_lens(size_t s1, size_t s2) {
     return py::make_tuple(r.block_size, overlap, r.in1_step, r.in2_step);
 }
 
-PYBIND11_MODULE(_fftconv, m, py::mod_gil_not_used()) {
-    m.doc() = "C++ overlap-add convolution (duccfft backend)";
+static void init(py::module_ &parent) {
+    auto m = parent.def_submodule("_fftconv",
+                                 "C++ overlap-add convolution (duccfft backend)");
     m.def("oaconvolve", &oaconvolve,
-          py::arg("in1"), py::arg("in2"), py::arg("mode"), py::arg("axes"));
+          py::arg("in1"), py::arg("in2"), py::arg("mode"), py::arg("axes"),
+          py::arg("nthreads") = 1);
     // Internal helpers exposed for testing only.
     m.def("_lambertw_wm1", &fftconv::lambertw_wm1, py::arg("x"));
     m.def("_calc_oa_lens", &calc_oa_lens, py::arg("s1"), py::arg("s2"));
 }
+
+} // namespace fftconv::bindings

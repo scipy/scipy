@@ -191,23 +191,41 @@ static PyObject *SuperLU_getter(PyObject *selfp, void *data)
         return perm_c;
     }
     else if (strcmp(name, "U") == 0 || strcmp(name, "L") == 0) {
-        int ok;
-        if (self->cached_U == NULL) {
-            ok = LU_to_csc_matrix(&self->L, &self->U,
-                                  &self->cached_L, &self->cached_U,
-                                  self->py_csc_construct_func);
+        PyObject *result = NULL;
+        int want_U = (strcmp(name, "U") == 0);
+
+        Py_BEGIN_CRITICAL_SECTION(self);
+        if (self->cached_U != NULL) {
+            result = want_U ? self->cached_U : self->cached_L;
+            Py_INCREF(result);
+        }
+        Py_END_CRITICAL_SECTION();
+
+        if (result == NULL) {
+            PyObject *local_L = NULL;
+            PyObject *local_U = NULL;
+            int ok = LU_to_csc_matrix(&self->L, &self->U,
+                                      &local_L, &local_U,
+                                      self->py_csc_construct_func);
             if (ok != 0) {
                 return NULL;
             }
+
+            Py_BEGIN_CRITICAL_SECTION(self);
+            if (self->cached_U == NULL) {
+                self->cached_L = local_L;
+                self->cached_U = local_U;
+                local_L = NULL;
+                local_U = NULL;
+            }
+            result = want_U ? self->cached_U : self->cached_L;
+            Py_INCREF(result);
+            Py_END_CRITICAL_SECTION();
+
+            Py_XDECREF(local_L);
+            Py_XDECREF(local_U);
         }
-        if (strcmp(name, "U") == 0) {
-            Py_INCREF(self->cached_U);
-            return self->cached_U;
-        }
-        else {
-            Py_INCREF(self->cached_L);
-            return self->cached_L;
-        }
+        return result;
     }
     else {
         PyErr_SetString(PyExc_RuntimeError,

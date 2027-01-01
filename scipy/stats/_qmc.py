@@ -85,6 +85,14 @@ def check_random_state(seed=None):
                          ' numpy.random.Generator instance')
 
 
+# For `_transition_to_rng`. Functions that make their PRNG with the
+# `check_random_state` above get a new `Generator` when the caller passes no
+# PRNG. They never use NumPy's global PRNG by default, unlike functions that use
+# `scipy._lib._util.check_random_state`.
+def _never_uses_global_rng(args):
+    return False
+
+
 @xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def scale(
     sample: ArrayLike,
@@ -924,7 +932,8 @@ class QMCEngine(ABC):
     """
 
     @abstractmethod
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self,
         d: int,
@@ -1236,7 +1245,8 @@ class Halton(QMCEngine):
            [4.375     , 4.44444444]])
 
     """
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self, d: int, *, scramble: bool = True,
         optimization: Literal["random-cd", "lloyd"] | None = None,
@@ -1531,7 +1541,8 @@ class LatinHypercube(QMCEngine):
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self, d: int, *,
         scramble: bool = True,
@@ -1780,7 +1791,8 @@ class Sobol(QMCEngine):
 
     MAXDIM: ClassVar[int] = _MAXDIM
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self, d: int, *, scramble: bool = True,
         bits: IntNumber | None = None, rng: SeedType = None,
@@ -2104,7 +2116,8 @@ class PoissonDisk(QMCEngine):
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self,
         d: int,
@@ -2375,7 +2388,8 @@ class MultivariateNormalQMC:
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
             self,
             mean: "npt.ArrayLike",
@@ -2563,7 +2577,8 @@ class MultinomialQMC:
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self,
         pvals: "npt.ArrayLike",

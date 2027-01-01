@@ -33,6 +33,12 @@ HAS_LP64 = not CONFIG['Build Dependencies']['blas']['cython blas ilp64']
 HAS_ILP64 = CONFIG['Build Dependencies']['lapack']['has ilp64']
 del CONFIG
 
+# Pass as `skip_file_prefixes` to attribute a warning to the first caller outside SciPy,
+# however many decorators and internal functions are in between. This is a directory
+# because Python < 3.14 does not skip a file whose full name is given as the prefix; the
+# trailing separator avoids matching siblings such as `scipy_foo`.
+_SCIPY_FILE_PREFIXES = (os.path.join(os.path.dirname(os.path.dirname(__file__)), ""),)
+
 type IntNumber = int | np.integer
 type DecimalNumber = float | np.floating | np.integer
 
@@ -148,7 +154,7 @@ _rng_desc = (
 
 # SPEC 7
 def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
-                       replace_doc=True):
+                       replace_doc=True, uses_global_rng=None):
     """Example decorator to transition from old PRNG usage to new `rng` behavior
 
     Suppose the decorator is applied to a function that used to accept parameter
@@ -169,14 +175,20 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
       interpretation of the argument.
     - If `rng` is provided as a keyword argument, the decorator validates `rng` using
       `numpy.random.default_rng` before passing it to the function.
-    - If `end_version` is specified and neither `random_state` nor `rng` is provided
-      by the user, the decorator checks whether `np.random.seed` has been used to set
-      the global seed. If so, it emits a `FutureWarning`, noting that usage of
-      `numpy.random.seed` will eventually have no effect. Either way, the decorator
-      calls the function without explicitly passing the `rng` argument.
+    - The decorator emits a `FutureWarning` when the call may draw from NumPy's
+      global PRNG, because the function will no longer use the global PRNG after
+      the deprecation period. It emits the warning when all of these are true:
 
-    If `end_version` is specified, a user must pass `rng` as a keyword to avoid
-    warnings.
+      * `end_version` is specified;
+      * the user provides neither `random_state` nor `rng`;
+      * `numpy.random.seed` has been called in this process;
+      * `uses_global_rng` (below) is None, or returns True for this call.
+
+      If the user provides no PRNG, the decorator calls the function without
+      explicitly passing the `rng` argument, whether or not it warns.
+
+    If `end_version` is specified, a user can always avoid warnings by passing `rng`
+    as a keyword.
 
     After the deprecation period, the decorator can be removed, and the function
     can simply validate the `rng` argument by calling `np.random.default_rng(rng)`.
@@ -219,6 +231,17 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
         documentation are needed when the decorator is removed. Documentation of `rng`
         after the first blank line is preserved. Use False if the function's old
         `random_state`/`seed` behavior does not match that described by `_rng_desc`.
+    uses_global_rng : callable, optional
+        Whether a call to the decorated function, with no PRNG passed, will use
+        NumPy's global PRNG. Use this for functions that only use the global PRNG
+        for some combinations of arguments, such as `kmeans`, or that never use it.
+        `np.random.seed` has no effect on calls that do not use the global PRNG, so
+        the decorator does not emit the `FutureWarning` for them. Called as
+        ``uses_global_rng(arguments)``, where `arguments` is a dict mapping
+        each of the decorated function's parameter names to its value in the
+        call, defaults included. Return True if the call will use the global
+        PRNG, False otherwise. If None (default), every call is taken to use
+        the global PRNG.
 
     """
     NEW_NAME = "rng"
@@ -237,6 +260,22 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
     )
 
     def decorator(fun):
+        signature = inspect.signature(fun)
+
+        def call_uses_global_rng(args, kwargs):
+            if uses_global_rng is None:
+                # No conditional check, assume can use global PRNG.
+                return True
+            # Check passed arguments match `fun`.
+            try:
+                bound = signature.bind(*args, **kwargs)
+            except TypeError:
+                # Let `fun` itself report the bad arguments.
+                return True
+            # Add defaults for arguments not passed.
+            bound.apply_defaults()
+            return uses_global_rng(bound.arguments)
+
         @functools.wraps(fun)
         def wrapper(*args, **kwargs):
             # Determine how PRNG was passed
@@ -302,8 +341,10 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
                 # np.random.default_rng will be done inside the decorated function
                 kwargs[NEW_NAME] = np.random.default_rng(kwargs[NEW_NAME])
 
-            elif global_seed_set and emit_warning:
-                # Emit FutureWarning if `np.random.seed` was used and no PRNG was passed
+            elif (global_seed_set and emit_warning
+                  and call_uses_global_rng(args, kwargs)):
+                # Emit FutureWarning if `np.random.seed` was used, no PRNG was passed,
+                # and this call uses the global PRNG.
                 message = (
                     "The NumPy global RNG was seeded by calling "
                     f"`np.random.seed`. Beginning in {end_version}, this "
@@ -314,9 +355,8 @@ def _transition_to_rng(old_name, *, position_num=None, end_version="2.4.0",
             return fun(*args, **kwargs)
 
         # Add the old parameter name to the function signature
-        wrapped_signature = inspect.signature(fun)
-        wrapper.__signature__ = wrapped_signature.replace(parameters=[
-            *wrapped_signature.parameters.values(),
+        wrapper.__signature__ = signature.replace(parameters=[
+            *signature.parameters.values(),
             inspect.Parameter(old_name, inspect.Parameter.KEYWORD_ONLY, default=None),
         ])
 
@@ -602,7 +642,7 @@ def _item_for_scalar_function(x, *, xp):
                 "Returning arrays with more than one dimension is deprecated when using"
                 " ScalarFunction.",
                 DeprecationWarning,
-                skip_file_prefixes=(os.path.dirname(__file__),)
+                skip_file_prefixes=_SCIPY_FILE_PREFIXES,
             )
         dtype = x.dtype if isinstance(dtype, np.dtype) else np.dtype(np.float64)
         return dtype.type(x.item())
@@ -1145,7 +1185,8 @@ def _deprecate_dtypes(func_name, *arrays):
                     "one of np.float{32,64} or np.complex{64,128} manually."
             )
             import warnings
-            warnings.warn(msg, category=DeprecationWarning, stacklevel=3)
+            warnings.warn(msg, category=DeprecationWarning,
+                          skip_file_prefixes=_SCIPY_FILE_PREFIXES)
             return
 
 

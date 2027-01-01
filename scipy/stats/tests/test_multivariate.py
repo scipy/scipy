@@ -38,7 +38,7 @@ from scipy import stats
 
 from scipy.integrate import tanhsinh, cubature, quad
 from scipy.integrate import romb, qmc_quad, dblquad, tplquad
-from scipy.special import multigammaln
+from scipy.special import multigammaln, psi
 import scipy.special as special
 
 from .common_tests import check_random_state_property
@@ -195,7 +195,7 @@ class TestCovariance:
             res = cov_object.colorize(xp.eye(len(A), dtype=xp.float64))
             xp_assert_close(res.T @ res, xp.asarray(A, dtype=xp.float64))
 
-    @pytest.mark.parametrize("size", [None, tuple(), 1, (2, 4, 3)])
+    @pytest.mark.parametrize("size", [None, tuple(), 0, 1, (2, 4, 3)])
     @pytest.mark.parametrize("matrix_type", list(_matrices))
     @pytest.mark.parametrize("cov_type_name", _all_covariance_types)
     def test_mvn_with_covariance(self, size, matrix_type, cov_type_name):
@@ -2962,6 +2962,20 @@ class TestInvwishart:
 
             # entropy
             assert_allclose(iw.entropy(), ig.entropy())
+
+    @pytest.mark.parametrize('dim', [1, 2, 3, 5])
+    def test_entropy_vs_wishart(self, dim):
+        # regression test for gh-27370
+        # If W ~ Wishart(df, inv(scale)), then inv(W) ~ invwishart(df, scale).
+        # The log-Jacobian determinant of the transformation W -> inv(W) is
+        # -(dim + 1)*log|W|, so the entropies differ by its expected value.
+        df = dim + 4
+        scale = np.diag(np.arange(1., dim + 1)) + 0.25
+        inv_scale = np.linalg.inv(scale)
+        E_logdet_W = (psi((df - np.arange(dim)) / 2).sum() + dim*np.log(2)
+                      + np.linalg.slogdet(inv_scale)[1])
+        ref = wishart.entropy(df, inv_scale) - (dim + 1)*E_logdet_W
+        assert_allclose(invwishart.entropy(df, scale), ref, rtol=1e-13)
 
     def test_invwishart_2D_rvs(self):
         dim = 3

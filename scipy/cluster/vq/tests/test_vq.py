@@ -448,3 +448,45 @@ class TestKMeans:
                 res1, _ = kmeans2(data, 2, minit=minit, rng=seed1)
                 res2, _ = kmeans2(data, 2, minit=minit, rng=seed2)
                 xp_assert_close(res1, res2)  # should be same results
+
+
+# SciPy's test configuration ignores this warning; make it an error here, or
+# the `no_warning` checks could not fail.
+@pytest.mark.filterwarnings("error:The NumPy global RNG was seeded:FutureWarning")
+class TestGlobalSeedWarning:
+    # When `np.random.seed` has been called in this process, and the caller
+    # does not provide an input `rng`, `kmeans` and `kmeans2` warn that the
+    # global seed will, in the future, have no effect. However, this is only
+    # true when the call to `kmeans` or `kmeans2` will _use_ a PRNG, which it
+    # does not when the caller gives initial centroids.
+
+    def setup_method(self):
+        rng = np.random.default_rng(0)
+        self.data = rng.random((20, 2))
+        # Three centroids taken from the data rows.
+        self.initial = self.data[:3].copy()
+        # Make sure seed is set so warnings will be triggered, when PRNG
+        # needed.
+        np.random.seed(1234)
+
+    def test_kmeans_initial_centroids_no_warning(self):
+        # Centroids specified, no PRNG, should not warn.
+        kmeans(self.data, self.initial)
+
+    def test_kmeans_number_of_clusters_warns(self):
+        with pytest.warns(FutureWarning, match='global RNG'):
+            kmeans(self.data, 3)
+
+    @pytest.mark.parametrize('minit', ['random', 'points', '++'])
+    def test_kmeans2_with_without_centroids(self, minit):
+        # Even with `minit != 'matrix'`, no warning with an array `k`.
+        kmeans2(self.data, self.initial, minit=minit)
+        # But a number of clusters uses the PRNG, so warns, whatever `minit`.
+        with pytest.warns(FutureWarning, match='global RNG'):
+            kmeans2(self.data, 3, minit=minit)
+
+    def test_kmeans2_single_centroid_1d_no_warning(self):
+        # For 1-D data, a single-element `k` with `minit='matrix'` is one
+        # starting centroid, not a number of clusters, so no PRNG is used.
+        centroids, _ = kmeans2(self.data[:, 0], np.array([0.5]), minit='matrix')
+        assert centroids.shape == (1,)

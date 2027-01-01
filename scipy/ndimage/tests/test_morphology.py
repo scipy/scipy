@@ -3120,6 +3120,15 @@ def test_distance_transform_cdt_invalid_metric(xp):
                                        metric="garbage")
 
 
+@make_xp_test_case(ndimage.distance_transform_cdt)
+@pytest.mark.parametrize('metric', [1.0, np.ones(3), np.ones((3, 3, 3))])
+def test_distance_transform_cdt_metric_rank(metric, xp):
+    # gh-27425: a 0-d metric, or one of another rank, used to segfault
+    msg = 'metric must have the same rank as input'
+    with pytest.raises(ValueError, match=msg):
+        ndimage.distance_transform_cdt(xp.eye(3), metric=xp.asarray(metric))
+
+
 def _byteswapped_output(shape, dtype):
     """Output array with non-native byte order, so NumPy has to copy it."""
     return np.zeros(shape, dtype=np.dtype(dtype).newbyteorder())

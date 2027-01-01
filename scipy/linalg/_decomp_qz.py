@@ -1,10 +1,9 @@
-import os
 import warnings
 
 import numpy as np
 from numpy import asarray_chkfinite
 from scipy._lib._array_api import xp_capabilities
-from scipy._lib._util import _apply_over_batch
+from scipy._lib._util import _apply_over_batch, _SCIPY_FILE_PREFIXES
 from scipy._lib.deprecation import _NoValue
 
 from ._misc import LinAlgError, _datacopied, LinAlgWarning
@@ -87,7 +86,7 @@ def _qz(A, B, output='real', lwork=_NoValue, sort=None, overwrite_a=False,
             "scipy.linalg.qz: the `lwork` keyword is deprecated and no longer in use"
             " as of SciPy 2.0.0 and will be removed in SciPy 2.2.0",
             DeprecationWarning,
-            skip_file_prefixes=(os.path.dirname(__file__),)
+            skip_file_prefixes=_SCIPY_FILE_PREFIXES,
         )
 
     lwork = None
@@ -184,7 +183,7 @@ def qz(A, B, output='real', lwork=_NoValue, sort=None, overwrite_a=False,
 
     and the pair of corresponding 2x2 blocks in AA and BB will have a complex
     conjugate pair of generalized eigenvalues. If (``output='complex'``) or
-    A and B are complex matrices, Z' denotes the conjugate-transpose of Z.
+    A and B are complex matrices, Z* denotes the conjugate-transpose of Z.
     Q and Z are unitary matrices.
 
     Parameters

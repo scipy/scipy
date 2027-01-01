@@ -39,7 +39,7 @@ from functools import partial
 
 import numpy as np
 
-from scipy._lib._array_api import (_asarray, array_namespace, is_array_api_obj,
+from scipy._lib._array_api import (array_namespace, is_array_api_obj,
                                    is_lazy_array, is_numpy, is_numpy_array, np_compat,
                                    xp_promote, xp_capabilities, xp_device,
                                    xp_result_type)
@@ -51,24 +51,6 @@ from scipy.special import rel_entr
 from . import _hausdorff, _distance_pybind, _distance_wrap
 
 
-def _promote(*args, xp, order=None):
-    """Promote array to float64 for numpy, else according to the Array API spec.
-
-    The return array dtype follows the following rules:
-    - If x is an ArrayLike or NumPy array, we always promote to float64
-    - If x is an Array from frameworks other than NumPy, we preserve the precision
-      of the input array dtype.
-    """
-    if is_numpy(xp):
-        args = args + (np.asarray(1.0, dtype=np.float64),)
-        res = xp_promote(*args, force_floating=True,
-                         broadcast=True, xp=xp, order=order)[:-1]
-        if len(res) == 1:
-            return res[0]
-        return res
-    return xp_promote(*args, force_floating=True, broadcast=True, xp=xp)
-
-
 def _validate_weights(w, xp=None):
     """Reject negatives along the last axis.
 
@@ -78,7 +60,7 @@ def _validate_weights(w, xp=None):
     """
     xp = array_namespace(w) if xp is None else xp
     # TODO: Remove the following line once all functions call _promote at start
-    w = _promote(w, xp=xp)
+    w = xp_promote(w, xp=xp)
     invalid = w < 0
     if is_lazy_array(w):
         any_invalid = xp.any(invalid, axis=-1, keepdims=True)
@@ -248,7 +230,9 @@ def _validate_seuclidean_kwargs(X, m, n, **kwargs):
     return kwargs
 
 
-@_transition_to_rng('seed', position_num=2, replace_doc=False)
+# Default `rng` is a fixed seed, so this function never uses the global PRNG.
+@_transition_to_rng('seed', position_num=2, replace_doc=False,
+                    uses_global_rng=lambda args: False)
 def directed_hausdorff(u, v, rng=0):
     """
     Compute the directed Hausdorff distance between two 2-D arrays.
@@ -430,7 +414,7 @@ def minkowski(u, v, p=2, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v, w = _promote(u, v, w, xp=xp, order='C')
+    u, v, w = xp_promote(u, v, w, broadcast=True, force_floating=True, xp=xp)
     if p <= 0:
         raise ValueError("p must be greater than 0")
     u_v = u - v
@@ -880,7 +864,7 @@ def seuclidean(u, v, V):
 
     """
     xp = array_namespace(u, v, V)
-    u, v, V = _promote(u, v, V, xp=xp, order='C')
+    u, v, V = xp_promote(u, v, V, broadcast=True, force_floating=True, xp=xp)
     return euclidean(u, v, w=1/V)
 
 
@@ -1085,7 +1069,7 @@ def braycurtis(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v, w = _promote(u, v, w, xp=xp)
+    u, v, w = xp_promote(u, v, w, broadcast=True, force_floating=True, xp=xp)
     l1_diff = xp.abs(u - v)
     l1_sum = xp.abs(u + v)
     if w is not None:
@@ -1137,7 +1121,7 @@ def canberra(u, v, w=None):
 
     """
     xp = array_namespace(u, v, w)
-    u, v, w = _promote(u, v, w, xp=xp)  # TODO: enable float32 for numpy?
+    u, v, w = xp_promote(u, v, w, broadcast=True, force_floating=True, xp=xp)
     if w is not None:
         w = _validate_weights(w, xp=xp)
     abs_uv = xp.abs(u - v)
@@ -2028,7 +2012,8 @@ def pdist(X, metric='euclidean', *, out=None, **kwargs):
     # between all pairs of vectors in X using the distance metric 'abc' but
     # with a more succinct, verifiable, but less efficient implementation.
 
-    X = _asarray(X)
+    xp = array_namespace(X)
+    X = xp.asarray(X)
     if X.ndim != 2:
         raise ValueError('A 2-dimensional array must be passed. '
                          f'(Shape was {X.shape}).')
@@ -2348,7 +2333,7 @@ def is_valid_dm(D, tol=0.0, throw=False, name="D", warning=False):
 
     """
     xp = array_namespace(D)
-    D = _asarray(D, order='C', xp=xp)
+    D = xp.asarray(D)
     report_error = throw or warning
     if report_error and is_lazy_array(D):
         raise ValueError("`throw` and `warning` cannot be used with lazy arrays.")

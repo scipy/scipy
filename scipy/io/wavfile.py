@@ -513,11 +513,17 @@ def _read_data_chunk(fid, format_tag, channels, bit_depth, is_big_endian, is_rf6
 
     start = fid.tell()
     if not mmap:
-        try:
-            count = size if dtype == 'V1' else n_samples
-            data = np.fromfile(fid, dtype=dtype, count=count)
-        except io.UnsupportedOperation:  # not a C-like file
-            fid.seek(start, 0)  # just in case it sought, though it shouldn't
+        # np.fromfile reads through fid.fileno(), so it is only right for a
+        # plain file: a wrapper such as gzip.GzipFile has a fileno() that
+        # gives the compressed bytes underneath.
+        if isinstance(getattr(fid, 'raw', fid), io.FileIO):
+            try:
+                count = size if dtype == 'V1' else n_samples
+                data = np.fromfile(fid, dtype=dtype, count=count)
+            except io.UnsupportedOperation:  # not a C-like file
+                fid.seek(start, 0)  # just in case it sought, though it shouldn't
+                data = np.frombuffer(fid.read(size), dtype=dtype)
+        else:
             data = np.frombuffer(fid.read(size), dtype=dtype)
 
         if dtype == 'V1':
