@@ -16,7 +16,7 @@ depends_on = ["scipy._lib"]
 
 [[modules]]
 path = "scipy._lib"
-depends_on = ["scipy", "scipy._external", "scipy.sparse.linalg"]
+depends_on = ["scipy", "scipy._external"]
 
 [[modules]]
 path = "scipy.cluster"

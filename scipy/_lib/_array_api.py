@@ -44,6 +44,7 @@ from scipy._external.array_api_compat import (
 from scipy._external.array_api_compat.common._helpers import _compat_module_name
 from scipy._external.array_api_extra.testing import lazy_xp_function
 from scipy._lib._array_api_override import array_namespace
+from scipy._lib._sparse import LinearOperatorABC
 
 from scipy._lib._docscrape import FunctionDoc
 import scipy._external.array_api_extra as xpx
@@ -1378,12 +1379,10 @@ def enter_numpy_sandwich(*args, sparse_ok=False, linop_ok=False):
     if is_numpy(xp):
         return args, xp, None
 
-    if linop_ok:
-        from scipy.sparse.linalg import LinearOperator
-        if any(isinstance(arg, LinearOperator) for arg in args):
-            raise TypeError(
-                "Only NumPy-backed LinearOperator inputs are supported."
-            )
+    if linop_ok and any(isinstance(arg, LinearOperatorABC) for arg in args):
+        raise TypeError(
+            "Only NumPy-backed LinearOperator inputs are supported."
+        )
 
     device = xp_result_device(*args)
 
@@ -1445,12 +1444,10 @@ def enter_numpy_sandwich_with_sequence_args(
     xp = array_namespace(*array_inputs, sparse_ok=sparse_ok, linop_ok=linop_ok)
     if is_numpy(xp):
         return args, xp, None
-    if linop_ok:
-        from scipy.sparse.linalg import LinearOperator
-        if any(isinstance(arg, LinearOperator) for arg in array_inputs):
-            raise TypeError(
-                "Only NumPy-backed LinearOperator inputs are supported."
-            )
+    if linop_ok and any(isinstance(arg, LinearOperatorABC) for arg in array_inputs):
+        raise TypeError(
+            "Only NumPy-backed LinearOperator inputs are supported."
+        )
     device = xp_result_device(*array_inputs)
 
     converted = list(args)

@@ -24,6 +24,7 @@ import scipy.sparse.linalg._interface as interface
 from scipy.sparse.linalg import LinearOperator, aslinearoperator
 from scipy.sparse._sputils import matrix
 from scipy._lib._gcutils import assert_deallocated
+from scipy._lib._sparse import LinearOperatorABC
 from scipy._lib._testutils import mutually_broadcastable_shapes
 
 pytestmark = make_xp_pytest_marks(
@@ -50,6 +51,22 @@ class TestLinearOperator:
                            [5,6]])
         self.C = np.array([[1,2],
                            [3,4]])
+
+    def test_subclass_custom_metaclass(self, xp):
+        # Virtual ABC registration must preserve support for user subclasses
+        # with their own metaclass.
+        class Meta(type):
+            pass
+
+        class Identity(LinearOperator, metaclass=Meta):
+            def _matvec(self, x):
+                return x
+
+        L = Identity(dtype=xp.float64, shape=(3, 3), xp=xp)
+        assert issubclass(LinearOperator, LinearOperatorABC)
+        assert issubclass(Identity, LinearOperatorABC)
+        assert isinstance(L, LinearOperatorABC)
+        assert isinstance(L + L, LinearOperatorABC)
 
     def test_matvec(self, xp):
         def get_matvecs(A):
