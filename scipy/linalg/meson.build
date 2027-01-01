@@ -42,18 +42,21 @@ cython_lapack_pxd = cython_linalg[3]
 linalg_init_cython_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, __init__py])
 
 # pyx -> c, pyx -> cpp generators, depending on _cythonized_array_utils.pxd
 linalg_init_utils_cython_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, __init__py, _cy_array_utils_pxd, cython_lapack_pxd])
 
 # pyx -> c, pyx -> cpp generators, depending on copied pxd files and init
 linalg_cython_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, __init__py, cython_blas_pxd])#, cython_linalg])
 
 if needs_lp64_fblas

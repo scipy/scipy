@@ -84,12 +84,14 @@ _cython_tree += fs.copyfile('__init__.pxd')
 uf_cython_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, _ufuncs_pxi_pxd_sources, cython_special_pxd, cython_special[0],
              cython_lapack_pxd])
 
 uf_cython_gen_cpp = generator(cython,
   arguments : cython_cplus_args,
   output : '@BASENAME@.cpp',
+  depfile : '@BASENAME@.cpp.dep',
   depends : [_cython_tree, _ufuncs_pxi_pxd_sources, cython_special_pxd, cython_special[0],
              cython_lapack_pxd])
 

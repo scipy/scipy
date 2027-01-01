@@ -8,6 +8,7 @@ _unuran_pxd = [
 unuran_cython_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, _lib_pxd, _stats_pxd, _unuran_pxd]
 )
 
