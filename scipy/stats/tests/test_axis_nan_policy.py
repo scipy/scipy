@@ -4,11 +4,13 @@
 # that support `axis` and `nan_policy` and additional tests for some associated
 # functions in stats._util.
 
+import inspect
 from itertools import product, combinations_with_replacement, permutations
 import os
 import re
 import pickle
 import pytest
+import sys
 import warnings
 
 import numpy as np
@@ -1518,3 +1520,14 @@ def test__broadcast_concatenate(xp):
             assert a[i, j, k, l, m, n] == c[i, j, k, l, m, n]
         else:
             assert b[i, j, k, l - a.shape[-3], m, n] == c[i, j, k, l, m, n]
+
+
+@pytest.mark.skipif(sys.flags.optimize > 1, reason="docstrings stripped")
+@pytest.mark.parametrize("fun", [stats.gmean, stats.hmean, stats.kruskal,
+                                 stats.moment])
+def test_see_also_unchanged_by_decorators(fun):
+    # gh-17189: updating the docstring of a decorated function added markup such as
+    # :func:`hmean` to "See Also". `inspect.unwrap` returns the function as written.
+    source = inspect.getdoc(inspect.unwrap(fun))
+    see_also = re.search(r"^See Also\n-+\n.+?\n\n", source, re.DOTALL | re.MULTILINE)
+    assert see_also.group() in inspect.getdoc(fun)

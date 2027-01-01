@@ -138,3 +138,28 @@ def test_inherit_docstring_from():
     bar = Bar()
     assert_equal(bar.func.__doc__, Foo.func.__doc__ + 'ABC')
     assert_equal(bar.func2.__doc__, Foo.func2.__doc__)
+
+
+@pytest.mark.skipif(DOCSTRINGS_STRIPPED, reason="docstrings stripped")
+def test_runtime_function_doc_see_also():
+    see_also = """\
+See Also
+--------
+numpy.mean : Arithmetic average
+hmean, gmean
+:meth:`numpy.poly1d.integ` : A role written by the author
+pmean : A description that
+    continues on the next line
+"""
+
+    def func():
+        pass
+
+    func.__doc__ = f"Summary.\n\n{see_also}\nNotes\n-----\nSee :func:`hmean`.\n"
+    doc = doccer.RuntimeFunctionDoc(func)
+    doc["Notes"].append("Added.")
+    func.__doc__ = str(doc)
+    assert f"\n\n{see_also}\nNotes\n-----\nSee :func:`hmean`.\nAdded.\n" in func.__doc__
+
+    # decorators can be stacked, so the result may be processed again
+    assert str(doccer.RuntimeFunctionDoc(func)).count(see_also) == 1

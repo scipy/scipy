@@ -9,12 +9,13 @@ import warnings
 import numpy as np
 from functools import wraps
 from scipy._lib._array_api import xp_ravel
-from scipy._lib._docscrape import FunctionDoc, Parameter
+from scipy._lib._docscrape import Parameter
 from scipy._lib._util import (_contains_nan, AxisError, _get_nan,
                               _SCIPY_FILE_PREFIXES)
 from scipy._lib._array_api import (array_namespace, is_numpy, xp_size, xp_copy,
                                    xp_promote, is_dask, is_jax, xp_capabilities,
                                    is_lazy_array, xp_device)
+from scipy._lib.doccer import RuntimeFunctionDoc
 import scipy._external.array_api_extra as xpx
 
 import inspect
@@ -727,7 +728,7 @@ def _axis_nan_policy_factory(tuple_to_result, default_axis=0,
             return tuple_to_result(*res)
 
         _axis_parameter_doc, _axis_parameter = _get_axis_params(default_axis)
-        doc = FunctionDoc(axis_nan_policy_wrapper)
+        doc = RuntimeFunctionDoc(axis_nan_policy_wrapper)
         parameter_names = [param.name for param in doc['Parameters']]
         if 'axis' in parameter_names:
             doc['Parameters'][parameter_names.index('axis')] = (

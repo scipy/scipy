@@ -5,7 +5,10 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Protocol, TypeVar
 import sys
 
+from scipy._lib._docscrape import FunctionDoc
+
 __all__ = [
+    "RuntimeFunctionDoc",
     "docformat",
     "inherit_docstring_from",
     "indentcount_lines",
@@ -24,6 +27,20 @@ class Decorator(Protocol):
     """A decorator of a function."""
 
     def __call__(self, func: _F, /) -> _F: ...
+
+
+class RuntimeFunctionDoc(FunctionDoc):
+    """`FunctionDoc` for updating a docstring that is read as plain text.
+
+    `FunctionDoc` renders "See Also" for Sphinx, adding markup such as
+    ``:func:`numpy.mean```. This class keeps the section as it was written.
+    """
+
+    def _parse_see_also(self, content: list[str]) -> list[str]:
+        return content
+
+    def _str_see_also(self, func_role: str) -> list[str]:
+        return self._str_section("See Also")
 
 
 def docformat(docstring: str, docdict: Mapping[str, str] | None = None) -> str:
