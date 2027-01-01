@@ -1416,7 +1416,7 @@ def _postsolve(x, postsolve_args, complete=False):
 
 
 def _check_result(x, fun, status, slack, con, bounds, tol, message,
-                  integrality):
+                  integrality, *, primal_tol=None):
     """
     Check the validity of the provided solution.
 
@@ -1452,6 +1452,10 @@ def _check_result(x, fun, status, slack, con, bounds, tol, message,
         A string descriptor of the exit status of the optimization.
     tol : float
         Termination tolerance; see [1]_ Section 4.5.
+    primal_tol : float, optional
+        Solver primal feasibility tolerance (e.g. HiGHS's
+        ``primal_feasibility_tolerance``). When positive, the feasibility
+        check threshold is at least ``primal_tol * 10``.
 
     Returns
     -------
@@ -1469,6 +1473,8 @@ def _check_result(x, fun, status, slack, con, bounds, tol, message,
     """
     # Somewhat arbitrary
     tol = np.sqrt(tol) * 10
+    if primal_tol is not None and primal_tol > 0:
+        tol = max(tol, primal_tol * 10)
 
     if x is None:
         # HiGHS does not provide x if infeasible/unbounded

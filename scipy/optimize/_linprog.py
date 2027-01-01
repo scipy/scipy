@@ -665,7 +665,9 @@ def linprog(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None,
         sol['status'], sol['message'] = (
             _check_result(sol['x'], sol['fun'], sol['status'], sol['slack'],
                           sol['con'], lp.bounds, tol, sol['message'],
-                          integrality))
+                          integrality,
+                          primal_tol=solver_options.get(
+                              'primal_feasibility_tolerance')))
         sol['success'] = sol['status'] == 0
         return OptimizeResult(sol)
 
