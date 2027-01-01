@@ -576,13 +576,15 @@ def _stdtrit(xp, spsx):
     if stdtr is None:
         return None
 
-    from scipy.optimize.elementwise import bracket_root, find_root
+    from scipy._lib._elementwise_root import _bracket_root, _chandrupatla
 
     def __stdtrit(df, p):
-        def fun(t, df, p):  return stdtr(df, t) - p
-        res_bracket = bracket_root(fun, xp.zeros_like(p), args=(df, p))
-        res_root = find_root(fun, res_bracket.bracket, args=(df, p))
-        return res_root.x
+        def fun(t, df, p):
+            return stdtr(df, t) - p
+
+        args = (df, p)
+        bracket = _bracket_root(fun, xp.zeros_like(p), args=args)
+        return _chandrupatla(fun, bracket.xl, bracket.xr, args=args).x
 
     return __stdtrit
 
@@ -1526,7 +1528,7 @@ _special_funcs = (
         xp_capabilities(
             cpu_only=True,
             exceptions=["cupy"],  # needs betainc
-            skip_backends=[("jax.numpy", "no scipy.optimize support")],
+            skip_backends=[("jax.numpy", "JAX arrays do not support item assignment.")],
             extra_note=_ufunc_kwargs_extra_note("stdtrit", ["cupy", "torch"]),
         ),
         generic_impl=_stdtrit,
