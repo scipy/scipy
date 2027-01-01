@@ -396,6 +396,14 @@ class TestBinnedStatistic:
         assert_allclose(stat1, stat2)
         assert_allclose(edges1, edges2)
 
+    def test_dd_min_preserves_nan_values(self):
+        samples = [[0.5], [0.5]]
+        values = [np.nan, 1.0]
+
+        result = binned_statistic_dd(samples, values, 'min', bins=1)
+
+        assert np.isnan(result.statistic[0])
+
     def test_dd_max(self):
         X = self.X
         v = self.v

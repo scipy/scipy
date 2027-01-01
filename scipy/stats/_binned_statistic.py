@@ -647,7 +647,10 @@ def binned_statistic_dd(sample, values, statistic='mean',
     elif statistic in {'min', np.min}:
         result.fill(np.nan)
         for vv in builtins.range(Vdim):
-            i = np.argsort(values[vv])[::-1]  # Reversed so the min is last
+            i = np.argsort(values[vv])
+            nan = np.isnan(values[vv][i])
+            # Keep NaNs last so they are retained when they are present in a bin.
+            i = np.concatenate((i[~nan][::-1], i[nan]))
             result[vv, binnumbers[i]] = values[vv, i]
     elif statistic in {'max', np.max}:
         result.fill(np.nan)
