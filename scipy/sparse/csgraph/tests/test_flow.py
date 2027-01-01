@@ -208,3 +208,53 @@ def test_make_tails(a, expected):
     a = csr_array(a, dtype=np.int32)
     tails = _make_tails(a)
     assert_array_equal(tails, expected)
+
+
+@pytest.mark.parametrize('method', methods)
+def test_raises_on_negative_capacity(method):
+    graph = csr_array([[0, -1], [0, 0]])
+    with pytest.raises(ValueError, match="non-negative"):
+        maximum_flow(graph, 0, 1, method=method)
+
+
+@pytest.mark.parametrize('method', methods)
+@pytest.mark.parametrize('capacity', [2**31, 2**32 + 5])
+def test_raises_on_capacity_too_large_for_int32(method, capacity):
+    graph = csr_array([[0, capacity], [0, 0]], dtype=np.int64)
+    with pytest.raises(ValueError, match="fit in a 32-bit integer"):
+        maximum_flow(graph, 0, 1, method=method)
+
+
+@pytest.mark.parametrize('method', methods)
+def test_raises_when_opposite_capacities_overflow_int32(method):
+    max_int32 = np.iinfo(np.int32).max
+    graph = csr_array([[0, max_int32], [max_int32, 0]], dtype=np.int64)
+    with pytest.raises(ValueError, match="opposite edges"):
+        maximum_flow(graph, 0, 1, method=method)
+
+
+@pytest.mark.parametrize('method', methods)
+def test_capacities_at_int32_limit(method):
+    max_int32 = np.iinfo(np.int32).max
+
+    graph = csr_array([[0, max_int32], [0, 0]], dtype=np.int64)
+    res = maximum_flow(graph, 0, 1, method=method)
+    assert res.flow_value == max_int32
+
+    graph = csr_array([[0, max_int32 - 1], [1, 0]], dtype=np.int64)
+    res = maximum_flow(graph, 0, 1, method=method)
+    assert res.flow_value == max_int32 - 1
+
+
+@pytest.mark.parametrize('method', methods)
+def test_large_self_loop(method):
+    graph = csr_array([[2**30, 5], [0, 0]])
+    res = maximum_flow(graph, 0, 1, method=method)
+    assert res.flow_value == 5
+
+
+@pytest.mark.parametrize('method', methods)
+def test_graph_without_edges(method):
+    graph = csr_array((2, 2), dtype=np.int64)
+    res = maximum_flow(graph, 0, 1, method=method)
+    assert res.flow_value == 0
