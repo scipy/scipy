@@ -318,7 +318,8 @@ def savemat(file_name, mdict,
         Dictionary from which to save matfile variables. Note that if this dict
         has a key starting with ``_`` or a sub-dict has a key starting with ``_``
         or a digit, these key's items will not be saved in the mat file and
-        `MatWriteWarning` will be issued.
+        `MatWriteWarning` will be issued. With ``format='5'``, ``None`` is
+        saved as ``[]``, an empty 0x0 double.
     appendmat : bool, optional
         True (the default) to append the .mat extension to the end of the
         given filename, if not already present.
