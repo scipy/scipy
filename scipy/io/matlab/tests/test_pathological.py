@@ -57,3 +57,27 @@ def test_malformed1():
     fname = pjoin(TEST_DATA_PATH, 'malformed1.mat')
     with open(fname, 'rb') as f:
         assert_raises(ValueError, loadmat, f)
+
+
+def test_malformed_mdtype_char():
+    # Fuzzer-discovered input where the miXXX data-type code preceding a
+    # character-array element is in-range (< 20) but was never populated
+    # in VarReader5.dtypes, so looking it up returned a NULL PyObject*.
+    # Dereferencing that NULL pointer previously segfaulted the
+    # interpreter (see VarReader5.read_char in _mio5_utils.pyx).
+    #
+    # Should raise an exception, not segfault.
+    fname = pjoin(TEST_DATA_PATH, 'malformed_mdtype_char.mat')
+    with open(fname, 'rb') as f:
+        assert_raises(ValueError, loadmat, f)
+
+
+def test_malformed_mdtype_numeric():
+    # Same root cause as test_malformed_mdtype_char above, but triggered
+    # via VarReader5.read_numeric instead (used when reading real/complex
+    # numeric matrices).
+    #
+    # Should raise an exception, not segfault.
+    fname = pjoin(TEST_DATA_PATH, 'malformed_mdtype_numeric.mat')
+    with open(fname, 'rb') as f:
+        assert_raises(ValueError, loadmat, f)
