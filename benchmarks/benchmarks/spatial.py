@@ -240,6 +240,14 @@ class Neighbors(LimitedParamBenchmark):
             self.T1.count_neighbors(self.T2, probe_radius,
                                     weights=(self.w1, self.w2), p=p)
 
+    def time_count_neighbors_self(self, mn1n2, p, probe_radius,
+                                  boxsize, leafsize, cls):
+        if cls != 'cKDTree_weighted':
+            self.T1.count_neighbors(self.T1, probe_radius, p=p)
+        else:
+            self.T1.count_neighbors(self.T1, probe_radius,
+                                    weights=(self.w1, self.w1), p=p)
+
     # Retain old benchmark results (remove this if changing the benchmark)
     time_sparse_distance_matrix.version = (
         "9aa921dce6da78394ab29d949be27953484613dcf9c9632c01ae3973d4b29596"
@@ -287,6 +295,13 @@ class CNeighbors(Benchmark):
         dim | # points T1 | # points T2 | Nr
         """
         self.T1s.count_neighbors(self.T2s, self.r)
+
+    def time_count_neighbors_self_shallow(self, mn1n2, Nr):
+        """
+        Self-count neighbors for a shallow kd-tree
+        dim | # points T1 | # points T2 | Nr
+        """
+        self.T1s.count_neighbors(self.T1s, self.r)
 
 def generate_spherical_points(num_points):
     # generate uniform points on sphere

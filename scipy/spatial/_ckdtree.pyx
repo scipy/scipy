@@ -19,7 +19,8 @@ from cpython.mem cimport PyMem_Malloc, PyMem_Free
 from libcpp.mutex cimport py_safe_call_once, py_safe_once_flag
 from libcpp.vector cimport vector
 from libcpp cimport bool
-from libc.math cimport isinf, INFINITY
+from libc.math cimport isinf, isnan, INFINITY
+from libc.stdint cimport INTPTR_MAX
 
 cimport cython
 import os
@@ -97,6 +98,13 @@ cdef extern from "ckdtree_decl.h":
 
     int count_neighbors_unweighted(const ckdtree *self,
                            const ckdtree *other,
+                           np.intp_t     n_queries,
+                           np.float64_t  *real_r,
+                           np.intp_t     *results,
+                           const np.float64_t p,
+                           int cumulative) except + nogil
+
+    int count_neighbors_self_unweighted(const ckdtree *self,
                            np.intp_t     n_queries,
                            np.float64_t  *real_r,
                            np.intp_t     *results,
@@ -1394,6 +1402,7 @@ cdef class cKDTree:
             np.intp_t *pir
             np.float64_t *pfr
             int cum
+            bint self_count_fastpath
 
         # Make sure trees are compatible
         if self.m != other.m:
@@ -1407,6 +1416,17 @@ cdef class cKDTree:
             raise ValueError("r must be either a single value or a "
                              "one-dimensional array of values")
         real_r = np.array(r, ndmin=1, dtype=np.float64, copy=True)
+        self_count_fastpath = False
+        if self is other and weights is None and p >= 1.0 and real_r.shape[0]:
+            # Bound every integer contribution, including a full root bin.
+            # Do the division before multiplication on all index widths.
+            if (self.cself.n > 0 and
+                    self.cself.n <= (<np.intp_t>INTPTR_MAX) // self.cself.n):
+                self_count_fastpath = True
+                for i in range(real_r.shape[0]):
+                    if real_r[i] < 0.0 or isnan(real_r[i]):
+                        self_count_fastpath = False
+                        break
         if not cumulative:
             for i in range(real_r.shape[0] - 1):
                 if real_r[i] > real_r[i + 1]:
@@ -1442,8 +1462,12 @@ cdef class cKDTree:
             pir = &iresults[0]
 
             with nogil:
-                count_neighbors_unweighted(self.cself, other.cself, n_queries,
-                            prr, pir, p, cum)
+                if self_count_fastpath:
+                    count_neighbors_self_unweighted(self.cself, n_queries,
+                                                     prr, pir, p, cum)
+                else:
+                    count_neighbors_unweighted(self.cself, other.cself,
+                                               n_queries, prr, pir, p, cum)
 
         else:
             int_result = False

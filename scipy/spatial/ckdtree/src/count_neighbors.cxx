@@ -177,6 +177,183 @@ traverse(
     }
 }
 
+/*
+ * In an unweighted self-count, every off-diagonal point pair occurs twice in
+ * the public result, once in each order.  Keep a single cross-node traversal
+ * and double its integer contribution.  Equal node pairs retain their full
+ * children**2 contribution, so the diagonal is counted exactly once.
+ */
+template <typename MinMaxDist> static void
+traverse_self(
+    RectRectDistanceTracker<MinMaxDist> *tracker,
+    const CNBParams *params,
+    double *start, double *end,
+    const ckdtreenode *node1,
+    const ckdtreenode *node2)
+{
+    static void (* const next)(RectRectDistanceTracker<MinMaxDist> *tracker,
+            const CNBParams *params,
+            double *start, double *end,
+            const ckdtreenode *node1,
+            const ckdtreenode *node2) = traverse_self<MinMaxDist>;
+
+    ckdtree_intp_t *results = (ckdtree_intp_t *)params->results;
+    const bool same_node = node1 == node2;
+
+    double *new_start = std::lower_bound(start, end, tracker->min_distance);
+    double *new_end = std::lower_bound(start, end, tracker->max_distance);
+    // The wrapper bounds the total by INTPTR_MAX. Compute a product
+    // only when this entire node pair is assigned to a result bin.
+    const auto contribution = [node1, node2, same_node]() {
+        const ckdtree_intp_t pairs = node1->children * node2->children;
+        return same_node ? pairs : 2 * pairs;
+    };
+
+    if (params->cumulative) {
+        if (new_end != end) {
+            const ckdtree_intp_t nn = contribution();
+            for (double *i = new_end; i < end; ++i) {
+                results[i - params->r] += nn;
+            }
+        }
+        start = new_start;
+        end = new_end;
+    }
+    else {
+        start = new_start;
+        end = new_end;
+
+        if (end == start) {
+            results[start - params->r] += contribution();
+        }
+    }
+
+    if (end == start) {
+        return;
+    }
+
+    if (node1->split_dim == -1) {
+        if (node2->split_dim == -1) {
+            const double p = tracker->p;
+            const double tmd = tracker->max_distance;
+            const double *data = params->self.tree->raw_data;
+            const ckdtree_intp_t *indices = params->self.tree->raw_indices;
+            const ckdtree_intp_t m = params->self.tree->m;
+
+            for (ckdtree_intp_t i = node1->start_idx; i < node1->end_idx;
+                 ++i) {
+                const ckdtree_intp_t j_start = same_node ? i : node2->start_idx;
+                for (ckdtree_intp_t j = j_start; j < node2->end_idx; ++j) {
+                    const double d = MinMaxDist::point_point_p(
+                        params->self.tree, data + indices[i] * m,
+                        data + indices[j] * m, p, m, tmd);
+                    const ckdtree_intp_t pair_count = same_node && i == j ? 1 : 2;
+
+                    if (params->cumulative) {
+                        for (double *l = start; l < end; ++l) {
+                            if (d <= *l) {
+                                results[l - params->r] += pair_count;
+                            }
+                        }
+                    }
+                    else {
+                        const double *l = std::lower_bound(start, end, d);
+                        results[l - params->r] += pair_count;
+                    }
+                }
+            }
+        }
+        else {
+            tracker->push_less_of(2, node2);
+            next(tracker, params, start, end, node1, node2->less);
+            tracker->pop();
+
+            tracker->push_greater_of(2, node2);
+            next(tracker, params, start, end, node1, node2->greater);
+            tracker->pop();
+        }
+    }
+    else if (node2->split_dim == -1) {
+        tracker->push_less_of(1, node1);
+        next(tracker, params, start, end, node1->less, node2);
+        tracker->pop();
+
+        tracker->push_greater_of(1, node1);
+        next(tracker, params, start, end, node1->greater, node2);
+        tracker->pop();
+    }
+    else if (same_node) {
+        tracker->push_less_of(1, node1);
+        tracker->push_less_of(2, node2);
+        next(tracker, params, start, end, node1->less, node2->less);
+        tracker->pop();
+
+        tracker->push_greater_of(2, node2);
+        next(tracker, params, start, end, node1->less, node2->greater);
+        tracker->pop();
+        tracker->pop();
+
+        tracker->push_greater_of(1, node1);
+        tracker->push_greater_of(2, node2);
+        next(tracker, params, start, end, node1->greater, node2->greater);
+        tracker->pop();
+        tracker->pop();
+    }
+    else {
+        tracker->push_less_of(1, node1);
+        tracker->push_less_of(2, node2);
+        next(tracker, params, start, end, node1->less, node2->less);
+        tracker->pop();
+
+        tracker->push_greater_of(2, node2);
+        next(tracker, params, start, end, node1->less, node2->greater);
+        tracker->pop();
+        tracker->pop();
+
+        tracker->push_greater_of(1, node1);
+        tracker->push_less_of(2, node2);
+        next(tracker, params, start, end, node1->greater, node2->less);
+        tracker->pop();
+
+        tracker->push_greater_of(2, node2);
+        next(tracker, params, start, end, node1->greater, node2->greater);
+        tracker->pop();
+        tracker->pop();
+    }
+}
+
+static void
+count_neighbors_self(CNBParams *params, ckdtree_intp_t n_queries,
+                     const double p)
+{
+    const ckdtree *self = params->self.tree;
+    Rectangle r1(self->m, self->raw_mins, self->raw_maxes);
+
+#define HANDLE_SELF(cond, kls) \
+    if (cond) { \
+        RectRectDistanceTracker<kls> tracker(self, r1, r1, p, 0.0, 0.0); \
+        traverse_self<kls>(&tracker, params, params->r, \
+                           params->r + n_queries, self->ctree, self->ctree); \
+    } else
+
+    if (self->raw_boxsize_data == NULL) {
+        HANDLE_SELF(p == 2, MinkowskiDistP2)
+        HANDLE_SELF(p == 1, MinkowskiDistP1)
+        HANDLE_SELF(std::isinf(p), MinkowskiDistPinf)
+        HANDLE_SELF(1, MinkowskiDistPp)
+        {}
+    }
+    else {
+        HANDLE_SELF(p == 2, BoxMinkowskiDistP2)
+        HANDLE_SELF(p == 1, BoxMinkowskiDistP1)
+        HANDLE_SELF(std::isinf(p), BoxMinkowskiDistPinf)
+        HANDLE_SELF(1, BoxMinkowskiDistPp)
+        {}
+    }
+
+#undef HANDLE_SELF
+}
+
 template <typename WeightType, typename ResultType> void
 count_neighbors(struct CNBParams *params,
                 ckdtree_intp_t n_queries, const double p)
@@ -239,6 +416,24 @@ count_neighbors_unweighted(const ckdtree *self, const ckdtree *other,
     params.cumulative = cumulative;
 
     count_neighbors<Unweighted, ckdtree_intp_t>(&params, n_queries, p);
+
+    return 0;
+}
+
+int
+count_neighbors_self_unweighted(const ckdtree *self, ckdtree_intp_t n_queries,
+                double *real_r, intptr_t *results, const double p,
+                int cumulative) {
+
+    CNBParams params{};
+
+    params.r = real_r;
+    params.results = (void *)results;
+    params.self.tree = self;
+    params.other.tree = self;
+    params.cumulative = cumulative;
+
+    count_neighbors_self(&params, n_queries, p);
 
     return 0;
 }
