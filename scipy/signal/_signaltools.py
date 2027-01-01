@@ -4242,6 +4242,9 @@ def resample_poly(x, up, down, axis=0, window=('kaiser', 5.0),
     funcs = {'mean': xp.mean, 'median': _median,
              'minimum': xp.min, 'maximum': xp.max}
     upfirdn_kwargs = {'mode': 'constant', 'cval': 0}
+    if (padtype in ("minimum", "maximum") and xp.isdtype(x.dtype, "integral")
+            and xp.iinfo(x.dtype).bits < 64):
+        x = xp.astype(x, xp.float64 if xp.iinfo(x.dtype).bits == 32 else xp.float32)
     if padtype in funcs:
         background_values = funcs[padtype](x, axis=axis, keepdims=True)
     elif padtype in _upfirdn_modes:

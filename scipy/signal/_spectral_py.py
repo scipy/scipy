@@ -2244,6 +2244,11 @@ def _spectral_helper(x, y, fs=1.0, window='hann', nperseg=None, noverlap=None,
 
     if boundary is not None:
         ext_func = boundary_funcs[boundary]
+        if (boundary == 'odd' and detrend and not padded
+                and x.dtype.kind in 'iu' and x.dtype.itemsize < 4):
+            # odd_ext gives float32 here, too coarse for detrending, and only
+            # padding below would turn it into float64
+            x = x.astype(np.float64)
         x = ext_func(x, nperseg//2, axis=-1)
         if not same_data:
             y = ext_func(y, nperseg//2, axis=-1)

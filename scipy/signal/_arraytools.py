@@ -100,6 +100,12 @@ def odd_ext(x, n, axis=-1):
     left_ext = axis_slice(x, start=n, stop=0, step=-1, axis=axis)
     right_end = axis_slice(x, start=-1, axis=axis)
     right_ext = axis_slice(x, start=-2, stop=-(n + 2), step=-1, axis=axis)
+    if x.dtype.kind in "iu" and x.dtype.itemsize < 8:
+        # 2 * end - ext can wrap around in narrow integers. The float type
+        # holds the result exactly, 64-bit integers keep their precision.
+        dtype = np.float64 if x.dtype.itemsize == 4 else np.float32
+        left_end = left_end.astype(dtype)
+        right_end = right_end.astype(dtype)
     ext = np.concatenate((2 * left_end - left_ext,
                           x,
                           2 * right_end - right_ext),

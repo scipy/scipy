@@ -1948,6 +1948,21 @@ class TestSTFT:
         x1 = istft(Zp0, input_onesided=True, boundary=True, scaling='psd')[1]
         assert_allclose(x1, x, atol=np.finfo(x.dtype).resolution)
 
+    def test_integer_odd_boundary(self):
+        # The odd extension 2*x[0] - x[k] must not wrap around in uint16
+        x = np.arange(64, dtype=np.uint16)
+        expected = signal.stft(x.astype(np.float64), nperseg=8, boundary='odd')
+        actual = signal.stft(x, nperseg=8, boundary='odd')
+        assert_allclose(actual[2], expected[2], atol=1e-4)
+
+    def test_integer_odd_boundary_detrend(self):
+        # Detrending the extension of uint16 input keeps float64 precision
+        x = (30000 + 2 * np.arange(64) + np.arange(64) % 7).astype(np.uint16)
+        kw = dict(nperseg=8, boundary='odd', detrend='linear', padded=False)
+        expected = signal.stft(x.astype(np.float64), **kw)
+        actual = signal.stft(x, **kw)
+        assert_allclose(actual[2], expected[2], atol=1e-5)
+
 
 class TestSampledSpectralRepresentations:
     """Check energy/power relations from `Spectral Analysis` section in the user guide.
