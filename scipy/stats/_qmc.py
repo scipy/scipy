@@ -25,11 +25,10 @@ from scipy._lib._util import _RNG, DecimalNumber, IntNumber, SeedType, _validate
 if TYPE_CHECKING:
     import numpy.typing as npt
 
-from scipy.stats._continuous_distns import norm
 from scipy._lib._util import rng_integers, _rng_spawn, _transition_to_rng
 from scipy.sparse.csgraph import minimum_spanning_tree
 from scipy.spatial import distance, Voronoi
-from scipy.special import gammainc
+from scipy.special import gammainc, ndtri
 from ._sobol import (
     _initialize_v, _cscramble, _fill_p_cumulative, _draw, _fast_forward,
     _categorize, _MAXDIM
@@ -2505,7 +2504,10 @@ class MultivariateNormalQMC:
         if self._inv_transform:
             # apply inverse transform
             # (values to close to 0/1 result in inf values)
-            return norm.ppf(0.5 + (1 - 1e-10) * (samples - 0.5))
+            p = 0.5 + (1 - 1e-10) * (samples - 0.5)
+            # Match norm.ppf's output dtype without changing the precision
+            # of the probability transform or inverse CDF evaluation.
+            return ndtri(p).astype(np.float64, copy=False)
         else:
             # apply Box-Muller transform (note: indexes starting from 1)
             even = np.arange(0, samples.shape[-1], 2)

@@ -1315,6 +1315,26 @@ class TestNormalQMC:
 
 class TestMultivariateNormalQMC:
 
+    def test_inverse_transform_float32(self):
+        samples = np.array([[0.25], [0.5], [0.75]], dtype=np.float32)
+
+        class FixedEngine(RandomEngine):
+            def _random(self, n=1, *, workers=1):
+                return samples[:n].copy()
+
+        # A float32 mean avoids masking the output promotion being tested.
+        engine = qmc.MultivariateNormalQMC(
+            mean=np.zeros(1, dtype=np.float32),
+            engine=FixedEngine(d=1, rng=12345),
+        )
+        actual = engine.random(len(samples))
+        assert actual.dtype == np.float64
+        # Standard normal quartiles, allowing for float32 precision.
+        assert_allclose(
+            actual, [[-0.6744897501960817], [0.0], [0.6744897501960817]],
+            rtol=1e-7,
+        )
+
     @pytest.mark.xfail(IS_WASM, reason="no FPE support, see pyodide#4859")
     def test_validations(self):
 
