@@ -876,6 +876,22 @@ class Testfirwin_2d:
                                 taps[center - (i - center), center - (j - center)],
                                 rtol=1e-5)
 
+    @pytest.mark.parametrize("pass_zero, fc", [(False, 0.5), ("highpass", 0.5),
+                                               (True, [0.3, 0.6]),
+                                               ("bandstop", [0.3, 0.6])])
+    def test_circular_pass_nyquist(self, pass_zero, fc):
+        # Filters that pass the Nyquist frequency need an odd number of taps
+        # in the 1-D prototype, which used to have an even length and raise.
+        hsize = (21, 21)
+        taps = firwin_2d(hsize, "hamming", circular=True, fc=fc,
+                         pass_zero=pass_zero)
+        n_r = max(hsize) * 8 + 1
+        win_r = firwin(n_r, cutoff=fc, window="hamming", pass_zero=pass_zero)
+        f1, f2 = np.meshgrid(np.linspace(-1, 1, hsize[0]),
+                             np.linspace(-1, 1, hsize[1]))
+        expected = np.interp(np.sqrt(f1**2 + f2**2), np.linspace(0, 1, n_r), win_r)
+        xp_assert_close(taps, expected)
+
     def test_edge_case_circular(self):
         hsize = (3, 3)
         window = "hamming"
