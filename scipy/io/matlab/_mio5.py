@@ -75,7 +75,7 @@ import time
 import sys
 import zlib
 
-from io import BytesIO
+from io import BufferedRandom, BufferedWriter, BytesIO, FileIO
 
 import warnings
 
@@ -848,6 +848,33 @@ class VarWriter5:
         self.write(arr['_ObjectMetadata'].item())
 
 
+def _function_workspace_last(items):
+    # holds back only the workspace, so lazy mappings (np.load) stay lazy
+    workspace = []
+    for item in items:
+        if item[0] == '__function_workspace__':
+            workspace.append(item)
+        else:
+            yield item
+    yield from workspace
+
+
+def _can_patch_header(stream):
+    # Seeking back to the header is only safe for BytesIO and for files opened
+    # by name for writing; pipes, gzip, sockets, os.fdopen(...) are left alone
+    if type(stream) is BytesIO:
+        return True
+    if type(stream) not in (BufferedWriter, BufferedRandom):
+        return False
+    try:
+        raw = stream.raw
+        name, mode = raw.name, raw.mode
+    except (AttributeError, OSError, ValueError):
+        return False
+    return (type(raw) is FileIO and 'a' not in mode
+            and isinstance(name, (str, bytes)) and os.path.isfile(name))
+
+
 class MatFile5Writer:
     ''' Class for writing mat5 files '''
 
@@ -911,12 +938,21 @@ class MatFile5Writer:
         # write header if requested, or None and start of file
         if write_header is None:
             write_header = self.file_stream.tell() == 0
+        # MATLAB finds the data of objects via the subsystem offset in the file
+        # header; it is only written where seeking back to byte 116 is safe
+        patch_header = (write_header and _can_patch_header(self.file_stream)
+                        and self.file_stream.tell() == 0)
         if write_header:
             self.write_file_header()
         self._matrix_writer = VarWriter5(self)
-        for name, var in mdict.items():
+        subsys_offset = None
+        # MATLAB stops reading variables at the subsystem offset, so the
+        # function workspace goes last
+        for name, var in _function_workspace_last(mdict.items()):
             if name == '__function_workspace__':
                 name = ''
+                if patch_header:
+                    subsys_offset = self.file_stream.tell()
             elif name[0] == '_':
                 msg = (f"Starting field name with a "
                        f"underscore ({name}) is ignored")
@@ -935,3 +971,8 @@ class MatFile5Writer:
                 self.file_stream.write(out_str)
             else:  # not compressing
                 self._matrix_writer.write_top(var, name.encode('latin1'), is_global)
+        if subsys_offset is not None:
+            end_pos = self.file_stream.tell()
+            self.file_stream.seek(116)
+            self.file_stream.write(np.int64(subsys_offset).tobytes())
+            self.file_stream.seek(end_pos)
