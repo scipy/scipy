@@ -5105,6 +5105,16 @@ class TestLambda:
         assert_allclose(lam, lamr, atol=1.5e-8, rtol=0)
 
 
+    @pytest.mark.parametrize("v", [0.5, 1.5, 2.5, 5.5])
+    def test_lmbda_nan(self, v):
+        # Regression test for gh-27462: lmbda segfaulted for non-integer v > 2
+        # when x is NaN.
+        vl, dl = special.lmbda(v, np.nan)
+        expected = np.full(int(v) + 1, np.nan)
+        assert_equal(vl, expected)
+        assert_equal(dl, expected)
+
+
 class TestLog1p:
     def test_log1p(self):
         l1p = (special.log1p(10), special.log1p(11), special.log1p(12))
