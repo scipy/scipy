@@ -27,7 +27,6 @@
 #include <xsf/cpu/amos.h>
 #include <xsf/cpu/bessel.h>
 #include <xsf/cpu/ellint_carlson.h>
-#include <xsf/cpu/exp.h>
 #include <xsf/cpu/fresnel.h>
 #include <xsf/cpu/hyp0f1.h>
 #include <xsf/cpu/hyperu.h>
@@ -45,6 +44,7 @@
 #include <xsf/digammainv.h>
 #include <xsf/ellip.h>
 #include <xsf/erf.h>
+#include <xsf/exp.h>
 #include <xsf/expint.h>
 #include <xsf/gamma.h>
 #include <xsf/gen_harmonic.h>

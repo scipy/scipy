@@ -17,7 +17,7 @@
 #include <xsf/digammainv.h>
 #include <xsf/ellip.h>
 #include <xsf/erf.h>
-#include <xsf/cpu/exp.h>
+#include <xsf/exp.h>
 #include <xsf/expint.h>
 #include <xsf/cpu/fresnel.h>
 #include <xsf/gamma.h>
