@@ -10,7 +10,7 @@ import numpy as np
 from scipy import spatial
 from scipy.optimize._optimize import OptimizeResult
 from scipy.optimize._minimize import minimize
-from scipy.optimize._constraints import Bounds
+from scipy.optimize._constraints import Bounds, LinearConstraint
 from scipy.optimize._optimize import MemoizeJac
 from scipy.optimize._constraints import new_bounds_to_old
 from scipy.optimize._minimize import standardize_constraints
@@ -281,6 +281,15 @@ def shgo(
     constraints are defined for the problem since the other methods do not use
     constraints.
 
+    Sampling points are, in general, not located on the manifold ``h_j(x) = 0``.
+    It is therefore the local minimization, starting from sampling points on both
+    sides of the manifold and only restricted by `bounds`, that has to satisfy the
+    equality constraints. Results of the local minimization that violate the
+    constraints or bounds of a constrained problem are not reported as minima. The
+    absolute tolerance on the violation is ``1e-6``, or the tolerance of the local
+    minimization method if that is larger. If no feasible minimum is found, then
+    ``success`` is ``False``.
+
     The ``halton`` and ``sobol`` method points are generated using
     `scipy.stats.qmc`. Any other QMC method could be used.
 
@@ -429,14 +438,17 @@ def shgo(
     >>> res
      message: Optimization terminated successfully.
      success: True
-         fun: 29.894378159142136
-        funl: [ 2.989e+01]
-           x: [ 6.355e-01  1.137e-13  3.127e-01  5.178e-02] # may vary
-          xl: [[ 6.355e-01  1.137e-13  3.127e-01  5.178e-02]] # may vary
+         fun: 29.894378159009705
+        funl: [ 2.989e+01  2.989e+01  2.989e+01  2.989e+01] # may vary
+           x: [ 6.355e-01  9.968e-14  3.127e-01  5.178e-02] # may vary
+          xl: [[ 6.355e-01  9.968e-14  3.127e-01  5.178e-02]
+               [ 6.355e-01  1.253e-12  3.127e-01  5.178e-02]
+               [ 6.355e-01  1.343e-13  3.127e-01  5.178e-02]
+               [ 6.355e-01  8.214e-14  3.127e-01  5.178e-02]] # may vary
          nit: 1
-        nfev: 142 # may vary
-       nlfev: 35 # may vary
-       nljev: 5
+        nfev: 262 # may vary
+       nlfev: 155 # may vary
+       nljev: 23 # may vary
        nlhev: 0
 
     >>> g1(res.x), g2(res.x), h1(res.x)
@@ -472,11 +484,8 @@ def shgo(
                              f"Lowest sampling point = {shc.f_lowest}")
         shc.res.fun = shc.f_lowest
         shc.res.x = shc.x_lowest
-        shc.res.nfev = shc.fn
+        shc.res.nfev = shc.fn + shc.res.nlfev
         shc.res.tnev = shc.n_sampled
-    else:
-        # Test that the optimal solutions do not violate any constraints
-        pass  # TODO
 
     # Confirm the routine ran successfully
     if not shc.break_routine:
@@ -565,7 +574,7 @@ class SHGO:
                 'old'
             )
             for cons in self.constraints:
-                if cons['type'] in ('ineq'):
+                if cons['type'].lower() == 'ineq':
                     self.g_cons.append(cons['fun'])
                     try:
                         self.g_args.append(cons['args'])
@@ -603,6 +612,16 @@ class SHGO:
             (self.g_cons is not None)
         ):
             self.minimizer_kwargs['constraints'] = self.min_cons
+
+        # Constraints that every reported minimum has to satisfy. If there are no
+        # global `constraints` then the local minimizer may still have its own.
+        feas_cons = self.constraints
+        if constraints is None:
+            feas_cons = self.minimizer_kwargs.get('constraints')
+        self.feas_cons = standardize_constraints(feas_cons, None, 'new')
+        # Equality constraints that cut through the sampled complex
+        self.h_cons = [cons for cons in self.constraints or ()
+                       if cons['type'].lower() == 'eq']
 
         # Process options dict
         if options is not None:
@@ -657,14 +676,14 @@ class SHGO:
             'newton-cg': ['jac', 'hess', 'hessp'],
             'l-bfgs-b': ['jac', 'bounds'],
             'tnc': ['jac', 'bounds'],
-            'cobyla': ['constraints', 'catol'],
+            'cobyla': ['bounds', 'constraints', 'catol'],
             'cobyqa': ['bounds', 'constraints', 'feasibility_tol'],
             'slsqp': ['jac', 'bounds', 'constraints'],
             'dogleg': ['jac', 'hess'],
             'trust-ncg': ['jac', 'hess', 'hessp'],
             'trust-krylov': ['jac', 'hess', 'hessp'],
             'trust-exact': ['jac', 'hess'],
-            'trust-constr': ['jac', 'hess', 'hessp', 'constraints'],
+            'trust-constr': ['jac', 'hess', 'hessp', 'bounds', 'constraints'],
         }
         method = self.minimizer_kwargs['method']
         self.min_solver_args += solver_args[method.lower()]
@@ -679,6 +698,15 @@ class SHGO:
         _restrict_to_keys(self.minimizer_kwargs, self.min_solver_args)
         _restrict_to_keys(self.minimizer_kwargs['options'],
                           self.min_solver_args + ['ftol'])
+
+        # Absolute tolerance on the constraint violation of a local minimum. It
+        # must not be tighter than what the local minimizers call a success, for
+        # SLSQP that is a violation of up to 10*ftol (default ftol=1e-6).
+        min_options = self.minimizer_kwargs['options']
+        self.ctol = max(1e-6,
+                        10 * min_options.get('ftol', 1e-6),
+                        min_options.get('catol') or 0,
+                        min_options.get('feasibility_tol') or 0)
 
         # Algorithm controls
         # Global controls
@@ -898,6 +926,8 @@ class SHGO:
             # Note that if Options['local_iter'] is an `int` instead of default
             # value False then only that number of candidates will be minimized
             self.minimise_pool(self.local_iter)
+
+        if len(self.LMC.xl_maps) != 0:
             # Sort results and build the global return object
             self.sort_result()
 
@@ -915,7 +945,8 @@ class SHGO:
         # the vertices of the simplicial complex
         self.f_lowest = np.inf
         for x in self.HC.V.cache:
-            if self.HC.V[x].f < self.f_lowest:
+            if (self.HC.V[x].f < self.f_lowest
+                    and self.satisfies_h_cons(self.HC.V[x])):
                 if self.disp:
                     logging.info(f'self.HC.V[x].f = {self.HC.V[x].f}')
                 self.f_lowest = self.HC.V[x].f
@@ -1172,7 +1203,7 @@ class SHGO:
             if in_LMC:
                 continue
 
-            if self.HC.V[x].minimiser():
+            if self.is_minimizer(self.HC.V[x]):
                 if self.disp:
                     logging.info('=' * 60)
                     logging.info(f'v.x = {self.HC.V[x].x_a} is minimizer')
@@ -1206,6 +1237,71 @@ class SHGO:
         self.sort_min_pool()
 
         return self.X_min
+
+    # Constraint handling
+    def h_values(self, v):
+        """
+        Values of the equality constraints ``h(x)`` at the vertex `v`.
+        """
+        if not hasattr(v, 'h'):  # only evaluated once per vertex
+            v.h = np.concatenate([
+                np.ravel(cons['fun'](v.x_a, *cons.get('args', ())))
+                for cons in self.h_cons
+            ])
+        return v.h
+
+    def satisfies_h_cons(self, v):
+        """
+        Check whether the vertex `v` satisfies the equality constraints.
+        """
+        return (not self.h_cons
+                or bool(np.all(np.abs(self.h_values(v)) <= self.ctol)))
+
+    def is_minimizer(self, v):
+        """
+        Check whether the vertex `v` is a starting point for a local search.
+
+        Sampling points almost never lie on the manifold ``h(x) = 0`` defined by
+        the equality constraints, so they can't be required to be feasible.
+        Instead the complex is cut along the manifold, i.e. `v` only has to be
+        strictly less than its neighbours that have the same signs of ``h``.
+        The minimizers next to the cut are needed to find constrained minima
+        that are not in the vicinity of an unconstrained minimum.
+        """
+        if self.LMC.is_infeasible(v.x):
+            return False  # the local search from this vertex already failed
+        if v.minimiser():
+            return True
+        if not self.h_cons or not np.isfinite(v.f):
+            return False
+
+        side = np.sign(self.h_values(v)).tobytes()
+        return not any(vn.f <= v.f
+                       and np.sign(self.h_values(vn)).tobytes() == side
+                       for vn in v.nn)
+
+    def is_feasible(self, x):
+        """
+        Check whether `x` satisfies the constraints, and the bounds of a
+        constrained problem, to within the absolute tolerance ``self.ctol``.
+        """
+        def within(c, lb, ub):
+            # NaN is not within any limits
+            return np.all((c >= np.asarray(lb) - self.ctol)
+                          & (c <= np.asarray(ub) + self.ctol))
+
+        if not self.feas_cons:
+            return True
+        if not within(x, self.bounds[:, 0], self.bounds[:, 1]):
+            return False
+        for cons in self.feas_cons:
+            if isinstance(cons, LinearConstraint):
+                c = cons.A @ x
+            else:
+                c = np.ravel(cons.fun(x))
+            if not within(c, cons.lb, cons.ub):
+                return False
+        return True
 
     # Local minimisation
     # Minimiser pool processing
@@ -1311,6 +1407,11 @@ class SHGO:
 
         """
         cbounds = [[x_b_i[0], x_b_i[1]] for x_b_i in self.bounds]
+        if self.h_cons or not self.is_feasible(v_min.x_a):
+            # The neighbourhood of an infeasible vertex does not have to contain
+            # any feasible point (gh-16260), so don't restrict the local search.
+            return cbounds
+
         # Loop over all bounds
         for vn in v_min.nn:
             for i, x_i in enumerate(vn.x_a):
@@ -1419,7 +1520,8 @@ class SHGO:
 
         # Append minima maps
         self.LMC[x_min]
-        self.LMC.add_res(x_min, lres, bounds=g_bounds)
+        self.LMC.add_res(x_min, lres, bounds=g_bounds,
+                         feasible=self.is_feasible(lres.x))
 
         return lres
 
@@ -1587,16 +1689,24 @@ class LMapCache:
 
             return self.cache[v]
 
-    def add_res(self, v, lres, bounds=None):
+    def is_infeasible(self, v):
+        """Check if the local minimisation from `v` ended at an infeasible point"""
+        return v in self.cache and self.cache[v].f_min == np.inf
+
+    def add_res(self, v, lres, bounds=None, feasible=True):
         v = np.ndarray.tolist(v)
         v = tuple(v)
         self.cache[v].x_l = lres.x
         self.cache[v].lres = lres
-        self.cache[v].f_min = lres.fun
+        self.cache[v].f_min = lres.fun if feasible else np.inf
         self.cache[v].lbounds = bounds
 
         # Update cache size
         self.size += 1
+
+        # An infeasible result is not a local minimum
+        if not feasible:
+            return
 
         # Cache lists for search queries
         self.v_maps.append(v)

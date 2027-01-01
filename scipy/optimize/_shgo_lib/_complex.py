@@ -141,7 +141,7 @@ class Complex:
                 constraints = (constraints,)
 
             for cons in constraints:
-                if cons['type'] in ('ineq'):
+                if cons['type'].lower() == 'ineq':
                     self.g_cons.append(cons['fun'])
                     try:
                         self.g_args.append(cons['args'])

@@ -10,9 +10,10 @@ import pytest
 from scipy._lib._testutils import IS_WASM
 from pytest import raises as assert_raises, warns
 from scipy.optimize import (shgo, Bounds, minimize_scalar, minimize, rosen,
-                            rosen_der, rosen_hess, NonlinearConstraint, OptimizeWarning)
+                            rosen_der, rosen_hess, LinearConstraint,
+                            NonlinearConstraint, OptimizeWarning)
 from scipy.optimize._constraints import new_constraint_to_old
-from scipy.optimize._shgo import SHGO
+from scipy.optimize._shgo import SHGO, LMapCache
 from scipy.optimize.tests.test_minimize_constrained import MaratosTestArgs
 
 
@@ -598,6 +599,9 @@ class TestShgoArguments:
                 "ignore",
                 (OptimizeWarning, RuntimeWarning)
             )
+            # the Jacobian of the constraint is singular at the origin, which
+            # is one of the sampling points
+            warnings.filterwarnings("ignore", "Singular Jacobian", UserWarning)
             res = shgo(
                 func=obj.fun,
                 bounds=obj.bounds,
@@ -1280,3 +1284,362 @@ def test_minimizer_pool_ordering(sampling_method, local_iter, array_value,
         assert len(starts) == 1
     else:
         assert len(starts) > 3
+
+
+# Different ways to write sum(x) == 1
+SUM_TO_ONE = {
+    'indexing': {'type': 'eq',
+                 'fun': lambda x: x[0] + x[1] + x[2] + x[3] - 1},
+    'sum': {'type': 'eq', 'fun': lambda x: np.sum(x) - 1},
+    'negated': {'type': 'eq', 'fun': lambda x: 1 - np.sum(x)},
+    'args': {'type': 'eq', 'fun': lambda x, a, b: a*np.sum(x) - b,
+             'args': (2, 2)},
+    'sequence': [{'type': 'eq', 'fun': lambda x: np.sum(x) - 1}],
+    'vector': {'type': 'eq', 'fun': lambda x: np.array([np.sum(x) - 1])},
+    'linear': LinearConstraint(np.ones((1, 4)), 1, 1),
+    'nonlinear': NonlinearConstraint(np.sum, 1, 1),
+}
+
+
+class TestShgoConstraints:
+    # gh-16260: `shgo` used to report local minimizer results that violate the
+    # constraints as the global minimum, with ``success=True``.
+    bounds = [(0, 1)] * 4
+
+    @staticmethod
+    def neg_prod(x):
+        return -np.prod(x)
+
+    @staticmethod
+    def distance(x):
+        # the unconstrained minimum is in the interior of `bounds`
+        return np.sum((x - np.array([0.9, 0.9, 0.1, 0.4]))**2)
+
+    @staticmethod
+    def check(res, violation, bounds=bounds, atol=1e-6):
+        """All of the reported minima must be feasible, not only the best."""
+        assert res.success, res.message
+        assert len(res.xl) == len(res.funl) > 0
+        assert_array_equal(res.x, res.xl[0])
+        assert_array_equal(res.funl, np.sort(res.funl))
+        lb, ub = np.array(bounds, dtype=float).T
+        for x in res.xl:
+            assert np.all(x >= lb - atol) and np.all(x <= ub + atol)
+            assert np.max(violation(x)) <= atol
+
+    @pytest.mark.parametrize('sampling_method', ['simplicial', 'sobol', 'halton'])
+    @pytest.mark.parametrize('name', SUM_TO_ONE)
+    def test_gh16260(self, name, sampling_method):
+        res = shgo(self.neg_prod, self.bounds, constraints=SUM_TO_ONE[name],
+                   sampling_method=sampling_method)
+        self.check(res, lambda x: abs(np.sum(x) - 1))
+        assert_allclose(res.x, 0.25, atol=1e-4)
+        assert_allclose(res.fun, -1/256, rtol=1e-6)
+
+    @pytest.mark.parametrize('sampling_method', ['simplicial', 'sobol'])
+    @pytest.mark.parametrize('kwargs', [
+        {'n': 200},
+        {'n': None, 'iters': 3},
+        {'n': None, 'iters': 3, 'options': {'minimize_every_iter': False}},
+        {'n': None, 'iters': 2, 'options': {'local_iter': 1}},
+        {'options': {'infty_constraints': False}},
+        {'workers': map},
+    ])
+    def test_gh16260_options(self, kwargs, sampling_method):
+        res = shgo(self.neg_prod, self.bounds, constraints=SUM_TO_ONE['sum'],
+                   sampling_method=sampling_method, **kwargs)
+        self.check(res, lambda x: abs(np.sum(x) - 1))
+        assert_allclose(res.fun, -1/256, rtol=1e-6)
+
+    @pytest.mark.filterwarnings("ignore:delta_grad:UserWarning")
+    @pytest.mark.filterwarnings("ignore:Singular Jacobian:UserWarning")
+    @pytest.mark.parametrize('method', ['SLSQP', 'COBYLA', 'COBYQA', 'trust-constr'])
+    def test_gh16260_local_methods(self, method):
+        # without `bounds` this problem does not have a minimum
+        res = shgo(self.neg_prod, self.bounds, constraints=SUM_TO_ONE['sum'],
+                   minimizer_kwargs={'method': method}, options={'local_iter': 3})
+        self.check(res, lambda x: abs(np.sum(x) - 1), atol=1e-5)
+        assert_allclose(res.fun, -1/256, rtol=1e-2)
+
+        res = shgo(lambda x: x[0] - np.sum(x**2), self.bounds,
+                   constraints={'type': 'ineq', 'fun': lambda x: 1 - np.sum(x)},
+                   minimizer_kwargs={'method': method}, options={'local_iter': 3})
+        self.check(res, lambda x: np.sum(x) - 1, atol=1e-5)
+        assert_allclose(res.fun, -1, atol=1e-2)
+
+    @pytest.mark.parametrize('sampling_method', ['simplicial', 'sobol'])
+    @pytest.mark.parametrize('constraints, x_ref', [
+        # on a subset of the variables
+        ({'type': 'eq', 'fun': lambda x: x[0] + x[1] - 1},
+         [0.5, 0.5, 0.1, 0.4]),
+        (LinearConstraint([1, 1, 0, 0], 1, 1), [0.5, 0.5, 0.1, 0.4]),
+        # multiple equalities
+        (({'type': 'eq', 'fun': lambda x: x[0] + x[1] - 1},
+          {'type': 'eq', 'fun': lambda x: x[2] - x[3]}),
+         [0.5, 0.5, 0.25, 0.25]),
+        ({'type': 'eq', 'fun': lambda x: [x[0] + x[1] - 1, x[2] - x[3]]},
+         [0.5, 0.5, 0.25, 0.25]),
+        ([LinearConstraint([1, 1, 0, 0], 1, 1),
+          NonlinearConstraint(lambda x: x[2] - x[3], 0, 0)],
+         [0.5, 0.5, 0.25, 0.25]),
+        # with an inequality
+        (({'type': 'eq', 'fun': lambda x: x[0] + x[1] - 1},
+          {'type': 'ineq', 'fun': lambda x, c: x[0] - c, 'args': (0.7,)}),
+         [0.7, 0.3, 0.1, 0.4]),
+    ])
+    def test_equalities(self, constraints, x_ref, sampling_method):
+        res = shgo(self.distance, self.bounds, constraints=constraints,
+                   sampling_method=sampling_method)
+
+        def violation(x):
+            # everything that `x_ref` satisfies by construction
+            return [abs(x[0] + x[1] - 1),
+                    abs(x[2] - x[3]) if x_ref[2] == x_ref[3] else 0,
+                    0.7 - x[0] if x_ref[0] == 0.7 else 0]
+
+        self.check(res, violation)
+        assert_allclose(res.x, x_ref, atol=1e-6)
+
+    @pytest.mark.parametrize('sampling_method', ['simplicial', 'sobol'])
+    @pytest.mark.parametrize('constraint', [
+        LinearConstraint(np.ones((1, 4)), 0.5, 1),
+        NonlinearConstraint(np.sum, 0.5, 1),
+        NonlinearConstraint(lambda x: [np.sum(x), x[0]], [0.5, -np.inf],
+                            [1, 0.9]),
+        {'type': 'ineq',
+         'fun': lambda x: np.array([np.sum(x) - 0.5, 1 - np.sum(x)])},
+        [{'type': 'ineq', 'fun': lambda x, lb: np.sum(x) - lb, 'args': (0.5,)},
+         {'type': 'ineq', 'fun': lambda x, ub: ub - np.sum(x), 'args': (1,)}],
+    ])
+    def test_two_sided(self, constraint, sampling_method):
+        # The first problem is limited by the upper bound, the second problem by
+        # the lower bound of 0.5 <= sum(x) <= 1.
+        options = {'n': None, 'iters': 3, 'sampling_method': sampling_method}
+
+        def violation(x):
+            return [0.5 - np.sum(x), np.sum(x) - 1]
+
+        res = shgo(lambda x: np.sum((x - 0.4)**2), self.bounds,
+                   constraints=constraint, **options)
+        self.check(res, violation)
+        assert_allclose(res.x, 0.25, atol=1e-6)
+
+        res = shgo(lambda x: np.sum((x + 0.1)**2), self.bounds,
+                   constraints=constraint, **options)
+        self.check(res, violation)
+        assert_allclose(res.x, 0.125, atol=1e-6)
+
+    def test_mixed_constraint(self):
+        # equality and inequality in the same object
+        constraint = NonlinearConstraint(lambda x: [x[0] + x[1], x[0]],
+                                         [1, 0.7], [1, 1])
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", "Equality and inequality",
+                                    OptimizeWarning)
+            res = shgo(self.distance, self.bounds, constraints=constraint)
+        self.check(res, lambda x: [abs(x[0] + x[1] - 1), 0.7 - x[0], x[0] - 1])
+        assert_allclose(res.x, [0.7, 0.3, 0.1, 0.4], atol=1e-6)
+
+    @pytest.mark.parametrize('sampling_method, options', [
+        ('simplicial', {}),
+        ('sobol', {}),
+        ('sobol', {'infty_constraints': False}),
+    ])
+    @pytest.mark.parametrize('sign', [1, -1])
+    def test_equality_sign(self, sign, sampling_method, options):
+        # h(x) == 0 and -h(x) == 0 are the same constraint. Equality constraints
+        # used to be sampled as if they were h(x) >= 0. No sampling point is left
+        # if h(x) is negative within (nearly) all of the bounds.
+        def h(x):
+            return sign * (x[0] + x[1] - 1.99)
+
+        bounds = [(0, 1)] * 2
+        res = shgo(lambda x: (x[0] - 0.2)**2 + x[1]**2, bounds,
+                   constraints={'type': 'eq', 'fun': h},
+                   sampling_method=sampling_method, options=options)
+        self.check(res, lambda x: abs(h(x)), bounds=bounds)
+        assert_allclose(res.x, [1, 0.99], atol=1e-6)
+
+    @pytest.mark.parametrize('sampling_method', ['simplicial', 'sobol'])
+    def test_multimodal_on_manifold(self, sampling_method):
+        # The minima on the circle are not close to the unconstrained minima. With
+        # simplicial sampling none of the vertices is less than all of its
+        # neighbours, but there are such vertices on either side of the circle.
+        def fun(x):
+            return np.sin(3*x[0]) + np.cos(4*x[1]) + 0.3*x[0]
+
+        t = np.linspace(0, 2*np.pi, 100001)
+        f_ref = np.min(fun(np.array([np.cos(t), np.sin(t)])))
+
+        bounds = [(-2, 2)] * 2
+        res = shgo(fun, bounds, sampling_method=sampling_method,
+                   constraints={'type': 'eq', 'fun': lambda x: x @ x - 1})
+        self.check(res, lambda x: abs(x @ x - 1), bounds=bounds)
+        assert_allclose(res.fun, f_ref, atol=1e-6)
+
+    @pytest.mark.parametrize('sampling_method', ['simplicial', 'sobol'])
+    @pytest.mark.parametrize('constraints', [
+        {'type': 'eq', 'fun': lambda x: np.sum(x) - 5},
+        {'type': 'eq', 'fun': lambda x: 5 - np.sum(x)},
+        LinearConstraint(np.ones((1, 4)), 5, 5),
+        NonlinearConstraint(np.sum, 5, 5),
+        LinearConstraint(np.ones((1, 4)), 5, 6),
+        [{'type': 'eq', 'fun': lambda x: x[0] + x[1] - 1},
+         {'type': 'eq', 'fun': lambda x: x[0] + x[1] - 1.5}],
+        [{'type': 'eq', 'fun': lambda x: np.sum(x) - 1},
+         {'type': 'ineq', 'fun': lambda x: np.sum(x) - 2}],
+    ])
+    def test_infeasible(self, constraints, sampling_method):
+        nfev = 0
+
+        def fun(x):
+            nonlocal nfev
+            nfev += 1
+            return self.distance(x)
+
+        res = shgo(fun, self.bounds, constraints=constraints, n=None, iters=2,
+                   sampling_method=sampling_method)
+        assert not res.success
+        assert "Failed to find a feasible minimizer point" in res.message
+        # there is no point that could be reported
+        assert res.x is None
+        assert res.fun is None
+        assert 'xl' not in res
+        assert res.nfev == nfev
+
+    def test_infeasible_stopping_criteria(self):
+        # Rejected local searches must still count for the homology group rank,
+        # otherwise the routine never terminates.
+        res = shgo(self.distance, self.bounds, n=None, iters=None,
+                   constraints={'type': 'eq', 'fun': lambda x: np.sum(x) - 5},
+                   options={'minhgrd': 0, 'maxtime': 10})
+        assert not res.success
+        assert res.nit < 5
+
+    def test_known_f_min(self):
+        # f(x) < f_min is not a reason to stop if x is infeasible
+        res = shgo(self.neg_prod, self.bounds, constraints=SUM_TO_ONE['sum'],
+                   n=None, iters=None, options={'f_min': -1/256})
+        self.check(res, lambda x: abs(np.sum(x) - 1))
+        assert_allclose(res.fun, -1/256, rtol=1e-4)
+
+    def test_failed_start_is_not_repeated(self):
+        # Hock and Schittkowski problem 63. SLSQP does not converge from the
+        # lowest sampling point [10, 10, 10]. This must not use up the only local
+        # search of every iteration.
+        def fun(x):
+            return 1000 - x[0]**2 - 2*x[1]**2 - x[2]**2 - x[0]*x[1] - x[0]*x[2]
+
+        constraints = ({'type': 'eq',
+                        'fun': lambda x: 8*x[0] + 14*x[1] + 7*x[2] - 56},
+                       {'type': 'eq', 'fun': lambda x: x @ x - 25})
+        bounds = [(0, 10)] * 3
+        options = {'local_iter': 1}
+        res = shgo(fun, bounds, constraints=constraints, options=options)
+        assert not res.success
+
+        res = shgo(fun, bounds, constraints=constraints, options=options,
+                   n=None, iters=3)
+        self.check(res, lambda x: [abs(c['fun'](x)) for c in constraints],
+                   bounds=bounds)
+        assert_allclose(res.fun, 961.7151721, rtol=1e-7)
+
+    @pytest.mark.parametrize('sampling_method', ['simplicial', 'sobol'])
+    def test_method_without_constraints(self, sampling_method):
+        # L-BFGS-B ignores the constraint and goes to [1, 1, 1, 1]
+        res = shgo(lambda x: -np.sum(x + x**2), self.bounds,
+                   constraints={'type': 'ineq', 'fun': lambda x: 1.7 - np.sum(x)},
+                   sampling_method=sampling_method,
+                   minimizer_kwargs={'method': 'L-BFGS-B'})
+        if res.success:
+            # restricted to the neighbourhood of a feasible sampling point
+            self.check(res, lambda x: np.sum(x) - 1.7)
+        else:
+            # best feasible sampling point
+            assert np.sum(res.x) <= 1.7
+
+    def test_constraints_of_local_minimizer(self):
+        # Constraints that are only given to the local minimizer aren't used for
+        # sampling, but the minima must satisfy them.
+        minimizer_kwargs = {'method': 'SLSQP',
+                            'constraints': SUM_TO_ONE['sum']}
+        res = shgo(self.neg_prod, self.bounds, minimizer_kwargs=minimizer_kwargs)
+        self.check(res, lambda x: abs(np.sum(x) - 1))
+        assert_allclose(res.fun, -1/256, rtol=1e-6)
+
+        minimizer_kwargs['constraints'] = {'type': 'eq',
+                                           'fun': lambda x: np.sum(x) - 5}
+        res = shgo(self.neg_prod, self.bounds, minimizer_kwargs=minimizer_kwargs)
+        assert not res.success
+
+    def test_local_bounds(self):
+        # The bounds of the local search are only narrowed if this can't exclude
+        # all of the feasible points
+        def local_bounds(constraints):
+            with SHGO(self.neg_prod, self.bounds, constraints=constraints) as s:
+                s.iterate_complex()
+                return s.construct_lcb_simplicial(s.HC.V[(1.0,)*4])
+
+        ineq = {'type': 'ineq', 'fun': lambda x: np.sum(x) - 1}
+        assert_allclose(local_bounds(None), [(0.5, 1)] * 4)
+        assert_allclose(local_bounds(ineq), [(0.5, 1)] * 4)
+        assert_allclose(local_bounds(SUM_TO_ONE['sum']), self.bounds)
+        assert_allclose(local_bounds([ineq, SUM_TO_ONE['sum']]), self.bounds)
+
+    @pytest.mark.parametrize('kwargs, ctol', [
+        ({}, 1e-6),
+        ({'method': 'SLSQP'}, 1e-5),
+        ({'method': 'SLSQP', 'options': {'ftol': 1e-9}}, 1e-6),
+        ({'method': 'SLSQP', 'options': {'ftol': 1e-3}}, 1e-2),
+        ({'method': 'COBYLA', 'options': {'catol': 0.05}}, 0.05),
+        ({'method': 'COBYQA', 'options': {'feasibility_tol': 1e-3}}, 1e-3),
+    ])
+    def test_is_feasible(self, kwargs, ctol):
+        constraints = [{'type': 'eq', 'fun': lambda x: x[0] - 0.5},
+                       {'type': 'ineq', 'fun': lambda x: [x[1], 1 - x[1]]}]
+        # the violation that is a success for the local minimizer is accepted
+        with SHGO(np.sum, [(0, 1), (-1, 2), (0, 1)], constraints=constraints,
+                  minimizer_kwargs=kwargs or None) as s:
+            assert_allclose(s.ctol, ctol)
+            ok, bad = 0.9*ctol, 1.1*ctol
+            assert s.is_feasible(np.array([0.5, 0, 0]))
+            for sign in (1, -1):
+                assert s.is_feasible(np.array([0.5 + sign*ok, 0.5, 0]))
+                assert not s.is_feasible(np.array([0.5 + sign*bad, 0.5, 0]))
+            for x1 in (-ok, 1 + ok):
+                assert s.is_feasible(np.array([0.5, x1, 0]))
+            for x1 in (-bad, 1 + bad, np.nan):
+                assert not s.is_feasible(np.array([0.5, x1, 0]))
+            for x2 in (-bad, 1 + bad, np.nan):  # bounds
+                assert not s.is_feasible(np.array([0.5, 0.5, x2]))
+
+    def test_cache_infeasible(self):
+        cache = LMapCache()
+        v = np.array([[0., 0.], [1., 1.]])
+        for i, feasible in enumerate([True, False]):
+            lres = minimize(rosen, [1., 1.])
+            lres.fun = -i
+            cache[v[i]]
+            cache.add_res(v[i], lres, feasible=feasible)
+
+        assert cache.size == 2
+        assert not cache.is_infeasible((0., 0.))
+        assert cache.is_infeasible((1., 1.))
+        assert not cache.is_infeasible((2., 2.))
+        assert len(cache.xl_maps) == 1
+        assert cache.sort_cache_result()['fun'] == 0
+
+
+def test_nfev_multiple_iterations():
+    # The evaluations of an iteration that doesn't add a local minimum used to be
+    # missing in `nfev`.
+    nfev = 0
+
+    def fun(x):
+        nonlocal nfev
+        nfev += 1
+        return np.sum(x**2)
+
+    res = shgo(fun, [(-1, 1.5)] * 2, n=None, iters=3)
+    assert res.success
+    assert res.nfev == nfev
