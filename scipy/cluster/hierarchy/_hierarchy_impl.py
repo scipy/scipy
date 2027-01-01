@@ -3435,7 +3435,8 @@ def dendrogram(Z, p=30, truncate_mode=None, color_threshold=None,
 
 
 def _get_leaves_color_list(R):
-    leaves_color_list = [None] * len(R['leaves'])
+    leaves = R['leaves'] if R['leaves'] is not None else R['ivl']
+    leaves_color_list = [None] * len(leaves)
     for link_x, link_y, link_color in zip(R['icoord'],
                                           R['dcoord'],
                                           R['color_list']):
