@@ -408,6 +408,20 @@ cdef class VarReader5:
                 self.cstream.seek(8 - mod8, 1)
         return 0
 
+    cdef cnp.dtype _dtype_for_mdtype(self, cnp.uint32_t mdtype):
+        # mdtype comes from the file, so it may not be a known type.
+        # Indexing self.dtypes with it unchecked can segfault.
+        if mdtype >= _N_MIS or self.dtypes[mdtype] == NULL:
+            raise ValueError('Unknown MATLAB data type %d' % mdtype)
+        return <cnp.dtype>self.dtypes[mdtype]
+
+    cdef object _dtype_for_mclass(self, int mclass):
+        # mclass comes from the file, so it may not be a known class.
+        if mclass < 0 or mclass >= _N_MXS or \
+                self.class_dtypes[mclass] == NULL:
+            raise ValueError('Unknown MATLAB class %d' % mclass)
+        return <object>self.class_dtypes[mclass]
+
     cpdef cnp.ndarray read_numeric(self, int copy=True, size_t nnz=-1):
         ''' Read numeric data element into ndarray
 
@@ -447,7 +461,7 @@ cdef class VarReader5:
         cdef cnp.ndarray el
         cdef object data = self.read_element(
             &mdtype, &byte_count, <void **>&data_ptr, copy)
-        cdef cnp.dtype dt = <cnp.dtype>self.dtypes[mdtype]
+        cdef cnp.dtype dt = self._dtype_for_mdtype(mdtype)
         if dt.itemsize != 1 and nnz != -1 and byte_count == nnz:
             el_count = <cnp.npy_intp> nnz
             dt = BOOL_DTYPE
@@ -779,7 +793,7 @@ cdef class VarReader5:
                 if header.is_logical:
                     mat_dtype = BOOL_DTYPE
                 else:
-                    mat_dtype = <object>self.class_dtypes[header.mclass]
+                    mat_dtype = self._dtype_for_mclass(header.mclass)
                 res = self.read_numeric(False).astype(mat_dtype)
             else:
                 res = self.read_numeric()
@@ -861,7 +875,7 @@ cdef class VarReader5:
         # specifically np.uint8, np.int8, np.uint16.  np.unit16 can have
         # a length 1 type encoding, like ascii, or length 2 type
         # encoding
-        dt = <cnp.dtype>self.dtypes[mdtype]
+        dt = self._dtype_for_mdtype(mdtype)
         if mdtype == miUINT16:
             codec = self.uint16_codec
             if self.codecs['uint16_len'] == 1: # need LSBs only
