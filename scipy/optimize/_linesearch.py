@@ -580,12 +580,7 @@ def _zoom(a_lo, a_hi, phi_lo, phi_hi, derphi_lo,
     phi_rec = phi0
     a_rec = 0
     while True:
-        # interpolate to find a trial step length between a_lo and
-        # a_hi Need to choose interpolation here. Use cubic
-        # interpolation and then if the result is within delta *
-        # dalpha or outside of the interval bounded by a_lo or a_hi
-        # then use quadratic interpolation, if the result is still too
-        # close, then use bisection
+        # interpolate to find a trial step length between a_lo and a_hi
 
         dalpha = a_hi - a_lo
         if dalpha < 0:
@@ -596,20 +591,23 @@ def _zoom(a_lo, a_hi, phi_lo, phi_hi, derphi_lo,
         # minimizer of cubic interpolant
         # (uses phi_lo, derphi_lo, phi_hi, and the most recent value of phi)
         #
-        # if the result is too close to the end points (or out of the
-        # interval), then use quadratic interpolation with phi_lo,
-        # derphi_lo and phi_hi if the result is still too close to the
-        # end points (or out of the interval) then use bisection
+        # if it does not exist or lies outside the interval, use the
+        # minimizer of the quadratic interpolant (phi_lo, derphi_lo and
+        # phi_hi); if that also fails, use bisection. An interpolated step
+        # is kept at least chk away from the end points of the interval.
 
+        a_j = None
         if (i > 0):
-            cchk = delta1 * dalpha
+            chk = delta1 * abs(dalpha)
             a_j = _cubicmin(a_lo, phi_lo, derphi_lo, a_hi, phi_hi,
                             a_rec, phi_rec)
-        if (i == 0) or (a_j is None) or (a_j > b - cchk) or (a_j < a + cchk):
-            qchk = delta2 * dalpha
+        if (a_j is None) or not (a <= a_j <= b):
+            chk = delta2 * abs(dalpha)
             a_j = _quadmin(a_lo, phi_lo, derphi_lo, a_hi, phi_hi)
-            if (a_j is None) or (a_j > b-qchk) or (a_j < a+qchk):
-                a_j = a_lo + 0.5*dalpha
+        if (a_j is None) or not (a <= a_j <= b):
+            a_j = a_lo + 0.5*dalpha
+        else:
+            a_j = min(max(a_j, a+chk), b-chk)
 
         # Check new value of a_j
 

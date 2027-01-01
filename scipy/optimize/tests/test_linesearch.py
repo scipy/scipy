@@ -210,6 +210,21 @@ class TestLineSearch:
         # returned s=2.0 instead.
         assert s < 1.5
 
+    def test_scalar_search_wolfe2_zoom_reversed_bracket(self):
+        # Regression test for gh-13695: the zoom stage brackets the step
+        # with a_lo > a_hi here, which used to disable its safeguards.
+        def phi(alpha):
+            return (1.001 + np.cos(np.pi * (alpha + 0.01)))**3
+
+        def derphi(alpha):
+            return (-3 * np.pi * np.sin(np.pi * (alpha + 0.01))
+                    * (1.001 + np.cos(np.pi * (alpha + 0.01)))**2)
+
+        c1, c2 = 1e-8, 1e-7
+        s, _, _, _ = ls.scalar_search_wolfe2(phi, derphi, c1=c1, c2=c2)
+        assert s is not None
+        assert_wolfe(s, phi, derphi, c1=c1, c2=c2)
+
     def test_scalar_search_armijo(self):
         for name, phi, derphi, old_phi0 in self.scalar_iter():
             s, phi1 = ls.scalar_search_armijo(phi, phi(0), derphi(0))
