@@ -202,6 +202,43 @@ cdef class VarReader5:
                 continue
             self.class_dtypes[key] = <PyObject*>dt
 
+    cdef object _dtype_for_code(self, cnp.uint32_t mdtype):
+        ''' Look up a numpy dtype for a file-supplied miXXX type code
+
+        ``self.dtypes`` is a fixed-size (``_N_MIS`` entries) array of
+        ``PyObject*``, only some of which are populated (see
+        ``__cinit__``).  ``mdtype`` is read directly from the MAT file
+        and is not otherwise validated by the time it gets here, so a
+        malformed or truncated file can supply any ``uint32`` value,
+        including one that is in range but was never populated (leaving
+        a NULL pointer) or one that is completely out of range.
+        Indexing ``self.dtypes`` with such a value is undefined
+        behavior (NULL or wild pointer dereference; segfault in
+        practice).  Validate first and raise a normal Python exception
+        instead.
+        '''
+        if mdtype >= <cnp.uint32_t>_N_MIS or self.dtypes[mdtype] is NULL:
+            raise ValueError(
+                f'Invalid or unsupported miXXX data type code {mdtype} '
+                'in MAT file (file may be corrupted or malformed)')
+        return <object>self.dtypes[mdtype]
+
+    cdef object _class_dtype_for_code(self, int mclass):
+        ''' Look up a numpy dtype for a file-supplied mxXXX class code
+
+        Same rationale as ``_dtype_for_code`` above, but for the
+        separate ``self.class_dtypes`` table (``_N_MXS`` entries),
+        indexed by ``header.mclass``.  ``mclass`` comes from an 8-bit
+        field in the file-supplied array flags (0-255), which is wider
+        than the valid, populated range of this table.
+        '''
+        if (mclass < 0 or mclass >= _N_MXS
+                or self.class_dtypes[mclass] is NULL):
+            raise ValueError(
+                f'Invalid or unsupported mxXXX class code {mclass} '
+                'in MAT file (file may be corrupted or malformed)')
+        return <object>self.class_dtypes[mclass]
+
     def set_stream(self, fobj):
         ''' Set stream of best type from file-like `fobj`
 
@@ -447,7 +484,7 @@ cdef class VarReader5:
         cdef cnp.ndarray el
         cdef object data = self.read_element(
             &mdtype, &byte_count, <void **>&data_ptr, copy)
-        cdef cnp.dtype dt = <cnp.dtype>self.dtypes[mdtype]
+        cdef cnp.dtype dt = <cnp.dtype>self._dtype_for_code(mdtype)
         if dt.itemsize != 1 and nnz != -1 and byte_count == nnz:
             el_count = <cnp.npy_intp> nnz
             dt = BOOL_DTYPE
@@ -779,7 +816,7 @@ cdef class VarReader5:
                 if header.is_logical:
                     mat_dtype = BOOL_DTYPE
                 else:
-                    mat_dtype = <object>self.class_dtypes[header.mclass]
+                    mat_dtype = self._class_dtype_for_code(header.mclass)
                 res = self.read_numeric(False).astype(mat_dtype)
             else:
                 res = self.read_numeric()
@@ -861,7 +898,7 @@ cdef class VarReader5:
         # specifically np.uint8, np.int8, np.uint16.  np.unit16 can have
         # a length 1 type encoding, like ascii, or length 2 type
         # encoding
-        dt = <cnp.dtype>self.dtypes[mdtype]
+        dt = <cnp.dtype>self._dtype_for_code(mdtype)
         if mdtype == miUINT16:
             codec = self.uint16_codec
             if self.codecs['uint16_len'] == 1: # need LSBs only
