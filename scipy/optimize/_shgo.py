@@ -248,6 +248,10 @@ def shgo(
         culminating from all local search optimizations,
         ``nit`` number of iterations performed by the global routine.
 
+        A sampled point can have a lower objective value than every local
+        minimum found. In that case, ``x`` and ``fun`` can differ from
+        ``xl[0]`` and ``funl[0]``, respectively.
+
     Notes
     -----
     Global optimization using simplicial homology global optimization [1]_.
@@ -475,9 +479,6 @@ def shgo(
         shc.res.nfev = shc.fn
         shc.res.tnev = shc.n_sampled
     else:
-        # Test that the optimal solutions do not violate any constraints
-        # TODO
-
         # A sampled vertex can be lower than every local minimum, e.g., when
         # tied neighbours are not selected as minimizers (gh-27308). Vertices
         # are only checked against inequality constraints given to `shgo`.
@@ -485,10 +486,13 @@ def shgo(
         local_cons = (shc.constraints is None
                       and shc.minimizer_kwargs.get('constraints'))
         if only_ineq and not local_cons:
-            shc.find_lowest_vertex()
-            if shc.f_lowest is not None and shc.f_lowest < shc.res.fun:
-                shc.res.fun = np.ravel(shc.f_lowest)[0]
-                shc.res.x = shc.x_lowest.copy()
+            lb, ub = shc.bounds.T
+            for v in shc.HC.V:
+                if v.f < shc.res.fun and np.isfinite(v.f):
+                    # Scaling a sample to the box can round it past a bound.
+                    if np.all((lb <= v.x_a) & (v.x_a <= ub)):
+                        shc.res.fun = np.ravel(v.f)[0]
+                        shc.res.x = v.x_a.copy()
 
     # Confirm the routine ran successfully
     if not shc.break_routine:
