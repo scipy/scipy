@@ -5,6 +5,7 @@ from numpy.testing import (assert_, assert_array_almost_equal,
                            assert_allclose, assert_equal)
 from pytest import raises as assert_raises
 import numpy as np
+import pytest
 
 from scipy.optimize import (fmin_slsqp, minimize, Bounds, NonlinearConstraint,
                             OptimizeResult)
@@ -618,6 +619,20 @@ class TestSLSQP:
                        options={'disp':False, 'maxiter':10000})
 
         # The problem is infeasible, so it cannot succeed
+        assert not res.success
+
+    @pytest.mark.parametrize("n, meq, mieq",
+                             [(1, 40, 0), (3, 8, 1), (10, 100, 0), (18, 43, 4)])
+    def test_more_equality_constraints_than_variables(self, n, meq, mieq):
+        # see gh-25665: the workspace was too small, and the heap was corrupted
+        rng = np.random.default_rng(1234)
+        A, C = rng.normal(size=(meq, n)), rng.normal(size=(mieq, n))
+        constraints = [{'type': 'eq', 'fun': lambda x: A @ x - 1}]
+        if mieq:
+            constraints.append({'type': 'ineq', 'fun': lambda x: C @ x + 1})
+        res = minimize(lambda x: x @ x, np.ones(n), method='SLSQP',
+                       constraints=constraints)
+        assert res.status == 2
         assert not res.success
 
     def test_parameters_stay_within_bounds(self):
