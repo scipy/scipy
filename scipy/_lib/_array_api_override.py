@@ -18,7 +18,7 @@ import scipy._external.array_api_compat.numpy as np_compat
 from scipy._external.array_api_compat import (
     is_array_api_obj, is_jax_array
 )
-from scipy._lib._sparse import SparseABC
+from scipy._lib._sparse import LinearOperatorABC, SparseABC
 
 
 type Array = Any  # To be changed to a Protocol later (see array-api#589)
@@ -51,10 +51,8 @@ def _validate_array_cls(
         # and assumed incompatible with other namespaces
         return _ArrayClsInfo.numpy
 
-    if linop_ok:
-        from scipy.sparse.linalg import LinearOperator
-        if issubclass(cls, LinearOperator):
-            return _ArrayClsInfo.linop
+    if linop_ok and issubclass(cls, LinearOperatorABC):
+        return _ArrayClsInfo.linop
 
     if issubclass(cls, np.ma.MaskedArray):
         if not masked_ok:
