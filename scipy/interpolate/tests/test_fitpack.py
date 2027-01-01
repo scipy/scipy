@@ -10,7 +10,7 @@ import pytest
 from scipy._lib._testutils import check_free_memory, IS_WASM
 
 from scipy.interpolate import RectBivariateSpline
-from scipy.interpolate import make_splrep
+from scipy.interpolate import make_splrep, make_interp_spline
 
 from scipy.interpolate._fitpack_py import (splrep, splev, bisplrep, bisplev,
      sproot, splprep, splint, spalde, splder, splantider, insert, dblint)
@@ -302,6 +302,15 @@ class TestSplder:
                 y1 = splint(x1, x2, self.spl)
                 y2 = splev(x2, spl2) - splev(x1, spl2)
                 xp_assert_close(np.asarray(y1), np.asarray(y2))
+
+    @pytest.mark.parametrize('func', [splder, splantider])
+    @pytest.mark.parametrize('npts', [5, 6, 7, 20])
+    def test_missing_trailing_zeros(self, func, npts):
+        # gh-27374: used to give wrong results for some `npts`
+        x = np.arange(npts, dtype=float)
+        b = make_interp_spline(x, x**2)
+        with assert_raises(ValueError, match="trailing zeros"):
+            func(b.tck)
 
     def test_order0_diff(self):
         assert_raises(ValueError, splder, self.spl, 4)

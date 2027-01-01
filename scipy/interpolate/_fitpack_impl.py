@@ -755,6 +755,15 @@ def insert(x, tck, m=1, per=0):
         return (tt, cc, k)
 
 
+def _check_padding(t, c):
+    # The formulas below rely on the FITPACK convention, ``len(c) == len(t)``.
+    if c.shape[0] < t.shape[0]:
+        raise ValueError(f"c is missing its trailing zeros: expected "
+                         f"len(c) == len(t) == {t.shape[0]}, got {c.shape[0]}. "
+                         "Use `BSpline.derivative` or `BSpline.antiderivative` "
+                         "instead.")
+
+
 def splder(tck, n=1, xp=None):
     # see the docstring of `_fitpack_py/splder`
     if n < 0:
@@ -764,6 +773,9 @@ def splder(tck, n=1, xp=None):
 
     if xp is None:
         xp = array_namespace(t, c)
+
+    if n > 0:
+        _check_padding(t, c)
 
     if n > k:
         raise ValueError(f"Order of derivative (n = {n!r}) must be <= "
@@ -805,6 +817,9 @@ def splantider(tck, n=1, *, xp=None):
 
     if xp is None:
         xp = array_namespace(t, c)
+
+    if n > 0:
+        _check_padding(t, c)
 
     # Extra axes for the trailing dims of the `c` array:
     sh = (slice(None),) + (None,)*len(c.shape[1:])
