@@ -85,6 +85,7 @@ DUCC0_NOINLINE static size_t prev_good_size_real(size_t n)
     for (size_t f5 = 1; f5 <= n; f5 *= 5)
     {
       size_t x = f5 * even_maker;
+      if (x > n) continue;
       while (x*2 <= n) x *= 2;
       if (x > bestfound) bestfound = x;
       while (true) 
