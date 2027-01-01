@@ -31,30 +31,6 @@ py3.extension_module('_ansari_swilk_statistics',
   subdir: 'scipy/stats'
 )
 
-py3.extension_module('_sobol',
-  cython_gen.process('_sobol.pyx'),
-  c_args: cython_c_args,
-  dependencies: np_dep,
-  link_args: version_link_args,
-  install: true,
-  subdir: 'scipy/stats'
-)
-
-py3.install_sources([
-    '_sobol_direction_numbers.npz'
-  ],
-  subdir: 'scipy/stats'
-)
-
-py3.extension_module('_qmc_cy',
-  cython_gen_cpp.process('_qmc_cy.pyx'),
-  cpp_args: cython_cpp_args,
-  dependencies: [np_dep, thread_dep],
-  link_args: version_link_args,
-  install: true,
-  subdir: 'scipy/stats'
-)
-
 py3.extension_module('_biasedurn',
   [
     cython_gen_cpp.process('_biasedurn.pyx'),
@@ -139,7 +115,6 @@ py3.install_sources([
     '_multivariate.py',
     '_odds_ratio.py',
     '_page_trend_test.py',
-    '_qmc.py',
     '_qmvnt.py',
     '_quantile.py',
     '_relative_risk.py',
@@ -157,7 +132,6 @@ py3.install_sources([
     'contingency.py',
     'distributions.py',
     'mstats.py',
-    'qmc.py',
     'sampling.py',
   ],
   subdir: 'scipy/stats'
@@ -170,12 +144,7 @@ py3.install_sources([
   subdir: 'scipy/stats'
 )
 
-py3.install_sources([
-    '_qmc_cy.pyi',
-    '_sobol.pyi'
-  ],
-  subdir: 'scipy/stats'
-)
+subdir('qmc')
 
 subdir('_levy_stable')
 subdir('_univariate_distribution')

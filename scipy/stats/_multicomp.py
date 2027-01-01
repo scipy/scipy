@@ -8,7 +8,7 @@ import numpy as np
 from scipy.stats._multivariate import multivariate_t
 from scipy.optimize import minimize_scalar
 from scipy.stats._common import ConfidenceInterval
-from scipy.stats._qmc import _never_uses_global_rng, check_random_state
+from scipy.stats.qmc._qmc import _never_uses_global_rng, check_random_state
 from scipy.stats._stats_py import _var
 from scipy._lib._array_api import xp_capabilities
 from scipy._lib._util import _transition_to_rng, DecimalNumber, SeedType

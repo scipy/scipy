@@ -7,7 +7,7 @@ import warnings
 import numpy as np
 
 from scipy.stats._common import ConfidenceInterval
-from scipy.stats._qmc import _never_uses_global_rng, check_random_state
+from scipy.stats.qmc._qmc import _never_uses_global_rng, check_random_state
 from scipy.stats._resampling import BootstrapResult, bootstrap
 from scipy.stats import qmc
 from scipy._lib._array_api import xp_capabilities
