@@ -4718,6 +4718,102 @@ class TestKSTest:
                            args=(loc, scale))
         xp_assert_close(res.statistic, ref.statistic)
 
+    @pytest.mark.parametrize("rvs, cdf, args, N", [
+        ("norm", "norm", (), 9),
+        ("norm", "norm", (0, 1), 9),
+        ("norm", stats.norm.cdf, (), 10),
+        (stats.norm.rvs, stats.norm.cdf, (), 20),
+        (stats.norm.rvs, "norm", (1.0, 2.0), 12),
+    ])
+    @pytest.mark.parametrize("no_deco", [False, True])
+    def test_kstest_str_or_callable_rvs(self, rvs, cdf, args, N, no_deco):
+        # Regression test for gh-27425: string/callable `rvs` passed raw
+        # non-numeric arguments to `array_namespace`.
+        np.random.seed(12345)
+        res = stats.kstest(rvs, cdf, args=args, N=N, _no_deco=no_deco)
+        check_named_results(res, ('statistic', 'pvalue'))
+        assert 0.0 <= res.statistic <= 1.0
+        assert 0.0 <= res.pvalue <= 1.0
+
+    def test_kstest_str_or_callable_rvs_matches_ks_1samp(self):
+        # Verify keyword invocation, documented options, and numerical
+        # equivalence to ks_1samp.
+        rng = np.random.default_rng(42)
+        expected_sample = rng.normal(loc=1.0, scale=2.0, size=15)
+        ref = stats.ks_1samp(
+            expected_sample,
+            stats.norm.cdf,
+            args=(1.0, 2.0),
+            alternative="less",
+            method="exact",
+        )
+
+        rng2 = np.random.default_rng(42)
+        res = stats.kstest(
+            rvs=lambda loc, scale, size: rng2.normal(loc=loc, scale=scale, size=size),
+            cdf="norm",
+            args=(1.0, 2.0),
+            N=15,
+            alternative="less",
+            method="exact",
+        )
+        xp_assert_close(res.statistic, ref.statistic)
+        xp_assert_close(res.pvalue, ref.pvalue)
+
+    def test_kstest_str_rvs_keyword_and_errors(self):
+        import inspect
+
+        res = stats.kstest(rvs="norm", cdf="norm", N=9)
+        assert 0.0 <= res.statistic <= 1.0
+        assert 0.0 <= res.pvalue <= 1.0
+
+        with pytest.raises(AttributeError):
+            stats.kstest("not_a_distribution", "norm", N=9)
+
+        with pytest.raises(TypeError):
+            stats.ttest_ind("bad", [1.0, 2.0])
+
+        sig = inspect.signature(stats.kstest)
+        assert "nan_policy" in sig.parameters
+        assert "keepdims" in sig.parameters
+
+    def test_kstest_callable_rvs_axis_nan_policy_keepdims(self):
+        # Verify axis, nan_policy, and keepdims match array-input behavior
+        # when a callable `rvs` produces NaNs or multi-dimensional arrays.
+        sample_nan = np.array([1.0, np.nan, 2.0, 0.5, -0.5])
+        ref_omit = stats.ks_1samp(sample_nan, stats.norm.cdf, nan_policy="omit")
+        res_omit = stats.kstest(
+            lambda size: sample_nan.copy(), "norm", N=5, nan_policy="omit"
+        )
+        xp_assert_close(res_omit.statistic, ref_omit.statistic)
+        xp_assert_close(res_omit.pvalue, ref_omit.pvalue)
+
+        with pytest.raises(ValueError, match="nan"):
+            stats.kstest(
+                lambda size: sample_nan.copy(), "norm", N=5, nan_policy="raise"
+            )
+
+        res_prop = stats.kstest(
+            lambda size: sample_nan.copy(), "norm", N=5, nan_policy="propagate"
+        )
+        assert np.isnan(res_prop.statistic)
+        assert np.isnan(res_prop.pvalue)
+
+        sample_2d = np.arange(12.0).reshape(3, 4)
+        ref_axis = stats.ks_1samp(sample_2d, stats.norm.cdf, axis=0, keepdims=True)
+        res_axis = stats.kstest(
+            lambda size: sample_2d.copy(), "norm", N=4, axis=0, keepdims=True
+        )
+        xp_assert_close(res_axis.statistic, ref_axis.statistic)
+        xp_assert_close(res_axis.pvalue, ref_axis.pvalue)
+
+        res_str_kd = stats.kstest("norm", "norm", N=9, keepdims=True)
+        assert res_str_kd.statistic.shape == (1,)
+        assert res_str_kd.pvalue.shape == (1,)
+
+        res_str_axis_none = stats.kstest("norm", "norm", N=9, axis=None)
+        assert 0.0 <= res_str_axis_none.statistic <= 1.0
+
 
 @make_xp_test_case(stats.ks_1samp)
 class TestKSOneSample:
