@@ -832,14 +832,13 @@ if HAVE_SCPDT:
         for name in deprecated:
             known_warnings[name] = dict(category=DeprecationWarning)
 
-        from scipy import integrate
-        # the functions are known to emit IntegrationWarnings
+        # Match known integration warnings by message to avoid importing
+        # scipy.integrate just to configure doctest warning filters.
         integration_w = ['scipy.special.ellip_normal',
                          'scipy.special.ellip_harm_2',
         ]
         for name in integration_w:
-            known_warnings[name] = dict(category=integrate.IntegrationWarning,
-                                        message='The occurrence of roundoff')
+            known_warnings[name] = dict(message='The occurrence of roundoff')
 
         # scipy.stats deliberately emits UserWarnings sometimes
         user_w = ['scipy.stats.anderson_ksamp', 'scipy.stats.kurtosistest',
@@ -856,8 +855,7 @@ if HAVE_SCPDT:
                 dict(message='the matrix subclass is not',
                      category=PendingDeprecationWarning),
             'stats.rst':
-                dict(message='The maximum number of subdivisions',
-                     category=integrate.IntegrationWarning),
+                dict(message='The maximum number of subdivisions'),
         }
         known_warnings.update(dct)
 
