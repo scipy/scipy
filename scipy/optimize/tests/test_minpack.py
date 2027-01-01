@@ -583,6 +583,23 @@ class TestCurveFit:
         y = [3, 5, 7, 9]
         assert_allclose(curve_fit(f_linear, x, y)[0], [2, 1], atol=1e-10)
 
+    @pytest.mark.parametrize("method", ["lm", "trf", "dogbox"])
+    def test_pcov_parameter_units(self, method):
+        # The relative errors must not depend on the units of the parameters.
+        x = np.linspace(0, 5, 30)
+        y = 2*np.exp(-0.7*x) + 0.05*np.cos(20*x)
+
+        def f(x, a, b):
+            return a*np.exp(-b*x)
+
+        popt, pcov = curve_fit(f, x, y, p0=[1, 1], method=method)
+        scale = np.array([1e9, 1e-9])
+        kwargs = {} if method == "lm" else dict(x_scale=scale, diff_step=1.5e-8)
+        popt1, pcov1 = curve_fit(f, x/scale[1], y*scale[0], p0=popt*scale,
+                                 method=method, **kwargs)
+        assert_allclose(popt1/scale, popt, rtol=1e-5)
+        assert_allclose(pcov1/np.outer(scale, scale), pcov, rtol=1e-4)
+
     def test_indeterminate_covariance(self):
         # Test that a warning is returned when pcov is indeterminate
         xdata = np.array([1, 2, 3, 4, 5, 6])
