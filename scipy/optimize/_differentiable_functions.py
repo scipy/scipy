@@ -37,6 +37,17 @@ class _ScalarGradWrapper:
         # The user of this class might want `x` to remain unchanged.
         if callable(self.grad):
             g = np.atleast_1d(self.grad(np.copy(x), *self.args))
+            # The compiled minimizers read x.size values from g without
+            # checking its length, see gh-27480.
+            if g.shape != x.shape:
+                if g.size != x.size:
+                    raise ValueError(
+                        "The user-provided gradient must return an array with shape "
+                        f"{x.shape}, but it returned an array with shape {g.shape}."
+                    )
+                # Any shape with the right number of elements is accepted and
+                # flattened in C order, for example (n, 1) or (1, n).
+                g = g.reshape(x.shape)
         elif self.grad in FD_METHODS:
             g, dct = approx_derivative(
                 self.fun,

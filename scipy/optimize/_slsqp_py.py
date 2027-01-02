@@ -535,6 +535,9 @@ def _minimize_slsqp(func, x0, args=(), jac=None, bounds=None,
     iter_prev = 0
 
     while True:
+        # The C code reads g as contiguous float64 data, but the user's gradient
+        # may be a strided view or have another dtype.
+        g = np.ascontiguousarray(g, dtype=np.float64)
         # Call SLSQP
         slsqp(state_dict, fx, g, C, d, x, mult, xl, xu, buffer, indices)
 
