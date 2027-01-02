@@ -219,6 +219,7 @@ py3.install_sources([
   '_zeros_py.py',
   'cython_optimize.pxd',
   'elementwise.py',
+  '_aberth.py',
 ],
   subdir: 'scipy/optimize'
 )

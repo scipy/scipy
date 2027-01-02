@@ -45,7 +45,8 @@ py3.install_sources([
     'test_trustregion.py',
     'test_trustregion_exact.py',
     'test_trustregion_krylov.py',
-    'test_zeros.py'
+    'test_zeros.py',
+    'test_aberth.py'
   ],
   subdir: 'scipy/optimize/tests',
   install_tag: 'tests'
