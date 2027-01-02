@@ -433,6 +433,27 @@ class TestMakeDistribution:
         xp_assert_close(X.icdf(p_np), xp.asarray(Y.icdf(p)))
         xp_assert_close(X.iccdf(p_np), xp.asarray(Y.iccdf(p)))
 
+    def test_reuse_custom_distribution(self, xp):
+        # gh-27396: each call must preserve the class-level domain dictionaries.
+        class Die:
+            __make_distribution_version__ = "1.16.0"
+            parameters = {'n': {'domain_type': 'discrete', 'endpoints': (1, np.inf),
+                                'typical': (2, 6)}}
+            support = {'endpoints': (1, 'n'), 'inclusive': (True, True),
+                       'typical': (1, 2)}
+
+            def pmf(self, x, n):
+                return xp.ones_like(x) / n
+
+        for _ in range(2):
+            FairDie = stats.make_distribution(Die())
+            X = FairDie(n=xp.asarray([4., 2.5]))
+            xp_assert_close(X.pmf(1), xp.asarray([0.25, xp.nan]))
+
+        assert Die.parameters['n']['domain_type'] == 'discrete'
+        assert Die.parameters['n']['typical'] == (2, 6)
+        assert Die.support['typical'] == (1, 2)
+
     def test_input_validation(self):
         message = '`levy_stable` is not supported.'
         with pytest.raises(NotImplementedError, match=message):
