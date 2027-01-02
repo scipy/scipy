@@ -29,6 +29,8 @@ name: GPU jobs
 on:
   push:
     branches:
+      # Populate shared caches on main; other refs only restore them.
+      - main
       - maintenance/**
   pull_request:
     branches:
@@ -69,12 +71,23 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Setup compiler cache
+      # Match .github/ccache: only save caches on main, and restore on other refs.
+      - name: Setup compiler cache and save it
+        if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
           # Use a per-run key so newly generated cache entries are saved.
           # The restore prefix below retrieves the most recent prior cache.
+          key: ${{ runner.os }}-gpu-ccache-1-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-gpu-ccache-1-
+
+      - name: Setup compiler cache
+        if: ${{ github.ref != 'refs/heads/main' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
           key: ${{ runner.os }}-gpu-ccache-1-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-gpu-ccache-1-
@@ -86,6 +99,7 @@ jobs:
           echo "CUPY_CACHE_DIR=$HOME/.cupy/kernel_cache" >> $GITHUB_ENV
 
       - name: Cache CuPy kernels
+        if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CUPY_CACHE_DIR }}
@@ -93,8 +107,27 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gpu-cupy-1-
 
+      - name: Restore CuPy kernels
+        if: ${{ github.ref != 'refs/heads/main' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CUPY_CACHE_DIR }}
+          key: ${{ runner.os }}-gpu-cupy-1-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-gpu-cupy-1-
+
       - name: Cache JAX kernels
+        if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.JAX_COMPILATION_CACHE_DIR }}
+          key: ${{ runner.os }}-gpu-jax-1-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-gpu-jax-1-
+
+      - name: Restore JAX kernels
+        if: ${{ github.ref != 'refs/heads/main' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.JAX_COMPILATION_CACHE_DIR }}
           key: ${{ runner.os }}-gpu-jax-1-${{ github.run_id }}
@@ -111,6 +144,7 @@ jobs:
         with:
           pixi-version: v0.87.0
           cache: true
+          cache-write: ${{ github.ref == 'refs/heads/main' }}
           cache-key: gpu-pixi-1-
           environments: >-
             build-cuda
