@@ -60,8 +60,6 @@ class TestCircMedian:
         (example_3_4, math.nan, _bisect),
         (example_3_5, math.nan, {}),
         (example_3_5, math.nan, _bisect),
-        pytest.param(example_7_1, 46.5, _deg_bisect, marks=pytest.mark.xfail),
-        pytest.param(example_8_1, 136.75, _deg_bisect, marks=pytest.mark.xfail),
         (example_8_2, 150., _deg_bisect),
         (example_8_3, 86., _deg_bisect),
     ])
@@ -109,9 +107,6 @@ class TestCircMedian:
 
     @pytest.mark.parametrize("sample, ref", [
         (example_2, 52.00000000000002),
-        pytest.param(example_7_1, math.nan, marks=pytest.mark.xfail),
-        pytest.param(example_8_1, 52.86336626974574, marks=pytest.mark.xfail),
-        pytest.param(example_8_2, 152.495231278463, marks=pytest.mark.xfail),
         (example_8_3, 86.0),
     ])
     def test_against_pycircstat2_method_count(self, sample, ref, xp):
@@ -121,6 +116,25 @@ class TestCircMedian:
         # np.rad2deg(circ_median(alpha=d, method='count'))
         res = stats.circmedian(xp.asarray(sample), high=360, convention='bisecting')
         xp_assert_close(res, xp.asarray(ref))
+
+    @pytest.mark.parametrize("sample, candidates", [
+        (example_7_1, [130, 136, 145, 136]),
+        (example_8_1, [44, 44, 49, 70, 66]),
+        (example_8_2, [150, 150, 150]),
+    ])
+    @pytest.mark.parametrize("dtype", ['float32', 'float64'])
+    def test_bisecting_observation_candidates(self, sample, candidates, dtype, xp):
+        # Other definitions choose different points for these non-unique medians.
+        # SciPy averages the observation candidates (and their antipodes), counting
+        # repeated observations. Enumerating them gives a reference independent of
+        # the vectorized candidate selection and complex weighted mean.
+        angles = [math.radians(angle) for angle in candidates]
+        ref = math.degrees(math.atan2(math.fsum(map(math.sin, angles)),
+                                     math.fsum(map(math.cos, angles)))) % 360
+        dtype = getattr(xp, dtype)
+        res = stats.circmedian(xp.asarray(sample, dtype=dtype),
+                               high=360, convention='bisecting')
+        xp_assert_close(res, xp.asarray(ref, dtype=dtype))
 
     def test_input_validation(self, xp):
         # high/low input validation done in TestCircfuncs
