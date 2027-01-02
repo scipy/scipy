@@ -3,6 +3,7 @@ Matrix functions that use Pade approximation with inverse scaling and squaring.
 
 """
 import warnings
+from functools import partial
 
 import numpy as np
 
@@ -10,8 +11,9 @@ from scipy.linalg._matfuncs_sqrtm import SqrtmError, _sqrtm_triu
 from scipy.linalg._decomp_schur import schur, rsf2csf
 from scipy.linalg._matfuncs import funm
 from scipy.linalg import svdvals, solve_triangular
-from scipy.sparse.linalg._interface import LinearOperator
-from scipy.sparse.linalg import onenormest
+from scipy.linalg._onenormest import (
+    _exact_onenorm, _onenormest_core, _onenormest_result,
+)
 import scipy.special
 
 
@@ -35,41 +37,6 @@ class FractionalMatrixPowerError(np.linalg.LinAlgError):
     pass
 
 
-#TODO renovate or move this class when scipy operators are more mature
-class _MatrixM1PowerOperator(LinearOperator):
-    """
-    A representation of the linear operator (A - I)^p.
-    """
-
-    def __init__(self, A, p):
-        if A.ndim != 2 or A.shape[0] != A.shape[1]:
-            raise ValueError('expected A to be like a square matrix')
-        if p < 0 or p != int(p):
-            raise ValueError('expected p to be a non-negative integer')
-        self._A = A
-        self._p = p
-        super().__init__(dtype=A.dtype, shape=A.shape)
-
-    def _matvec(self, x):
-        for i in range(self._p):
-            x = self._A.dot(x) - x
-        return x
-
-    def _rmatvec(self, x):
-        for i in range(self._p):
-            x = x.dot(self._A) - x
-        return x
-
-    def _matmat(self, X):
-        for i in range(self._p):
-            X = self._A.dot(X) - X
-        return X
-
-    def _adjoint(self):
-        return _MatrixM1PowerOperator(self._A.T, self._p)
-
-
-#TODO renovate or move this function when SciPy operators are more mature
 def _onenormest_m1_power(A, p,
         t=2, itmax=5, compute_v=False, compute_w=False):
     """
@@ -107,8 +74,26 @@ def _onenormest_m1_power(A, p,
         that is relatively large in norm compared to the input.
 
     """
-    return onenormest(_MatrixM1PowerOperator(A, p),
-            t=t, itmax=itmax, compute_v=compute_v, compute_w=compute_w)
+    if A.ndim != 2 or A.shape[0] != A.shape[1]:
+        raise ValueError('expected A to be like a square matrix')
+    if p < 0 or p != int(p):
+        raise ValueError('expected p to be a non-negative integer')
+
+    def apply_power(B, X):
+        for _ in range(p):
+            X = B.dot(X) - X
+        return np.asarray(X)
+
+    n = A.shape[0]
+    matmat = partial(apply_power, A)
+    if t >= n:
+        est, v, w = _exact_onenorm(n, matmat)
+    else:
+        # This estimator historically uses the transpose for complex inputs too.
+        rmatmat = partial(apply_power, A.T)
+        est, v, w, _, _ = _onenormest_core(n, matmat, rmatmat, t, itmax)
+
+    return _onenormest_result(est, v, w, compute_v, compute_w)
 
 
 def _unwindk(z):

@@ -39,6 +39,18 @@ class MatrixProductOperator(scipy.sparse.linalg.LinearOperator):
 
 class TestOnenormest:
 
+    def test_exact_forward_only_operator(self):
+        A = np.array([[1., -4.], [2., 3.]])
+        operator = scipy.sparse.linalg.LinearOperator(
+            A.shape, matvec=A.dot, matmat=A.dot, dtype=A.dtype,
+        )
+        est, v, w = scipy.sparse.linalg.onenormest(
+            operator, compute_v=True, compute_w=True,
+        )
+        assert_equal(est, np.linalg.norm(A, 1))
+        assert_equal(A @ v, w)
+        assert_equal(np.linalg.norm(w, 1), est * np.linalg.norm(v, 1))
+
     @pytest.mark.xslow
     def test_onenormest_table_3_t_2(self):
         # This will take multiple seconds if your computer is slow like mine.

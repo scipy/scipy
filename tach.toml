@@ -76,7 +76,7 @@ depends_on = ["scipy._lib"]
 
 [[modules]]
 path = "scipy.linalg"
-depends_on = ["scipy._lib", "scipy.fft", "scipy.linalg.blas", "scipy.linalg.lapack", "scipy.sparse", "scipy.sparse.linalg", "scipy.special", "scipy._external"]
+depends_on = ["scipy._lib", "scipy.fft", "scipy.linalg.blas", "scipy.linalg.lapack", "scipy.sparse", "scipy.special", "scipy._external"]
 
 [[modules]]
 path = "scipy.linalg.blas"

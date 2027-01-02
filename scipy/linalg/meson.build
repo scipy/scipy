@@ -287,6 +287,7 @@ python_sources = [
   '_matfuncs_inv_ssq.py',
   '_matfuncs_sqrtm.py',
   '_misc.py',
+  '_onenormest.py',
   '_procrustes.py',
   '_sketches.py',
   '_solvers.py',
