@@ -57,3 +57,20 @@ def test_malformed1():
     fname = pjoin(TEST_DATA_PATH, 'malformed1.mat')
     with open(fname, 'rb') as f:
         assert_raises(ValueError, loadmat, f)
+
+
+def test_unknown_mdtype():
+    # gh-27533: an unknown data type in a numeric or char element
+    # segfaulted instead of raising, because mdtype was used to index
+    # the dtype table without a bounds check.
+    import struct
+
+    for value, tag in [(1.0, (9, 8)), ('hello', (16, 5))]:
+        stream = BytesIO()
+        savemat(stream, {'a': value}, byte_order='little')
+        contents = bytearray(stream.getvalue())
+        # Patch the data element tag to an unknown mdtype.
+        index = bytes(contents).index(struct.pack('<II', *tag))
+        contents[index:index + 4] = struct.pack('<I', 99)
+        with assert_raises(ValueError, match='Unknown MATLAB data type 99'):
+            loadmat(BytesIO(contents))
