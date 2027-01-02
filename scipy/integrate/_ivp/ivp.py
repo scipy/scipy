@@ -399,6 +399,23 @@ def solve_ivp(fun, t_span, y0, method='RK45', t_eval=None, dense_output=False,
             True if the solver reached the interval end or a termination event
             occurred (``status >= 0``).
 
+    Notes
+    -----
+    The tolerances `rtol` and `atol` control an estimate of the local error made
+    in each step, not the global error of the solution. The default tolerances
+    are not suitable for every problem, so it is good practice to check that the
+    solution has converged, for example by solving the problem again with smaller
+    values of `rtol` and `atol` and comparing the results.
+
+    The error estimates assume that the right-hand side is sufficiently smooth.
+    If it or one of its derivatives is discontinuous, for example because it is
+    defined piecewise, the error can be much larger than the tolerances suggest.
+    A solver can also step over a short feature, such as a pulse, without
+    evaluating the right-hand side there. Smaller tolerances do not necessarily
+    help in that case. Instead, set `max_step` to less than the duration of the
+    feature, or, if the times of the discontinuities are known, integrate each
+    smooth interval with a separate call.
+
     References
     ----------
     .. [1] J. R. Dormand, P. J. Prince, "A family of embedded Runge-Kutta
