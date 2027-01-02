@@ -1253,7 +1253,7 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
             # pattern empty, so they must be filled manually.
             # Everything outside of other's sparsity is NaN, and everything
             # inside it is either zero or defined by eldiv.
-            out = np.empty(self.shape, dtype=self.dtype)
+            out = np.empty(self.shape, dtype=r.dtype)
             out.fill(np.nan)
             coords = other.nonzero()
             if self.ndim == 1:

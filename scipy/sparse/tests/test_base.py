@@ -1865,6 +1865,31 @@ class _TestCommon:
         with np.errstate(divide='ignore', invalid='ignore'):
             assert_array_equal(np.array(toarray(Asp / Bsp)), A / B)
 
+    def test_elementwise_divide_mixed_dtypes(self):
+        # the result must not be cast to the dtype of the numerator
+        for dtype, other_dtype in [
+            (np.int64, np.complex128),
+            (np.float32, np.complex64),
+            (np.float64, np.clongdouble),
+            (np.float64, np.longdouble),
+            (np.complex64, np.complex128),
+            (np.complex128, np.float64),
+        ]:
+            A = np.array([[1, 0, 2], [0, 3, 5]], dtype=dtype)
+            B = np.array([[3, 7, 0], [0, -4, 9]], dtype=other_dtype)
+            if np.iscomplexobj(B):
+                B *= 1 + 2j
+            with np.errstate(divide='ignore', invalid='ignore'):
+                expected = A / B
+                actual = np.asarray(toarray(self.spcreator(A) / self.spcreator(B)))
+            # real numerators are converted to at least float64
+            assert actual.dtype == np.result_type(A, B, np.float64)
+            # the sign and the parts of complex nan and inf are not specified
+            finite = np.isfinite(expected)
+            assert_array_equal(np.isfinite(actual), finite)
+            rtol = 4 * np.finfo(expected.dtype).eps
+            assert_allclose(actual[finite], expected[finite], rtol=rtol)
+
     def test_pow(self):
         A = array([[1, 0, 2, 0], [0, 3, 4, 0], [0, 5, 0, 0], [0, 6, 7, 8]])
         B = self.spcreator(A)
