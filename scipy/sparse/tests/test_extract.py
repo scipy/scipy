@@ -3,13 +3,33 @@
 import pytest
 
 from numpy.testing import assert_equal
-from scipy.sparse import csr_matrix, csr_array, sparray
+from scipy.sparse import coo_array, csr_matrix, csr_array, sparray
 
 import numpy as np
 from scipy.sparse import _extract
 
 
 class TestExtract:
+    def test_find_order_and_duplicates(self):
+        row = np.array([0, 0, 1, 2, 2])
+        col = np.array([0, 2, 1, 0, 3])
+        data = np.array([1., 0., 3., 4., 5.])
+        nz = data != 0
+        for order in ([0, 1, 2, 3, 4], [4, 2, 0, 3, 1], [0, 1, 2, 4, 3]):
+            A = coo_array((data[order], (row[order], col[order])))
+            for B in (A, A.tocsr(), A.tocsc()):
+                i, j, v = _extract.find(B)
+                assert_equal(i, row[nz])
+                assert_equal(j, col[nz])
+                assert_equal(v, data[nz])
+
+        # adjacent duplicates are still summed
+        A = coo_array((data, (row, [0, 0, 1, 3, 3])))
+        i, j, v = _extract.find(A)
+        assert_equal(i, [0, 1, 2])
+        assert_equal(j, [0, 1, 3])
+        assert_equal(v, [1, 3, 9])
+
     def setup_method(self):
         self.cases = [
             csr_array([[1,2]]),

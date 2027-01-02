@@ -40,6 +40,14 @@ def find(A):
     """
 
     A = coo_array(A, copy=True)
+    if A.ndim == 2 and not A.has_canonical_format:
+        # Compressed rows are often in order already. Strictly increasing
+        # (row, col) pairs contain no duplicates, so there is nothing to sort.
+        row, col = A.coords
+        A.has_canonical_format = bool(
+            ((row[1:] > row[:-1])
+             | ((row[1:] == row[:-1]) & (col[1:] > col[:-1]))).all()
+        )
     A.sum_duplicates()
     # remove explicit zeros
     nz_mask = A.data != 0
