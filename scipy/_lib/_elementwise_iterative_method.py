@@ -4,10 +4,10 @@
 # - return rich objects with iteration count, termination status, etc.
 #
 # Examples include:
-# `scipy.optimize._chandrupatla._chandrupatla for scalar rootfinding,
+# `scipy._lib._elementwise_root._chandrupatla for scalar rootfinding,
 # `scipy.optimize._chandrupatla._chandrupatla_minimize for scalar minimization,
 # `scipy.optimize._differentiate._differentiate for numerical differentiation,
-# `scipy.optimize._bracket._bracket_root for finding rootfinding brackets,
+# `scipy._lib._elementwise_root._bracket_root for finding rootfinding brackets,
 # `scipy.optimize._bracket._bracket_minimize for finding minimization brackets,
 # `scipy.integrate._tanhsinh._tanhsinh` for numerical quadrature,
 # `scipy.differentiate.derivative` for finite difference based differentiation.
@@ -82,7 +82,7 @@ def _initialize(func, xs, args, kwargs=None, complex_ok=False, multi_output_ok=F
     -----
     Useful for initializing the input of SciPy functions that accept
     an elementwise callable, abscissae, and arguments; e.g.
-    `scipy.optimize._chandrupatla`.
+    `scipy._lib._elementwise_root._chandrupatla`.
     """
     nx = len(xs)
     xp = array_namespace(*xs) if xp is None else xp

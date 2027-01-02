@@ -16,7 +16,7 @@ depends_on = ["scipy._lib"]
 
 [[modules]]
 path = "scipy._lib"
-depends_on = ["scipy", "scipy._external", "scipy.sparse.linalg"]
+depends_on = ["scipy", "scipy._external"]
 
 [[modules]]
 path = "scipy.cluster"
@@ -124,7 +124,7 @@ depends_on = ["scipy._lib", "scipy.linalg", "scipy.sparse", "scipy._external"]
 
 [[modules]]
 path = "scipy.spatial"
-depends_on = ["scipy", "scipy._lib", "scipy.linalg", "scipy.spatial.distance", "scipy.spatial.transform", "scipy._external"]
+depends_on = ["scipy", "scipy._lib", "scipy.linalg", "scipy.spatial.distance", "scipy._external"]
 
 [[modules]]
 path = "scipy.spatial.distance"
@@ -136,7 +136,7 @@ depends_on = ["scipy._lib", "scipy.constants", "scipy.interpolate", "scipy.linal
 
 [[modules]]
 path = "scipy.special"
-depends_on = ["scipy._lib", "scipy.linalg", "scipy.optimize.elementwise", "scipy._external"]
+depends_on = ["scipy._lib", "scipy.linalg", "scipy._external"]
 
 [[modules]]
 path = "scipy.stats"

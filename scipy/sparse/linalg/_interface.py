@@ -51,6 +51,7 @@ import numpy as np
 from scipy import sparse
 from scipy._external import array_api_extra as xpx
 from scipy._lib._util import get_pickle_state, set_pickle_state
+from scipy._lib._sparse import LinearOperatorABC
 from scipy._lib._array_api import (
     _asarray,
     array_namespace,
@@ -68,6 +69,7 @@ __all__ = ["LinearOperator", "aslinearoperator"]
 
 _UNDEFINED = object()
 
+@LinearOperatorABC.register
 @xp_capabilities()
 class LinearOperator:
     """Common interface for performing matrix vector products.

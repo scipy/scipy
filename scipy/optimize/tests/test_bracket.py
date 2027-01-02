@@ -2,7 +2,7 @@ import pytest
 
 import numpy as np
 
-from scipy.optimize._bracket import _ELIMITS
+from scipy._lib._elementwise_root import _ELIMITS
 from scipy.optimize.elementwise import (bracket_root, bracket_minimum,
                                         find_root, find_minimum)
 import scipy._lib._elementwise_iterative_method as eim
@@ -15,7 +15,7 @@ from scipy._lib._array_api import xp_ravel, make_xp_test_case
 # These tests were originally written for the private `optimize._bracket`
 # interfaces, but now we want the tests to check the behavior of the public
 # `optimize.elementwise` interfaces. Therefore, rather than importing
-# `_bracket_root`/`_bracket_minimum` from `_bracket.py`, we import
+# the private bracketing kernels, we import
 # `bracket_root`/`bracket_minimum` from `optimize.elementwise` and wrap those
 # functions to conform to the private interface. This may look a little strange,
 # since it effectively just inverts the interface transformation done within the
