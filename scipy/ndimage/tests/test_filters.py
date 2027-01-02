@@ -2702,6 +2702,26 @@ def test_multiple_modes_laplace(xp):
                  ndimage.laplace(arr, mode=modes))
 
 
+@pytest.mark.parametrize('func, args', [
+    make_xp_pytest_param(ndimage.laplace, ()),
+    make_xp_pytest_param(ndimage.gaussian_laplace, (1.0,)),
+    make_xp_pytest_param(ndimage.gaussian_gradient_magnitude, (1.0,)),
+    make_xp_pytest_param(ndimage.generic_laplace, (ndimage.sobel,)),
+    make_xp_pytest_param(ndimage.generic_gradient_magnitude, (ndimage.sobel,)),
+    make_xp_pytest_param(ndimage.generic_filter, (np.ptp, 3)),
+])
+@pytest.mark.parametrize('inplace', [True, False])
+def test_output_overlaps_input(func, args, inplace):
+    # overlapping views are numpy-specific
+    # see gh-9553; `output` is either `input` itself or a shifted view of it
+    data = np.random.default_rng(1234).random((9, 8))
+    input = data[:-1, :]
+    output = input if inplace else data[1:, :]
+    expected = func(input.copy(), *args)
+    func(input, *args, output=output)
+    xp_assert_close(output, expected)
+
+
 @make_xp_test_case(ndimage.gaussian_laplace)
 def test_multiple_modes_gaussian_laplace(xp):
     # Test gaussian_laplace filter for multiple extrapolation modes
