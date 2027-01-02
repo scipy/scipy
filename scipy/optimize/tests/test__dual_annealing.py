@@ -242,6 +242,58 @@ class TestDualAnnealing:
         assert ret.nfev <= 500
         assert not ret.success
 
+    @pytest.mark.parametrize("maxfun", [1, 4, 7])
+    def test_max_fun_no_ls_small(self, maxfun):
+        # Regression test for gh-27324. Initialisation and reannealing
+        # resets used to make one evaluation past maxfun.
+        calls = []
+
+        def func(x):
+            calls.append(float(x[0] ** 2))
+            return calls[-1]
+
+        ret = dual_annealing(func, [(-1, 1)], rng=7, maxiter=20,
+                             restart_temp_ratio=0.9, no_local_search=True,
+                             maxfun=maxfun)
+        assert ret.nfev == maxfun
+        assert len(calls) == maxfun
+        assert not ret.success
+
+    def test_max_fun_no_ls_non_finite(self):
+        # Regression test for gh-27324. Non-finite values used to retry
+        # far past maxfun before raising.
+        calls = 0
+
+        def func(x):
+            nonlocal calls
+            calls += 1
+            return np.nan
+
+        with assert_raises(ValueError, match="maxfun reached"):
+            dual_annealing(func, [(-1, 1)], x0=[0.], rng=7, maxfun=2,
+                           no_local_search=True)
+        assert calls == 2
+
+    def test_max_fun_no_ls_reannealing_non_finite(self):
+        # Regression test for gh-27324. A reannealing reset that only
+        # finds non-finite values keeps the best point found so far
+        # instead of retrying past maxfun.
+        values = iter([1., 2., 2.])
+        calls = 0
+
+        def func(x):
+            nonlocal calls
+            calls += 1
+            return next(values, np.nan)
+
+        ret = dual_annealing(func, [(-1, 1)], x0=[1.], rng=7, maxfun=5,
+                             restart_temp_ratio=0.9, no_local_search=True)
+        assert calls == 5
+        assert ret.nfev == 5
+        assert_allclose(ret.x, [1.])
+        assert ret.fun == 1.
+        assert not ret.success
+
     def test_maxiter(self):
         ret = dual_annealing(self.func, self.ld_bounds, maxiter=700,
                              rng=self.seed)

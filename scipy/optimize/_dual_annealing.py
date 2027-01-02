@@ -163,37 +163,46 @@ class EnergyState:
         Initialize current location is the search domain. If `x0` is not
         provided, a random location within the bounds is generated.
         """
-        if x0 is None:
-            self.current_location = rng_gen.uniform(self.lower, self.upper,
-                                                    size=len(self.lower))
-        else:
-            self.current_location = np.copy(x0)
-        init_error = True
+        location = np.copy(x0) if x0 is not None else None
         reinit_counter = 0
-        while init_error:
-            self.current_energy = func_wrapper.fun(self.current_location)
-            if self.current_energy is None:
-                raise ValueError('Objective function is returning None')
-            if not np.isfinite(self.current_energy):
-                if reinit_counter >= EnergyState.MAX_REINIT_COUNT:
-                    init_error = False
-                    message = (
-                        'Stopping algorithm because function '
-                        'create NaN or (+/-) infinity values even with '
-                        'trying new random parameters'
+        while True:
+            # Respect maxfun before evaluating, and before drawing a new
+            # location that would not be evaluated. A local search that is
+            # already running is not cut off here, as documented for maxfun.
+            if func_wrapper.nfev >= func_wrapper.maxfun:
+                if self.ebest is None:
+                    raise ValueError(
+                        'maxfun reached before finding a finite initial '
+                        'objective value'
                     )
-                    raise ValueError(message)
-                self.current_location = rng_gen.uniform(self.lower,
-                                                        self.upper,
-                                                        size=self.lower.size)
-                reinit_counter += 1
-            else:
-                init_error = False
-            # If first time reset, initialize ebest and xbest
-            if self.ebest is None and self.xbest is None:
-                self.ebest = self.current_energy
-                self.xbest = np.copy(self.current_location)
-            # Otherwise, we keep them in case of reannealing reset
+                # Reannealing reset with no budget left. Keep the best
+                # point found so far.
+                return
+            if location is None:
+                location = rng_gen.uniform(self.lower, self.upper,
+                                           size=len(self.lower))
+            energy = func_wrapper.fun(location)
+            if energy is None:
+                raise ValueError('Objective function is returning None')
+            if np.isfinite(energy):
+                break
+            if reinit_counter >= EnergyState.MAX_REINIT_COUNT:
+                message = (
+                    'Stopping algorithm because function '
+                    'create NaN or (+/-) infinity values even with '
+                    'trying new random parameters'
+                )
+                raise ValueError(message)
+            location = None
+            reinit_counter += 1
+        self.current_location = location
+        self.current_energy = energy
+        # If first time reset, initialize ebest and xbest once a finite
+        # energy is found. Otherwise, we keep them in case of reannealing
+        # reset.
+        if self.ebest is None and self.xbest is None:
+            self.ebest = self.current_energy
+            self.xbest = np.copy(self.current_location)
 
     def update_best(self, e, x, context):
         self.ebest = e
@@ -702,6 +711,12 @@ def dual_annealing(func, bounds, args=(), maxiter=1000,
     t1 = np.exp((visit - 1) * np.log(2.0)) - 1.0
     # Run the search loop
     while not need_to_stop:
+        # The initial reset, or a reannealing reset, may have used the last
+        # permitted evaluation.
+        if func_wrapper.nfev >= func_wrapper.maxfun:
+            message.append("Maximum number of function calls reached")
+            optimize_res.success = False
+            break
         for i in range(maxiter):
             # Compute temperature for this step
             s = float(i) + 2.0
