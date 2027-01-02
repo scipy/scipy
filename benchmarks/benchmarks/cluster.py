@@ -98,6 +98,24 @@ class KMeans2(Benchmark):
             kmeans2(self.obs, k, minit=init, iter=10, rng=self.rng)
 
 
+class KMeans2PlusPlus(Benchmark):
+    # Many observations or centroids, where `minit='++'` takes most of the time.
+    params = [[1000, 20_000, 200_000], [8, 64], [2, 32]]
+    param_names = ['n', 'k', 'd']
+
+    def setup(self, n, k, d):
+        self.obs = np.random.default_rng(0).standard_normal((n, d))
+
+    def time_kmeans2(self, n, k, d):
+        self.run(k)
+
+    def peakmem_kmeans2(self, n, k, d):
+        self.run(k)
+
+    def run(self, k):
+        kmeans2(self.obs, k, minit='++', iter=1, rng=np.random.default_rng(0))
+
+
 class VQ(Benchmark):
     params = [[2, 10, 50], ['float32', 'float64']]
     param_names = ['k', 'dtype']

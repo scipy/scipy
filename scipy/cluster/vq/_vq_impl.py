@@ -579,12 +579,15 @@ def _kpp(data, k, rng, xp):
     dims = data.shape[1]
 
     init = xp.empty((int(k), dims), device=xp_device(data))
+    # squared distance from each observation to the nearest centroid chosen so far
+    D2 = np.inf
 
     for i in range(k):
         if i == 0:
             data_idx = rng_integers(rng, data.shape[0])
         else:
-            D2 = cdist(init[:i,:], data, metric='sqeuclidean').min(axis=0)
+            dist = cdist(init[i-1:i, :], data, metric='sqeuclidean')[0, :]
+            D2 = np.minimum(D2, dist, out=dist)
             probs = D2/D2.sum()
             cumprobs = probs.cumsum()
             r = rng.uniform()
