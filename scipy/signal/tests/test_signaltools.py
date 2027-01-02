@@ -1566,6 +1566,24 @@ class TestResample:
             _, t_new = signal.resample(x, 32, t=t)
             assert t_new.dtype == dtype
 
+    @pytest.mark.parametrize('domain', ('time', 'freq'))
+    @pytest.mark.parametrize('window', ('hann', ('kaiser', 4.0), 'array', 'callable'))
+    @pytest.mark.parametrize('dtype', ('float32', 'complex64'))
+    @make_xp_test_case(signal.resample)
+    def test_window_keeps_dtype(self, dtype, window, domain, xp):
+        # A window must not upcast single precision input (regression in 2.0)
+        dtype = getattr(xp, dtype)
+        if domain == 'freq' and dtype == xp.float32:
+            pytest.skip("frequency domain input is complex")
+        x = xp.astype(xp.arange(16), dtype)
+        if window == 'array':
+            window = signal.get_window('hann', 16, xp=xp, device=xp_device(x))
+        elif window == 'callable':
+            def window(f):
+                return xp.ones(f.shape, dtype=xp.float64, device=xp_device(f))
+        assert signal.resample(x, 8, window=window, domain=domain).dtype == dtype
+        assert signal.resample(x, 24, window=window, domain=domain).dtype == dtype
+
     @pytest.mark.parametrize('window', (None, 'hamming'))
     @pytest.mark.parametrize('N', (20, 19))
     @pytest.mark.parametrize('num', (100, 101, 10, 11))

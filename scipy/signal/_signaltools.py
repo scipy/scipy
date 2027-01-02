@@ -4018,6 +4018,8 @@ def resample(x, num, t=None, axis=0, window=None, domain='time'):
     if domain == 'time' and not xp.isdtype(x.dtype, 'complex floating'):  # use rfft():
         X = sp_fft.rfft(x)
         if W is not None:  # fold window, i.e., W1[l] = (W[l] + W[-l]) / 2 for l > 0
+            # Use the precision of `X`, so that the window doesn't upcast it:
+            W = xp.astype(W, xp.real(X).dtype)
             n_X = X.shape[-1]
             W = xpx.at(W)[1:n_X].add(xp.flip(W[-n_X+1:]))  #W[:-n_X:-1]
             W = xpx.at(W)[1:n_X].multiply(0.5)
@@ -4029,6 +4031,7 @@ def resample(x, num, t=None, axis=0, window=None, domain='time'):
     else:  # use standard two-sided FFT:
         X = sp_fft.fft(x) if domain == 'time' else x
         if W is not None:
+            W = xp.astype(W, xp.real(X).dtype)  # don't upcast `X`
             X = X * W  # writing X *= W could modify parameter x
         Y = xp.zeros(X.shape[:-1] + (num,), dtype=X.dtype, device=xp_device(X))
         Y = xpx.at(Y)[..., :m2].set(X[..., :m2])  # copy up to Nyquist
