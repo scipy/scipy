@@ -800,12 +800,23 @@ def remez(numtaps, bands, desired, *, weight=None, type='bandpass',
         A monotonic sequence containing the band edges.
         All elements must be non-negative and less than half the sampling
         frequency as given by `fs`.
-    desired : array_like
+    desired : array_like or callable
         A sequence half the size of bands containing the desired gain
         in each of the specified bands.
-    weight : array_like, optional
+        Alternatively, a function ``desired(f)`` can return the gain on the
+        design grid. If `weight` is omitted, the function may return a tuple
+        ``(gain, weight)``. See Notes.
+
+        .. versionadded:: 2.1.0
+           Support for callable `desired`.
+    weight : array_like or callable, optional
         A relative weighting to give to each band region. The length of
-        `weight` has to be half the length of `bands`.
+        `weight` has to be half the length of `bands` for a sequence.
+        Alternatively, a function ``weight(f)`` can return positive weights
+        on the design grid. The default is uniform weighting.
+
+        .. versionadded:: 2.1.0
+           Support for callable `weight`.
     type : {'bandpass', 'differentiator', 'hilbert'}, optional
         The type of filter:
 
@@ -834,6 +845,25 @@ def remez(numtaps, bands, desired, *, weight=None, type='bandpass',
     firwin
     firwin2
     minimum_phase
+
+    Notes
+    -----
+    With ``type='bandpass'``, a callable `desired` allows the gain to
+    vary within each band. Each callable is evaluated once on a NumPy array of
+    frequencies in the same units as `fs`. The array covers all specified
+    bands and excludes transition regions. The gain and weight can each
+    be a finite real scalar or an array of finite real values with the
+    same shape as the one-dimensional frequency array. Weights must be
+    strictly positive.
+
+    Use separate callables for `desired` and `weight` to vary them
+    independently. If they share a calculation, a single function can
+    return both as a two-element tuple. In that case, omit `weight`.
+
+    For ``type='differentiator'``, the same scaling applies to sequences
+    and callables. At frequency `f`, the gain is multiplied by ``f / fs``.
+    Where the unscaled gain is at least 0.0001, the weight is divided by
+    ``f / fs``.
 
     References
     ----------
@@ -929,13 +959,62 @@ def remez(numtaps, bands, desired, *, weight=None, type='bandpass',
     >>> plot_response(w, h, "Band-stop Filter")
     >>> plt.show()
 
+    **Low-pass filter with 1/f stopband ripple**
+
+    Design a low-pass filter with a passband up to 1 kHz and a stopband
+    starting at 1.5 kHz. By default, the stopband peaks have nearly
+    equal heights.
+
+    >>> bands = [0, 1000, 1500, fs/2]
+    >>> flat = signal.remez(81, bands, [1, 0], fs=fs)
+
+    To make the stopband peaks decrease as ``1/f``, keep the desired gain
+    at zero in the stopband and increase the weight in proportion to
+    frequency. Doubling the weight each octave reduces the ripple peaks
+    by about 6 dB per octave. Pass a function as `weight` and keep the
+    per-band gains in `desired`.
+
+    >>> def weight(f):
+    ...     return np.maximum(1, f / 1500)
+    >>> shaped = signal.remez(81, bands, desired=[1, 0], weight=weight, fs=fs)
+
+    Alternatively, pass functions for both `desired` and `weight`. Since
+    the design grid excludes the transition band, the following gain
+    function gives the same filter coefficients.
+
+    >>> def gain(f):
+    ...     return np.where(f <= 1000, 1.0, 0.0)
+    >>> taps = signal.remez(81, bands, desired=gain, weight=weight, fs=fs)
+    >>> np.array_equal(taps, shaped)
+    True
+
+    A third option is to pass a single function as `desired` that returns
+    a ``(gain, weight)`` tuple. In this case, omit the `weight` argument.
+
+    >>> def response(f):
+    ...     gain = np.where(f <= 1000, 1.0, 0.0)
+    ...     weight = np.maximum(1, f / 1500)
+    ...     return gain, weight
+    >>> combined = signal.remez(81, bands, desired=response, fs=fs)
+    >>> np.array_equal(combined, shaped)
+    True
+
+    Compare the default and weighted low-pass filters.
+
+    >>> fig, ax = plt.subplots()
+    >>> for taps, label in [(flat, 'Default'), (shaped, '1/f ripple')]:
+    ...     f, h = signal.freqz(taps, worN=4096, fs=fs)
+    ...     _ = ax.plot(f, 20*np.log10(np.abs(h)), label=label)
+    >>> _ = ax.set(xlabel='Frequency (Hz)', ylabel='Gain (dB)', ylim=(-75, 5))
+    >>> _ = ax.legend()
+    >>> ax.grid()
+    >>> plt.show()
+
     """
-    xp = array_namespace(bands, desired, weight)
-    device = xp_result_device(bands, desired, weight)
-    bands = np.asarray(bands)
-    desired = np.asarray(desired)
-    if weight is not None:
-        weight = np.asarray(weight)
+    arrays = [x for x in (bands, desired, weight) if not callable(x)]
+    xp = array_namespace(*arrays)
+    device = xp_result_device(*arrays)
+    bands = np.asarray(bands).copy()
 
     fs = _validate_fs(fs, allow_none=True)
     fs = 1.0 if fs is None else fs
@@ -947,11 +1026,11 @@ def remez(numtaps, bands, desired, *, weight=None, type='bandpass',
         raise ValueError("Type must be 'bandpass', 'differentiator', "
                          "or 'hilbert'") from e
 
-    # Convert weight
-    if weight is None:
-        weight = [1] * len(desired)
+    if not callable(desired):
+        desired = np.asarray(desired)
+    if weight is not None and not callable(weight):
+        weight = np.asarray(weight)
 
-    bands = np.asarray(bands).copy()
     result = _sigtools._remez(numtaps, bands, desired, weight, tnum, fs,
                               maxiter, grid_density)
     return xp.asarray(result, device=device)

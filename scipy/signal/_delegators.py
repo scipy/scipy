@@ -425,7 +425,7 @@ def sosfilt_zi_signature(sos):
 
 # needs to be blacklisted on CuPy (is not implemented)
 def remez_signature(numtaps, bands, desired, *, weight=None, **kwds):
-    return array_namespace(bands, desired, weight)
+    return array_namespace(*(x for x in (bands, desired, weight) if not callable(x)))
 #############################################
 
 def lfiltic_signature(b, a, y, x=None):
