@@ -1007,7 +1007,10 @@ class UnivariateDistribution(_ProbabilityDistribution):
             # know to get device from args/kwargs only
             a = xp.asarray(limits[0], dtype=self._dtype, device=self._device)
             b = xp.asarray(limits[1], dtype=self._dtype, device=self._device)
-        rtol = None if _isnull(self.tol) else self.tol
+        if _isnull(self.tol):
+            rtol = None
+        else:
+            rtol = math.log(self.tol) if log else self.tol
 
         # cupy.broadcast_arrays accepts non-arrays but doesn't broadcast them.
         # `order` may be passed around in `args` as an `int`, so it wouldn't

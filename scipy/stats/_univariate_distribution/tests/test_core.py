@@ -1222,6 +1222,18 @@ class TestAttributes:
         xp_assert_close(res2, ref, rtol=X2.tol)
         xp_assert_less(abs(res1 - ref), abs(res2 - ref))
 
+    def test_log_quadrature_tol(self):
+        # gh-27563: `_quadrature(..., log=True)` must convert `tol` to log-space
+        X = stats.make_distribution(stats.beta)(a=1.0, b=50.0, tol=1e-10)
+        res_cont = X.logccdf(0.5, method='quadrature')
+        ref_cont = -50.0 * np.log(2.0)
+        xp_assert_close(np.exp(res_cont), np.exp(ref_cont), rtol=X.tol, atol=0.0)
+
+        Y = stats.make_distribution(stats.geom)(p=0.5, tol=1e-10)
+        res_disc = Y.logccdf(2.0, method='quadrature')
+        ref_disc = -2.0 * np.log(2.0)
+        xp_assert_close(np.exp(res_disc), np.exp(ref_disc), rtol=Y.tol, atol=0.0)
+
     @pytest.mark.skip_xp_backends("torch", reason="can't make string array")
     def test_iv_policy(self, xp):
         X = Uniform(a=0, b=1, xp=xp)
