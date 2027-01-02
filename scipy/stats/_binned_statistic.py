@@ -644,16 +644,22 @@ def binned_statistic_dd(sample, values, statistic='mean',
             mid_b = values[vv, i][np.ceil(mid).astype(int)]
             medians = (mid_a + mid_b) / 2
             result[vv, binnumbers[i][j]] = medians
-    elif statistic in {'min', np.min}:
+    elif statistic in {'min', np.min, 'max', np.max}:
         result.fill(np.nan)
-        for vv in builtins.range(Vdim):
-            i = np.argsort(values[vv])[::-1]  # Reversed so the min is last
-            result[vv, binnumbers[i]] = values[vv, i]
-    elif statistic in {'max', np.max}:
-        result.fill(np.nan)
-        for vv in builtins.range(Vdim):
-            i = np.argsort(values[vv])
-            result[vv, binnumbers[i]] = values[vv, i]
+        is_min = statistic in {'min', np.min}
+        if np.issubdtype(result_type, np.number):
+            ufunc = np.minimum if is_min else np.maximum
+            with np.errstate(invalid='ignore'):
+                for vv in builtins.range(Vdim):
+                    vals = np.ascontiguousarray(values[vv], dtype=result_type)
+                    result[vv, binnumbers] = vals
+                    ufunc.at(result[vv], binnumbers, vals)
+        else:
+            for vv in builtins.range(Vdim):
+                i = np.argsort(values[vv])
+                if is_min:
+                    i = i[::-1]  # Reversed so the min is last
+                result[vv, binnumbers[i]] = values[vv, i]
     elif callable(statistic):
         with np.errstate(invalid='ignore'), catch_warnings():
             simplefilter("ignore", RuntimeWarning)

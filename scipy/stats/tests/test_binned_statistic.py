@@ -600,3 +600,95 @@ class TestBinnedStatistic:
         np.testing.assert_allclose(res[0], ref[0])
         np.testing.assert_allclose(res[1], ref[1])
         np.testing.assert_allclose(res[2], ref[2])
+
+    @pytest.mark.parametrize('statistic', ['min', np.min, 'max', np.max])
+    @pytest.mark.parametrize('dtype', [
+        bool, np.uint8, np.int32, np.int64, np.float16, np.float32,
+        np.float64, np.complex64, np.complex128
+    ])
+    def test_minmax_dtypes_and_noncontiguous(self, statistic, dtype):
+        rng = np.random.default_rng(12345)
+        x = rng.random(200)
+        if np.issubdtype(dtype, np.complexfloating):
+            v = (rng.normal(size=200) + 1j * rng.normal(size=200)).astype(dtype)
+        elif dtype is bool:
+            v = rng.integers(0, 2, size=200).astype(bool)
+        elif np.issubdtype(dtype, np.integer):
+            v = rng.integers(0, 50, size=200).astype(dtype)
+        else:
+            v = rng.normal(size=200).astype(dtype)
+
+        ref_fn = np.min if statistic in {'min', np.min} else np.max
+        # Test both contiguous and strided (non-contiguous) slices
+        for sample_s, values_s in [(x, v), (x[::2], v[::2])]:
+            stat, _, _ = binned_statistic(sample_s, values_s, statistic, bins=10)
+            # Wrap in a lambda so binned_statistic uses the generic callable path
+            ref, _, _ = binned_statistic(
+                sample_s, values_s, lambda a: ref_fn(a), bins=10
+            )
+            assert_allclose(stat, ref)
+            assert stat.dtype == np.result_type(values_s, np.float64)
+
+    @pytest.mark.parametrize('statistic', ['min', np.min, 'max', np.max])
+    def test_minmax_edge_cases(self, statistic):
+        # Bins containing NaN should propagate NaN (matching np.min / np.max),
+        # empty bins remain NaN, and +/-inf values are preserved.
+        x = np.array([0.1, 0.1, 0.1, 0.3, 0.3, 0.9, 0.9, 0.9])
+        v = np.array([1.0, np.nan, 2.0, -3.0, 4.0, -np.inf, 5.0, np.inf])
+        stat, _, _ = binned_statistic(x, v, statistic, bins=5, range=(0.0, 1.0))
+
+        assert np.isnan(stat[0])  # bin with NaN + finite values
+        assert np.isnan(stat[2])  # empty bin
+        assert np.isnan(stat[3])  # empty bin
+        if statistic in {'min', np.min}:
+            assert stat[1] == -3.0
+            assert stat[4] == -np.inf
+        else:
+            assert stat[1] == 4.0
+            assert stat[4] == np.inf
+
+        # Complex NaN propagation without warnings
+        vc = np.array([1 + 2j, np.nan + 1j, 2 + 3j, 1 + np.nan * 1j, 0 + 0j,
+                       -np.inf + 1j, 5 + 0j, np.inf + 2j])
+        stat_c, _, _ = binned_statistic(x, vc, statistic, bins=5, range=(0.0, 1.0))
+        assert np.isnan(stat_c[0])
+        assert np.isnan(stat_c[1])
+        assert np.isnan(stat_c[2])
+
+        # Empty input
+        stat_empty, _, _ = binned_statistic([], [], statistic, bins=3, range=(0.0, 1.0))
+        assert stat_empty.shape == (3,)
+        assert np.all(np.isnan(stat_empty))
+
+        # 2D F-contiguous values (Vdim > 1) via binned_statistic_dd
+        v2d = np.asfortranarray(np.vstack([v, np.arange(len(v), dtype=np.float64)]))
+        stat_2d, _, _ = binned_statistic_dd(
+            x, v2d, statistic, bins=5, range=[(0.0, 1.0)]
+        )
+        assert_allclose(stat_2d[0], stat)
+        expected_row1 = (
+            [0.0, 3.0, np.nan, np.nan, 5.0]
+            if statistic in {'min', np.min}
+            else [2.0, 4.0, np.nan, np.nan, 7.0]
+        )
+        assert_allclose(stat_2d[1], expected_row1)
+
+        # Non-numeric dtypes (strings and __lt__-only objects) fall back cleanly
+        stat_str, _, _ = binned_statistic(
+            [0.1, 0.1, 0.1], np.array(['b', 'a', 'c']),
+            statistic, bins=2, range=(0.0, 1.0)
+        )
+        assert stat_str[0] == ('a' if statistic in {'min', np.min} else 'c')
+
+        class OnlyLt:
+            def __init__(self, val):
+                self.val = val
+
+            def __lt__(self, other):
+                return self.val < other.val
+
+        objs = np.array([OnlyLt(2), OnlyLt(1), OnlyLt(3)], dtype=object)
+        stat_obj, _, _ = binned_statistic(
+            [0.1, 0.1, 0.1], objs, statistic, bins=1, range=(0.0, 1.0)
+        )
+        assert stat_obj[0].val == (1 if statistic in {'min', np.min} else 3)
