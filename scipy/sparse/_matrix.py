@@ -2,6 +2,34 @@ import os
 from warnings import warn
 
 from ._base import _spbase
+from ._sputils import isintlike
+
+
+def _matrix_power(A, power):
+    """Exposed as `sparse.linalg.matrix_power`, and used in __pow__"""
+    M, N = A.shape
+    if M != N:
+        raise TypeError('sparse matrix is not square')
+
+    if isintlike(power):
+        power = int(power)
+        if power < 0:
+            raise ValueError('exponent must be >= 0')
+
+        if power == 0:
+            from ._construct import eye_array
+            return eye_array(M, dtype=A.dtype)
+
+        if power == 1:
+            return A.copy()
+
+        tmp = _matrix_power(A, power // 2)
+        if power % 2:
+            return A @ tmp @ tmp
+        else:
+            return tmp @ tmp
+    else:
+        raise ValueError("exponent must be an integer")
 
 
 class spmatrix(_spbase):
@@ -80,9 +108,7 @@ class spmatrix(_spbase):
 
     # Restore matrix power
     def __pow__(self, power):
-        from .linalg import matrix_power
-
-        return matrix_power(self, power)
+        return _matrix_power(self, power)
 
     ## Backward compatibility
 

@@ -14,13 +14,13 @@ import numpy as np
 from scipy.linalg._basic import solve, solve_triangular
 
 from scipy.sparse._base import issparse
+from scipy.sparse._matrix import _matrix_power
 from scipy.sparse.linalg._dsolve.linsolve import spsolve
-from scipy.sparse._sputils import is_pydata_spmatrix, isintlike
+from scipy.sparse._sputils import is_pydata_spmatrix
 
 import scipy.sparse
 from scipy.sparse.linalg._interface import LinearOperator
 from scipy.sparse.linalg._onenormest import onenormest
-from scipy.sparse._construct import eye_array
 
 from ._expm_multiply import _ident_like, _exact_1_norm as _onenorm
 
@@ -922,25 +922,4 @@ def matrix_power(A, power):
            [2, 0, 2]])
 
     """
-    M, N = A.shape
-    if M != N:
-        raise TypeError('sparse matrix is not square')
-
-    if isintlike(power):
-        power = int(power)
-        if power < 0:
-            raise ValueError('exponent must be >= 0')
-
-        if power == 0:
-            return eye_array(M, dtype=A.dtype)
-
-        if power == 1:
-            return A.copy()
-
-        tmp = matrix_power(A, power // 2)
-        if power % 2:
-            return A @ tmp @ tmp
-        else:
-            return tmp @ tmp
-    else:
-        raise ValueError("exponent must be an integer")
+    return _matrix_power(A, power)
