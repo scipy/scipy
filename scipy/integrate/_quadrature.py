@@ -1079,11 +1079,7 @@ def newton_cotes(rn, equal=0):
 
 def _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp):
     # lazy import to avoid issues with partially-initialized submodule
-    if not hasattr(qmc_quad, 'qmc'):
-        from scipy import stats
-        qmc_quad.stats = stats
-    else:
-        stats = qmc_quad.stats
+    from scipy.stats import qmc
 
     if not callable(func):
         message = "`func` must be callable."
@@ -1139,8 +1135,8 @@ def _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp):
         raise TypeError(message)
 
     if qrng is None:
-        qrng = stats.qmc.Halton(dim)
-    elif not isinstance(qrng, stats.qmc.QMCEngine):
+        qrng = qmc.Halton(dim)
+    elif not isinstance(qrng, qmc.QMCEngine):
         message = "`qrng` must be an instance of scipy.stats.qmc.QMCEngine."
         raise TypeError(message)
 
@@ -1150,14 +1146,11 @@ def _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp):
                    "`qrng.random().shape[-1]` must equal `a.shape[0]`.")
         raise ValueError(message)
 
-    rng_seed = getattr(qrng, 'rng_seed', None)
-    rng = stats._qmc.check_random_state(rng_seed)
-
     if log not in {True, False}:
         message = "`log` must be boolean (`True` or `False`)."
         raise TypeError(message)
 
-    return (vfunc, a, b, n_points_int, n_estimates_int, qrng, rng, log, stats)
+    return vfunc, a, b, n_points_int, n_estimates_int, qrng, log
 
 
 QMCQuadResult = namedtuple('QMCQuadResult', ['integral', 'standard_error'])
@@ -1278,7 +1271,7 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
     """
     xp = array_namespace(a, b)
     args = _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp)
-    func, a, b, n_points, n_estimates, qrng, rng, log, stats = args
+    func, a, b, n_points, n_estimates, qrng, log = args
 
     def sum_product(integrands, dA, log=False):
         if log:
