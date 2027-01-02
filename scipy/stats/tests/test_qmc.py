@@ -1,4 +1,5 @@
 import os
+import pickle
 from collections import Counter
 from itertools import combinations, product
 
@@ -12,11 +13,12 @@ from numpy.testing import (assert_allclose, assert_equal, assert_array_equal,
 
 from scipy.spatial import distance
 from scipy.stats import shapiro
-from scipy.stats._sobol import _test_find_index, _test_low_0_bit
+from scipy.stats.qmc._sobol import _test_find_index, _test_low_0_bit
 from scipy.stats import qmc
-from scipy.stats._qmc import (
+from scipy.stats.qmc import QMCEngine, update_discrepancy
+from scipy.stats.qmc._qmc import (
     van_der_corput, n_primes, primes_from_2_to,
-    update_discrepancy, QMCEngine, _l1_norm,
+    _l1_norm,
     _perturb_discrepancy, _lloyd_centroidal_voronoi_tessellation
 )
 
@@ -457,6 +459,19 @@ class TestVDC:
             van_der_corput(10, base=1)
 
 
+@pytest.mark.parametrize("engine_class, kwargs", [
+    (qmc.Sobol, {}),
+    (qmc.LatinHypercube, {"optimization": "random-cd"}),
+])
+def test_pickle_roundtrip(engine_class, kwargs):
+    engine = engine_class(d=2, rng=12345, **kwargs)
+    engine.random(8)
+    restored = pickle.loads(pickle.dumps(engine))
+    assert type(restored) is type(engine)
+    assert_equal(restored.num_generated, engine.num_generated)
+    assert_array_equal(restored.random(8), engine.random(8))
+
+
 class RandomEngine(qmc.QMCEngine):
     def __init__(self, d, optimization=None, rng=None):
         super().__init__(d=d, optimization=optimization, rng=rng)
@@ -771,7 +786,7 @@ class TestLHS(QMCEngineTests):
     def test_random_cd_no_roundoff_loop(self, n, scramble, monkeypatch):
         # Regression test for gh-27191: round-off fluctuations in
         # _perturb_discrepancy must not reset n_nochange indefinitely.
-        import scipy.stats._qmc as qmc_mod
+        import scipy.stats.qmc._qmc as qmc_mod
 
         orig = qmc_mod._perturb_discrepancy
         for seed in range(5):
@@ -1314,6 +1329,26 @@ class TestNormalQMC:
 
 
 class TestMultivariateNormalQMC:
+
+    def test_inverse_transform_float32(self):
+        samples = np.array([[0.25], [0.5], [0.75]], dtype=np.float32)
+
+        class FixedEngine(RandomEngine):
+            def _random(self, n=1, *, workers=1):
+                return samples[:n].copy()
+
+        # A float32 mean avoids masking the output promotion being tested.
+        engine = qmc.MultivariateNormalQMC(
+            mean=np.zeros(1, dtype=np.float32),
+            engine=FixedEngine(d=1, rng=12345),
+        )
+        actual = engine.random(len(samples))
+        assert actual.dtype == np.float64
+        # Standard normal quartiles, allowing for float32 precision.
+        assert_allclose(
+            actual, [[-0.6744897501960817], [0.0], [0.6744897501960817]],
+            rtol=1e-7,
+        )
 
     @pytest.mark.xfail(IS_WASM, reason="no FPE support, see pyodide#4859")
     def test_validations(self):
