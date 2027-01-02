@@ -2976,6 +2976,36 @@ def test_uniform_filter1d_roundoff_errors(xp):
         xp_assert_equal(xp.sum(out), xp.asarray(10 - filter_size), check_0d=False)
 
 
+@pytest.mark.parametrize("values, first", [
+    ([1e20, 280., 281., 282., 283., 284.], 2),
+    ([1e40, 1e20, 280., 280., 280., 280.], 3),
+])
+def test_uniform_filter1d_large_value_leaves(values, first):
+    # gh-27353: data outside the window must not affect its sum.
+    x = np.asarray(values)
+    out = ndimage.uniform_filter1d(x, 3)
+    expected = np.pad(x, 1, mode="symmetric")
+    expected = np.lib.stride_tricks.sliding_window_view(expected, 3).mean(axis=-1)
+    assert_allclose(out[first:], expected[first:], rtol=1e-14, atol=0)
+
+
+@pytest.mark.parametrize("width, origin", [(2, -1), (4, 1), (5, 0), (11, 2)])
+def test_uniform_filter1d_partial_block(width, origin):
+    # Include an even width, a partial last block and a width > len(x).
+    x = np.array([1., 4., 2., 6., 3., 9., 5.])
+    left = width // 2 + origin
+    padded = np.pad(x, (left, width - 1 - left), mode="symmetric")
+    expected = np.lib.stride_tricks.sliding_window_view(padded, width).mean(axis=-1)
+    ndimage.uniform_filter1d(x, width, origin=origin, output=x)
+    assert_allclose(x, expected, rtol=1e-14, atol=0)
+
+
+def test_uniform_filter_large_value_leaves():
+    x = np.full((4, 6), 280.)
+    x[1, 0] = 1e20
+    assert_array_equal(ndimage.uniform_filter(x, 3)[:, 2:], 280.)
+
+
 @make_xp_test_case(ndimage.maximum_filter)
 def test_footprint_all_zeros(xp):
     # regression test for gh-6876: footprint of all zeros segfaults
