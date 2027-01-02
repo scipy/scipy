@@ -3,8 +3,7 @@
 
 import numpy as np
 from scipy.linalg._onenormest import (
-    _exact_onenorm, _onenormest_result,
-    _onenormest_core as _onenormest_core_impl,
+    _exact_onenorm, _onenormest_core, _onenormest_result,
 )
 from scipy.sparse import issparse
 from scipy.sparse.linalg._interface import aslinearoperator
@@ -99,7 +98,7 @@ def onenormest(A, t=2, itmax=5, compute_v=False, compute_w=False):
     if t >= n:
         est, v, w = _exact_onenorm(n, A.matmat)
     else:
-        est, v, w, nmults, nresamples = _onenormest_core(A, A.H, t, itmax)
+        est, v, w, nmults, nresamples = _onenormest_core_sparse(A, A.H, t, itmax)
 
     return _onenormest_result(est, v, w, compute_v, compute_w)
 
@@ -112,7 +111,7 @@ def _to_dense(Y):
     )
 
 
-def _onenormest_core(A, AT, t, itmax):
+def _onenormest_core_sparse(A, AT, t, itmax):
     """Adapt forward and reverse linear operators to the shared estimator."""
     A_linear_operator = aslinearoperator(A)
     AT_linear_operator = aslinearoperator(AT)
@@ -123,4 +122,4 @@ def _onenormest_core(A, AT, t, itmax):
     def rmatmat(X):
         return _to_dense(AT_linear_operator.matmat(X))
 
-    return _onenormest_core_impl(A.shape[0], matmat, rmatmat, t, itmax)
+    return _onenormest_core(A.shape[0], matmat, rmatmat, t, itmax)
