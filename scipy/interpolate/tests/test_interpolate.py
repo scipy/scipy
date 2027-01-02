@@ -1122,6 +1122,39 @@ class TestPPolyCommon:
             xp_assert_close(pp1(xi1), pp_comb(xi1))
             xp_assert_close(pp2(xi2), pp_comb(xi2))
 
+    def test_extend_prepend_diff_orders(self, xp):
+        # Regression test for gh-27425: prepending a polynomial with a
+        # different order used swapped row slice indices.
+        rng = np.random.default_rng(1234)
+
+        x1 = xp.linspace(0, 1, 6)
+        c1 = xp.asarray(rng.random((2, 5)))
+        x2 = xp.linspace(1, 2, 6)
+        c2 = xp.asarray(rng.random((4, 5)))
+
+        xi1 = xp.linspace(0, 1, 300, endpoint=False)
+        xi2 = xp.linspace(1, 2, 300)
+
+        for cls in (PPoly, BPoly):
+            pp1 = cls(c1, x1)
+            pp2 = cls(c2, x2)
+
+            # Prepend lower order onto higher order
+            pp_low_on_high = cls(c2, x2)
+            pp_low_on_high.extend(c1, x1[:-1])
+            xp_assert_close(pp1(xi1), pp_low_on_high(xi1))
+            xp_assert_close(pp2(xi2), pp_low_on_high(xi2))
+
+            # Prepend higher order onto lower order
+            x3 = xp.linspace(-1, 0, 6)
+            c3 = xp.asarray(rng.random((4, 5)))
+            pp3 = cls(c3, x3)
+            pp_high_on_low = cls(c1, x1)
+            pp_high_on_low.extend(c3, x3[:-1])
+            xi3 = xp.linspace(-1, 0, 300, endpoint=False)
+            xp_assert_close(pp3(xi3), pp_high_on_low(xi3))
+            xp_assert_close(pp1(xi1), pp_high_on_low(xi1))
+
     def test_extend_descending(self, xp):
         np.random.seed(0)
 

@@ -702,8 +702,8 @@ class _PPolyBase:
             c2[k2-c.shape[0]:, self.c.shape[1]:] = c
             self.x = np.r_[self.x, x]
         elif action == 'prepend':
-            c2[k2-self.c.shape[0]:, :c.shape[1]] = c
-            c2[k2-c.shape[0]:, c.shape[1]:] = self.c
+            c2[k2-c.shape[0]:, :c.shape[1]] = c
+            c2[k2-self.c.shape[0]:, c.shape[1]:] = self.c
             self.x = np.r_[x, self.x]
 
         self.c = c2
