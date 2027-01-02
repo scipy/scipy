@@ -994,6 +994,16 @@ def estimate_rank(A, eps, rng=None):
     -------
     int
         Estimated matrix rank.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from scipy.linalg.interpolative import estimate_rank
+    >>> rng = np.random.default_rng(67)
+    >>> A = rng.standard_normal((100,5)) @ rng.standard_normal((5,100))
+    >>> estimate_rank(A , eps=1e-10 , rng=rng)
+    12
+
     """
     from scipy.sparse.linalg import LinearOperator
 
