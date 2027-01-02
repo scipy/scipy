@@ -3496,3 +3496,22 @@ def test_rank_filter_1d_byte_order(dtype, swap_input, swap_output):
 
     # ... and the same without an explicit output array
     xp_assert_equal(ndimage.median_filter(data, size=3).astype(native), expected)
+
+
+def test_gh_27353():
+    # Small values must not be lost after a large value leaves the
+    # uniform_filter1d window.
+    x = np.array([1e20, 280, 281, 282, 283, 284])
+    expected = ndimage.correlate1d(x, np.ones(3) / 3)
+    assert_allclose(ndimage.uniform_filter1d(x, size=3), expected, rtol=1e-12)
+    assert_allclose(ndimage.uniform_filter1d(x, size=3)[2:],
+                    [281, 282, 283, 851 / 3], rtol=1e-12)
+
+    img = np.full((4, 6), 280.0)
+    img[1, 0] = 1e20
+    result = ndimage.uniform_filter(img, size=3)
+    assert_allclose(result[:, 2:], np.full((4, 4), 280.0), rtol=1e-12)
+
+    # Infinite values in the window still give an infinite result.
+    y = np.array([1, np.inf, 2, 3, 4, 5])
+    assert_array_equal(ndimage.uniform_filter1d(y, size=3)[:3], np.inf)
