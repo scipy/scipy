@@ -6,7 +6,7 @@ from numpy.testing import assert_allclose, assert_equal, assert_
 import pytest
 import scipy.linalg
 import scipy.sparse.linalg
-from scipy.sparse.linalg._onenormest import _onenormest_core
+from scipy.sparse.linalg._onenormest import _onenormest_core_sparse
 
 
 class MatrixProductOperator(scipy.sparse.linalg.LinearOperator):
@@ -39,6 +39,18 @@ class MatrixProductOperator(scipy.sparse.linalg.LinearOperator):
 
 class TestOnenormest:
 
+    def test_exact_forward_only_operator(self):
+        A = np.array([[1., -4.], [2., 3.]])
+        operator = scipy.sparse.linalg.LinearOperator(
+            A.shape, matvec=A.dot, matmat=A.dot, dtype=A.dtype,
+        )
+        est, v, w = scipy.sparse.linalg.onenormest(
+            operator, compute_v=True, compute_w=True,
+        )
+        assert_equal(est, np.linalg.norm(A, 1))
+        assert_equal(A @ v, w)
+        assert_equal(np.linalg.norm(w, 1), est * np.linalg.norm(v, 1))
+
     @pytest.mark.xslow
     def test_onenormest_table_3_t_2(self):
         # This will take multiple seconds if your computer is slow like mine.
@@ -54,7 +66,7 @@ class TestOnenormest:
         nresample_list = []
         for i in range(nsamples):
             A = scipy.linalg.inv(np.random.randn(n, n))
-            est, v, w, nmults, nresamples = _onenormest_core(A, A.T, t, itmax)
+            est, v, w, nmults, nresamples = _onenormest_core_sparse(A, A.T, t, itmax)
             observed.append(est)
             expected.append(scipy.linalg.norm(A, 1))
             nmult_list.append(nmults)
@@ -94,7 +106,7 @@ class TestOnenormest:
         nresample_list = []
         for i in range(nsamples):
             A = np.random.randint(-1, 2, size=(n, n))
-            est, v, w, nmults, nresamples = _onenormest_core(A, A.T, t, itmax)
+            est, v, w, nmults, nresamples = _onenormest_core_sparse(A, A.T, t, itmax)
             observed.append(est)
             expected.append(scipy.linalg.norm(A, 1))
             nmult_list.append(nmults)
@@ -129,7 +141,7 @@ class TestOnenormest:
         first_row = np.array([(-alpha)**i for i in range(n)])
         B = -scipy.linalg.toeplitz(first_col, first_row)
         assert_allclose(A, B)
-        est, v, w, nmults, nresamples = _onenormest_core(B, B.T, t, itmax)
+        est, v, w, nmults, nresamples = _onenormest_core_sparse(B, B.T, t, itmax)
         exact_value = scipy.linalg.norm(B, 1)
         underest_ratio = est / exact_value
         assert_allclose(underest_ratio, 0.05, rtol=1e-4)
@@ -158,7 +170,7 @@ class TestOnenormest:
         for i in range(nsamples):
             A_inv = np.random.rand(n, n) + 1j * np.random.rand(n, n)
             A = scipy.linalg.inv(A_inv)
-            est, v, w, nmults, nresamples = _onenormest_core(A, A.T, t, itmax)
+            est, v, w, nmults, nresamples = _onenormest_core_sparse(A, A.T, t, itmax)
             observed.append(est)
             expected.append(scipy.linalg.norm(A, 1))
             nmult_list.append(nmults)
@@ -195,7 +207,7 @@ class TestOnenormest:
         t = 2
         itmax = 5
         D = MatrixProductOperator(A, B)
-        est, v, w, nmults, nresamples = _onenormest_core(D, D.T, t, itmax)
+        est, v, w, nmults, nresamples = _onenormest_core_sparse(D, D.T, t, itmax)
         return est
 
     @pytest.mark.slow
