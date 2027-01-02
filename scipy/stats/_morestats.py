@@ -314,7 +314,7 @@ def kstat(data, n=2, *, axis=None):
     i=8: m=-2.88e-06 k=-2.88e-06, (m-k)=8.63e-13
     """
     xp = array_namespace(data)
-    data = xp.asarray(data)
+    data = xp_promote(data, force_floating=True, xp=xp)
     if n > 4 or n < 1:
         raise ValueError("k-statistics only supported for 1<=n<=4")
     n = int(n)
