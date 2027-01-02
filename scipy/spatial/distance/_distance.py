@@ -908,6 +908,8 @@ def cityblock(u, v, w=None):
     """
     xp = array_namespace(u, v, w)
     u, v, w = xp_promote(u, v, w, force_floating=True, broadcast=True, xp=xp)
+    if xp.isdtype(u.dtype, 'complex floating'):
+        raise TypeError("`u` and `v` must be real.")
     l1_diff = xp.abs(u - v)
     if w is not None:
         w = _validate_weights(w, xp=xp)
@@ -1070,6 +1072,8 @@ def braycurtis(u, v, w=None):
     """
     xp = array_namespace(u, v, w)
     u, v, w = xp_promote(u, v, w, broadcast=True, force_floating=True, xp=xp)
+    if xp.isdtype(u.dtype, 'complex floating'):
+        raise TypeError("`u` and `v` must be real.")
     l1_diff = xp.abs(u - v)
     l1_sum = xp.abs(u + v)
     if w is not None:
@@ -1122,6 +1126,8 @@ def canberra(u, v, w=None):
     """
     xp = array_namespace(u, v, w)
     u, v, w = xp_promote(u, v, w, broadcast=True, force_floating=True, xp=xp)
+    if xp.isdtype(u.dtype, 'complex floating'):
+        raise TypeError("`u` and `v` must be real.")
     if w is not None:
         w = _validate_weights(w, xp=xp)
     abs_uv = xp.abs(u - v)
