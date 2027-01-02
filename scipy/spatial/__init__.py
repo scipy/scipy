@@ -108,6 +108,8 @@ Warnings / Errors used in :mod:`scipy.spatial`
    QhullError
 """  # noqa: E501
 
+import importlib as _importlib
+
 from ._kdtree import *
 from ._ckdtree import *
 from ._qhull import *
@@ -118,9 +120,20 @@ from ._geometric_slerp import geometric_slerp
 
 __all__ = [s for s in dir() if not s.startswith('_')]
 
-from . import distance, transform
+from . import distance
 
 __all__ += ['distance', 'transform']
+
+
+def __dir__():
+    return __all__
+
+
+def __getattr__(name):
+    if name == 'transform':
+        return _importlib.import_module(f'scipy.spatial.{name}')
+    raise AttributeError(f"Module 'scipy.spatial' has no attribute '{name}'")
+
 
 from scipy._lib._testutils import PytestTester
 test = PytestTester(__name__)
