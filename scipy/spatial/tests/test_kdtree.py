@@ -12,7 +12,8 @@ from pytest import raises as assert_raises
 import pytest
 import numpy as np
 from scipy._lib._array_api import (
-    make_xp_test_case, xp_assert_close, xp_assert_equal,
+    array_namespace, make_xp_test_case, xp_assert_close, xp_assert_equal,
+    xp_copy_to_numpy,
 )
 import scipy._external.array_api_extra as xpx
 from scipy._lib._testutils import _run_concurrent_barrier, IS_WASM
@@ -1717,3 +1718,169 @@ def test_immutable(kdtree_type):
     for attr, attr_val in array_attrs.items():
         with pytest.raises(ValueError, match="destination is read-only"):
             getattr(T, attr)[:] = attr_val
+
+
+@make_xp_test_case(KDTree)
+class TestKDTreeArrayAPI:
+    """Compare the results for other array types with the results for NumPy."""
+
+    def points(self, n=40, m=3, seed=1234):
+        return np.random.default_rng(seed).random((n, m))
+
+    @pytest.mark.parametrize("k", [1, 3, [2], [1, 3], (1, 3)])
+    @pytest.mark.parametrize("shape", [(5, 3), (2, 4, 3)])
+    @pytest.mark.parametrize("boxsize", [None, 1.0])
+    def test_query(self, k, shape, boxsize, xp):
+        data = self.points()
+        x = np.random.default_rng(1).random(shape)
+        d, i = KDTree(xp.asarray(data), boxsize=boxsize).query(xp.asarray(x), k=k)
+        d_ref, i_ref = KDTree(data, boxsize=boxsize).query(x, k=k)
+        xp_assert_close(d, xp.asarray(d_ref))
+        xp_assert_equal(i, xp.asarray(i_ref))
+
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy returns arrays of shape (1,)")
+    def test_query_single_point(self, xp):
+        data = self.points()
+        d, i = KDTree(xp.asarray(data)).query(xp.asarray(data[3, :]))
+        xp_assert_close(d, xp.asarray(0., dtype=xp.float64), check_0d=False)
+        xp_assert_equal(i, xp.asarray(3, dtype=i.dtype), check_0d=False)
+
+    def test_query_distance_upper_bound(self, xp):
+        # missing neighbors are marked by an infinite distance, and the index n
+        data = xp.asarray([[0., 0.], [5., 5.]], dtype=xp.float64)
+        d, i = KDTree(data).query(data, k=2, distance_upper_bound=1.)
+        xp_assert_equal(d, xp.asarray([[0., xp.inf], [0., xp.inf]], dtype=xp.float64))
+        xp_assert_equal(i, xp.asarray([[0, 2], [1, 2]], dtype=i.dtype))
+
+    def test_integer_input(self, xp):
+        data = xp.asarray([[0, 0], [3, 4]])
+        d, i = KDTree(data).query(xp.asarray([[3, 0]]))
+        xp_assert_close(d, xp.asarray([3.], dtype=xp.float64))
+        xp_assert_equal(i, xp.asarray([0], dtype=i.dtype))
+
+    def test_query_ball_point(self, xp):
+        data, x = self.points(), self.points(6, seed=1)
+        tree, ref = KDTree(xp.asarray(data)), KDTree(data)
+        res = tree.query_ball_point(xp.asarray(x), 0.5, return_sorted=True)
+        res_ref = ref.query_ball_point(x, 0.5, return_sorted=True)
+        assert [[int(j) for j in row] for row in res] == list(res_ref)
+
+        length = tree.query_ball_point(xp.asarray(x), 0.5, return_length=True)
+        length_ref = ref.query_ball_point(x, 0.5, return_length=True)
+        xp_assert_equal(length, xp.asarray(length_ref))
+
+    @pytest.mark.skip_xp_backends("cupy", reason="`r` has to be a scalar for CuPy")
+    def test_query_ball_point_array_r(self, xp):
+        data, x = self.points(), self.points(6, seed=1)
+        r = np.linspace(0.1, 0.6, 6)
+        length = KDTree(xp.asarray(data)).query_ball_point(
+            xp.asarray(x), xp.asarray(r), return_length=True)
+        ref = KDTree(data).query_ball_point(x, r, return_length=True)
+        xp_assert_equal(length, xp.asarray(ref))
+
+    def test_query_ball_tree(self, xp):
+        a, b = self.points(), self.points(20, seed=1)
+        res = KDTree(xp.asarray(a)).query_ball_tree(KDTree(xp.asarray(b)), 0.4)
+        ref = KDTree(a).query_ball_tree(KDTree(b), 0.4)
+        assert [[int(j) for j in row] for row in res] == [sorted(row) for row in ref]
+
+    def test_query_pairs(self, xp):
+        data = self.points()
+        res = KDTree(xp.asarray(data)).query_pairs(0.4, output_type='ndarray')
+        assert array_namespace(res) is array_namespace(xp.empty(0))
+        pairs = {(int(i), int(j)) for i, j in xp_copy_to_numpy(res)}
+        assert pairs == KDTree(data).query_pairs(0.4)
+
+    @pytest.mark.skip_xp_backends("cupy", reason="not implemented in CuPy")
+    def test_count_neighbors(self, xp):
+        a, b = self.points(), self.points(20, seed=1)
+        wa, wb = self.points(40, 1)[:, 0], self.points(20, 1)[:, 0]
+        r = np.linspace(0.1, 1., 5)
+        ta, tb = KDTree(xp.asarray(a)), KDTree(xp.asarray(b))
+        ref_a, ref_b = KDTree(a), KDTree(b)
+
+        xp_assert_equal(ta.count_neighbors(tb, 0.5),
+                        xp.asarray(ref_a.count_neighbors(ref_b, 0.5)), check_0d=False)
+        xp_assert_equal(ta.count_neighbors(tb, xp.asarray(r)),
+                        xp.asarray(ref_a.count_neighbors(ref_b, r)))
+        xp_assert_close(
+            ta.count_neighbors(tb, xp.asarray(r), cumulative=False,
+                               weights=(xp.asarray(wa), xp.asarray(wb))),
+            xp.asarray(ref_a.count_neighbors(ref_b, r, cumulative=False,
+                                             weights=(wa, wb))))
+        xp_assert_close(
+            ta.count_neighbors(tb, xp.asarray(r), weights=(None, xp.asarray(wb))),
+            xp.asarray(ref_a.count_neighbors(ref_b, r, weights=(None, wb))))
+        xp_assert_close(
+            ta.count_neighbors(ta, xp.asarray(r), weights=xp.asarray(wa)),
+            xp.asarray(ref_a.count_neighbors(ref_a, r, weights=wa)))
+
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy has other output types")
+    def test_sparse_distance_matrix(self, xp):
+        a, b = self.points(), self.points(20, seed=1)
+        res = KDTree(xp.asarray(a)).sparse_distance_matrix(
+            KDTree(xp.asarray(b)), 0.4, output_type='coo_array')
+        ref = KDTree(a).sparse_distance_matrix(KDTree(b), 0.4, output_type='coo_array')
+        assert_allclose(res.toarray(), ref.toarray())
+
+    def test_attributes(self, xp):
+        data = self.points()
+        tree = KDTree(xp.asarray(data), boxsize=xp.asarray([1., 2., 3.]))
+        assert (tree.n, tree.m) == (40, 3)
+        xp_assert_close(tree.data, xp.asarray(data))
+        xp_assert_close(tree.maxes, xp.asarray(np.max(data, axis=0)))
+        xp_assert_close(tree.mins, xp.asarray(np.min(data, axis=0)))
+        xp_assert_close(tree.boxsize, xp.asarray([1., 2., 3.], dtype=xp.float64))
+
+    @pytest.mark.skip_xp_backends("cupy", reason="not available in CuPy")
+    def test_attributes_not_in_cupy(self, xp):
+        tree = KDTree(xp.asarray(self.points()))
+        ref = KDTree(self.points())
+        assert tree.leafsize == ref.leafsize
+        assert tree.size == ref.size
+        xp_assert_equal(tree.indices, xp.asarray(ref.indices))
+        visit_tree(0, tree, self.points())
+
+    @pytest.mark.skip_xp_backends("numpy", reason="the data is read-only for NumPy")
+    @pytest.mark.skip_xp_backends("jax.numpy", reason="JAX arrays are immutable")
+    @pytest.mark.skip_xp_backends("cupy", reason="CuPy gives access to the data")
+    def test_changing_attributes_does_not_change_the_tree(self, xp):
+        data = self.points()
+        tree = KDTree(xp.asarray(data))
+        tree.data[...] = 0.
+        tree.indices[...] = 0
+        xp_assert_close(tree.data, xp.asarray(data))
+        _, i = tree.query(xp.asarray(data))
+        xp_assert_equal(i, xp.arange(40, dtype=i.dtype))
+
+    def test_pickle(self, xp):
+        data = xp.asarray(self.points())
+        tree = KDTree(data, boxsize=1.)
+        tree2 = pickle.loads(pickle.dumps(tree))
+        xp_assert_equal(tree2.data, tree.data)
+        for res, ref in zip(tree2.query(data, k=2), tree.query(data, k=2)):
+            xp_assert_equal(res, ref)
+
+    def test_complex_data(self, xp):
+        points = xp.asarray(self.points())
+        with pytest.raises(TypeError, match="complex data"):
+            KDTree(points + 1j)
+        with pytest.raises(TypeError, match="complex data"):
+            KDTree(points).query(points + 1j)
+        with pytest.raises(TypeError, match="complex data"):
+            KDTree(points).query_ball_point(points + 1j, 1.)
+
+    @pytest.mark.skip_xp_backends("numpy", reason="needs a non-NumPy namespace")
+    def test_mixed_namespaces(self, xp):
+        points = self.points()
+        tree, tree_np = KDTree(xp.asarray(points)), KDTree(points)
+        for t, x in [(tree, points), (tree_np, xp.asarray(points))]:
+            with pytest.raises(TypeError, match="Multiple namespaces"):
+                t.query(x)
+            with pytest.raises(TypeError, match="Multiple namespaces"):
+                t.query_ball_point(x, 1.)
+        for t, other in [(tree, tree_np), (tree_np, tree), (tree, cKDTree(points))]:
+            for method in [t.query_ball_tree, t.count_neighbors,
+                           t.sparse_distance_matrix]:
+                with pytest.raises(TypeError, match="same array type"):
+                    method(other, 1.)

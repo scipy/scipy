@@ -7,7 +7,10 @@ import numpy as np
 from ._ckdtree import cKDTree, cKDTreeNode
 from .distance import minkowski
 from scipy._lib._util import get_pickle_state, set_pickle_state
-from scipy._lib._array_api import array_namespace, xp_capabilities, xp_promote
+from scipy._lib._array_api import (
+    array_namespace, is_cupy, is_numeric_scalar_or_ndarray, is_numpy, np_compat,
+    xp_capabilities, xp_promote, xp_result_device
+)
 from scipy._external import array_api_extra as xpx
 
 from scipy._lib.deprecation import _NoValue
@@ -310,7 +313,32 @@ class Rectangle[T]:
 xp_capabilities(out_of_scope=True)(cKDTree)
 
 
-@xp_capabilities(np_only=True)
+_kdtree_extra_note = (
+    """All array arguments, and both trees in the methods which take another tree,
+    must use the same array type as `data`.
+
+    Results which are not regular arrays do not depend on the array type: lists of
+    neighbors from ``query_ball_point`` and ``query_ball_tree``, sets from
+    ``query_pairs``, and the output of ``sparse_distance_matrix`` are the same as
+    for NumPy. The nodes of the ``tree`` attribute also hold NumPy arrays.
+
+    With CuPy, all calculations are delegated to ``cupyx.scipy.spatial.KDTree``,
+    which does not support ``count_neighbors``, the ``workers`` argument, and the
+    ``leafsize``, ``size`` and ``indices`` attributes. The return types follow CuPy.
+
+    """
+)
+
+
+@xp_capabilities(
+    cpu_only=True, jax_jit=False,
+    exceptions=["cupy"],
+    skip_backends=[
+        ("dask.array",
+         "https://github.com/scipy/scipy/issues/24205")
+    ],
+    extra_note=_kdtree_extra_note,
+)
 class KDTree(cKDTree):
     """
     kd-tree for quick nearest-neighbor lookup.
@@ -463,8 +491,16 @@ class KDTree(cKDTree):
         def children(self):
             return self._node.children
 
+    # The defaults are for NumPy, `__init__` overrides them for other array types.
+    _xp = np_compat
+    _device = None
+    _delegate_to = None  # the CuPy implementation, if `data` is a CuPy array
+
     @property
     def tree(self):
+        if self._delegate_to is not None:
+            return self._delegate_to.tree
+
         if not hasattr(self, "_tree"):
             self._tree = KDTree.node._create(super().tree)
 
@@ -472,13 +508,101 @@ class KDTree(cKDTree):
 
     def __init__(self, data, leafsize=10, compact_nodes=True, copy_data=False,
                  balanced_tree=True, boxsize=None):
+        if not (is_numeric_scalar_or_ndarray(data)
+                and is_numeric_scalar_or_ndarray(boxsize)):
+            xp = array_namespace(data, boxsize)
+            if not is_numpy(xp):
+                self._xp = xp
+                self._device = xp_result_device(data, boxsize)
+
+        if is_cupy(self._xp):
+            from cupyx.scipy.spatial import KDTree as cupyx_KDTree
+            self._set_delegate(cupyx_KDTree(
+                self._asarray_cupy(data), leafsize, compact_nodes, copy_data,
+                balanced_tree, boxsize))
+            return
+
         data = np.asarray(data)
         if data.dtype.kind == 'c':
             raise TypeError("KDTree does not work with complex data")
+        if boxsize is not None:
+            boxsize = np.asarray(boxsize)
 
         # Note KDTree has different default leafsize from cKDTree
         super().__init__(data, leafsize, compact_nodes, copy_data,
                          balanced_tree, boxsize)
+
+    def _set_delegate(self, delegate):
+        # The base class is not used, but its methods are not safe to call if it is
+        # not initialized. It reads `n` and `m`, so this has to come first.
+        super().__init__(np.empty((0, delegate.m)))
+        self._delegate_to = delegate
+
+    def _get_attribute(self, name):
+        if self._delegate_to is not None:
+            return getattr(self._delegate_to, name)
+        value = getattr(super(), name)
+        if is_numpy(self._xp) or not isinstance(value, np.ndarray):
+            return value
+        # Copy: not all array types can be read-only, and changing the data of
+        # the tree would corrupt it.
+        return self._xp.asarray(value.copy(), device=self._device)
+
+    n = property(lambda self: self._get_attribute("n"))
+    m = property(lambda self: self._get_attribute("m"))
+    leafsize = property(lambda self: self._get_attribute("leafsize"))
+    size = property(lambda self: self._get_attribute("size"))
+    data = property(lambda self: self._get_attribute("data"))
+    maxes = property(lambda self: self._get_attribute("maxes"))
+    mins = property(lambda self: self._get_attribute("mins"))
+    indices = property(lambda self: self._get_attribute("indices"))
+    boxsize = property(lambda self: self._get_attribute("boxsize"))
+
+    def __getstate__(self):
+        if is_numpy(self._xp):
+            return super().__getstate__()
+        # Modules cannot be pickled, so store an empty array instead of `_xp`.
+        marker = self._xp.empty(0, device=self._device)
+        if self._delegate_to is not None:
+            return {"xp": marker, "delegate_to": self._delegate_to}
+        return {"xp": marker, "ckdtree": super().__getstate__()}
+
+    def __setstate__(self, state):
+        if isinstance(state, dict):
+            self._xp = array_namespace(state["xp"])
+            self._device = xp_result_device(state["xp"])
+            if "delegate_to" in state:
+                self._set_delegate(state["delegate_to"])
+                return
+            state = state["ckdtree"]
+        super().__setstate__(state)
+
+    def _check_namespace(self, *args):
+        """Raise if the array type of `args` is not the one of the data."""
+        if not (is_numpy(self._xp)
+                and all(is_numeric_scalar_or_ndarray(arg) for arg in args)):
+            array_namespace(self._xp.empty(0), *args)
+
+    def _check_other(self, other):
+        """Raise if the array type of the tree `other` is not the one of `self`."""
+        if getattr(other, "_xp", np_compat) is not self._xp:
+            raise TypeError("Both trees must be built from the same array type.")
+
+    def _asarray_cupy(self, x):
+        xp = self._xp
+        x = xp.asarray(x)
+        if xp.isdtype(x.dtype, "complex floating"):
+            raise TypeError("KDTree does not work with complex data")
+        return xp_promote(x, force_floating=True, xp=xp)
+
+    def _from_numpy(self, res, *args):
+        """Convert `res` to the array type of the data, on the device of `args`."""
+        if is_numpy(self._xp):
+            return res
+        device = xp_result_device(*args)
+        if device is None:
+            device = self._device
+        return self._xp.asarray(res, device=device)
 
     def query(self, x, k=1, eps=0.0, p=2.0, distance_upper_bound=np.inf,
               workers=1):
@@ -585,17 +709,26 @@ class KDTree(cKDTree):
          [13 19]]
 
         """
-        x = np.asarray(x)
-        if x.dtype.kind == 'c':
-            raise TypeError("KDTree does not work with complex data")
-
+        self._check_namespace(x)
         if k is None:
             raise ValueError("k must be an integer or a sequence of integers")
 
-        d, i = super().query(x, k, eps, p, distance_upper_bound, workers)
+        if self._delegate_to is not None:
+            if workers != 1:
+                raise NotImplementedError("`workers` is not supported with CuPy.")
+            if np.ndim(k) > 0:
+                k = list(k)  # CuPy does not accept other sequences
+            return self._delegate_to.query(
+                self._asarray_cupy(x), k, eps, p, distance_upper_bound)
+
+        x_np = np.asarray(x)
+        if x_np.dtype.kind == 'c':
+            raise TypeError("KDTree does not work with complex data")
+
+        d, i = super().query(x_np, k, eps, p, distance_upper_bound, workers)
         if isinstance(i, int):
             i = np.intp(i)
-        return d, i
+        return self._from_numpy(d, x), self._from_numpy(i, x)
 
     def query_ball_point(self, x, r, p=2.0, eps=0.0, workers=1,
                          return_sorted=None, return_length=False):
@@ -668,11 +801,19 @@ class KDTree(cKDTree):
         >>> plt.show()
 
         """
-        x = np.asarray(x)
-        if x.dtype.kind == 'c':
+        self._check_namespace(x, r)
+        if self._delegate_to is not None:
+            if workers != 1:
+                raise NotImplementedError("`workers` is not supported with CuPy.")
+            return self._delegate_to.query_ball_point(
+                self._asarray_cupy(x), r, p, eps, return_sorted, return_length)
+
+        x_np = np.asarray(x)
+        if x_np.dtype.kind == 'c':
             raise TypeError("KDTree does not work with complex data")
-        return super().query_ball_point(
-            x, r, p, eps, workers, return_sorted, return_length)
+        res = super().query_ball_point(
+            x_np, np.asarray(r), p, eps, workers, return_sorted, return_length)
+        return self._from_numpy(res, x, r) if return_length else res
 
     def query_ball_tree(self, other, r, p=2.0, eps=0.0):
         """
@@ -723,6 +864,9 @@ class KDTree(cKDTree):
         >>> plt.show()
 
         """
+        self._check_other(other)
+        if self._delegate_to is not None:
+            return self._delegate_to.query_ball_tree(other._delegate_to, r, p, eps)
         return super().query_ball_tree(other, r, p, eps)
 
     def query_pairs(self, r, p=2.0, eps=0.0, output_type='set'):
@@ -771,7 +915,10 @@ class KDTree(cKDTree):
         >>> plt.show()
 
         """
-        return super().query_pairs(r, p, eps, output_type)
+        if self._delegate_to is not None:
+            return self._delegate_to.query_pairs(r, p, eps, output_type)
+        res = super().query_pairs(r, p, eps, output_type)
+        return self._from_numpy(res) if output_type == 'ndarray' else res
 
     def count_neighbors(self, other, r, p=2.0, weights=None, cumulative=True):
         """Count how many nearby pairs can be formed.
@@ -919,7 +1066,21 @@ class KDTree(cKDTree):
         1
 
         """
-        return super().count_neighbors(other, r, p, weights, cumulative)
+        self._check_other(other)
+        arrays = weights if isinstance(weights, tuple) else (weights,)
+        self._check_namespace(r, *arrays)
+        if self._delegate_to is not None:
+            return self._delegate_to.count_neighbors(
+                other._delegate_to, r, p, weights, cumulative)
+
+        if is_numpy(self._xp):
+            return super().count_neighbors(other, r, p, weights, cumulative)
+        # Copy: the base class needs writable weights, and JAX arrays are read-only.
+        arrays = tuple(None if w is None else np.array(w) for w in arrays)
+        res = super().count_neighbors(
+            other, np.asarray(r), p,
+            arrays if isinstance(weights, tuple) else arrays[0], cumulative)
+        return self._from_numpy(res, r)
 
     def sparse_distance_matrix(
             self, other, max_distance, p=2.0, output_type=_NoValue):
@@ -1019,6 +1180,13 @@ class KDTree(cKDTree):
              To silence this message, set to "coo_array" and, if needed, wrap the
              return in coo_matrix().
              """
+        self._check_other(other)
+        if self._delegate_to is not None:
+            # CuPy has its own default, and its own set of output types
+            kwargs = {} if output_type is _NoValue else {"output_type": output_type}
+            return self._delegate_to.sparse_distance_matrix(
+                other._delegate_to, max_distance, p, **kwargs)
+
         prefixes = (os.path.dirname(__file__),)
         if output_type == _NoValue:
             warnings.warn(def_msg, DeprecationWarning, skip_file_prefixes=prefixes)
