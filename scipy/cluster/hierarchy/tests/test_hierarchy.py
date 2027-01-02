@@ -947,6 +947,23 @@ class TestDendrogram:
         leaves = R["leaves"]
         assert_equal(leaves, [2, 5, 1, 0, 3, 4])
 
+    @pytest.mark.parametrize(
+        "truncate_mode, p",
+        [(None, 30), ("lastp", 2), ("lastp", 1), ("level", 2)],
+    )
+    @pytest.mark.parametrize("no_labels", [False, True])
+    def test_dendrogram_get_leaves_false(self, truncate_mode, p, no_labels, xp):
+        # Regression test for gh-27425: get_leaves=False raised TypeError in
+        # _get_leaves_color_list because R["leaves"] is None.
+        Z = xp.asarray(linkage(hierarchy_test_data.ytdist, 'single'))
+        expected = dendrogram(Z, p=p, truncate_mode=truncate_mode,
+                              get_leaves=True, no_labels=no_labels, no_plot=True)
+        result = dendrogram(Z, p=p, truncate_mode=truncate_mode,
+                            get_leaves=False, no_labels=no_labels, no_plot=True)
+        assert result["leaves"] is None
+        for key in ("icoord", "dcoord", "ivl", "color_list", "leaves_color_list"):
+            assert_equal(result[key], expected[key])
+
     def test_valid_orientation(self, xp):
         Z = xp.asarray(linkage(hierarchy_test_data.ytdist, 'single'))
         assert_raises(ValueError, dendrogram, Z, orientation="foo")
