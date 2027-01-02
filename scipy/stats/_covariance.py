@@ -460,7 +460,9 @@ class Covariance:
         Rank of the covariance matrix
         """
         xp = array_namespace(self._log_pdet)
-        return xp.asarray(self._rank, device=xp_device(self._log_pdet))[()]
+        device = xp_device(self._log_pdet)
+        dtype = xp.asarray(0, device=device).dtype
+        return xp.asarray(self._rank, dtype=dtype, device=device)[()]
 
     @property
     def covariance(self):
