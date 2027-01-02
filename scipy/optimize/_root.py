@@ -238,6 +238,12 @@ def root(fun, x0, args=(), method='hybr', jac=None, tol=None, callback=None,
             jac = fun.derivative
         else:
             jac = None
+    elif jac is True:
+        # the other methods do not use the Jacobian, so drop it
+        fun_and_jac = fun
+
+        def fun(*fargs):
+            return fun_and_jac(*fargs)[0]
 
     # set default tolerances
     if tol is not None:
@@ -264,9 +270,8 @@ def root(fun, x0, args=(), method='hybr', jac=None, tol=None, callback=None,
     elif meth in ('broyden1', 'broyden2', 'anderson', 'linearmixing',
                   'diagbroyden', 'excitingmixing', 'krylov'):
         _warn_jac_unused(jac, method)
-        sol = _root_nonlin_solve(_wrapped_fun, x0, args=args, jac=jac,
-                                 _method=meth, _callback=callback,
-                                 **options)
+        sol = _root_nonlin_solve(_wrapped_fun, x0, args=args, _method=meth,
+                                 _callback=callback, **options)
     else:
         raise ValueError(f'Unknown solver {method}')
 
@@ -338,7 +343,7 @@ def _root_leastsq(fun, x0, args=(), jac=None,
     return sol
 
 
-def _root_nonlin_solve(fun, x0, args=(), jac=None,
+def _root_nonlin_solve(fun, x0, args=(),
                        _callback=None, _method=None,
                        nit=None, disp=False, maxiter=None,
                        ftol=None, fatol=None, xtol=None, xatol=None,
@@ -364,12 +369,8 @@ def _root_nonlin_solve(fun, x0, args=(), jac=None,
                 }[_method]
 
     if args:
-        if jac is True:
-            def f(x):
-                return fun(x, *args)[0]
-        else:
-            def f(x):
-                return fun(x, *args)
+        def f(x):
+            return fun(x, *args)
     else:
         f = fun
 

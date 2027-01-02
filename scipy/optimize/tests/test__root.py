@@ -111,6 +111,28 @@ class TestRoot:
         assert_equal(res2.x, ref.x)
         assert res1.success is res2.success is ref.success is True
 
+    @pytest.mark.parametrize("args", [(), (1,)])
+    @pytest.mark.parametrize("method", ["broyden1", "broyden2", "anderson",
+                                        "linearmixing", "diagbroyden",
+                                        "excitingmixing", "krylov", "df-sane"])
+    def test_jac_true_unused(self, method, args):
+        # these methods do not use the Jacobian, but `fun` may still return it
+        def fun(x, a=1):
+            return a - x
+
+        def fun_grad(x, a=1):
+            return fun(x, a), -np.eye(len(x))
+
+        x0 = [0.5, 2]
+        ref = root(fun, x0, args=args, method=method)
+        message = f'Method {method} does not use the jacobian'
+        with assert_warns(RuntimeWarning, match=message):
+            res = root(fun_grad, x0, args=args, method=method, jac=True)
+
+        assert ref.success
+        assert_equal(res.x, ref.x)
+        assert res.nfev == ref.nfev
+
     @pytest.mark.parametrize("method", ["hybr", "lm", "broyden1", "broyden2",
                                         "anderson", "linearmixing",
                                         "diagbroyden", "excitingmixing",
