@@ -78,6 +78,8 @@ template void c2r_mut(const vfmav<complex<T>> &in,
 template void r2r_fftpack(const cfmav<T> &in,
   const vfmav<T> &out, const shape_t &axes, bool real2hermitian, bool forward,
   T fct, size_t nthreads);
+// TEMPORARY: the following functions are not needed by scipy, don't instantiate them
+#ifndef DUCC0_FFT_SCIPY
 template void r2r_fftw(const cfmav<T> &in,
   const vfmav<T> &out, const shape_t &axes, bool forward,
   T fct, size_t nthreads);
@@ -94,3 +96,4 @@ template void convolve_axis(const cfmav<T> &in,
 template void convolve_axis(const cfmav<complex<T>> &in,
   const vfmav<complex<T>> &out, size_t axis, const cmav<complex<T>,1> &kernel,
   size_t nthreads);
+#endif

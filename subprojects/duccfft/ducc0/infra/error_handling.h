@@ -1,6 +1,6 @@
 /** \file ducc0/infra/error_handling.h
  *
- * \copyright Copyright (C) 2019-2021 Max-Planck-Society
+ * \copyright Copyright (C) 2019-2026 Max-Planck-Society
  * \author Martin Reinecke
  */
 
@@ -54,19 +54,27 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <sstream>
 #include <stdexcept>
+#include "ducc0/infra/cpp17_compat.h"
+#ifndef DUCC0_CPP17_MODE
+#include <source_location>
+#endif
 #include "ducc0/infra/useful_macros.h"
 
 namespace DUCC0_NAMESPACE {
 
 namespace detail_error_handling {
 
+#ifdef DUCC0_CPP17_MODE
 #if defined (__GNUC__)
 #define DUCC0_ERROR_HANDLING_LOC_ ::DUCC0_NAMESPACE::detail_error_handling::CodeLocation(__FILE__, __LINE__, __PRETTY_FUNCTION__)
 #else
 #define DUCC0_ERROR_HANDLING_LOC_ ::DUCC0_NAMESPACE::detail_error_handling::CodeLocation(__FILE__, __LINE__)
 #endif
+#else
+#define DUCC0_ERROR_HANDLING_LOC_ ::DUCC0_NAMESPACE::detail_error_handling::CodeLocation(std::source_location::current())
+#endif
 
-// to be replaced with std::source_location once generally available
+#ifdef DUCC0_CPP17_MODE
 class CodeLocation
   {
   private:
@@ -85,6 +93,25 @@ class CodeLocation
       return os;
       }
   };
+#else
+class CodeLocation
+  {
+  private:
+    std::source_location loc;
+
+  public:
+    CodeLocation(const std::source_location &loc_)
+      : loc(loc_) {}
+    CodeLocation(std::source_location &&loc_)
+      : loc(loc_) {}
+
+    inline ::std::ostream &print(::std::ostream &os) const
+      {
+      return os << "\n" << loc.file_name() <<  ": " <<  loc.line() << ":"
+                << loc.column() << " (" << loc.function_name() << ")" << ":\n";
+      }
+  };
+#endif
 
 inline ::std::ostream &operator<<(::std::ostream &os, const CodeLocation &loc)
   { return loc.print(os); }
@@ -95,11 +122,12 @@ void streamDump__(::std::ostream &os, Args&&... args)
 template<typename ...Args>
 [[noreturn]] DUCC0_NOINLINE void fail__(Args&&... args)
   {
-  ::std::ostringstream msg; \
-  ::DUCC0_NAMESPACE::detail_error_handling::streamDump__(msg, std::forward<Args>(args)...); \
-    throw ::std::runtime_error(msg.str()); \
+  ::std::ostringstream msg;
+  ::DUCC0_NAMESPACE::detail_error_handling::streamDump__(msg, std::forward<Args>(args)...);
+    throw ::std::runtime_error(msg.str());
   }
 
+#ifdef DUCC0_CPP17_MODE
 /// Throws a std::runtime_error containing the code location and the
 /// passed arguments.
 #define MR_fail(...) \
@@ -114,7 +142,22 @@ template<typename ...Args>
     if (cond); \
     else { MR_fail("Assertion failure\n", ##__VA_ARGS__); } \
     } while(0)
+#else
+/// Throws a std::runtime_error containing the code location and the
+/// passed arguments.
+#define MR_fail(...) \
+  do { \
+    ::DUCC0_NAMESPACE::detail_error_handling::fail__(DUCC0_ERROR_HANDLING_LOC_, "\n" __VA_OPT__(,) __VA_ARGS__, "\n"); \
+    } while(0)
 
+/// If \a cond is false, throws a std::runtime_error containing the code
+/// location and the passed arguments.
+#define MR_assert(cond,...) \
+  do { \
+    if (cond); \
+    else { MR_fail("Assertion failure\n" __VA_OPT__(,) __VA_ARGS__); } \
+    } while(0)
+#endif
 }}
 
 #endif

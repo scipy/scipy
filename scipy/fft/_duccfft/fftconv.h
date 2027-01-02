@@ -5,7 +5,7 @@
 #include <type_traits>
 #include <vector>
 #include "ducc0/fft/fft.h"
-#include "ducc0/fft/fftnd_impl.h"
+
 namespace fftconv {
 
 // M_E is POSIX, not standard C++ (absent on MSVC-style compilers without

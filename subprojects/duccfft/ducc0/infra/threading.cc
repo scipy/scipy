@@ -1,6 +1,6 @@
 /** \file ducc0/infra/threading.cc
  *
- *  \copyright Copyright (C) 2019-2023 Peter Bell, Max-Planck-Society
+ *  \copyright Copyright (C) 2019-2026 Peter Bell, Max-Planck-Society
  *  \authors Peter Bell, Martin Reinecke
  */
 
@@ -49,6 +49,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+#include "ducc0/infra/cpp17_compat.h"
 #include "ducc0/infra/threading.h"
 #include "ducc0/infra/error_handling.h"
 #include "ducc0/infra/misc_utils.h"
@@ -60,13 +61,12 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifdef DUCC0_STDCXX_LOWLEVEL_THREADING
 #include <algorithm>
 #include <stdexcept>
+#include <system_error>
 #include <cstdlib>
 #include <thread>
 #include <queue>
 #include <vector>
-#include <errno.h>
 #include <string>
-#include <string.h>
 #if __has_include(<pthread.h>)
 #include <pthread.h>
 #if __has_include(<pthread.h>) && defined(__linux__) && defined(_GNU_SOURCE)
@@ -79,31 +79,7 @@ namespace DUCC0_NAMESPACE {
 
 namespace detail_threading {
 
-class latch
-  {
-    std::atomic<size_t> num_left_;
-    Mutex mut_;
-    CondVar completed_;
-    using lock_t = UniqueLock;
-
-  public:
-    explicit latch(size_t n): num_left_(n) {}
-
-    void count_down()
-      {
-      lock_t lock(mut_);
-      if (--num_left_)
-        return;
-      completed_.notify_all();
-      }
-
-    void wait()
-      {
-      lock_t lock(mut_);
-      completed_.wait(lock, [this]{ return is_ready(); });
-      }
-    bool is_ready() { return num_left_ == 0; }
-  };
+using namespace std;
 
 #ifdef DUCC0_STDCXX_LOWLEVEL_THREADING
 
@@ -219,6 +195,16 @@ static void do_pinning(int /*ithread*/)
   { return; }
 #endif
 
+static void set_worker_name() noexcept
+  {
+  // Best-effort for diagnostics only; no portable pthreads function for this.
+#if defined(__linux__) && defined(_GNU_SOURCE) && __has_include(<pthread.h>)
+  (void)pthread_setname_np(pthread_self(), "ducc0");
+#elif defined(__APPLE__)
+  (void)pthread_setname_np("ducc0");
+#endif
+  }
+
 class ducc_thread_pool: public thread_pool
   {
   private:
@@ -238,6 +224,7 @@ class ducc_thread_pool: public thread_pool
         std::atomic<size_t> &unscheduled_tasks,
         concurrent_queue<std::function<void()>> &overflow_work, size_t ithread)
         {
+        set_worker_name();
         in_parallel_region = true;
         do_pinning(ithread);
         using lock_t = UniqueLock;
@@ -284,48 +271,76 @@ class ducc_thread_pool: public thread_pool
 
     concurrent_queue<std::function<void()>> overflow_work_;
     Mutex mut_;
+    // One slot per thread the pool may use. Slots never move, and the threads
+    // belonging to them are only started when there is demand for them; the
+    // first nstarted_ slots have a running thread. Guarded by mut_.
     std::vector<worker> workers_;
+    size_t nstarted_=0;
+    // Number of workers wanted by all currently active parallel regions
+    std::atomic<size_t> demand_=0;
     std::atomic<bool> shutdown_=false;
     std::atomic<size_t> unscheduled_tasks_=0;
     using lock_t = LockGuard;
 
-    void create_threads()
+    // Start workers until the current demand is met or the pool is full.
+    // Workers that are already running are not affected.
+    void start_workers_locked()
       {
-      lock_t lock(mut_);
-      size_t nthreads=workers_.size();
-      for (size_t i=0; i<nthreads; ++i)
+      // The "std::max<size_t>(1, demand_)" below could be replaced by
+      // a simple "demand_" for all situations that can turn up inside ducc.
+      // However there may be situations for other users of this thread pool
+      // where failing to allocate at least a single thread in the pool can
+      // lead to a deadlock. So I'm leaving this in.
+      size_t wanted = std::min(workers_.size(), std::max<size_t>(1, demand_));
+      while (nstarted_<wanted)
         {
+        auto &worker = workers_[nstarted_];
+        size_t ithread = nstarted_+1;
+        worker.busy_flag.clear();
+        worker.work = nullptr;
         try
           {
-          auto *worker = &workers_[i];
-          worker->busy_flag.clear();
-          worker->work = nullptr;
-          worker->thread = std::thread(
-            [worker, this, i]{ worker->worker_main(shutdown_, unscheduled_tasks_, overflow_work_, i+1); });
+          worker.thread = std::thread([pwrk=&worker, this, ithread]
+            { pwrk->worker_main(shutdown_, unscheduled_tasks_, overflow_work_, ithread); });
           }
-        catch (...)
-          {
-          shutdown_locked();
-          throw;
-          }
+        catch (const std::system_error &)
+          { return; }  // out of threads; make do with the ones we have
+        ++nstarted_;
         }
       }
 
+    // Stop all running workers. All work submitted so far is completed.
     void shutdown_locked()
       {
       shutdown_ = true;
-      for (auto &worker : workers_)
-        worker.work_ready.notify_all();
+      for (size_t i=0; i<nstarted_; ++i)
+        {
+        // Without the lock, the notification could get lost between a worker's
+        // check of shutdown_ and it going to sleep.
+        lock_t lock(workers_[i].mut);
+        workers_[i].work_ready.notify_all();
+        }
+      for (size_t i=0; i<nstarted_; ++i)
+        workers_[i].thread.join();
 
-      for (auto &worker : workers_)
-        if (worker.thread.joinable())
-          worker.thread.join();
+      // Workers may have seen shutdown_ before noticing their last work items
+      for (size_t i=0; i<nstarted_; ++i)
+        if (workers_[i].work)
+          std::exchange(workers_[i].work, nullptr)();
+      std::function<void()> work;
+      while (overflow_work_.try_pop(work))
+        {
+        --unscheduled_tasks_;
+        work();
+        }
+      nstarted_ = 0;
       }
 
   public:
+    // No threads are started here, see start_workers_locked().
     explicit ducc_thread_pool(size_t nthreads):
       workers_(nthreads)
-      { do_pinning(0); create_threads(); }
+      { do_pinning(0); }
 
     //virtual
     ~ducc_thread_pool() { shutdown(); }
@@ -339,9 +354,12 @@ class ducc_thread_pool: public thread_pool
       if (nthreads_new==workers_.size()) return;
       MR_assert(!in_parallel_region,
         "trying to resize the thread pool from within a parallel region");
-      shutdown();
+      {
+      lock_t lock(mut_);
+      shutdown_locked();
       std::vector<worker>(nthreads_new).swap(workers_);
-      restart();
+      shutdown_ = false;
+      }
       }
 
     //virtual
@@ -356,28 +374,64 @@ class ducc_thread_pool: public thread_pool
     //virtual
     void submit(std::function<void()> work)
       {
+      {
       lock_t lock(mut_);
       if (shutdown_)
         throw std::runtime_error("Work item submitted after shutdown");
 
-      ++unscheduled_tasks_;
+      start_workers_locked();
+      if (nstarted_>0)
+        {
+        ++unscheduled_tasks_;
 
-      // First check for any idle workers and wake those
-      for (auto &worker : workers_)
-        if (!worker.busy_flag.test_and_set())
+        // First check for any idle workers and wake those
+        for (size_t i=0; i<nstarted_; ++i)
           {
-          --unscheduled_tasks_;
-          {
-          lock_t lock(worker.mut);
-          worker.work = std::move(work);
-          worker.work_ready.notify_one();
-          }
-          return;
+          auto &worker = workers_[i];
+          if (!worker.busy_flag.test_and_set())
+            {
+            --unscheduled_tasks_;
+            lock_t lock(worker.mut);
+            worker.work = std::move(work);
+            worker.work_ready.notify_one();
+            return;
+            }
           }
 
-      // If no workers were idle, push onto the overflow queue for later
-      overflow_work_.push(std::move(work));
+        // If no workers were idle, push onto the overflow queue for later
+        overflow_work_.push(std::move(work));
+        return;
+        }
       }
+      // There are no workers at all, so do the work on this thread
+      work();
+      }
+
+    //virtual
+    void parallel_for(size_t nthreads, std::function<void(size_t)> work)
+      {
+      if (nthreads<=1)
+        return thread_pool::parallel_for(nthreads, std::move(work));
+      // Announce how many workers we need, instead of having submit() start a
+      // new one whenever it finds none idle: workers finish their work slightly
+      // before they are marked as idle, so back-to-back calls would keep adding
+      // threads.
+      {
+      struct demand_guard
+        {
+        std::atomic<size_t> &demand;
+        size_t n;
+        demand_guard(std::atomic<size_t> &demand_, size_t n_)
+          : demand(demand_), n(n_) { demand += n; }
+        ~demand_guard() { demand -= n; }
+        } guard(demand_, nthreads-1);
+      thread_pool::parallel_for(nthreads, std::move(work));
+      }
+      }
+
+    //virtual
+    double region_cost_ns(size_t nthreads) const
+      { return (nthreads<=1) ? 0. : 7500.+1000.*double(nthreads); }
 
     void shutdown()
       {
@@ -385,10 +439,23 @@ class ducc_thread_pool: public thread_pool
       shutdown_locked();
       }
 
-    void restart()
+    // Handlers for fork(). mut_ is held while forking, so that other threads
+    // wait instead of submitting work to a pool that is shut down.
+    // Workers are started again when they are next needed.
+    void before_fork()
+      {
+      mut_.lock();
+      shutdown_locked();
+      }
+    void after_fork_parent()
       {
       shutdown_ = false;
-      create_threads();
+      mut_.unlock();
+      }
+    void after_fork_child()
+      {
+      demand_ = 0;  // the threads behind any demand don't exist here
+      after_fork_parent();
       }
   };
 
@@ -401,16 +468,17 @@ inline ducc_thread_pool *get_master_pool()
   call_once(f,
     []{
     pthread_atfork(
-      +[]{ get_master_pool()->shutdown(); },  // prepare
-      +[]{ get_master_pool()->restart(); },   // parent
-      +[]{ get_master_pool()->restart(); }    // child
+      +[]{ get_master_pool()->before_fork(); },
+      +[]{ get_master_pool()->after_fork_parent(); },
+      +[]{ get_master_pool()->after_fork_child(); }
       );
     });
 #endif
   return master_pool;
   }
 
-thread_local thread_pool *active_pool = get_master_pool();
+// thread_local initialization is different from static initialization
+thread_local thread_pool *active_pool = nullptr;
 
 thread_pool *set_active_pool(thread_pool *new_pool)
   { return std::exchange(active_pool, new_pool); }
@@ -441,6 +509,9 @@ class ducc_pseudo_thread_pool: public thread_pool
     //virtual
     void submit(std::function<void()> work)
       { work(); }
+    //virtual
+    double region_cost_ns(size_t /*nthreads*/) const
+      { return 0; }
   };
 
 // return a pointer to a singleton thread_pool, which is always available
@@ -473,6 +544,8 @@ void resize_thread_pool(size_t nthreads_new)
   }
 size_t adjust_nthreads(size_t nthreads_in)
   { return get_active_pool()->adjust_nthreads(nthreads_in); }
+double parallel_region_cost_ns(size_t nthreads)
+  { return get_active_pool()->region_cost_ns(nthreads); }
 
 class Distribution
   {

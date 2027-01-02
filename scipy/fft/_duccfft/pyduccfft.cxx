@@ -6,7 +6,7 @@
 /*
  *  Python interface.
  *
- *  Copyright (C) 2019-2025 Max-Planck-Society
+ *  Copyright (C) 2019-2026 Max-Planck-Society
  *  Copyright (C) 2019 Peter Bell
  *  \author Martin Reinecke
  *  \author Peter Bell
@@ -15,7 +15,6 @@
 // Note: do not reorder, pybind_utils.h must come first (it indirectly includes Python.h)
 #include "ducc0/bindings/pybind_utils.h"
 #include "ducc0/fft/fft.h"
-#include "ducc0/fft/fftnd_impl.h"
 // Keep convolution in this translation unit to share ducc's template
 // instantiations, plan caches, and thread pool with the FFT bindings.
 // The private _fftconv bindings implement scipy.signal.oaconvolve. Their tests
@@ -75,21 +74,24 @@ DUCC0_NOINLINE static size_t prev_good_size_cmplx(size_t n)
     return bestfound;
   }
 
-/* returns the largest composite of 2, 3, 5 which is <= n */
+/* Returns the largest composite of 2, 3, 5 which is <= n,
+   Results >=1024 must also be even. */
 DUCC0_NOINLINE static size_t prev_good_size_real(size_t n)
   {
     if (n<=6) return n;
 
     size_t bestfound = 1;
+    size_t even_maker = (n > 1024) ? 2 : 1; // enforces evenness when needed
     for (size_t f5 = 1; f5 <= n; f5 *= 5)
     {
-      size_t x = f5;
+      size_t x = f5 * even_maker;
+      if (x > n) continue;
       while (x*2 <= n) x *= 2;
       if (x > bestfound) bestfound = x;
       while (true) 
       {
         if (x * 3 <= n) x *= 3;
-        else if (x % 2 == 0) x /= 2;
+        else if (x % (2 * even_maker) == 0) x /= 2;
         else break;
       
         if (x > bestfound) bestfound = x;
