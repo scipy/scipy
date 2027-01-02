@@ -319,10 +319,7 @@ def _minimize_slsqp(func, x0, args=(), jac=None, bounds=None,
     # Transform x0 into an array.
     xp = array_namespace(x0)
     x0 = xpx.atleast_nd(xp.asarray(x0), ndim=1, xp=xp)
-    dtype = xp.float64
-    if xp.isdtype(x0.dtype, "real floating"):
-        dtype = x0.dtype
-    x = xp.reshape(xp.astype(x0, dtype), -1)
+    x = xp.reshape(xp.astype(x0, xp.float64), -1)
 
     # SLSQP is sent 'old-style' bounds, 'new-style' bounds are required by
     # ScalarFunction

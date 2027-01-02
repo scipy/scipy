@@ -343,3 +343,11 @@ class TestTnc:
         assert_allclose(res2.x, res.x)
         assert_allclose(res2.fun, res.fun)
         assert_equal(res2.nfev, res.nfev)
+
+    @pytest.mark.parametrize("method", ["TNC", "SLSQP"])
+    def test_float32_x0(self, method):
+        # gh-27425 item 21
+        x0 = np.array([1.0, 2.0], dtype=np.float32)
+        res = optimize.minimize(lambda x: np.sum(x**2), x0, method=method)
+        assert res.success
+        assert_allclose(res.x, [0.0, 0.0], atol=1e-4)

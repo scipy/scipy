@@ -1306,11 +1306,23 @@ class DifferentialEvolutionSolver:
                 if self.disp:
                     print(f"Polishing solution with '{polish_method}'")
 
+            polish_constraints = self.constraints
+            if any(isinstance(c.constraint, Bounds)
+                   for c in self._wrapped_constraints):
+                # `minimize` doesn't accept `Bounds` as a constraint, so use the
+                # equivalent `LinearConstraint`, ``lb <= I @ x <= ub``.
+                eye = np.eye(self.parameter_count)
+                polish_constraints = [
+                    LinearConstraint(eye, c.lb, c.ub, c.keep_feasible)
+                    if isinstance(c, Bounds) else c
+                    for c in (wc.constraint for wc in self._wrapped_constraints)
+                ]
+
             result = pf(
                 _f,
                 np.copy(DE_result.x),
                 bounds=Bounds(lb=self.limits[0], ub=self.limits[1]),
-                constraints=self.constraints
+                constraints=polish_constraints
             )
 
             if not isinstance(result, OptimizeResult):
