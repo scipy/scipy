@@ -48,7 +48,7 @@ from scipy.cluster.hierarchy._hierarchy import Heap
 from scipy.cluster.hierarchy._hierarchy_impl import (
     _order_cluster_tree, _hierarchy, _EUCLIDEAN_METHODS, _LINKAGE_METHODS
 )
-from scipy.spatial.distance import pdist
+from scipy.spatial.distance import pdist, squareform
 from scipy._lib._array_api import (
     eager_warns, make_xp_test_case, xp_assert_equal,
     xp_assert_close, make_xp_pytest_param, xp_copy_to_numpy
@@ -1345,6 +1345,52 @@ def test_optimal_leaf_ordering(xp):
                               xp.asarray(hierarchy_test_data.X))
     expectedZ = hierarchy_test_data.linkage_X_ward_olo
     xp_assert_close(Z, xp.asarray(expectedZ), atol=1e-06)
+
+
+@pytest.mark.parametrize("data", [
+    [2., 10., 10000., 1., 3., 100.],  # gh-11227
+    [[9., 3.], [1., 4.], [5., 6.], [3., 9.]],
+    # Both children of the root have four leaves, with tied distances.
+    [[7., 0.], [7., 1.], [6., 5.], [4., 6.],
+     [5., 4.], [4., 1.], [3., 1.], [8., 4.]],
+    [1., 2., 2. + 1e-8],  # distinct costs that round to the same float32
+    [1e10, 3e10, 2e10],  # costs above 2**30
+])
+def test_optimal_leaf_ordering_minimum_cost(data):
+    # gh-11227: a subtree's own cheapest ordering need not be part of
+    # the cheapest ordering of the whole tree.
+    data = np.asarray(data)
+    D = squareform(pdist(data) if data.ndim == 2 else data)
+    Z = linkage(data)
+
+    # Enumerate all orders compatible with this small tree. Reversed
+    # orders and other ties are equally valid.
+    orders = [[(i,)] for i in range(len(Z) + 1)]
+    for left, right in Z[:, :2].astype(int):
+        orders.append([order for a in orders[left] for b in orders[right]
+                       for order in (a + b, b + a)])
+    leaves = np.asarray(orders[-1])
+    minimum = D[leaves[:, :-1], leaves[:, 1:]].sum(axis=1).min()
+
+    for result in (optimal_leaf_ordering(Z, data),
+                   linkage(data, optimal_ordering=True)):
+        assert_array_equal(np.sort(result[:, :2]), np.sort(Z[:, :2]))
+        assert_array_equal(result[:, 2:], Z[:, 2:])
+        order = leaves_list(result)
+        assert_allclose(D[order[:-1], order[1:]].sum(), minimum, rtol=1e-14)
+
+
+@pytest.mark.parametrize("distances", [[1., 1.1, 1.2], [1., 1.2, 1.1]])
+def test_optimal_leaf_ordering_overflow(distances):
+    # The individual distances are finite, but every ordering costs more
+    # than float64 can represent. Score the result in the original units.
+    y = np.array(distances)
+    D = squareform(y)
+    scaled = y * 1e308
+    for result in (optimal_leaf_ordering(linkage(scaled), scaled),
+                   linkage(scaled, optimal_ordering=True)):
+        order = leaves_list(result)
+        assert_allclose(D[order[:-1], order[1:]].sum(), 2.1)
 
 
 def test_Heap():  # `Heap` only supports NumPy backend

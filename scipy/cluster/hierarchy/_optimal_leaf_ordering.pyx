@@ -27,6 +27,7 @@
 import numpy as np
 cimport numpy as np
 cimport cython
+from libc.math cimport INFINITY
 from libc.stdlib cimport malloc, free
 
 from scipy.spatial.distance import squareform, is_valid_y, is_valid_dm
@@ -36,13 +37,13 @@ np.import_array()
 @cython.profile(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
-cdef inline void dual_swap(float* darr, int* iarr,
+cdef inline void dual_swap(double* darr, int* iarr,
                            int i1, int i2) noexcept:
     """
     [Taken from Scikit-learn.]
 
     swap the values at index i1 and i2 of both darr and iarr"""
-    cdef float dtmp = darr[i1]
+    cdef double dtmp = darr[i1]
     darr[i1] = darr[i2]
     darr[i2] = dtmp
 
@@ -54,7 +55,7 @@ cdef inline void dual_swap(float* darr, int* iarr,
 @cython.profile(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
-cdef int _simultaneous_sort(float* dist, int* idx,
+cdef int _simultaneous_sort(double* dist, int* idx,
                             int size) except -1:
     """
     [Taken from Scikit-learn.]
@@ -68,7 +69,7 @@ cdef int _simultaneous_sort(float* dist, int* idx,
         return dist[i], idx[i]
     """
     cdef int pivot_idx, i, store_idx
-    cdef float pivot_val
+    cdef double pivot_val
 
     # in the small-array case, do things efficiently
     if size <= 1:
@@ -118,32 +119,22 @@ cdef int _simultaneous_sort(float* dist, int* idx,
     return 0
 
 
-cdef inline void _sort_M_slice(float[:, ::1] M,
-                               float* vals, int* idx,
-                               int dim1_min, int dim1_max, int dim2_val) noexcept:
-    """
-    Simultaneously sort indices and values of M[{m}, u] using
-    `_simultaneous_sort`
-
-    This is equivalent to :
-       m_sort = M[dim1_min:dim1_max, dim2_val].argsort()
-       m_iter = np.arange(dim1_min, dim1_max)[m_sort]
-
-    but much faster because we don't have to pay the numpy overhead. This
-    matters a lot for the sorting of M[{k}, w] which is executed many times.
-    """
+cdef inline void _sort_M_slice(double[:, ::1] M,
+                               double* vals, int* idx,
+                               int start, int stop, int row) noexcept:
+    """Sort a copy of M[row, start:stop] together with its column indices."""
     cdef int i
-    for i in range(0, dim1_max - dim1_min):
-        vals[i] = M[dim1_min + i, dim2_val]
-        idx[i] = dim1_min + i
-    _simultaneous_sort(vals, idx, dim1_max - dim1_min)
+    for i in range(stop - start):
+        vals[i] = M[row, start + i]
+        idx[i] = start + i
+    _simultaneous_sort(vals, idx, stop - start)
 
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
 cdef int[:] identify_swaps(int[:, ::1] sorted_Z,
                            double[:, ::1] sorted_D,
-                           int[:, ::1] cluster_ranges) noexcept:
+                           int[:, ::1] cluster_ranges):
     """
     Implements the Optimal Leaf Ordering algorithm described in
     "Fast Optimal leaf ordering for hierarchical clustering"
@@ -156,15 +147,16 @@ cdef int[:] identify_swaps(int[:, ::1] sorted_Z,
     cdef int n_points = len(sorted_Z) + 1
 
     cdef:
-        # (n x n) floats
-        float[:, ::1] M = np.zeros((n_points, n_points), dtype=np.float32)
-        # (n x n x 2) booleans
-        int[:, :, :] swap_status = np.zeros((n_points, n_points, 2),
-                                            dtype=np.intc)
-        int[:] must_swap = np.zeros((len(sorted_Z),), dtype=np.intc)
+        # M[u, w] is the minimum cost for endpoints u and w.
+        double[:, ::1] M = np.zeros((n_points, n_points), dtype=np.float64)
+        # Reversing the order reverses the join (m, k), so both endpoints
+        # fit in one matrix, m at [u, w] and k at [w, u].
+        int[:, ::1] join = np.empty((n_points, n_points), dtype=np.intc)
+        int[:, ::1] endpoints = np.empty((2 * n_points - 1, 2), dtype=np.intc)
+        int[:] must_swap = np.zeros(len(sorted_Z), dtype=np.intc)
 
-        int i, v_l, v_r
-        int v_l_min, v_l_max, v_r_min, v_r_max
+        int i, v_l, v_r, root, split
+        int best_m, best_k
 
         int u_clusters[2]
         int m_clusters[2]
@@ -176,25 +168,17 @@ cdef int[:] identify_swaps(int[:, ::1] sorted_Z,
         int u_min, u_max, m_min, m_max, w_min, w_max, k_min, k_max
         int swap_L, swap_R
 
-        float* m_vals
+        double* m_vals
         int* m_idx
-        float* k_vals
+        double* k_vals
         int* k_idx
         int mi, ki
 
-        float min_km_dist
-        float cur_min_M, current_M
-
-        int best_u = 0, best_w = 0
+        double min_km_dist
+        double cur_min_M, current_M
 
     for i in range(len(sorted_Z)):
-        # Iterate over the linkage list instead of recursion.
-        #     v_l = sorted_Z[i, 0]
-        #     v_r = sorted_Z[i, 1]
-        # are indices of the left and right children for node i.
-        #
-        # If the v_l or v_r are < n_points, then v_l or v_r are singleton
-        # clusters. Otherwise, it is the node defined in the (i - n_points)
+        # Process node V = n_points + i after both of its children.
         #
         #                V
         #              /   \
@@ -205,28 +189,14 @@ cdef int[:] identify_swaps(int[:, ::1] sorted_Z,
         #     V_l1  V_l2     V_r1  V_r2
         #     (u)   (m)      (k)   (w)
         #
-        # Briefly, for every node V, the algorithm finds left-most and
-        # right-most nodes u, w that minimizes U[u, w] the sum of distances of
-        # every neighboring singleton node in the linear ordering.
-        #
-        # This is done recursively, by finding the optimizing the ordering of
-        #     v_l (bounded by nodes u, m) and v_r (bounded by k, w)
-        # such that
-        #     U[u, w] = U[u, m] + U[k, w] + D[m, k]
-        # is then minimized.
-        #
-        # Part of the optimization is that at every search step,
-        # if (u) ~ V_l1, then (m) ~ V_l2 (and vice-versa)
-        # likewise for (w) ~ V_r1, then (w) ~ V_r2.
-        #
-        # This means we need to search 4 pairs of (V_li, V_rj) combinations.
-        # If V_l or V_r are singletons, for example, V_l = u = m.
+        # For each pair of outer endpoints (u, w), minimize
+        #     M[u, m] + M[k, w] + D[m, k]
+        # over the inner endpoints (m, k). Unless a child is a singleton,
+        # its two endpoints must be in opposite grandchildren of V.
+        # Only the root is free to choose both outer endpoints.
 
         v_l = sorted_Z[i, 0]
         v_r = sorted_Z[i, 1]
-
-        v_l_min = cluster_ranges[v_l, 0]; v_l_max = cluster_ranges[v_l, 1]
-        v_r_min = cluster_ranges[v_r, 0]; v_r_max = cluster_ranges[v_r, 1]
 
         if v_l < n_points:
             # V_l is a singleton, so U = M = V_L.
@@ -257,24 +227,16 @@ cdef int[:] identify_swaps(int[:, ::1] sorted_Z,
         else:
             total_w_clusters = 2
 
-            # First look for W from V_RR and L from V_RL
+            # Pair W from V_RR with K from V_RL, and vice versa.
             w_clusters[0] = sorted_Z[v_r - n_points, 1]
             w_clusters[1] = sorted_Z[v_r - n_points, 0]
 
-            # Next look for W from V_RL and L from V_RR
             k_clusters[0] = sorted_Z[v_r - n_points, 0]
             k_clusters[1] = sorted_Z[v_r - n_points, 1]
 
         for swap_L in range(total_u_clusters):
             for swap_R in range(total_w_clusters):
                 # Get bounds for the clusters from which we'll sample u, m, w, k
-                # (see note above for details).
-                # If in the chosen ordering,
-                #     U came from V_ll : Don't swap V_l.
-                #     U came from V_lr : Swap V_l.
-                #     W came from V_rl : Swap V_r.
-                #     W came from V_ll : Don't swap V_r.
-
                 u_min = cluster_ranges[u_clusters[swap_L], 0]
                 u_max = cluster_ranges[u_clusters[swap_L], 1]
                 m_min = cluster_ranges[m_clusters[swap_L], 0]
@@ -286,15 +248,15 @@ cdef int[:] identify_swaps(int[:, ::1] sorted_Z,
 
                 # Find the minimum of D[m, k] for the appropriate sets {m}, {k}.
                 # This is C[{m}, {k}] in the paper's notation.
-                min_km_dist = 1073741824 #2^30
+                min_km_dist = INFINITY
                 for m in range(m_min, m_max):
                     for k in range(k_min, k_max):
                         if sorted_D[m, k] < min_km_dist:
                             min_km_dist = sorted_D[m, k]
 
-                m_vals = <float*>malloc(sizeof(float) * (m_max - m_min))
+                m_vals = <double*>malloc(sizeof(double) * (m_max - m_min))
                 m_idx = <int*>malloc(sizeof(int) * (m_max - m_min))
-                k_vals = <float*>malloc(sizeof(float) * (k_max - k_min))
+                k_vals = <double*>malloc(sizeof(double) * (k_max - k_min))
                 k_idx = <int*>malloc(sizeof(int) * (k_max - k_min))
                 if not m_vals or not m_idx or not k_vals or not k_idx:
                     free(m_vals)
@@ -304,21 +266,22 @@ cdef int[:] identify_swaps(int[:, ::1] sorted_Z,
                     raise MemoryError("failed to allocate memory in identify_swaps().")
 
                 for u in range(u_min, u_max):
-                    # Sort the values of M[{m}, u]
+                    # Sort the values of M[u, {m}]
                     _sort_M_slice(M, m_vals, m_idx, m_min, m_max, u)
 
                     for w in range(w_min, w_max):
-                        # Sort the values of M[{k}, w]
+                        # Sort the values of M[w, {k}]
                         _sort_M_slice(M, k_vals, k_idx, k_min, k_max, w)
 
-                        # Set initial value for cur_min_M.
-                        # I used a large number.
-                        cur_min_M = 1073741824.0 #2^30
+                        # Start with a valid join even if the cost overflows.
+                        best_m = m_idx[0]
+                        best_k = k_idx[0]
+                        cur_min_M = m_vals[0] + k_vals[0] + sorted_D[best_m, best_k]
 
                         for mi in range(0, m_max - m_min):
                             m = m_idx[mi]
 
-                            if (M[u, m] + M[w, k_idx[0]] + min_km_dist
+                            if (m_vals[mi] + k_vals[0] + min_km_dist
                                     >= cur_min_M):
                                 # Terminate the outer loop early, there will not
                                 # be a better 'k' in the current k list.
@@ -326,49 +289,61 @@ cdef int[:] identify_swaps(int[:, ::1] sorted_Z,
                             for ki in range(0, k_max - k_min):
                                 k = k_idx[ki]
 
-                                if M[u, m] + M[w, k] + min_km_dist >= cur_min_M:
+                                if m_vals[mi] + k_vals[ki] + min_km_dist >= cur_min_M:
                                     # Terminate the inner loop early
                                     break
 
-                                current_M = M[u, m] + M[w, k] + sorted_D[m, k]
+                                current_M = m_vals[mi] + k_vals[ki] + sorted_D[m, k]
                                 if current_M < cur_min_M:
                                     # We found a better m, k than previously.
                                     cur_min_M = current_M
+                                    best_m = m
+                                    best_k = k
 
                         # For the chosen (u, w), record the resulting minimal
                         # M[u, w] = M[u, m] + M[k, w] + D[m, k]
                         M[u, w] = cur_min_M
                         M[w, u] = cur_min_M
-                        # whether we need to swap V_l and V_r given the current
-                        # chosen (m, k) (see note above). This saves us from
-                        # storing (m, k) and doing back-tracking later.
-                        swap_status[u, w, 0] = swap_L
-                        swap_status[w, u, 0] = swap_L
-                        swap_status[u, w, 1] = swap_R
-                        swap_status[w, u, 1] = swap_R
+                        join[u, w] = best_m
+                        join[w, u] = best_k
 
-                # We are getting a fresh `w` and `u` so need to resort
-                # M[{k}, w] and M[{m}, u]
                 free(m_vals)
                 free(m_idx)
                 free(k_vals)
                 free(k_idx)
 
-        # We are now ready to find the best minimal value for M[{u}, {w}]
-        cur_min_M = 1073741824.0 #2^30
-        for u in range(v_l_min, v_l_max):
-            for w in range(v_r_min, v_r_max):
-                if M[u, w] < cur_min_M:
-                    cur_min_M = M[u, w]
-                    best_u = u
-                    best_w = w
+    # Select the best root endpoints, keeping the root's original orientation.
+    root = 2 * n_points - 2
+    split = cluster_ranges[sorted_Z[n_points - 2, 1], 0]
+    endpoints[root, 0] = 0
+    endpoints[root, 1] = split
+    cur_min_M = M[0, split]
+    for u in range(split):
+        for w in range(split, n_points):
+            if M[u, w] < cur_min_M:
+                cur_min_M = M[u, w]
+                endpoints[root, 0] = u
+                endpoints[root, 1] = w
 
-        # If v_l, v_r are not singletons, record whether our choice of (u, w)
-        # for V requires a swap of its children.
-        if v_l >= n_points:
-            must_swap[v_l - n_points] = int(swap_status[best_u, best_w, 0])
-        if v_r >= n_points:
-            must_swap[v_r - n_points] = int(swap_status[best_u, best_w, 1])
+    # No ordering has a representable cost. Retry with scaled distances.
+    if cur_min_M == INFINITY:
+        return None
+
+    # Visit parents before children. The parent fixes each child's endpoints,
+    # even if a different pair would be cheaper in isolation.
+    for i in range(n_points - 2, -1, -1):
+        u = endpoints[n_points + i, 0]
+        w = endpoints[n_points + i, 1]
+        v_l = sorted_Z[i, 0]
+        v_r = sorted_Z[i, 1]
+        # Leaves are numbered in the original traversal order.
+        if u > w:
+            must_swap[i] = 1
+            v_l, v_r = v_r, v_l
+        endpoints[v_l, 0] = u
+        endpoints[v_l, 1] = join[u, w]
+        endpoints[v_r, 0] = join[w, u]
+        endpoints[v_r, 1] = w
 
     return must_swap
 
@@ -438,44 +413,15 @@ def optimal_leaf_ordering(Z, D):
         cluster_ranges[v, 1] = cluster_ranges[v_r, 1]
     cluster_ranges = cluster_ranges.astype(np.int32).copy(order='C')
 
-    # Get Swaps
-    must_swap = identify_swaps(sorted_Z, sorted_D, cluster_ranges)
-
-    # To 'rotate' around the axis of a node, we need to consider the left-right
-    # children of every descendant of this target node.
-    #
-    # To do so efficiently, we record how many total times a given node must be
-    # swapped (once if it needs to be swapped itself, once for each parent that
-    # needs to be swapped) and take modulo 2 to find whether it needs to be
-    # swapped at all.
-    is_descendant = np.zeros((n_clusters - n_points, n_clusters - n_points),
-                             dtype=int)
-    for i, (v_l, v_r, v_size) in enumerate(sorted_Z):
-        is_descendant[i, i] = 1
-        if v_l >= n_points:
-            is_descendant[i, v_l - n_points] = 1
-            is_descendant[i, :] += is_descendant[v_l - n_points, :]
-        if v_r >= n_points:
-            is_descendant[i, v_r - n_points] = 1
-            is_descendant[i, :] += is_descendant[v_r - n_points, :]
-
-
-    # To "rotate" a tree node, we need to 'swap' its left-right children,
-    # and do the same to all its children.
-    applied_swap = (np.array(is_descendant).astype(bool)
-                    * np.array(must_swap).reshape(-1, 1))
-    final_swap = applied_swap.sum(axis=0) % 2
-
-    # Create a new linkage matrix by applying swaps where needed.
-    swapped_Z = []
-    for i, (in_l, in_r, h, v_size) in enumerate(Z):
-        if final_swap[i]:
-            out_l = in_r
-            out_r = in_l
-        else:
-            out_r = in_r
-            out_l = in_l
-        swapped_Z.append((out_l, out_r, h, v_size))
-    swapped_Z = np.array(swapped_Z)
-
+    swaps = identify_swaps(sorted_Z, sorted_D, cluster_ranges)
+    if swaps is None:
+        # Each path has n_points - 1 edges. Scale the private copy by a
+        # power of two so their sum fits in float64 without rounding each
+        # normal distance. Only do this if the optimal cost overflowed.
+        with np.errstate(under='ignore'):
+            np.ldexp(sorted_D, -n_points.bit_length(), out=sorted_D)
+        swaps = identify_swaps(sorted_Z, sorted_D, cluster_ranges)
+    swaps = np.asarray(swaps, dtype=bool)
+    swapped_Z = Z.copy()
+    swapped_Z[swaps, :2] = Z[swaps, 1::-1]
     return swapped_Z
