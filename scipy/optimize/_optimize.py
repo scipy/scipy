@@ -810,14 +810,22 @@ def _minimize_neldermead(func, x0, args=(), callback=None,
 
     if bounds is not None:
         # The default simplex construction may make all entries (for a given
-        # parameter) greater than an upper bound if x0 is very close to the
-        # upper bound. If one simply clips the simplex to the bounds this could
-        # make the simplex entries degenerate. If that occurs reflect into the
-        # interior.
-        msk = sim > upper_bound
-        # reflect into the interior
-        sim = np.where(msk, 2*upper_bound - sim, sim)
-        # but make sure the reflection is no less than the lower_bound
+        # parameter) outside a bound if x0 is very close to or on the bound.
+        # Clipping alone would collapse the simplex along that axis, so reflect
+        # out-of-bounds vertices into the interior first. Compute both masks
+        # before mutating `sim` so a reflection past the opposite bound on a
+        # narrow interval is clipped rather than reflected back onto the
+        # starting bound.
+        above = sim > upper_bound
+        below = sim < lower_bound
+        if np.any(above) or np.any(below):
+            sim_orig = sim.copy()
+            if np.any(above):
+                ub = np.broadcast_to(upper_bound, sim.shape)
+                sim[above] = 2*ub[above] - sim_orig[above]
+            if np.any(below):
+                lb = np.broadcast_to(lower_bound, sim.shape)
+                sim[below] = 2*lb[below] - sim_orig[below]
         sim = np.clip(sim, lower_bound, upper_bound)
 
     one2np1 = list(range(1, N + 1))
