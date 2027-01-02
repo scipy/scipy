@@ -479,3 +479,20 @@ class TestLogSoftmax:
         x = xp.reshape(x, (2, 2, 2))
         expect = xp.reshape(expect, (2, 2, 2))
         xp_assert_close(log_softmax(x, axis=(1, 2)), expect, rtol=1e-13)
+
+
+def test_logsumexp_empty_reduction_sign_and_tuple_axis():
+    # gh-27140: empty reduced slices sum to zero, so the sign is 0
+    # (not sign(-inf) == -1), and a tuple axis must not raise.
+    log_abs, sign = logsumexp(np.empty((2, 0)), axis=1, return_sign=True)
+    xp_assert_equal(log_abs, np.array([-np.inf, -np.inf]))
+    xp_assert_equal(sign, np.array([0.0, 0.0]))
+
+    res = logsumexp(np.empty((2, 0, 3)), axis=(1, 2))
+    xp_assert_equal(res, np.array([-np.inf, -np.inf]))
+
+    log_abs, sign = logsumexp(
+        np.empty((2, 0, 3)), axis=(1, 2), return_sign=True, keepdims=True
+    )
+    assert log_abs.shape == (2, 1, 1)
+    xp_assert_equal(sign, np.zeros((2, 1, 1)))
