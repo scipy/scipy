@@ -1306,11 +1306,19 @@ class DifferentialEvolutionSolver:
                 if self.disp:
                     print(f"Polishing solution with '{polish_method}'")
 
+            polish_constraints = self.constraints
+            if isinstance(polish_constraints, Bounds):
+                polish_constraints = ()
+            elif isinstance(polish_constraints, (list, tuple)):
+                polish_constraints = [
+                    c for c in polish_constraints if not isinstance(c, Bounds)
+                ]
+
             result = pf(
                 _f,
                 np.copy(DE_result.x),
                 bounds=Bounds(lb=self.limits[0], ub=self.limits[1]),
-                constraints=self.constraints
+                constraints=polish_constraints
             )
 
             if not isinstance(result, OptimizeResult):

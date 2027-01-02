@@ -1759,3 +1759,15 @@ class TestDifferentialEvolutionSolver:
     def test_reference_cycles(self):
         with assert_deallocated(DifferentialEvolutionSolver, rosen, [(0, 10)]*2):
             pass
+
+    def test_bounds_constraint_with_polish(self):
+        # gh-27425 item 19
+        res = differential_evolution(
+            lambda x: np.sum(x**2),
+            bounds=[(-2, 2), (-2, 2)],
+            constraints=Bounds([-0.5, -0.5], [0.5, 0.5]),
+            polish=True,
+            seed=0,
+        )
+        assert res.success
+        assert_allclose(res.x, [0.0, 0.0], atol=1e-6)

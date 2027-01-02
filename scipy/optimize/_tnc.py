@@ -366,10 +366,7 @@ def _minimize_tnc(fun, x0, args=(), jac=None, bounds=None,
 
     xp = array_namespace(x0)
     x0 = xpx.atleast_nd(xp.asarray(x0), ndim=1, xp=xp)
-    dtype = xp.float64
-    if xp.isdtype(x0.dtype, "real floating"):
-        dtype = x0.dtype
-    x0 = xp.reshape(xp.astype(x0, dtype), -1)
+    x0 = xp.reshape(xp.astype(x0, xp.float64), -1)
 
     n = len(x0)
 
