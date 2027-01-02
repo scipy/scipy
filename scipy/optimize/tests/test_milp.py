@@ -4,6 +4,7 @@ Unit test for Mixed Integer Linear Programming
 import re
 import sys
 import copy
+import warnings
 
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
@@ -477,3 +478,50 @@ def test_regression_gh24141():
 
     assert res.success
     assert_allclose(a @ res.x, b)
+
+
+@pytest.mark.parametrize("disp", [False, True])
+@pytest.mark.parametrize("coefficient", [0.0, 1e-10, 1e-8])
+def test_highs_small_matrix_warning(coefficient, disp, capfd):
+    # gh-20336: a nonzero matrix coefficient below the HiGHS load threshold
+    # can be discarded without preventing a successful solve.
+    a = [[1.0, coefficient]]
+    with warnings.catch_warnings(record=True) as records:
+        warnings.simplefilter("always", OptimizeWarning)
+        res = milp([1, 2], integrality=[1, 1],
+                   constraints=LinearConstraint(a, 1, 1),
+                   options={"disp": disp})
+
+    assert res.success
+    assert_array_equal(res.x, [1, 0])
+    solver_warnings = [w for w in records if w.category is OptimizeWarning]
+    if coefficient == 1e-10:
+        assert len(solver_warnings) == 1
+        assert "contains 1 |value" in str(solver_warnings[0].message)
+        assert "ignored" in str(solver_warnings[0].message)
+        assert solver_warnings[0].filename == __file__
+    else:
+        assert not solver_warnings
+    stdout = capfd.readouterr().out
+    if disp:
+        assert "Presolving model" in stdout
+        assert stdout.count("ignored") == int(coefficient == 1e-10)
+    else:
+        assert not stdout
+
+
+def test_highs_model_warning_with_log_file_option(tmp_path, capfd):
+    log = tmp_path / "highs.log"
+    with warnings.catch_warnings(record=True) as records:
+        warnings.simplefilter("always")
+        res = milp([1, 2], integrality=[1, 1],
+                   constraints=LinearConstraint([[1, 1e-10]], 1, 1),
+                   options={"log_file": str(log)})
+    assert res.success
+    assert_array_equal(res.x, [1, 0])
+    solver_warnings = [
+        str(w.message) for w in records if w.category is OptimizeWarning
+    ]
+    assert len(solver_warnings) == 1
+    assert "ignored" in solver_warnings[0]
+    assert not capfd.readouterr().out

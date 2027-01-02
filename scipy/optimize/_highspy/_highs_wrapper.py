@@ -1,3 +1,4 @@
+from os.path import dirname, join
 from warnings import warn
 
 import numpy as np
@@ -5,6 +6,31 @@ import scipy.optimize._highspy._core as _h
 # pyrefly: ignore[missing-module-attribute]
 from scipy.optimize._highspy import _highs_options as hopt
 from scipy.optimize._optimize import OptimizeWarning
+
+
+def _pass_model(highs, lp, options):
+    messages = []
+
+    def capture_log(_type, message, data_out, _data_in, _user_data):
+        if data_out.log_type == _h.HighsLogType.kWarning:
+            detail = message.removeprefix("WARNING: ").rstrip()
+            if detail:
+                messages.append(detail)
+
+    # Starting in HiGHS 1.16 the callback is a separate sink. Do not
+    # change the console/file options or capture logs during the solve.
+    cb_type = _h.cb.HighsCallbackType.kCallbackLogging
+    capture = (
+        options.output_flag
+        and highs.setCallback(capture_log, None) == _h.HighsStatus.kOk
+        and highs.startCallback(cb_type) == _h.HighsStatus.kOk
+    )
+    try:
+        status = highs.passModel(lp)
+    finally:
+        if capture:
+            highs.stopCallback(cb_type)
+    return status, messages
 
 
 def _highs_wrapper(c, indptr, indices, data, lhs, rhs, lb, ub, integrality, options):
@@ -97,7 +123,8 @@ def _highs_wrapper(c, indptr, indices, data, lhs, rhs, lb, ub, integrality, opti
     available.
 
     ``OptimizeWarning`` will be raised if any option value set by
-    the user is found to be incorrect.
+    the user is found to be incorrect or HiGHS returns a warning while
+    loading the model.
 
     References
     ----------
@@ -191,7 +218,7 @@ def _highs_wrapper(c, indptr, indices, data, lhs, rhs, lb, ub, integrality, opti
         )
         return res
 
-    init_status = highs.passModel(lp)
+    init_status, model_warnings = _pass_model(highs, lp, highs_options)
     if init_status == _h.HighsStatus.kError:
         # if model fails to load, highs.getModelStatus() will be NOT_SET
         err_model_status = _h.HighsModelStatus.kModelError
@@ -202,6 +229,20 @@ def _highs_wrapper(c, indptr, indices, data, lhs, rhs, lb, ub, integrality, opti
             }
         )
         return res
+
+    if init_status == _h.HighsStatus.kWarning:
+        if not model_warnings:
+            model_warnings = ["HiGHS reported a warning while loading the model."]
+        optimize_dir = dirname(dirname(__file__))
+        for message in model_warnings:
+            warn(
+                message,
+                OptimizeWarning,
+                skip_file_prefixes=(
+                    join(optimize_dir, "_linprog"),
+                    join(optimize_dir, "_milp"),
+                ),
+            )
 
     # Solve the LP
     run_status = highs.run()
