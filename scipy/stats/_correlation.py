@@ -352,7 +352,8 @@ def spearmanrho(x, y, /, *, alternative='two-sided', method=None, axis=0):
 
     Univariate samples, exact p-value.
 
-    >>> res = stats.spearmanrho(x, y, method=stats.PermutationMethod())
+    >>> rng = np.random.default_rng(98145152315484)
+    >>> res = stats.spearmanrho(x, y, method=stats.PermutationMethod(rng=rng))
     >>> res.statistic
     np.float64(0.8207826816681233)
     >>> res.pvalue
@@ -360,7 +361,6 @@ def spearmanrho(x, y, /, *, alternative='two-sided', method=None, axis=0):
 
     Batch of univariate samples, one vectorized call.
 
-    >>> rng = np.random.default_rng(98145152315484)
     >>> x2 = rng.standard_normal((2, 100))
     >>> y2 = rng.standard_normal((2, 100))
     >>> res = stats.spearmanrho(x2, y2, axis=-1)
@@ -628,7 +628,7 @@ def _robust_slopes(y, *, x, alpha=None, method, pfun):
         raise ValueError(f"method must be either '{other_method}' or 'separate'. "
                          f"'{method}' is invalid.")
 
-    xp = array_namespace(y, x)
+    xp = array_namespace(y, x, masked_ok=True)
     y, x = xp_promote(y, x, force_floating=True, xp=xp)
     x = (xp.arange(y.shape[-1], dtype=y.dtype, device=xp_device(y))
          if x is None else x)

@@ -6,6 +6,7 @@ import os
 import warnings
 from abc import ABC, abstractmethod
 from functools import partial
+from types import ModuleType
 from typing import (
     ClassVar,
     Literal,
@@ -16,7 +17,10 @@ from collections.abc import Callable
 
 import numpy as np
 
-from scipy._lib._util import _RNG, DecimalNumber, IntNumber, SeedType
+from scipy._lib._array_api import (
+    Array, ArrayLike, array_namespace, xp_capabilities, xp_promote
+)
+from scipy._lib._util import _RNG, DecimalNumber, IntNumber, SeedType, _validate_int
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -81,13 +85,22 @@ def check_random_state(seed=None):
                          ' numpy.random.Generator instance')
 
 
+# For `_transition_to_rng`. Functions that make their PRNG with the
+# `check_random_state` above get a new `Generator` when the caller passes no
+# PRNG. They never use NumPy's global PRNG by default, unlike functions that use
+# `scipy._lib._util.check_random_state`.
+def _never_uses_global_rng(args):
+    return False
+
+
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def scale(
-    sample: "npt.ArrayLike",
-    l_bounds: "npt.ArrayLike",
-    u_bounds: "npt.ArrayLike",
+    sample: ArrayLike,
+    l_bounds: ArrayLike,
+    u_bounds: ArrayLike,
     *,
     reverse: bool = False
-) -> np.ndarray:
+) -> Array:
     r"""Sample scaling from unit hypercube to different bounds.
 
     To convert a sample from :math:`[0, 1)` to :math:`[a, b), b>a`,
@@ -140,25 +153,28 @@ def scale(
            [0.75, 0.25]])
 
     """
-    sample = np.asarray(sample)
+    xp = array_namespace(sample, l_bounds, u_bounds)
+    sample, l_bounds, u_bounds = xp_promote(
+        sample, l_bounds, u_bounds, force_floating=True, xp=xp
+    )
 
     # Checking bounds and sample
     if not sample.ndim == 2:
         raise ValueError('Sample is not a 2D array')
 
     lower, upper = _validate_bounds(
-        l_bounds=l_bounds, u_bounds=u_bounds, d=sample.shape[1]
+        l_bounds=l_bounds, u_bounds=u_bounds, d=sample.shape[1], xp=xp
     )
 
     if not reverse:
         # Checking that sample is within the hypercube
-        if (sample.max() > 1.) or (sample.min() < 0.):
+        if (xp.max(sample) > 1.) or (xp.min(sample) < 0.):
             raise ValueError('Sample is not in unit hypercube')
 
         return sample * (upper - lower) + lower
     else:
         # Checking that sample is within the bounds
-        if not (np.all(sample >= lower) and np.all(sample <= upper)):
+        if not (xp.all(sample >= lower) and xp.all(sample <= upper)):
             raise ValueError('Sample is out of bounds')
 
         return (sample - lower) / (upper - lower)
@@ -194,6 +210,7 @@ def _ensure_in_unit_hypercube(sample: "npt.ArrayLike") -> np.ndarray:
     return sample
 
 
+@xp_capabilities(np_only=True)
 def discrepancy(
         sample: "npt.ArrayLike",
         *,
@@ -332,6 +349,7 @@ def discrepancy(
                          f" {set(methods)!r}")
 
 
+@xp_capabilities(np_only=True)
 def geometric_discrepancy(
         sample: "npt.ArrayLike",
         method: Literal["mindist", "mst"] = "mindist",
@@ -458,6 +476,7 @@ def geometric_discrepancy(
                          f"It must be one of {{'mindist', 'mst'}}")
 
 
+@xp_capabilities(np_only=True)
 def update_discrepancy(
         x_new: "npt.ArrayLike",
         sample: "npt.ArrayLike",
@@ -552,6 +571,9 @@ def _perturb_discrepancy(sample: np.ndarray, i1: int, i2: int, k: int,
        Inference, 2005.
 
     """
+    if i1 == i2:
+        return disc
+
     n = sample.shape[0]
 
     z_ij = sample - 0.5
@@ -754,7 +776,7 @@ def van_der_corput(
         Index to start the sequence from. Default is 0.
     scramble : bool, optional
         If True, use Owen scrambling. Otherwise no scrambling is done.
-        Default is True.
+        Default is False.
     permutations : array_like, optional
         Permutations used for scrambling.
     rng : `numpy.random.Generator`, optional
@@ -768,7 +790,7 @@ def van_der_corput(
 
     Returns
     -------
-    sequence : list (n,)
+    sequence : ndarray of shape (n,)
         Sequence of Van der Corput.
 
     References
@@ -796,6 +818,7 @@ def van_der_corput(
         return _cy_van_der_corput(n, base, start_index, workers)
 
 
+@xp_capabilities(np_only=True)
 class QMCEngine(ABC):
     """A generic Quasi-Monte Carlo sampler class meant for subclassing.
 
@@ -909,7 +932,8 @@ class QMCEngine(ABC):
     """
 
     @abstractmethod
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self,
         d: int,
@@ -1111,6 +1135,7 @@ class QMCEngine(ABC):
         return self
 
 
+@xp_capabilities(np_only=True)
 class Halton(QMCEngine):
     """Halton sequence.
 
@@ -1179,8 +1204,10 @@ class Halton(QMCEngine):
     --------
     Generate samples from a low discrepancy sequence of Halton.
 
+    >>> import numpy as np
     >>> from scipy.stats import qmc
-    >>> sampler = qmc.Halton(d=2, scramble=False)
+    >>> rng = np.random.default_rng()
+    >>> sampler = qmc.Halton(d=2, scramble=False, rng=rng)
     >>> sample = sampler.random(n=5)
     >>> sample
     array([[0.        , 0.        ],
@@ -1218,7 +1245,8 @@ class Halton(QMCEngine):
            [4.375     , 4.44444444]])
 
     """
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self, d: int, *, scramble: bool = True,
         optimization: Literal["random-cd", "lloyd"] | None = None,
@@ -1280,6 +1308,7 @@ class Halton(QMCEngine):
         return np.array(sample).T.reshape(n, self.d)
 
 
+@xp_capabilities(np_only=True)
 class LatinHypercube(QMCEngine):
     r"""Latin hypercube sampling (LHS).
 
@@ -1412,8 +1441,10 @@ class LatinHypercube(QMCEngine):
     --------
     Generate samples from a Latin hypercube generator.
 
+    >>> import numpy as np
     >>> from scipy.stats import qmc
-    >>> sampler = qmc.LatinHypercube(d=2)
+    >>> rng = np.random.default_rng()
+    >>> sampler = qmc.LatinHypercube(d=2, rng=rng)
     >>> sample = sampler.random(n=5)
     >>> sample
     array([[0.1545328 , 0.53664833], # random
@@ -1443,7 +1474,7 @@ class LatinHypercube(QMCEngine):
 
     Using a base LHS as a baseline.
 
-    >>> sampler = qmc.LatinHypercube(d=2)
+    >>> sampler = qmc.LatinHypercube(d=2, rng=rng)
     >>> sample = sampler.random(n=5)
     >>> qmc.discrepancy(sample)
     0.0196...  # random
@@ -1451,7 +1482,7 @@ class LatinHypercube(QMCEngine):
     Use the `optimization` keyword argument to produce a LHS with
     lower discrepancy at higher computational cost.
 
-    >>> sampler = qmc.LatinHypercube(d=2, optimization="random-cd")
+    >>> sampler = qmc.LatinHypercube(d=2, optimization="random-cd", rng=rng)
     >>> sample = sampler.random(n=5)
     >>> qmc.discrepancy(sample)
     0.0176...  # random
@@ -1460,7 +1491,7 @@ class LatinHypercube(QMCEngine):
     LHS of strength 2. In this case, the number of sample points must be the
     square of a prime number.
 
-    >>> sampler = qmc.LatinHypercube(d=2, strength=2)
+    >>> sampler = qmc.LatinHypercube(d=2, strength=2, rng=rng)
     >>> sample = sampler.random(n=9)
     >>> qmc.discrepancy(sample)
     0.00526...  # random
@@ -1487,8 +1518,10 @@ class LatinHypercube(QMCEngine):
     Using `scipy.stats.qmc.LatinHypercube` to replicate the protocol,
     the first step is to create a sample in the unit hypercube:
 
+    >>> import numpy as np
     >>> from scipy.stats import qmc
-    >>> sampler = qmc.LatinHypercube(d=6)
+    >>> rng = np.random.default_rng()
+    >>> sampler = qmc.LatinHypercube(d=6, rng=rng)
     >>> sample = sampler.random(n=50)
 
     Then the sample can be scaled to the appropriate bounds:
@@ -1508,7 +1541,8 @@ class LatinHypercube(QMCEngine):
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self, d: int, *,
         scramble: bool = True,
@@ -1602,6 +1636,7 @@ class LatinHypercube(QMCEngine):
         return oa_lhs_sample[:, :self.d]
 
 
+@xp_capabilities(np_only=True)
 class Sobol(QMCEngine):
     """Engine for generating (scrambled) Sobol' sequences.
 
@@ -1709,8 +1744,10 @@ class Sobol(QMCEngine):
     --------
     Generate samples from a low discrepancy sequence of Sobol'.
 
+    >>> import numpy as np
     >>> from scipy.stats import qmc
-    >>> sampler = qmc.Sobol(d=2, scramble=False)
+    >>> rng = np.random.default_rng()
+    >>> sampler = qmc.Sobol(d=2, scramble=False, rng=rng)
     >>> sample = sampler.random_base2(m=3)
     >>> sample
     array([[0.   , 0.   ],
@@ -1754,7 +1791,8 @@ class Sobol(QMCEngine):
 
     MAXDIM: ClassVar[int] = _MAXDIM
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self, d: int, *, scramble: bool = True,
         bits: IntNumber | None = None, rng: SeedType = None,
@@ -1936,6 +1974,7 @@ class Sobol(QMCEngine):
             The fast-forwarded engine.
 
         """
+        n = _validate_int(n, 'n')
         if self.num_generated == 0:
             _fast_forward(
                 n=n - 1, num_gen=self.num_generated, dim=self.d,
@@ -1950,6 +1989,7 @@ class Sobol(QMCEngine):
         return self
 
 
+@xp_capabilities(np_only=True)
 class PoissonDisk(QMCEngine):
     """Poisson disk sampling.
 
@@ -2076,7 +2116,8 @@ class PoissonDisk(QMCEngine):
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self,
         d: int,
@@ -2300,6 +2341,7 @@ class PoissonDisk(QMCEngine):
         return p
 
 
+@xp_capabilities(np_only=True)
 class MultivariateNormalQMC:
     r"""QMC sampling from a multivariate Normal :math:`N(\mu, \Sigma)`.
 
@@ -2335,16 +2377,19 @@ class MultivariateNormalQMC:
 
     Examples
     --------
+    >>> import numpy as np
     >>> import matplotlib.pyplot as plt
     >>> from scipy.stats import qmc
-    >>> dist = qmc.MultivariateNormalQMC(mean=[0, 5], cov=[[1, 0], [0, 1]])
+    >>> rng = np.random.default_rng(7214469735)
+    >>> dist = qmc.MultivariateNormalQMC(mean=[0, 5], cov=[[1, 0], [0, 1]], rng=rng)
     >>> sample = dist.random(512)
     >>> _ = plt.scatter(sample[:, 0], sample[:, 1])
     >>> plt.show()
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
             self,
             mean: "npt.ArrayLike",
@@ -2474,6 +2519,7 @@ class MultivariateNormalQMC:
             return transf_samples[:, : self._d]
 
 
+@xp_capabilities(np_only=True)
 class MultinomialQMC:
     r"""QMC sampling from a multinomial distribution.
 
@@ -2509,10 +2555,13 @@ class MultinomialQMC:
     by the `pvals` associated to each category.
     Then, we sample this distribution 64 times.
 
+    >>> import numpy as np
     >>> import matplotlib.pyplot as plt
     >>> from scipy.stats import qmc
+    >>> rng = np.random.default_rng()
     >>> dist = qmc.MultinomialQMC(
-    ...     pvals=[0.2, 0.4, 0.4], n_trials=10, engine=qmc.Halton(d=1)
+    ...     pvals=[0.2, 0.4, 0.4], n_trials=10, engine=qmc.Halton(d=1, rng=rng),
+    ...     rng=rng,
     ... )
     >>> sample = dist.random(64)
 
@@ -2528,7 +2577,8 @@ class MultinomialQMC:
 
     """
 
-    @_transition_to_rng('seed', replace_doc=False)
+    @_transition_to_rng('seed', replace_doc=False,
+                        uses_global_rng=_never_uses_global_rng)
     def __init__(
         self,
         pvals: "npt.ArrayLike",
@@ -2636,6 +2686,7 @@ def _random_cd(
         return best_sample
 
     best_disc = discrepancy(best_sample)
+    tol = 100 * np.finfo(np.float64).eps
 
     bounds = ([0, d - 1],
               [0, n - 1],
@@ -2652,7 +2703,7 @@ def _random_cd(
         disc = _perturb_discrepancy(best_sample,
                                     row_1, row_2, col,
                                     best_disc)
-        if disc < best_disc:
+        if disc < best_disc * (1 - tol):
             best_sample[row_1, col], best_sample[row_2, col] = (
                 best_sample[row_2, col], best_sample[row_1, col])
 
@@ -2913,8 +2964,8 @@ def _validate_workers(workers: IntNumber = 1) -> IntNumber:
 
 
 def _validate_bounds(
-    l_bounds: "npt.ArrayLike", u_bounds: "npt.ArrayLike", d: int
-) -> tuple[np.ndarray, np.ndarray]:
+    l_bounds: ArrayLike, u_bounds: ArrayLike, d: int, *, xp: ModuleType = np
+) -> tuple[Array, Array]:
     """Bounds input validation.
 
     Parameters
@@ -2923,6 +2974,8 @@ def _validate_bounds(
         Lower and upper bounds.
     d : int
         Dimension to use for broadcasting.
+    xp : array namespace, optional
+        The array namespace to use. Default is NumPy.
 
     Returns
     -------
@@ -2930,15 +2983,18 @@ def _validate_bounds(
         Lower and upper bounds.
 
     """
-    try:
-        lower = np.broadcast_to(l_bounds, d)
-        upper = np.broadcast_to(u_bounds, d)
-    except ValueError as exc:
+    lower = xp.asarray(l_bounds)
+    upper = xp.asarray(u_bounds)
+    shapes = ((), (1,), (d,))
+    if lower.shape not in shapes or upper.shape not in shapes:
         msg = ("'l_bounds' and 'u_bounds' must be broadcastable and respect"
                " the sample dimension")
-        raise ValueError(msg) from exc
+        raise ValueError(msg)
 
-    if not np.all(lower < upper):
+    lower = xp.broadcast_to(lower, (d,))
+    upper = xp.broadcast_to(upper, (d,))
+
+    if not xp.all(lower < upper):
         raise ValueError("Bounds are not consistent 'l_bounds' < 'u_bounds'")
 
     return lower, upper

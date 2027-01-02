@@ -28,7 +28,7 @@ def norm(x, ord=None, axis=None):
     ----------
     x : a sparse array
         Input sparse array.
-    ord : {non-zero int, inf, -inf, 'fro'}, optional
+    ord : {int, inf, -inf, 'fro'}, optional
         Order of the norm (see table under ``Notes``). inf means numpy's
         `inf` object.
     axis : {int, 2-tuple of ints, None}, optional
@@ -49,7 +49,7 @@ def norm(x, ord=None, axis=None):
     _multi_svd_norm, are not yet available for sparse array.
 
     This docstring is modified based on numpy.linalg.norm.
-    https://github.com/numpy/numpy/blob/main/numpy/linalg/linalg.py
+    https://github.com/numpy/numpy/blob/main/numpy/linalg/_linalg.py
 
     The following norms can be calculated:
 
@@ -60,13 +60,16 @@ def norm(x, ord=None, axis=None):
     'fro'  Frobenius norm
     inf    max(sum(abs(x), axis=1))
     -inf   min(sum(abs(x), axis=1))
-    0      abs(x).sum(axis=axis)
+    0      sum(x != 0, axis=axis)
     1      max(sum(abs(x), axis=0))
     -1     min(sum(abs(x), axis=0))
     2      Spectral norm (the largest singular value)
     -2     Not implemented
     other  Not implemented
     =====  ============================
+
+    ``ord=0`` is only supported for vector norms, i.e. when `axis` is an
+    integer or `x` is 1-D.
 
     The Frobenius norm is given by [1]_:
 
@@ -97,20 +100,22 @@ def norm(x, ord=None, axis=None):
     >>> norm(b, 'fro')
     7.745966692414834
     >>> norm(b, np.inf)
-    9
+    9.0
     >>> norm(b, -np.inf)
-    2
+    2.0
     >>> norm(b, 1)
-    7
+    7.0
     >>> norm(b, -1)
-    6
+    6.0
+    >>> norm(b, 0, axis=1)
+    array([3, 2, 3], dtype=int32)
 
     The matrix 2-norm or the spectral norm is the largest singular
     value, computed approximately and with limitations.
 
     >>> b = diags_array([-1, 1], offsets=[0, 1], shape=(9, 10))
     >>> norm(b, 2)
-    1.9753...
+    1.975376681190275
     """
     x = convert_pydata_sparse_to_scipy(x, target_format="csr")
     if not issparse(x):
@@ -153,7 +158,9 @@ def norm(x, ord=None, axis=None):
         if ord in (None, 'f', 'fro'):
             # The axis order does not matter for this norm.
             return _sparse_frobenius_norm(x)
-        if np.can_cast(x.dtype, float):
+        # Like `numpy.linalg.norm`, only cast integer and boolean input to
+        # float (so that `abs` cannot overflow); keep inexact dtypes as is.
+        if not np.issubdtype(x.dtype, np.inexact):
             x = x.astype(float, copy=False)
         if ord == 1:
             return abs(x).sum(axis=row_axis).max()
@@ -172,7 +179,9 @@ def norm(x, ord=None, axis=None):
             raise ValueError(message)
         if ord == 0:
             return x.count_nonzero(axis=a)
-        if np.can_cast(x.dtype, float):
+        # Like `numpy.linalg.norm`, only cast integer and boolean input to
+        # float (so that `abs` cannot overflow); keep inexact dtypes as is.
+        if not np.issubdtype(x.dtype, np.inexact):
             x = x.astype(float, copy=False)
         if ord == np.inf:
             return _ravel(abs(x).max(axis=a))

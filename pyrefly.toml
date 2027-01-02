@@ -11,9 +11,12 @@ ignore-missing-imports = [
     "pytest_run_parallel",
     "scipy_doctest.*",
     "sksparse.*",
-    # missing deps
+    # potentially missing optional deps
     "cupyx.*",
     "scikits.umfpack",
+    "hypothesis",
+    "hypothesis.*",
+    "threadpoolctl",
     # implicit relative imports
     "_wrappers_common",
     "convert",

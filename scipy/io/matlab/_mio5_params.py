@@ -6,6 +6,8 @@ If you make changes in this file, don't forget to change mio5_utils.pyx
 '''
 import numpy as np
 
+from scipy._lib._array_api import xp_capabilities
+
 from ._miobase import convert_dtypes
 
 
@@ -60,8 +62,9 @@ mxUINT32_CLASS = 13
 mxINT64_CLASS = 14
 mxUINT64_CLASS = 15
 mxFUNCTION_CLASS = 16
-# Not doing anything with these at the moment.
-mxOPAQUE_CLASS = 17  # This appears to be a function workspace
+# MATLAB classdef objects (e.g. string, table, user classes) and the
+# workspace of anonymous functions; read and written as MatlabOpaque
+mxOPAQUE_CLASS = 17
 # Thread 'saving/loading symbol table of annymous functions',
 # octave-maintainers, April-May 2007
 # https://lists.gnu.org/archive/html/octave-maintainers/2007-04/msg00031.html
@@ -222,6 +225,7 @@ for _bytecode in '<>':
     MDTYPES[_bytecode] = _def
 
 
+@xp_capabilities(out_of_scope=True)
 class mat_struct:
     """Placeholder for holding read data from structs.
 
@@ -231,6 +235,7 @@ class mat_struct:
     pass
 
 
+@xp_capabilities(out_of_scope=True)
 class MatlabObject(np.ndarray):
     """Subclass of ndarray to signal this is a matlab object.
 
@@ -260,6 +265,7 @@ class MatlabObject(np.ndarray):
         # We do not need to return anything
 
 
+@xp_capabilities(out_of_scope=True)
 class MatlabFunction(np.ndarray):
     """Subclass for a MATLAB function.
 
@@ -277,6 +283,7 @@ class MatlabFunction(np.ndarray):
         return obj
 
 
+@xp_capabilities(out_of_scope=True)
 class MatlabOpaque(np.ndarray):
     """Subclass for a MATLAB opaque matrix.
 

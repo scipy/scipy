@@ -18,6 +18,7 @@ the organization section.
    dev_quickstart
    contributor/development_workflow
    contributor/contributor_toc
+   building/contributor
 
 .. toctree::
    :maxdepth: 1

@@ -16,6 +16,24 @@ from . import _vq  # type:ignore[attr-defined]
 __all__ = ['ClusterError', 'kmeans', 'kmeans2', 'py_vq', 'vq', 'whiten']
 
 
+# `kmeans` and `kmeans2` only use the PRNG if it needs to set random starting
+# centroids.  The `_transition_to_rng` decorator needs to know if the global
+# PRNG will be used or not, so it knows whether to warn.
+def _kmeans_uses_global_rng(args):
+    return _size(args['k_or_guess']) == 1
+
+
+# kmeans2 accepts 1D arrays, so centroids can be single element arrays.
+def _kmeans2_uses_global_rng(args):
+    return args['minit'] != 'matrix' and _size(args['k']) == 1
+
+
+def _size(k):
+    # `xp_size` for arrays from any array library; `np.size` for Python
+    # scalars and sequences, which have no `shape`.
+    return xp_size(k) if hasattr(k, 'shape') else np.size(k)
+
+
 class ClusterError(Exception):
     """
     An ``Exception`` raised during clustering.
@@ -281,7 +299,7 @@ def _kmeans(obs, guess, thresh=1e-5, xp=None):
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
-@_transition_to_rng("seed")
+@_transition_to_rng("seed", uses_global_rng=_kmeans_uses_global_rng)
 def kmeans(obs, k_or_guess, iter=20, thresh=1e-5, check_finite=True,
            *, rng=None):
     """
@@ -373,6 +391,7 @@ def kmeans(obs, k_or_guess, iter=20, thresh=1e-5, check_finite=True,
     >>> import numpy as np
     >>> from scipy.cluster.vq import vq, kmeans, whiten
     >>> import matplotlib.pyplot as plt
+    >>> rng = np.random.default_rng()
     >>> features  = np.array([[ 1.9,2.3],
     ...                       [ 1.5,2.5],
     ...                       [ 0.8,0.6],
@@ -384,19 +403,18 @@ def kmeans(obs, k_or_guess, iter=20, thresh=1e-5, check_finite=True,
     ...                       [ 1.0,1.0]])
     >>> whitened = whiten(features)
     >>> book = np.array((whitened[0],whitened[2]))
-    >>> kmeans(whitened,book)
+    >>> kmeans(whitened, book, rng=rng)
     (array([[ 2.3110306 ,  2.86287398],    # random
            [ 0.93218041,  1.24398691]]), 0.85684700941625547)
 
     >>> codes = 3
-    >>> kmeans(whitened,codes)
+    >>> kmeans(whitened, codes, rng=rng)
     (array([[ 2.3110306 ,  2.86287398],    # random
            [ 1.32544402,  0.65607529],
            [ 0.40782893,  2.02786907]]), 0.5196582527686241)
 
     >>> # Create 50 datapoints in two clusters a and b
     >>> pts = 50
-    >>> rng = np.random.default_rng()
     >>> a = rng.multivariate_normal([0, 0], [[4, 1], [1, 4]], size=pts)
     >>> b = rng.multivariate_normal([30, 10],
     ...                             [[10, 2], [2, 1]],
@@ -405,7 +423,7 @@ def kmeans(obs, k_or_guess, iter=20, thresh=1e-5, check_finite=True,
     >>> # Whiten data
     >>> whitened = whiten(features)
     >>> # Find 2 clusters in the data
-    >>> codebook, distortion = kmeans(whitened, 2)
+    >>> codebook, distortion = kmeans(whitened, 2, rng=rng)
     >>> # Plot whitened data and cluster centers in red
     >>> plt.scatter(whitened[:, 0], whitened[:, 1])
     >>> plt.scatter(codebook[:, 0], codebook[:, 1], c='r')
@@ -438,12 +456,12 @@ def kmeans(obs, k_or_guess, iter=20, thresh=1e-5, check_finite=True,
     rng = check_random_state(rng)
 
     # initialize best distance value to a large value
-    best_dist = xp.inf
+    best_book, best_dist = None, xp.inf
     for i in range(iter):
         # the initial code book is randomly selected from observations
         guess = _kpoints(obs, k, rng, xp)
         book, dist = _kmeans(obs, guess, thresh=thresh, xp=xp)
-        if dist < best_dist:
+        if best_book is None or dist < best_dist:
             best_book = book
             best_dist = dist
     return best_book, best_dist
@@ -600,7 +618,7 @@ _valid_miss_meth = {'warn': _missing_warn, 'raise': _missing_raise}
 
 
 @xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
-@_transition_to_rng("seed")
+@_transition_to_rng("seed", uses_global_rng=_kmeans2_uses_global_rng)
 def kmeans2(data, k, iter=10, thresh=1e-5, minit='random',
             missing='warn', check_finite=True, *, rng=None):
     """
@@ -696,7 +714,7 @@ def kmeans2(data, k, iter=10, thresh=1e-5, minit='random',
 
     Compute three clusters.
 
-    >>> centroid, label = kmeans2(z, 3, minit='points')
+    >>> centroid, label = kmeans2(z, 3, minit='points', rng=rng)
     >>> centroid
     array([[ 2.22274463, -0.61666946],  # may vary
            [ 0.54069047,  5.86541444],
@@ -735,7 +753,7 @@ def kmeans2(data, k, iter=10, thresh=1e-5, minit='random',
         xp = array_namespace(data, k)
     data = _asarray(data, xp=xp, check_finite=check_finite)
     device = xp_result_device(data)
-    code_book = _asarray(k, copy=True, xp=xp, device=device)
+    code_book = xp.asarray(k, copy=True, device=device)
     if data.ndim == 1:
         d = 1
     elif data.ndim == 2:

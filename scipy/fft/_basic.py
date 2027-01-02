@@ -67,6 +67,11 @@ def fft(x, n=None, axis=-1, norm=None, overwrite_x=False, workers=None, *,
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : complex ndarray
@@ -219,6 +224,11 @@ def ifft(x, n=None, axis=-1, norm=None, overwrite_x=False, workers=None, *,
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : complex ndarray
@@ -312,6 +322,11 @@ def rfft(x, n=None, axis=-1, norm=None, overwrite_x=False, workers=None, *,
         by downstream FFT vendors. It is currently not used in SciPy.
 
         .. versionadded:: 1.5.0
+
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
 
     Returns
     -------
@@ -417,6 +432,11 @@ def irfft(x, n=None, axis=-1, norm=None, overwrite_x=False, workers=None, *,
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : ndarray
@@ -509,6 +529,11 @@ def hfft(x, n=None, axis=-1, norm=None, overwrite_x=False, workers=None, *,
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : ndarray
@@ -591,6 +616,11 @@ def ihfft(x, n=None, axis=-1, norm=None, overwrite_x=False, workers=None, *,
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : complex ndarray
@@ -664,6 +694,11 @@ def fftn(x, s=None, axes=None, norm=None, overwrite_x=False, workers=None, *,
         by downstream FFT vendors. It is currently not used in SciPy.
 
         .. versionadded:: 1.5.0
+
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
 
     Returns
     -------
@@ -779,6 +814,11 @@ def ifftn(x, s=None, axes=None, norm=None, overwrite_x=False, workers=None, *,
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : complex ndarray
@@ -876,6 +916,11 @@ def fft2(x, s=None, axes=(-2, -1), norm=None, overwrite_x=False, workers=None, *
         by downstream FFT vendors. It is currently not used in SciPy.
 
         .. versionadded:: 1.5.0
+
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
 
     Returns
     -------
@@ -984,6 +1029,11 @@ def ifft2(x, s=None, axes=(-2, -1), norm=None, overwrite_x=False, workers=None, 
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : complex ndarray
@@ -1076,6 +1126,11 @@ def rfftn(x, s=None, axes=None, norm=None, overwrite_x=False, workers=None, *,
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : complex ndarray
@@ -1163,6 +1218,11 @@ def rfft2(x, s=None, axes=(-2, -1), norm=None, overwrite_x=False, workers=None, 
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : ndarray
@@ -1244,6 +1304,11 @@ def irfftn(x, s=None, axes=None, norm=None, overwrite_x=False, workers=None, *,
         by downstream FFT vendors. It is currently not used in SciPy.
 
         .. versionadded:: 1.5.0
+
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
 
     Returns
     -------
@@ -1333,6 +1398,11 @@ def irfft2(x, s=None, axes=(-2, -1), norm=None, overwrite_x=False, workers=None,
         by downstream FFT vendors. It is currently not used in SciPy.
 
         .. versionadded:: 1.5.0
+
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
 
     Returns
     -------
@@ -1455,6 +1525,11 @@ def hfftn(x, s=None, axes=None, norm=None, overwrite_x=False, workers=None, *,
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : ndarray
@@ -1552,6 +1627,11 @@ def hfft2(x, s=None, axes=(-2, -1), norm=None, overwrite_x=False, workers=None, 
 
         .. versionadded:: 1.5.0
 
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
+
     Returns
     -------
     out : ndarray
@@ -1622,6 +1702,11 @@ def ihfftn(x, s=None, axes=None, norm=None, overwrite_x=False, workers=None, *,
         by downstream FFT vendors. It is currently not used in SciPy.
 
         .. versionadded:: 1.5.0
+
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
 
     Returns
     -------
@@ -1705,6 +1790,11 @@ def ihfft2(x, s=None, axes=(-2, -1), norm=None, overwrite_x=False, workers=None,
         by downstream FFT vendors. It is currently not used in SciPy.
 
         .. versionadded:: 1.5.0
+
+        .. deprecated:: 2.0
+            `plan` is only meaningful for uarray backends, the use of which is
+            deprecated. `plan` will be removed along with uarray support in
+            SciPy 2.2.
 
     Returns
     -------

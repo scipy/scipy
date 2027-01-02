@@ -95,7 +95,20 @@ def _iv(A, k, ncv, tol, which, v0, maxiter,
             return_singular, solver, rng)
 
 
-@_transition_to_rng("random_state", position_num=9)
+def _svds_uses_global_rng(args):
+    # ARPACK and LOBPCG only use the PRNG to make a starting vector or block.
+    # LOBPCG ignores `v0` unless `k == 1`. PROPACK always uses the PRNG.
+    # ARPACK may also restart from a new random vector, even with `v0`, but `svds`
+    # does not pass `rng` to `eigsh`, so that comes from a new `Generator`. If `svds`
+    # starts to pass `rng` to `eigsh`, this function must return True for ARPACK.
+    if args['v0'] is None:
+        return True
+    solver = str(args['solver']).lower()  # as in `_iv`
+    return not (solver == 'arpack' or (solver == 'lobpcg' and args['k'] == 1))
+
+
+@_transition_to_rng("random_state", position_num=9,
+                    uses_global_rng=_svds_uses_global_rng)
 def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None,
          maxiter=None, return_singular_vectors=True,
          solver='arpack', rng=None, options=None):
@@ -210,7 +223,7 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None,
     With only four singular values/vectors, the SVD approximates the original
     matrix.
 
-    >>> u4, s4, vT4 = svds(A, k=4)
+    >>> u4, s4, vT4 = svds(A, k=4, rng=rng)
     >>> A4 = u4 @ np.diag(s4) @ vT4
     >>> np.allclose(A4, A, atol=1e-3)
     True
@@ -218,7 +231,7 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None,
     With all five non-zero singular values/vectors, we can reproduce
     the original matrix more accurately.
 
-    >>> u5, s5, vT5 = svds(A, k=5)
+    >>> u5, s5, vT5 = svds(A, k=5, rng=rng)
     >>> A5 = u5 @ np.diag(s5) @ vT5
     >>> np.allclose(A5, A)
     True
@@ -404,7 +417,7 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None,
 
     >>> n = 100
     >>> diff0_func_aslo = diff0_func_aslo_def(n)
-    >>> u, s, vT = svds(diff0_func_aslo, k=3, which='SM')
+    >>> u, s, vT = svds(diff0_func_aslo, k=3, which='SM', rng=rng)
 
     The singular values squared and the singular vectors are known
     explicitly; see

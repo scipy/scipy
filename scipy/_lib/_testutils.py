@@ -3,6 +3,7 @@ Generic test utilities.
 
 """
 
+import contextlib
 import inspect
 import os
 import platform
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import scipy
+import tracemalloc
 
 if TYPE_CHECKING:
     import cython
@@ -290,6 +292,38 @@ def _get_mem_available():
 
     return None
 
+
+@contextlib.contextmanager
+def assert_mem_gain_limit(max_bytes):
+    """Context manager that asserts a specified peak memory gain
+
+    Assert that peak traced memory during the block grows by at most max_bytes.
+    The gap between expected bytes and max bytes should be large enough to avoid
+    spurious CI failures on diverse hardware / configurations. Do not expect
+    to check precise memory limits on CI.
+
+    Only allocations visible to tracemalloc are counted (Python allocator
+    domains plus NumPy data buffers); native allocations in C/C++ code are not.
+
+    Warning that tests using tracemalloc can be slow. use small examples.
+
+    Warning that tracemalloc is not threadsafe so mark any tests as unsafe.
+    """
+    _was_tracing = tracemalloc.is_tracing()
+    if not _was_tracing:
+        tracemalloc.start()
+    tracemalloc.reset_peak()
+
+    try:
+        yield
+        _, peak = tracemalloc.get_traced_memory()
+        if peak > max_bytes:
+            raise AssertionError(f"memory gain {peak} B is above limit {max_bytes} B")
+    finally:
+        if not _was_tracing:
+            tracemalloc.stop()
+
+
 def _test_cython_extension(tmp_path, srcdir):
     """
     Helper function to test building and importing Cython modules that
@@ -386,3 +420,45 @@ def _run_concurrent_barrier(n_workers, fn, *args, **kwargs):
                 barrier.abort()
 
     return [f.result() for f in futures]
+
+
+def mutually_broadcastable_shapes(num_shapes, *, base_shape=(), min_dims=0,
+                                  max_dims=3, min_side=0, max_side=5, rng=None):
+    # We ignore incompatibilities between base_shape and min_side/max_side
+
+    rng = np.random.default_rng(rng)
+    ndim = rng.integers(min_dims, max_dims or min_dims, endpoint=True)
+    min_side = np.broadcast_to(min_side, ndim)  # so min_side and max_side
+    max_side = np.broadcast_to(max_side, ndim)  # can be scalars or array-like
+
+    new_base_shape = rng.integers(min_side, max_side)
+    if base_shape == () and num_shapes == 1:
+        return [tuple(new_base_shape.tolist())]
+
+    shapes = np.repeat([new_base_shape], num_shapes, axis=0)
+    # make some elements of some shapes 1 (while preserving overall batch shape)
+    for column in shapes.T:
+        column[rng.integers(1 if base_shape == () else 0, num_shapes+1):] = 1
+    # permute elements between shapes (while preserving overall batch shape)
+    shapes = list(rng.permuted(shapes, axis=0))
+    if base_shape != ():
+        # resolve any non-broadcastabilities
+        for i, shape in enumerate(shapes):
+            j = min(ndim, len(base_shape))
+            replacements = np.asarray(base_shape[len(base_shape) - j:])
+            cond1 = shape[ndim - j:] == replacements
+            cond2 = shape[ndim - j:] == 1
+            cond3 = replacements == 1
+            mask = ~(cond1 | cond2 | cond3)
+            replacements[rng.random(len(replacements)) > 0.5] = 1
+            shapes[i][ndim - j:][mask] = replacements[mask]
+    # potentially trim preceding 1s from a shape
+    for i, shape in enumerate(shapes):
+        j = np.where(shape != 1)[0][0] if np.any(shape != 1) else ndim
+        if rng.random() < 0.25:
+            shapes[i] = shape[rng.integers(j+1):]
+            break
+
+    if base_shape == ():
+        assert np.broadcast_shapes(*shapes) == tuple(new_base_shape)
+    return [tuple(int(el) for el in shape) for shape in shapes]

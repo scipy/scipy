@@ -1,9 +1,11 @@
 """Tools for spectral analysis.
 """
 import numpy as np
-import numpy.typing as npt
 from scipy import fft as sp_fft
-from scipy._lib._array_api import xp_result_device, array_namespace
+import scipy._external.array_api_extra as xpx
+from scipy._lib._array_api import (
+    Array, ArrayLike, array_namespace, xp_promote, xp_result_device, xp_size,
+)
 from . import _signaltools
 from ._short_time_fft import ShortTimeFFT
 from .windows import get_window
@@ -17,14 +19,14 @@ __all__ = ['periodogram', 'welch', 'lombscargle', 'csd', 'coherence',
 
 
 def lombscargle(
-    x: npt.ArrayLike,
-    y: npt.ArrayLike,
-    freqs: npt.ArrayLike,
+    x: ArrayLike,
+    y: ArrayLike,
+    freqs: ArrayLike,
     *,
     normalize: bool | Literal["power", "normalize", "amplitude"] = False,
-    weights: npt.NDArray | None = None,
+    weights: ArrayLike | None = None,
     floating_mean: bool = False,
-) -> npt.NDArray:
+) -> Array:
     """
     Compute the generalized Lomb-Scargle periodogram.
 
@@ -207,28 +209,30 @@ def lombscargle(
 
     """
 
-    # if no weights are provided, assume all data points are equally important
-    if weights is None:
-        weights = np.ones_like(y, dtype=np.float64)
-    else:
-        # if provided, make sure weights is an array and cast to float64
-        weights = np.asarray(weights, dtype=np.float64)
-
+    xp = array_namespace(x, y, freqs, weights)
+    device = xp_result_device(x, y, freqs, weights)
     # make sure other inputs are arrays and cast to float64
     # done before validation, in case they were not arrays
-    x = np.asarray(x, dtype=np.float64)
-    y = np.asarray(y, dtype=np.float64)
-    freqs = np.asarray(freqs, dtype=np.float64)
+    x = xp.asarray(x, dtype=xp.float64, device=device)
+    y = xp.asarray(y, dtype=xp.float64, device=device)
+    freqs = xp.asarray(freqs, dtype=xp.float64, device=device)
+
+    # if no weights are provided, assume all data points are equally important
+    if weights is None:
+        weights = xp.ones_like(y)
+    else:
+        weights = xp.asarray(weights, dtype=xp.float64, device=device)
 
     # validate input shapes
-    if not (x.ndim == 1 and x.size > 0 and x.shape == y.shape == weights.shape):
+    if not (x.ndim == 1 and x.shape[0] > 0 and x.shape == y.shape == weights.shape):
         raise ValueError("Parameters x, y, weights must be 1-D arrays of "
                          "equal non-zero length!")
-    if not (freqs.ndim == 1 and freqs.size > 0):
+    if not (freqs.ndim == 1 and freqs.shape[0] > 0):
         raise ValueError("Parameter freqs must be a 1-D array of non-zero length!")
 
     # validate weights
-    if not (np.all(weights >= 0) and np.sum(weights) > 0):
+    weights_sum = xp.sum(weights)
+    if not (xp.all(weights >= 0) and weights_sum > 0):
         raise ValueError("Parameter weights must have only non-negative entries "
                          "which sum to a positive value!")
 
@@ -244,50 +248,54 @@ def lombscargle(
         )
 
     # weight vector must sum to 1
-    weights = weights * (1.0 / weights.sum())
+    weights = weights * (1.0 / weights_sum)
+
+    squeeze_axis = (0, 1) if freqs.shape[0] == 1 else (0,)
 
     # transform arrays
     # row vector
-    freqs = freqs.reshape(1, -1)
+    freqs = xp.reshape(freqs, (1, -1))
     # column vectors
-    x = x.reshape(-1, 1)
-    y = y.reshape(-1, 1)  # type:ignore[union-attr]
-    weights = weights.reshape(-1, 1)
+    x = xp.reshape(x, (-1, 1))
+    y = xp.reshape(y, (-1, 1))
+    weights = xp.reshape(weights, (-1, 1))
 
     # store frequent intermediates
     weights_y = weights * y
     freqst = freqs * x
-    coswt = np.cos(freqst)
-    sinwt = np.sin(freqst)
+    coswt = xp.cos(freqst)
+    sinwt = xp.sin(freqst)
+    weights_T = xp.matrix_transpose(weights)
+    weights_y_T = xp.matrix_transpose(weights_y)
 
-    Y = np.dot(weights.T, y)  # Eq. 7
-    CC = np.dot(weights.T, coswt * coswt)  # Eq. 13
+    Y = weights_T @ y  # Eq. 7
+    CC = weights_T @ (coswt * coswt)  # Eq. 13
     SS = 1.0 - CC  # trig identity: S^2 = 1 - C^2  Eq.14
-    CS = np.dot(weights.T, coswt * sinwt)  # Eq. 15
+    CS = weights_T @ (coswt * sinwt)  # Eq. 15
 
     if floating_mean:
-        C = np.dot(weights.T, coswt)  # Eq. 8
-        S = np.dot(weights.T, sinwt)  # Eq. 9
+        C = weights_T @ coswt  # Eq. 8
+        S = weights_T @ sinwt  # Eq. 9
         CC -= C * C  # Eq. 13
         SS -= S * S  # Eq. 14
         CS -= C * S  # Eq. 15
 
     # calculate tau (phase offset to eliminate CS variable)
-    tau = 0.5 * np.arctan2(2.0 * CS, CC - SS)  # Eq. 19
+    tau = 0.5 * xp.atan2(2.0 * CS, CC - SS)  # Eq. 19
     freqst_tau = freqst - tau
 
     # coswt and sinwt are now offset by tau, which eliminates CS
-    coswt_tau = np.cos(freqst_tau)
-    sinwt_tau = np.sin(freqst_tau)
+    coswt_tau = xp.cos(freqst_tau)
+    sinwt_tau = xp.sin(freqst_tau)
 
-    YC = np.dot(weights_y.T, coswt_tau)  # Eq. 11
-    YS = np.dot(weights_y.T, sinwt_tau)  # Eq. 12
-    CC = np.dot(weights.T, coswt_tau * coswt_tau)  # Eq. 13, CC range is [0.5, 1.0]
+    YC = weights_y_T @ coswt_tau  # Eq. 11
+    YS = weights_y_T @ sinwt_tau  # Eq. 12
+    CC = weights_T @ (coswt_tau * coswt_tau)  # Eq. 13, CC range is [0.5, 1.0]
     SS = 1.0 - CC  # trig identity: S^2 = 1 - C^2    Eq. 14, SS range is [0.0, 0.5]
 
     if floating_mean:
-        C = np.dot(weights.T, coswt_tau)  # Eq. 8
-        S = np.dot(weights.T, sinwt_tau)  # Eq. 9
+        C = weights_T @ coswt_tau  # Eq. 8
+        S = weights_T @ sinwt_tau  # Eq. 9
         YC -= Y * C  # Eq. 11
         YS -= Y * S  # Eq. 12
         CC -= C * C  # Eq. 13, CC range is now [0.0, 1.0]
@@ -296,9 +304,9 @@ def lombscargle(
     # to prevent division by zero errors with a and b, as well as correcting for
     # numerical precision errors that lead to CC or SS being approximately -0.0,
     # make sure CC and SS are both > 0
-    epsneg = np.finfo(dtype=y.dtype).epsneg  # type:ignore[union-attr]
-    CC[CC < epsneg] = epsneg
-    SS[SS < epsneg] = epsneg
+    epsneg = xp.finfo(y.dtype).eps / 2
+    CC = xp.clip(CC, min=epsneg)
+    SS = xp.clip(SS, min=epsneg)
 
     # calculate a and b
     # where: y(w) = a*cos(w) + b*sin(w) + c
@@ -310,7 +318,7 @@ def lombscargle(
     pgram = 2.0 * (a * YC + b * YS)
 
     # squeeze back to a vector
-    pgram = np.squeeze(pgram)
+    pgram = xp.squeeze(pgram, axis=squeeze_axis)
 
     if normalize == "power":  # (default)
         # return the legacy power units ((A**2) * N/4)
@@ -321,22 +329,22 @@ def lombscargle(
         # return the normalized power (power at current frequency wrt the entire signal)
         # range will be [0, 1]
 
-        YY = np.dot(weights_y.T, y)  # Eq. 10
+        YY = weights_y_T @ y  # Eq. 10
         if floating_mean:
             YY -= Y * Y  # Eq. 10
 
-        pgram *= 0.5 / np.squeeze(YY)  # Eq. 20
+        pgram *= 0.5 / xp.squeeze(YY, axis=(0, 1))  # Eq. 20
 
     else:  # normalize == "amplitude":
         # return the complex representation of the best-fit amplitude and phase
 
         # squeeze back to vectors
-        a = np.squeeze(a)
-        b = np.squeeze(b)
-        tau = np.squeeze(tau)
+        a = xp.squeeze(a, axis=squeeze_axis)
+        b = xp.squeeze(b, axis=squeeze_axis)
+        tau = xp.squeeze(tau, axis=squeeze_axis)
 
         # calculate the complex representation, and correct for tau rotation
-        pgram = (a + 1j * b) * np.exp(1j * tau)
+        pgram = (a + 1j * b) * xp.exp(1j * tau)
 
     return pgram
 
@@ -460,29 +468,35 @@ def periodogram(x, fs=1.0, window='boxcar', nfft=None, detrend='constant',
     2.0077340678640727
 
     """
-    x = np.asarray(x)
-
-    if x.size == 0:
-        return np.empty(x.shape), np.empty(x.shape)
+    # JAX doesn't implement periodogram directly, so JAX arrays end up here rather
+    # than delegating. However, JAX does provide an implementation of Welch's method,
+    # which we use instead of the NumPy sandwich implementation located in this file.
+    # However, to do so we need to import the welch function from scipy.signal to
+    # ensure we go through the delegation machinary.
+    from scipy.signal import welch
 
     if window is None:
         window = 'boxcar'
 
-    if nfft is None:
-        nperseg = x.shape[axis]
-    elif nfft == x.shape[axis]:
-        nperseg = nfft
-    elif nfft > x.shape[axis]:
-        nperseg = x.shape[axis]
-    elif nfft < x.shape[axis]:
-        s = [np.s_[:]]*len(x.shape)
-        s[axis] = np.s_[:nfft]
+    window_is_spec = isinstance(window, str | tuple)
+    xp = array_namespace(x, None if window_is_spec else window)
+    x = xp.asarray(x)
+
+    if xp_size(x) == 0:
+        device = xp_result_device(x)
+        return xp.empty(x.shape, device=device), xp.empty(x.shape, device=device)
+
+    nperseg = x.shape[axis]
+    if nfft is not None and nfft < nperseg:
+        s = [slice(None)] * x.ndim
+        s[axis] = slice(nfft)
         x = x[tuple(s)]
         nperseg = nfft
         nfft = None
 
-    if hasattr(window, 'size'):
-        if window.size != nperseg:
+    if not window_is_spec:
+        window = xp.asarray(window)
+        if xp_size(window) != nperseg:
             raise ValueError('the size of the window must be the same size '
                              'of the input on the specified axis')
 
@@ -1399,19 +1413,26 @@ def check_NOLA(window, nperseg, noverlap, tol=1e-10):
     if isinstance(window, str) or type(window) is tuple:
         win = get_window(window, nperseg)
     else:
-        win = np.asarray(window)
-        if len(win.shape) != 1:
+        xp = array_namespace(window)
+        win = xp.asarray(window)
+        if win.ndim != 1:
             raise ValueError('window must be 1-D')
         if win.shape[0] != nperseg:
             raise ValueError('window must have length of nperseg')
 
+    xp = array_namespace(win)
+    if xp.isdtype(win.dtype, 'bool'):
+        win = xp.astype(win, xpx.default_dtype(xp, kind='integral'))
     step = nperseg - noverlap
-    binsums = sum(win[ii*step:(ii+1)*step]**2 for ii in range(nperseg//step))
+    binsums = win[:step]**2
+    for ii in range(1, nperseg//step):
+        binsums += win[ii*step:(ii+1)*step]**2
 
     if nperseg % step != 0:
-        binsums[:nperseg % step] += win[-(nperseg % step):]**2
+        binsums = xpx.at(binsums)[:nperseg % step].add(win[-(nperseg % step):]**2)
 
-    return np.min(binsums) > tol
+    binsum_min, tol = xp_promote(xp.min(binsums), tol, force_floating=True, xp=xp)
+    return binsum_min > tol
 
 
 def stft(x, fs=1.0, window='hann_periodic', nperseg=256, noverlap=None, nfft=None,

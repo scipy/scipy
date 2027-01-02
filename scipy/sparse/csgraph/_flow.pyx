@@ -54,8 +54,8 @@ def maximum_flow(csgraph, source, sink, *, method='dinic'):
         The method/algorithm to be used for computing the maximum flow.
         Following methods are supported,
 
-            * 'edmonds_karp': Edmonds Karp algorithm in [1]_.
-            * 'dinic': Dinic's algorithm in [4]_.
+        * 'edmonds_karp': Edmonds Karp algorithm in [1]_.
+        * 'dinic': Dinic's algorithm in [4]_.
 
         Default is 'dinic'.
 

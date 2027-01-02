@@ -8,8 +8,9 @@ from .common._linear_constraints import (
 from .common._bounds import process_bounds
 from enum import Enum
 from .common._project import _project
+from .common.infos import FIXED_SUCCESS
 from .common.linalg import get_arrays_tol
-from .cobyla.cobyla import cobyla
+from .cobyla.cobyla import cobyla, COBYLAResult
 import numpy as np
 from collections.abc import Iterable
 
@@ -130,9 +131,12 @@ def minimize(fun, x0, args=(), method=None, bounds=None, constraints=(), callbac
     tol = get_arrays_tol(lb, ub)
     _fixed_idx = (
         (lb <= ub)
-        & (np.abs(lb - ub) < tol)
+        & (ub <= lb + tol)
     )
-    if any(_fixed_idx):
+    if any(_fixed_idx) and not all(_fixed_idx):
+        # We should NOT reduce the problem if all variables are fixed. Otherwise, Aineq would be [], and
+        # then bineq will be set to [] in the end. In this way, we lose completely the information in
+        # these constraints. Consequently, we cannot evaluate the constraint violation correctly when needed.
         _fixed_values = 0.5 * (
             lb[_fixed_idx] + ub[_fixed_idx]
         )
@@ -151,6 +155,21 @@ def minimize(fun, x0, args=(), method=None, bounds=None, constraints=(), callbac
             newx[~_fixed_idx] = x
             return original_fun(newx, *args)
         fun = fixed_fun
+        # Adjust linear_constraint
+        if linear_constraint:
+            new_lb = linear_constraint.lb - linear_constraint.A[:, _fixed_idx] @ _fixed_values
+            new_ub = linear_constraint.ub - linear_constraint.A[:, _fixed_idx] @ _fixed_values
+            new_A = linear_constraint.A[:, ~_fixed_idx]
+            linear_constraint = LinearConstraint(new_A, new_lb, new_ub)
+        # Adjust nonlinear constraints
+        if nonlinear_constraint_function:
+            original_nlc_fun = nonlinear_constraint_function
+            def fixed_nlc_fun(x):
+                newx = np.zeros(lenx0)
+                newx[_fixed_idx] = _fixed_values
+                newx[~_fixed_idx] = x
+                return original_nlc_fun(newx, *args)
+            nonlinear_constraint_function = fixed_nlc_fun
 
 
     # Project x0 onto the feasible set
@@ -179,6 +198,31 @@ def minimize(fun, x0, args=(), method=None, bounds=None, constraints=(), callbac
             constr = np.zeros(0)
             return f, constr
 
+    if all(_fixed_idx):
+        x=0.5 * ( lb[_fixed_idx] + ub[_fixed_idx] )
+        x = np.clip(
+            x,
+            lb[_fixed_idx],
+            ub[_fixed_idx],
+        )
+        f, nlconstr = calcfc(x)
+        cstrv = max(max((A_ineq @ x) - b_ineq) if A_ineq is not None else 0,
+                    max((abs((A_eq @ x) - b_eq))) if A_eq is not None else 0,
+                    max(np.append(0, nlconstr)))
+        result = COBYLAResult(
+            x=x,
+            f=f,
+            constr=nlconstr,
+            cstrv=cstrv,
+            nf=1,
+            xhist=[x],
+            fhist=[f],
+            chist=[cstrv],
+            conhist=[nlconstr],
+            info=FIXED_SUCCESS
+        )
+        return result
+
     f0, nlconstr0 = calcfc(x0)
 
     if 'quiet' in options:
@@ -205,7 +249,7 @@ def minimize(fun, x0, args=(), method=None, bounds=None, constraints=(), callbac
     )
 
     if any(_fixed_idx):
-        newx = np.zeros(lenx0)
+        newx = np.zeros(lenx0) + np.nan
         newx[_fixed_idx] = _fixed_values
         newx[~_fixed_idx] = result.x
         result.x = newx

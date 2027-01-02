@@ -42,16 +42,6 @@ def _truncate(w, needed):
     else:
         return w
 
-
-def _namespace(xp):
-    """A shim for the `device` arg of `np.asarray(x, device=device)` and acos/arccos.
-
-    Will be able to replace with `np_compat if xp is None else xp` when we drop
-    support for numpy 1.x and cupy 13.x
-    """
-    return xp_compat_namespace(xp)
-
-
 def _general_cosine_impl(M, a, xp, device, sym=True):
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -280,7 +270,7 @@ def boxcar(M, sym=True, *, xp=None, device=None):
     >>> ax1.set(ylim=(1e-2, 10**(1/20)), yscale="log")
     >>> plt.show()
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -343,7 +333,7 @@ def triang(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -412,7 +402,7 @@ def parzen(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -474,7 +464,7 @@ def bohman(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -517,9 +507,12 @@ def blackman(M, sym=True, *, xp=None, device=None):
 
     Notes
     -----
-    The Blackman window is defined as
+    For :math:`M > 1`, the symmetric Blackman window is defined as
 
-    .. math::  w(n) = 0.42 - 0.5 \cos(2\pi n/M) + 0.08 \cos(4\pi n/M)
+    .. math::  w(n) = 0.42 - 0.5 \cos(2\pi n/(M-1)) + 0.08 \cos(4\pi n/(M-1))
+
+    with :math:`0 \leq n < M`. The periodic window (``sym=False``) is obtained
+    by replacing :math:`M-1` with :math:`M`. For ``M = 1``, the window is ``[1]``.
 
     The "exact Blackman" window was designed to null out the third and fourth
     sidelobes, but has discontinuities at the boundaries, resulting in a
@@ -573,7 +566,7 @@ def blackman(M, sym=True, *, xp=None, device=None):
 
     """
     # Docstring adapted from NumPy's blackman function
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray([0.42, 0.50, 0.08], dtype=xp.float64, device=device)
     device = xp_device(a)
     return _general_cosine_impl(M, a, xp, device, sym=sym)
@@ -638,7 +631,7 @@ def nuttall(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray(
         [0.3635819, 0.4891775, 0.1365995, 0.0106411], dtype=xp.float64, device=device
     )
@@ -693,7 +686,7 @@ def blackmanharris(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray(
         [0.35875, 0.48829, 0.14128, 0.01168], dtype=xp.float64, device=device
     )
@@ -762,7 +755,7 @@ def flattop(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray(
         [0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368],
         dtype=xp.float64, device=device
@@ -815,7 +808,7 @@ def bartlett(M, sym=True, *, xp=None, device=None):
     processing literature, where it is used as one of many windowing
     functions for smoothing values.  Note that convolution with this
     window produces linear interpolation.  It is also known as an
-    apodization (which means"removing the foot", i.e. smoothing
+    apodization (which means "removing the foot", i.e. smoothing
     discontinuities at the beginning and end of the sampled signal) or
     tapering function. The Fourier transform of the Bartlett is the product
     of two sinc functions.
@@ -860,7 +853,7 @@ def bartlett(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
     """
     # Docstring adapted from NumPy's bartlett function
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -986,7 +979,7 @@ def hann(M, sym=True, *, xp=None, device=None):
     >>> M, T = 10, 1/10  # number of samples and sampling interval in seconds
     >>> k, tau = np.arange(M) * T, M*T  # sample times and window width in seconds
     ...
-    >>> w_k = hann(M, sym=False)  # periodic hann window
+    >>> w_k = hann(M, sym=False)  # periodic Hann window
     >>> W, f_W = fft(w_k) / sum(w_k), fftfreq(M, T)  # amplitude spectrum of w_k
     ...
     >>> # Hann function and its Fourier transform:
@@ -1100,7 +1093,7 @@ def tukey(M, alpha=0.5, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1174,7 +1167,7 @@ def barthann(M, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1275,7 +1268,7 @@ def general_hamming(M, alpha, sym=True, *, xp=None, device=None):
     >>> spatial_plot.legend(loc="upper right")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
     a = xp.asarray([alpha, 1. - alpha], dtype=xp.float64, device=device)
     device = xp_device(a)
     return _general_cosine_impl(M, a, xp, device, sym=sym)
@@ -1470,7 +1463,7 @@ def kaiser(M, beta, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     # Docstring adapted from NumPy's kaiser function
     if _len_guards(M):
@@ -1531,7 +1524,7 @@ def kaiser_bessel_derived(M, beta, *, sym=True, xp=None, device=None):
 
     Examples
     --------
-    Plot the Kaiser-Bessel derived window based on the wikipedia
+    Plot the Kaiser-Bessel derived window based on the Wikipedia
     reference [2]_:
 
     >>> import numpy as np
@@ -1547,13 +1540,13 @@ def kaiser_bessel_derived(M, beta, *, sym=True, xp=None, device=None):
     >>> ax.set_ylabel("Amplitude")
     >>> ax.set_xlabel("Sample")
     >>> ax.set_xticks([0, N, 2*N-1])
-    >>> ax.set_xticklabels(["0", "N", "2N+1"])  # doctest: +SKIP
+    >>> ax.set_xticklabels(["0", "N", "2N-1"])  # doctest: +SKIP
     >>> ax.set_yticks([0.0, 0.2, 0.4, 0.6, 0.707, 0.8, 1.0])
     >>> fig.legend(loc="center")
     >>> fig.tight_layout()
     >>> fig.show()
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if not sym:
         raise ValueError(
@@ -1630,7 +1623,7 @@ def gaussian(M, std, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1675,9 +1668,9 @@ def general_gaussian(M, p, sig, sym=True, *, xp=None, device=None):
 
     .. math::  w(n) = e^{ -\frac{1}{2}\left|\frac{n}{\sigma}\right|^{2p} }
 
-    the half-power point is at
+    The half-power point is at
 
-    .. math::  (2 \log(2))^{1/(2 p)} \sigma
+    .. math::  (\log(2))^{1/(2 p)} \sigma
 
     Examples
     --------
@@ -1706,7 +1699,7 @@ def general_gaussian(M, p, sig, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1807,7 +1800,7 @@ def chebwin(M, at, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if abs(at) < 45:
         warnings.warn("This window is not suitable for spectral analysis "
@@ -1911,7 +1904,7 @@ def cosine(M, sym=True, *, xp=None, device=None):
     >>> plt.show()
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -1998,7 +1991,7 @@ def exponential(M, center=None, tau=1., sym=True, *, xp=None, device=None):
     >>> plt.ylabel("Amplitude")
     >>> plt.xlabel("Sample")
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if sym and center is not None:
         raise ValueError("If sym==True, center must be None.")
@@ -2097,7 +2090,7 @@ def taylor(M, nbar=4, sll=30, norm=True, sym=True, *, xp=None, device=None):
     >>> plt.xlabel("Normalized frequency [cycles per sample]")
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -2135,7 +2128,7 @@ def taylor(M, nbar=4, sll=30, norm=True, sym=True, *, xp=None, device=None):
     return _truncate(w, needs_trunc)
 
 
-@xp_capabilities(np_only=True, reason='banded linear algebra is numpy-only')
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
          *, xp=None, device=None):
     """
@@ -2165,7 +2158,7 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
         If 'approximate' or 'subsample', then the windows are normalized by the
         maximum, and a correction scale-factor for even-length windows
         is applied either using ``M**2/(M**2+NW)`` ("approximate") or
-        a FFT-based subsample shift ("subsample"), see Notes for details.
+        an FFT-based subsample shift ("subsample"). See Notes for details.
         If None, then "approximate" is used when ``Kmax=None`` and 2 otherwise
         (which uses the l2 norm).
     return_ratios : bool, optional
@@ -2206,7 +2199,7 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
        Cambridge University Press; 1993.
     .. [2] Slepian, D. Prolate spheroidal wave functions, Fourier analysis, and
        uncertainty V: The discrete case. Bell System Technical Journal,
-       Volume 57 (1978), 1371430.
+       Volume 57 (1978), 1371-1430.
     .. [3] Kaiser, JF, Schafer RW. On the Use of the I0-Sinh Window for
        Spectrum Analysis. IEEE Transactions on Acoustics, Speech and
        Signal Processing. ASSP-28 (1): 105-107; 1980.
@@ -2301,7 +2294,7 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     >>> fig.tight_layout()
 
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if norm is None:
         norm = 'approximate' if Kmax is None else 2
@@ -2350,21 +2343,21 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     # the main diagonal = ([M-1-2*t]/2)**2 cos(2PIW), t=[0,1,2,...,M-1]
     # and the first off-diagonal = t(M-t)/2, t=[1,2,...,M-1]
     # [see Percival and Walden, 1993]
-    d = ((M - 1 - 2 * nidx) / 2.) ** 2 * xp.cos(xp.asarray(2 * xp.pi * W))
+    d = ((M - 1 - 2 * nidx) / 2.) ** 2 * math.cos(2 * math.pi * W)
     e = nidx[1:] * (M - nidx[1:]) / 2.
 
     # only calculate the highest Kmax eigenvalues
-    w, windows = linalg.eigh_tridiagonal(
+    _, windows = linalg.eigh_tridiagonal(
         d, e, select='i', select_range=(M - Kmax, M - 1))
-    w = w[::-1]
-    windows = windows[:, ::-1].T
+    windows = xp.flip(windows, axis=1).T
 
     # By convention (Percival and Walden, 1993 pg 379)
     # * symmetric tapers (k=0,2,4,...) should have a positive average.
-    fix_even = (windows[::2, ...].sum(axis=1) < 0)
-    for i, f in enumerate(fix_even):
-        if f:
-            windows[2 * i] *= -1
+    # It's a little wasteful to calculate this sum for every taper and not
+    # just the symmetric tapers, but in most cases eigh_tridiagonal
+    # should dominate the runtime.
+    fix_even = xp.sum(windows, axis=1) < 0
+
     # * antisymmetric tapers should begin with a positive lobe
     #   (this depends on the definition of "lobe", here we'll take the first
     #   point above the numerical noise, which should be good enough for
@@ -2372,38 +2365,51 @@ def dpss(M, NW, Kmax=None, sym=True, norm=None, return_ratios=False,
     #   algorithm that uses max(abs(w)), which is susceptible to numerical
     #   noise problems)
     thresh = max(1e-7, 1. / M)
-    for i, w in enumerate(windows[1::2, ...]):
-        if w[w * w > thresh][0] < 0:
-            windows[2 * i + 1] *= -1
+    above_thresh = windows * windows > thresh
+    # Find the first index in each taper where the squared magnitude exceeds
+    # the threshold, masking out other indices with infinity. Again, it's a
+    # little wasteful to do this for all tapers instead of just the antisymmetric
+    # ones, but these parts of ``dpss`` are rarely the bottleneck.
+    first_above_thresh = xp.min(
+        xp.where(above_thresh, nidx, math.inf), axis=1, keepdims=True
+    )
+    # If the first sample above the threshold in an antisymmetric taper is negative,
+    # we'll need to flip the sign of the taper.
+    fix_odd = xp.any((nidx == first_above_thresh) & (windows < 0), axis=1)
+
+    even = xp.arange(Kmax, device=device) % 2 == 0
+    fix = xp.where(even, fix_even, fix_odd)
+    windows = xp.where(fix[:, None], -windows, windows)
 
     # Now find the eigenvalues of the original spectral concentration problem
     # Use the autocorr sequence technique from Percival and Walden, 1993 pg 390
     if return_ratios:
-        dpss_rxx = _fftautocorr(xp.asarray(windows))
-        r = 4 * W * xpx.sinc(xp.asarray(2 * W * nidx), xp=xp)
-        r[0] = 2 * W
+        dpss_rxx = _fftautocorr(windows, xp)
+        r = 4 * W * xpx.sinc(2 * W * nidx, xp=xp)
+        r = xp.where(nidx == 0, 2 * W, r)
         ratios = xp.matmul(dpss_rxx, r)
         if singleton:
             ratios = ratios[0]
         ratios = xp.asarray(ratios, device=device)
+
     # Deal with sym and Kmax=None
     if norm != 2:
-        windows /= windows.max()
+        windows = windows / xp.max(windows)
         if M % 2 == 0:
             if norm == 'approximate':
                 correction = M**2 / float(M**2 + NW)
             else:
-                s = sp_fft.rfft(windows[0])
+                s = sp_fft.rfft(windows[0, :])
                 shift = -(1 - 1./M) * xp.arange(1, M//2 + 1, dtype=xp.float64,
                                                 device=device)
-                s[1:] *= 2 * xp.exp(-1j * xp.pi * shift)
-                correction = M / s.real.sum()
-            windows *= correction
+                s = xp.concat((s[:1], s[1:] * 2 * xp.exp(-1j * xp.pi * shift)))
+                correction = M / xp.sum(xp.real(s))
+            windows = windows * correction
     # else we're already l2 normed, so do nothing
     if needs_trunc:
         windows = windows[:, :-1]
     if singleton:
-        windows = windows[0]
+        windows = windows[0, :]
     windows = xp.asarray(windows, device=device)
     return (windows, ratios) if return_ratios else windows
 
@@ -2440,7 +2446,7 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     .. math::  sinc(x) = \frac{\sin(\pi x)}{\pi x}
 
     The Lanczos window has reduced Gibbs oscillations and is widely used for
-    filtering climate timeseries with good properties in the physical and
+    filtering climate time series with good properties in the physical and
     spectral domains.
 
     .. versionadded:: 1.10
@@ -2454,7 +2460,7 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     .. [3] Thomson, R. E. and Emery, W. J. (2014) Data Analysis Methods in
            Physical Oceanography (Third Edition), Elsevier, pp 593-637.
     .. [4] Wikipedia, "Window function",
-           http://en.wikipedia.org/wiki/Window_function
+           https://en.wikipedia.org/wiki/Window_function
 
     Examples
     --------
@@ -2482,13 +2488,13 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     >>> ax.plot(freq, response)
     >>> ax.set_xlim(-0.5, 0.5)
     >>> ax.set_ylim(-120, 0)
-    >>> ax.set_title("Frequency response of the lanczos window")
+    >>> ax.set_title("Frequency response of the Lanczos window")
     >>> ax.set_ylabel("Normalized magnitude [dB]")
     >>> ax.set_xlabel("Normalized frequency [cycles per sample]")
     >>> fig.tight_layout()
     >>> plt.show()
     """
-    xp = _namespace(xp)
+    xp = xp_compat_namespace(xp)
 
     if _len_guards(M):
         return xp.ones(M, dtype=xp.float64, device=device)
@@ -2512,12 +2518,12 @@ def lanczos(M, *, sym=True, xp=None, device=None):
     return _truncate(w, needs_trunc)
 
 
-def _fftautocorr(x):
+def _fftautocorr(x, xp):
     """Compute the autocorrelation of a real array and crop the result."""
     N = x.shape[-1]
     use_N = sp_fft.next_fast_len(2*N-1)
     x_fft = sp_fft.rfft(x, use_N, axis=-1)
-    cxy = sp_fft.irfft(x_fft * x_fft.conj(), n=use_N)[:, :N]
+    cxy = sp_fft.irfft(x_fft * xp.conj(x_fft), n=use_N)[:, :N]
     # Or equivalently (but in most cases slower):
     # cxy = xp.asarray([xp.convolve(xx, yy[::-1], mode='full')
     #                   for xx, yy in zip(x, x)])[:, N-1:2*N-1]
@@ -2566,17 +2572,17 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
     Parameters
     ----------
     window : str | tuple | float
-        Either a string with the window name or a tuple consisting of window name and
-        window parameters. If it is a float, a `~scipy.signal.kaiser` window is
-        created with `window` being the shape parameter. Consult the Notes below for
-        more details.
+        Either a string with the window name or a tuple consisting of the window name
+        and window parameters. If `window` is a float, it is used as the shape
+        parameter of a :func:`~scipy.signal.windows.kaiser` window. See Notes for
+        details.
     Nx : int
         The number of samples in the window.
     fftbins : bool, optional
         If ``True`` (default), create a periodic window, ready to use with `ifftshift`
         and be multiplied by the result of an FFT (see also
         :func:`~scipy.fft.fftfreq`). If ``False``, create a symmetric window, for use
-        in filter design. This parameter is ignored, if the window name in the
+        in filter design. This parameter is ignored if the window name in the
         `window` parameter has a suffix ``'_periodic'`` or ``'_symmetric'`` appended to
         it (e.g., ``'hann_symmetric'``).
     %(xp_device_snippet)s
@@ -2603,13 +2609,13 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
 
     The following list shows the wrapped window functions with the respective settings
     of the `window` parameter followed by a short description. Aliases for alternative
-    window names are given in parenthesis.
+    window names are given in parentheses.
 
     `barthann` / ``'barthann'``:
         Modified Bartlett-Hann window (aliases: ``'brthan', 'bth'``)
     `bartlett` / ``'bartlett'``:
         Bartlett window (aliases: ``'bart', 'brt'``)
-    `blackman`/ ``'blackman'``:
+    `blackman` / ``'blackman'``:
         Blackman window (aliases: ``'black', 'blk'``)
     `blackmanharris` / ``'blackmanharris'``:
         4-term Blackman-Harris window (aliases: ``'blackharr', 'bkh'``)
@@ -2626,8 +2632,8 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
         bandwidth ``NW`` and "approximate" norm.
     `exponential` / ``'exponential'`` / ``('exponential', center, tau)``:
         Exponential / Poisson window centered at ``center`` (default: ``None``) with
-        deacy ``tau`` (default: ``1``) (aliases: ``'poisson'``)
-    `flattop`/ ``'flattop'``:
+        decay ``tau`` (default: ``1``) (aliases: ``'poisson'``)
+    `flattop` / ``'flattop'``:
         Flat top window (aliases: ``'flat', 'flt'``)
     `gaussian` / ``('gaussian', std)``:
         Gaussian with standard deviation `std` (aliases: ``'gauss', 'gss'``)
@@ -2651,16 +2657,16 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
         (aliases: ``'kaiser_bessel_derived', 'kbd'``)
     `lanczos` / ``'lanczos'``:
         Lanczos / sinc window (aliases: ``'sinc'``)
-    `nuttall`/ ``'nuttall'``:
+    `nuttall` / ``'nuttall'``:
         Minimum 4-term Blackman-Harris window according to Nuttall
         (aliases: ``'nutl', 'nut'``)
     `parzen` / ``'parzen'``:
         Parzen window (aliases: ``'parz', 'par'``)
-    `taylor` / ``'taylor'`` / (``'taylor', nbar, sll, norm)``:
-        Taylor window with ``nbar`` adjacent sidelobes (default: ``4``)), ``sll`` dB
+    `taylor` / ``'taylor'`` / ``('taylor', nbar, sll, norm)``:
+        Taylor window with ``nbar`` adjacent sidelobes (default: ``4``), ``sll`` dB
         suppression level (default: ``30``) and boolean value ``norm``
-        (default: ``True``) (aliases: ``taylorwin``)
-    `triang`/ ``'triangle'``:
+        (default: ``True``) (aliases: ``'taylorwin'``)
+    `triang` / ``'triangle'``:
         Triangle window (aliases: ``'triang', 'tri'``)
     `tukey` / ``'tukey'`` / ``('tukey', alpha)``:
         Tukey window with shape parameter ``alpha`` (default: ``0.5``)
@@ -2702,7 +2708,7 @@ def get_window(window, Nx, fftbins=True, *, xp=None, device=None):
     array([0. , 0.5, 1. , 0.5])
     >>> get_window('bartlett_periodic', 4)
     array([0. , 0.5, 1. , 0.5])
-    >>> # `_periodic' suffix overrides `fftbins` parameter:
+    >>> # `_periodic` suffix overrides `fftbins` parameter:
     >>> get_window('bartlett_periodic', 4, fftbins=False)
     array([0. , 0.5, 1. , 0.5])
 
@@ -2768,8 +2774,8 @@ xp : array_namespace, optional
     Should be compatible with the array API standard, or supported by array-api-compat.
     Default: ``numpy``
 device : any
-    optional device specification for output. Should match one of the
-    supported device specification in ``xp``.
+    Optional device specification for output. Should match one of the
+    supported device specifications in ``xp``.
 """
 }
 

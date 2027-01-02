@@ -49,9 +49,7 @@ static struct PyMethodDef methods[] = {
 
 static struct PyModuleDef_Slot _fpumode_slots[] = {
     {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
-#if PY_VERSION_HEX >= 0x030d00f0  // Python 3.13+
     {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-#endif
     {0, NULL},
 };
 

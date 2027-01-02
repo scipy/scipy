@@ -27,13 +27,13 @@ The coefficients can be found as:
 
     A_n = -a2n / a3n
     \\qquad
-    B_n = ( a4n / a3n \\sqrt{h_n-1 / h_n})^2
+    B_n = ( a4n / a3n \\sqrt{h_{n-1} / h_n})^2
 
 where
 
 .. math::
 
-    h_n = \\int_a^b w(x) f_n(x)^2
+    h_n = \\int_a^b w(x) f_n(x)^2 \\, dx
 
 assume:
 
@@ -79,10 +79,14 @@ import numpy as np
 from numpy import (exp, inf, pi, sqrt, floor, sin, cos, around,
                    hstack, arccos, arange)
 
+
+from scipy._lib._array_api import xp_capabilities
+
 # Local imports.
 # There is no .pyi file for _specfun
 from . import _specfun
 from . import _ufuncs
+from . import _fastgl
 from ._ufuncs import airy
 
 
@@ -243,6 +247,7 @@ def _gen_roots_and_weights(n, mu0, an_func, bn_func, f, df, symmetrize, mu):
 # Jacobi Polynomials 1               P^(alpha,beta)_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_jacobi(n, alpha, beta, mu=False):
     r"""Gauss-Jacobi quadrature.
 
@@ -342,6 +347,7 @@ def roots_jacobi(n, alpha, beta, mu=False):
     return _gen_roots_and_weights(m, mu0, an_func, bn_func, f, df, False, mu)
 
 
+@xp_capabilities(out_of_scope=True)
 def jacobi(n, alpha, beta, monic=False):
     r"""Jacobi polynomial.
 
@@ -441,6 +447,7 @@ def jacobi(n, alpha, beta, monic=False):
 # Jacobi Polynomials shifted         G_n(p,q,x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_sh_jacobi(n, p1, q1, mu=False):
     r"""Gauss-Jacobi (shifted) quadrature.
 
@@ -517,7 +524,7 @@ def roots_sh_jacobi(n, p1, q1, mu=False):
     >>> roots, weights, sum_of_weights = roots_sh_jacobi(5, p, q, mu=True)
 
     Verify that the values in `roots` are roots of the shifted Jacobi
-    polynomial :math:`G^{1.5, -0.5}_5(x)`.
+    polynomial :math:`G^{(2, 0.5)}_5(x)`.
 
     >>> from scipy.special import eval_sh_jacobi
     >>> eval_sh_jacobi(5, p, q, roots)
@@ -527,7 +534,7 @@ def roots_sh_jacobi(n, p1, q1, mu=False):
     All values are indeed very close to zero.
 
     The sum of the weights is given by the integral from 0 to 1 of
-    :math:`(1-x)^{p-q}x^{q-1}` which evalutes to
+    :math:`(1-x)^{p-q}x^{q-1}` which evaluates to
     :math:`\Gamma(q)\Gamma(p-q+1)/\Gamma(p+1)`.
 
     >>> sum_of_weights
@@ -537,7 +544,7 @@ def roots_sh_jacobi(n, p1, q1, mu=False):
     1.1780972450961726
 
     Roots and weights obtained from the shifted Jacobi polynomial
-    :math:`G^{p, q}_n(x)` are used in Gauss-Jacobi quadrature where
+    :math:`G^{(p, q)}_n(x)` are used in Gauss-Jacobi quadrature where
     the integral from 0 to 1 of :math:`f(x)(1-x)^{p-q}x^{q-1}` is evaluated.
     Roots and weights for order :math:`n` are expected to yield the exact
     result for polynomials :math:`f(x)` of a maximal order of :math:`2n-1`.
@@ -551,7 +558,7 @@ def roots_sh_jacobi(n, p1, q1, mu=False):
     >>> 7*pi/1024
     0.021475731030398976
 
-    In general, Gauss-Chebyshev quadrature will only yield an approximate value of the
+    In general, Gauss-Jacobi quadrature will only yield an approximate value of the
     integral. Consider the integral from 0 to 1 of :math:`\cos(x)(1-x)^{p-q}x^{q-1}`.
 
     >>> import numpy as np
@@ -579,6 +586,7 @@ def roots_sh_jacobi(n, p1, q1, mu=False):
         return x, w
 
 
+@xp_capabilities(out_of_scope=True)
 def sh_jacobi(n, p, q, monic=False):
     r"""Shifted Jacobi polynomial.
 
@@ -677,6 +685,7 @@ def sh_jacobi(n, p, q, monic=False):
 # Generalized Laguerre               L^(alpha)_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_genlaguerre(n, alpha, mu=False):
     r"""Gauss-generalized Laguerre quadrature.
 
@@ -685,7 +694,7 @@ def roots_genlaguerre(n, alpha, mu=False):
     degree generalized Laguerre polynomial, :math:`L^{\alpha}_n(x)`.
     These sample points and weights correctly integrate polynomials of
     degree :math:`2n - 1` or less over the interval :math:`[0,
-    \infty]` with weight function :math:`w(x) = x^{\alpha}
+    \infty)` with weight function :math:`w(x) = x^{\alpha}
     e^{-x}`. See 22.3.9 in [AS]_ for details.
 
     Parameters
@@ -820,6 +829,7 @@ def roots_genlaguerre(n, alpha, mu=False):
     return _gen_roots_and_weights(m, mu0, an_func, bn_func, f, df, False, mu)
 
 
+@xp_capabilities(out_of_scope=True)
 def genlaguerre(n, alpha, monic=False):
     r"""Generalized (associated) Laguerre polynomial.
 
@@ -922,6 +932,7 @@ def genlaguerre(n, alpha, monic=False):
 # Laguerre                      L_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_laguerre(n, mu=False):
     r"""Gauss-Laguerre quadrature.
 
@@ -929,7 +940,7 @@ def roots_laguerre(n, mu=False):
     quadrature. The sample points are the roots of the nth degree
     Laguerre polynomial, :math:`L_n(x)`. These sample points and
     weights correctly integrate polynomials of degree :math:`2n - 1`
-    or less over the interval :math:`[0, \infty]` with weight function
+    or less over the interval :math:`[0, \infty)` with weight function
     :math:`w(x) = e^{-x}`. See 22.2.13 in [AS]_ for details.
 
     Parameters
@@ -1015,6 +1026,7 @@ def roots_laguerre(n, mu=False):
     return roots_genlaguerre(n, 0.0, mu=mu)
 
 
+@xp_capabilities(out_of_scope=True)
 def laguerre(n, monic=False):
     r"""Laguerre polynomial.
 
@@ -1112,6 +1124,7 @@ def laguerre(n, monic=False):
 # Hermite  1                         H_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_hermite(n, mu=False):
     r"""Gauss-Hermite (physicist's) quadrature.
 
@@ -1119,7 +1132,7 @@ def roots_hermite(n, mu=False):
     quadrature. The sample points are the roots of the nth degree
     Hermite polynomial, :math:`H_n(x)`. These sample points and
     weights correctly integrate polynomials of degree :math:`2n - 1`
-    or less over the interval :math:`[-\infty, \infty]` with weight
+    or less over the interval :math:`(-\infty, \infty)` with weight
     function :math:`w(x) = e^{-x^2}`. See 22.2.14 in [AS]_ for
     details.
 
@@ -1591,7 +1604,7 @@ def _roots_hermite_asy(n):
     The sample points are the roots of the nth degree Hermite polynomial,
     :math:`H_n(x)`. These sample points and weights correctly integrate
     polynomials of degree :math:`2n - 1` or less over the interval
-    :math:`[-\infty, \infty]` with weight function :math:`f(x) = e^{-x^2}`.
+    :math:`(-\infty, \infty)` with weight function :math:`f(x) = e^{-x^2}`.
 
     This method relies on asymptotic expansions which work best for n > 150.
     The algorithm has linear runtime making computation for very large n
@@ -1641,6 +1654,7 @@ def _roots_hermite_asy(n):
     return nodes, weights
 
 
+@xp_capabilities(out_of_scope=True)
 def hermite(n, monic=False):
     r"""Physicist's Hermite polynomial.
 
@@ -1711,6 +1725,7 @@ def hermite(n, monic=False):
 # Hermite  2                         He_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_hermitenorm(n, mu=False):
     r"""Gauss-Hermite (statistician's) quadrature.
 
@@ -1718,7 +1733,7 @@ def roots_hermitenorm(n, mu=False):
     quadrature. The sample points are the roots of the nth degree
     Hermite polynomial, :math:`He_n(x)`. These sample points and
     weights correctly integrate polynomials of degree :math:`2n - 1`
-    or less over the interval :math:`[-\infty, \infty]` with weight
+    or less over the interval :math:`(-\infty, \infty)` with weight
     function :math:`w(x) = e^{-x^2/2}`. See 22.2.15 in [AS]_ for more
     details.
 
@@ -1854,6 +1869,7 @@ def roots_hermitenorm(n, mu=False):
             return nodes, weights
 
 
+@xp_capabilities(out_of_scope=True)
 def hermitenorm(n, monic=False):
     r"""Probabilist's Hermite polynomial.
 
@@ -1935,6 +1951,7 @@ def hermitenorm(n, monic=False):
 # Ultraspherical (Gegenbauer)        C^(alpha)_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_gegenbauer(n, alpha, mu=False):
     r"""Gauss-Gegenbauer quadrature.
 
@@ -2023,7 +2040,7 @@ def roots_gegenbauer(n, alpha, mu=False):
     np.float64(0.29265420747367116)
 
     This result is indeed very close to the exact value of
-    :math:`3\sqrt{\pi}\Gamma(\alpha+1/2)/4\Gamma(\alpha+3)`.
+    :math:`\frac{3\sqrt{\pi}\Gamma(\alpha+1/2)}{4\Gamma(\alpha+3)}`.
 
     >>> (3*sqrt(pi)/4) * gamma(alpha+0.5) / gamma(alpha+3)
     0.2926542074736711
@@ -2082,6 +2099,7 @@ def roots_gegenbauer(n, alpha, mu=False):
     return _gen_roots_and_weights(m, mu0, an_func, bn_func, f, df, True, mu)
 
 
+@xp_capabilities(out_of_scope=True)
 def gegenbauer(n, alpha, monic=False):
     r"""Gegenbauer (ultraspherical) polynomial.
 
@@ -2165,6 +2183,7 @@ def gegenbauer(n, alpha, monic=False):
 # Computed anew.
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_chebyt(n, mu=False):
     r"""Gauss-Chebyshev (first kind) quadrature.
 
@@ -2274,6 +2293,7 @@ def roots_chebyt(n, mu=False):
         return x, w
 
 
+@xp_capabilities(out_of_scope=True)
 def chebyt(n, monic=False):
     r"""Chebyshev polynomial of the first kind.
 
@@ -2385,6 +2405,7 @@ def chebyt(n, monic=False):
 #    U_n(x) = (n+1)! sqrt(pi) / (2*_gam(n+3./2)) * P^(1/2,1/2)_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_chebyu(n, mu=False):
     r"""Gauss-Chebyshev (second kind) quadrature.
 
@@ -2494,6 +2515,7 @@ def roots_chebyu(n, mu=False):
         return x, w
 
 
+@xp_capabilities(out_of_scope=True)
 def chebyu(n, monic=False):
     r"""Chebyshev polynomial of the second kind.
 
@@ -2593,6 +2615,7 @@ def chebyu(n, monic=False):
 # Chebyshev of the first kind        C_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_chebyc(n, mu=False):
     r"""Gauss-Chebyshev (first kind) quadrature.
 
@@ -2700,6 +2723,7 @@ def roots_chebyc(n, mu=False):
         return x, w
 
 
+@xp_capabilities(out_of_scope=True)
 def chebyc(n, monic=False):
     r"""Chebyshev polynomial of the first kind on :math:`[-2, 2]`.
 
@@ -2784,6 +2808,7 @@ def chebyc(n, monic=False):
 # Chebyshev of the second kind       S_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_chebys(n, mu=False):
     r"""Gauss-Chebyshev (second kind) quadrature.
 
@@ -2832,7 +2857,7 @@ def roots_chebys(n, mu=False):
     array([0.26179939, 0.78539816, 1.04719755, 0.78539816, 0.26179939])
 
     Verify that the values in `roots` are roots of the Chebyshev polynomial of
-    first kind :math:`S_5(x)`.
+    the second kind :math:`S_5(x)`.
 
     >>> from scipy.special import eval_chebys
     >>> eval_chebys(5, roots)
@@ -2898,6 +2923,7 @@ def roots_chebys(n, mu=False):
         return x, w
 
 
+@xp_capabilities(out_of_scope=True)
 def chebys(n, monic=False):
     r"""Chebyshev polynomial of the second kind on :math:`[-2, 2]`.
 
@@ -2983,12 +3009,13 @@ def chebys(n, monic=False):
 # Shifted Chebyshev of the first kind     T^*_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_sh_chebyt(n, mu=False):
     r"""Gauss-Chebyshev (first kind, shifted) quadrature.
 
     Compute the sample points and weights for Gauss-Chebyshev
     quadrature. The sample points are the roots of the nth degree
-    shifted Chebyshev polynomial of the first kind, :math:`T_n(x)`.
+    shifted Chebyshev polynomial of the first kind, :math:`T^*_n(x)`.
     These sample points and weights correctly integrate polynomials of
     degree :math:`2n - 1` or less over the interval :math:`[0, 1]`
     with weight function :math:`w(x) = 1/\sqrt{x - x^2}`. See 22.2.8
@@ -3087,6 +3114,7 @@ def roots_sh_chebyt(n, mu=False):
     return ((xw[0] + 1) / 2,) + xw[1:]
 
 
+@xp_capabilities(out_of_scope=True)
 def sh_chebyt(n, monic=False):
     r"""Shifted Chebyshev polynomial of the first kind.
 
@@ -3153,12 +3181,13 @@ def sh_chebyt(n, monic=False):
 
 
 # Shifted Chebyshev of the second kind    U^*_n(x)
+@xp_capabilities(out_of_scope=True)
 def roots_sh_chebyu(n, mu=False):
     r"""Gauss-Chebyshev (second kind, shifted) quadrature.
 
     Computes the sample points and weights for Gauss-Chebyshev
     quadrature. The sample points are the roots of the nth degree
-    shifted Chebyshev polynomial of the second kind, :math:`U_n(x)`.
+    shifted Chebyshev polynomial of the second kind, :math:`U^*_n(x)`.
     These sample points and weights correctly integrate polynomials of
     degree :math:`2n - 1` or less over the interval :math:`[0, 1]`
     with weight function :math:`w(x) = \sqrt{x - x^2}`. See 22.2.9 in
@@ -3266,6 +3295,7 @@ def roots_sh_chebyu(n, mu=False):
         return x, w
 
 
+@xp_capabilities(out_of_scope=True)
 def sh_chebyu(n, monic=False):
     r"""Shifted Chebyshev polynomial of the second kind.
 
@@ -3330,6 +3360,7 @@ def sh_chebyu(n, monic=False):
 # Legendre
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_legendre(n, mu=False):
     r"""Gauss-Legendre quadrature.
 
@@ -3338,7 +3369,8 @@ def roots_legendre(n, mu=False):
     Legendre polynomial :math:`P_n(x)`. These sample points and
     weights correctly integrate polynomials of degree :math:`2n - 1`
     or less over the interval :math:`[-1, 1]` with weight function
-    :math:`w(x) = 1`. See 2.2.10 in [AS]_ for more details.
+    :math:`w(x) = 1`. See 22.2.10 in [AS]_ for more details. The calculation
+    uses Bogaert's iteration-free method [IB]_.
 
     Parameters
     ----------
@@ -3368,6 +3400,9 @@ def roots_legendre(n, mu=False):
         Graphs, and Mathematical Tables. New York: Dover, 1972.
     .. [GL] Gauss-Legendre quadrature, Wikipedia,
         https://en.wikipedia.org/wiki/Gauss%E2%80%93Legendre_quadrature
+    .. [IB] I. Bogaert, "Iteration-Free Computation of Gauss-Legendre Quadrature Nodes
+        and Weights", SIAM J. Sci. Comput. 36(3), A1008-A1026 (2014).
+        https://doi.org/10.1137/140954969
 
     Examples
     --------
@@ -3438,22 +3473,10 @@ def roots_legendre(n, mu=False):
     2.1931471805599454
 
     """
-    m = int(n)
-    if n < 1 or n != m:
-        raise ValueError("n must be a positive integer.")
-
-    mu0 = 2.0
-    def an_func(k):
-        return 0.0 * k
-    def bn_func(k):
-        return k * np.sqrt(1.0 / (4 * k * k - 1))
-    f = _ufuncs.eval_legendre
-    def df(n, x):
-        return (-n * x * _ufuncs.eval_legendre(n, x)
-                + n * _ufuncs.eval_legendre(n - 1, x)) / (1 - x ** 2)
-    return _gen_roots_and_weights(m, mu0, an_func, bn_func, f, df, True, mu)
+    return _fastgl.gauss_legendre(n, mu)
 
 
+@xp_capabilities(out_of_scope=True)
 def legendre(n, monic=False):
     r"""Legendre polynomial.
 
@@ -3512,6 +3535,7 @@ def legendre(n, monic=False):
 # Shifted Legendre              P^*_n(x)
 
 
+@xp_capabilities(out_of_scope=True)
 def roots_sh_legendre(n, mu=False):
     r"""Gauss-Legendre (shifted) quadrature.
 
@@ -3584,6 +3608,7 @@ def roots_sh_legendre(n, mu=False):
         return x, w
 
 
+@xp_capabilities(out_of_scope=True)
 def sh_legendre(n, monic=False):
     r"""
     Shifted Legendre polynomial.

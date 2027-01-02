@@ -42,7 +42,9 @@ from scipy.spatial.distance import cdist
 
 from scipy.optimize import milp, LinearConstraint
 from scipy.optimize.elementwise import find_root
-from scipy._lib._util import _get_nan, _rename_parameter, _contains_nan
+from scipy._lib._util import (
+    _get_nan, _rename_parameter, _contains_nan, get_pickle_state, set_pickle_state,
+)
 
 import scipy.special as special
 # Import unused here but needs to stay until end of deprecation period
@@ -1558,7 +1560,7 @@ def describe(a, axis=0, ddof=1, bias=True, nan_policy='propagate'):
 
 def _get_pvalue(statistic, distribution, alternative, symmetric=True, xp=None):
     """Get p-value given the statistic, (continuous) distribution, and alternative"""
-    xp = array_namespace(statistic) if xp is None else xp
+    xp = array_namespace(statistic, masked_ok=True) if xp is None else xp
 
     if alternative == 'less':
         pvalue = distribution.cdf(statistic)
@@ -2662,22 +2664,6 @@ def sem(a, axis=0, ddof=1, nan_policy='propagate'):
     return s
 
 
-def _isconst(x):
-    """
-    Check if all values in x are the same.  nans are ignored.
-
-    x must be a 1d array.
-
-    The return value is a 1d array with length 1, so it can be used
-    in np.apply_along_axis.
-    """
-    y = x[~np.isnan(x)]
-    if y.size == 0:
-        return np.array([True])
-    else:
-        return (y[0] == y).all(keepdims=True)
-
-
 @xp_capabilities(marray=True)
 def zscore(a, axis=0, ddof=0, nan_policy='propagate'):
     """
@@ -2853,7 +2839,7 @@ def gzscore(a, *, axis=0, ddof=0, nan_policy='propagate'):
     >>> plt.show()
 
     """
-    xp = array_namespace(a)
+    xp = array_namespace(a, masked_ok=True)
     a = xp_promote(a, force_floating=True, xp=xp)
     log = ma.log if isinstance(a, ma.MaskedArray) else xp.log
     return zscore(log(a), axis=axis, ddof=ddof, nan_policy=nan_policy)
@@ -2936,7 +2922,10 @@ def zmap(scores, compare, axis=0, ddof=0, nan_policy='propagate'):
         zero = std <= xp.abs(eps * mn)
         zero = xp.broadcast_to(zero, z.shape)
         zero = xp.asarray(zero.data) if is_marray(xp) else zero
-        z = xpx.at(z, zero).set(xp.nan)
+        if isinstance(z, np.ma.MaskedArray):
+            z[zero] = xp.nan
+        else:
+            z = xpx.at(z, zero).set(xp.nan)
 
     return z
 
@@ -3214,28 +3203,6 @@ def iqr(x, axis=None, rng=(25, 75), scale=1.0, nan_policy='propagate',
 
     out = out if keepdims else xp.squeeze(out, axis=-1)
     return out[()] if out.ndim == 0 else out
-
-
-def _mad_1d(x, center, nan_policy):
-    # Median absolute deviation for 1-d array x.
-    # This is a helper function for `median_abs_deviation`; it assumes its
-    # arguments have been validated already.  In particular,  x must be a
-    # 1-d numpy array, center must be callable, and if nan_policy is not
-    # 'propagate', it is assumed to be 'omit', because 'raise' is handled
-    # in `median_abs_deviation`.
-    # No warning is generated if x is empty or all nan.
-    isnan = np.isnan(x)
-    if isnan.any():
-        if nan_policy == 'propagate':
-            return np.nan
-        x = x[~isnan]
-    if x.size == 0:
-        # MAD of an empty array is nan.
-        return np.nan
-    # Edge cases have been handled, so do the basic MAD calculation.
-    med = center(x)
-    mad = np.median(np.abs(x - med))
-    return mad
 
 
 @xp_capabilities(skip_backends=[('dask.array', 'not supported by `quantile`')],
@@ -3933,11 +3900,12 @@ def f_oneway(*samples, axis=0, equal_var=True):
 
     """
     xp = array_namespace(*samples)
-    samples = xp_promote(*samples, force_floating=True, xp=xp)
 
     if len(samples) < 2:
         raise TypeError('at least two inputs are required;'
                         f' got {len(samples)}.')
+
+    samples = xp_promote(*samples, force_floating=True, xp=xp)
 
     # ANOVA on N groups, each in its own array
     num_groups = len(samples)
@@ -4588,7 +4556,7 @@ def pearsonr(x, y, *, alternative='two-sided', method=None, axis=0):
     To perform an exact permutation version of the test:
 
     >>> rng = np.random.default_rng(7796654889291491997)
-    >>> method = stats.PermutationMethod(n_resamples=np.inf, random_state=rng)
+    >>> method = stats.PermutationMethod(n_resamples=np.inf, rng=rng)
     >>> stats.pearsonr(x, y, method=method)
     PearsonRResult(statistic=-0.828503883588428, pvalue=0.028174603174603175)
 
@@ -5374,26 +5342,9 @@ def spearmanr(a, b=None, axis=0, nan_policy='propagate',
     >>> res.statistic, res.pvalue
     (0.09800224850707953, 0.3320271757932076)
 
-    For small samples, consider performing a permutation test instead of
-    relying on the asymptotic p-value. Note that to calculate the null
-    distribution of the statistic (for all possibly pairings between
-    observations in sample ``x`` and ``y``), only one of the two inputs needs
-    to be permuted.
+    For small samples, consider using `scipy.stats.spearmanrho` to perform
+    an exact permutation test.
 
-    >>> x = [1.76405235, 0.40015721, 0.97873798,
-    ... 2.2408932, 1.86755799, -0.97727788]
-    >>> y = [2.71414076, 0.2488, 0.87551913,
-    ... 2.6514917, 2.01160156, 0.47699563]
-
-    >>> def statistic(x): # permute only `x`
-    ...     return stats.spearmanr(x, y).statistic
-    >>> res_exact = stats.permutation_test((x,), statistic,
-    ...     permutation_type='pairings')
-    >>> res_asymptotic = stats.spearmanr(x, y)
-    >>> res_exact.pvalue, res_asymptotic.pvalue # asymptotic pvalue is too low
-    (0.10277777777777777, 0.07239650145772594)
-
-    For a more detailed example, see :ref:`hypothesis_spearmanr`.
     """
     if axis is not None and axis > 1:
         raise ValueError("spearmanr only handles 1-D or 2-D arrays, "
@@ -6095,6 +6046,17 @@ class TtestResult(TtestResultBase):
         self._dtype = statistic.dtype
         self._xp = array_namespace(statistic, pvalue) if xp is None else xp
 
+    def __getnewargs_ex__(self):
+        # The tuple base passes __dict__ here, including the namespace module.
+        # __new__ only needs the positional fields. The rest is restored as state.
+        return tuple(self), {}
+
+    def __getstate__(self):
+        return get_pickle_state(self, exclude=("_xp",))
+
+    def __setstate__(self, state):
+        set_pickle_state(self, state)
+        self._xp = array_namespace(self.statistic, self.pvalue)
 
     def confidence_interval(self, confidence_level=0.95):
         """
@@ -8686,11 +8648,12 @@ def kruskal(*samples, nan_policy='propagate', axis=0):
 
     """
     xp = array_namespace(*samples)
-    samples = xp_promote(*samples, force_floating=True, xp=xp)
 
     num_groups = len(samples)
     if num_groups < 2:
         raise ValueError("Need at least two groups in stats.kruskal()")
+
+    samples = xp_promote(*samples, force_floating=True, xp=xp)
 
     lengths = [sample.shape[-1] for sample in samples]
     if any(lengths) < 1:  # Only needed for `test_axis_nan_policy`
@@ -11112,7 +11075,7 @@ def _xp_mean(x, /, *, axis=None, weights=None, keepdims=False, nan_policy='propa
 
     """
     # ensure that `x` and `weights` are array-API compatible arrays of identical shape
-    xp = array_namespace(x) if xp is None else xp
+    xp = array_namespace(x, masked_ok=True) if xp is None else xp
     x = _asarray(x, dtype=dtype, subok=True)
     weights = xp.asarray(weights, dtype=dtype) if weights is not None else weights
 
@@ -11191,7 +11154,7 @@ def _xp_var(x, /, *, axis=None, correction=0, keepdims=False, nan_policy='propag
             dtype=None, xp=None):
     # an array-api compatible function for variance with scipy.stats interface
     # and features (e.g. `nan_policy`).
-    xp = array_namespace(x) if xp is None else xp
+    xp = array_namespace(x, masked_ok=True) if xp is None else xp
     x = _asarray(x, subok=True)
 
     # use `_xp_mean` instead of `xp.var` for desired warning behavior
@@ -11238,6 +11201,12 @@ class _SimpleNormal:
 
     def sf(self, x):
         return special.ndtr(-x)
+
+    def logcdf(self, x):
+        return special.log_ndtr(x)
+
+    def logsf(self, x):
+        return special.log_ndtr(-x)
 
     def isf(self, x):
         return -special.ndtri(x)
@@ -11308,3 +11277,36 @@ class _SimpleF:
 
     def sf(self, x):
         return special.fdtrc(self.dfn, self.dfd, x)
+
+
+def _log1mexp(x, xp=None):
+    r"""Compute the log of the complement of the exponential"""
+    # adapted from gh-19021 (https://github.com/scipy/scipy/issues/19021)
+
+    xp = array_namespace(x) if xp is None else xp
+    if is_numpy(xp):
+        return special._ufuncs._log1mexp(x)
+
+    def f1(x):
+        # good for exp(x) close to 0
+        return xp.log1p(-xp.exp(x))
+
+    def f2(x):
+        # good for exp(x) close to 1
+        return xp.real(xp.log(-xp.expm1(x + 0j)))
+
+    x = xp_promote(x, force_floating=True, xp=xp)
+    res = xpx.apply_where(x < -1, (x,), f1, f2)
+    return res[()] if res.ndim == 0 else res
+
+
+class _SimpleExponential:
+    # A very simple, array-API compatible exponential distribution for use in
+    # `anderson` tests. May be replaced by new infrastructure Exponential
+    # distribution in due time.
+
+    def logcdf(self, x):
+        return _log1mexp(-x)
+
+    def logsf(self, x):
+        return -x

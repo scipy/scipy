@@ -48,7 +48,8 @@ def read_targets(log, show_all):
     m = re.search(r'^# ninja log v(\d+)\n$', header)
     assert m, f"unrecognized ninja log version {header!r}"
     version = int(m.group(1))
-    assert 5 <= version <= 6, f"unsupported ninja log version {version}"
+    # v7 changes the command hash but retains the same record fields.
+    assert 5 <= version <= 7, f"unsupported ninja log version {version}"
     if version == 6:
         # Skip header line
         next(log)

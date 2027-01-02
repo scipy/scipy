@@ -2,12 +2,13 @@
 Release Notes
 *************
 
-This is the list of changes to SciPy between each release. For full details,-notes
+This is the list of changes to SciPy between each release. For full details,
 see the `commit logs <https://github.com/scipy/scipy/commits/>`_.
 
 .. toctree::
    :maxdepth: 1
 
+   release/2.1.0-notes
    release/2.0.0-notes
    release/1.18.1-notes
    release/1.18.0-notes

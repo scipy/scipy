@@ -26,44 +26,6 @@ jobs:
     name: Get commit message
     uses: ./.github/workflows/commit_message.yml
 
-  test_meson:
-    name: Conda & umfpack/scikit-sparse, fast, py3.12/npAny, spin
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
-          persist-credentials: false
-
-      - uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
-        with:
-          pixi-version: v0.71.0
-          cache: false
-          environments: py312-system-libs-osx
-
-      - name: Set up ccache
-        uses: ./.github/ccache
-        with:
-          job_name: ${{ github.job }}
-          workflow_name: ${{ github.workflow }}
-
-      - name: Test SciPy
-        shell: bash -l {0}
-        run: |
-          rm -rf ../../subprojects/boost_math  # so will fail if system boost doesn't work
-          rm -rf ../../subprojects/qhull_r  # so will fail if system qhull doesn't work
-          export OMP_NUM_THREADS=2
-          pixi run test-system-libs -j2
-
-      - name: Ccache statistics
-        shell: bash -l {0}
-        run: pixi exec ccache -s
-
-
   test_accelerate:
     name: Accelerate, full, py3.14/npAny, spin
     needs: get_commit_message
@@ -73,7 +35,7 @@ jobs:
     runs-on: macos-15
     strategy:
       matrix:
-        environment: [accelerate-lp64, accelerate-ilp64]
+        environment: [accelerate-ilp64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,7 +44,7 @@ jobs:
 
       - uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
         with:
-          pixi-version: v0.71.0
+          pixi-version: v0.87.0
           cache: false
           environments: ${{ matrix.environment }}
 
@@ -141,7 +103,7 @@ jobs:
 
     - name: Install SciPy dependencies from PyPI
       run: |
-        pip install --group build --group dev-cli --group test-core
+        pip install --group build --group dev-cli --group test-core --group test-hypothesis
 
     - name: Build SciPy with ASan
       run: |

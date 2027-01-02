@@ -1,6 +1,7 @@
 import numpy as np
-from scipy.linalg.lapack import HAS_ILP64
+import pytest
 from scipy.optimize import _lbfgsb, minimize
+from scipy._lib._util import HAS_ILP64
 
 
 def objfun(x):
@@ -111,6 +112,25 @@ def test_setulb_floatround():
 
         assert (x <= upper_bnd).all() and (x >= low_bnd).all(), (
             "_lbfgsb.setulb() stepped to a point outside of the bounds")
+
+
+@pytest.mark.parametrize("g", [
+    np.zeros(3), np.zeros(5), np.zeros((4, 1)), np.zeros(8)[::2],
+    np.zeros(4, dtype=np.float32)
+])
+def test_setulb_invalid_gradient(g):
+    # setulb used to read and write past the end of a short g, see gh-27480.
+    n, m = 4, 10
+    int_dtype = np.int64 if HAS_ILP64 else np.int32
+
+    def ints(size):
+        return np.zeros(size, dtype=int_dtype)
+
+    wa = np.zeros(2*m*n + 5*n + 11*m*m + 8*m)
+    with pytest.raises(_lbfgsb.error, match=r"Argument \(g\)"):
+        _lbfgsb.setulb(m, np.ones(n), np.zeros(n), np.zeros(n), ints(n), 0.0, g,
+                       1e7, 1e-5, wa, ints(3*n), ints(2), ints(4), ints(44),
+                       np.zeros(29), 20, ints(2))
 
 
 def test_gh_issue18730():

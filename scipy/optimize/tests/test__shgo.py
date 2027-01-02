@@ -4,7 +4,7 @@ import warnings
 import numpy as np
 import time
 from multiprocessing import Pool
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_array_equal
 import pytest
 
 from scipy._lib._testutils import IS_WASM
@@ -1226,3 +1226,57 @@ def test_gh16971():
 
     assert s.minimizer_kwargs['method'].lower() == 'cobyla'
     assert s.minimizer_kwargs['options']['catol'] == 0.05
+
+
+@pytest.mark.parametrize('dim', [1, 2])
+@pytest.mark.parametrize('column_values', [False, True])
+def test_sort_min_pool_x_min_ordering(dim, column_values):
+    # gh-25838: all three arrays must describe the same sorted candidates.
+    with SHGO(lambda x: np.sum(x**2), [(-4, 4)] * dim) as optimizer:
+        values = np.array([3., 1., 2.])
+        if column_values:
+            values = values[:, None]
+        points = np.arange(3 * dim).reshape(3, dim)
+        optimizer.minimizer_pool_F = values
+        optimizer.minimizer_pool = ['candidate_A', 'candidate_B', 'candidate_C']
+        optimizer.X_min = points
+
+        optimizer.sort_min_pool()
+
+        assert_array_equal(optimizer.minimizer_pool_F, values[[1, 2, 0]])
+        assert_array_equal(optimizer.minimizer_pool,
+                           ['candidate_B', 'candidate_C', 'candidate_A'])
+        assert_array_equal(optimizer.X_min, points[[1, 2, 0]])
+
+
+@pytest.mark.parametrize('sampling_method', ['simplicial', 'sobol', 'halton'])
+@pytest.mark.parametrize('local_iter', [1, False])
+@pytest.mark.parametrize('array_value', [False, True])
+def test_minimizer_pool_ordering(sampling_method, local_iter, array_value,
+                               monkeypatch):
+    # gh-25838: ten basins with decreasing minima at 0.5, 1.5, ..., 9.5.
+    def fun(x):
+        i = int(np.clip(x[0], 0, 9.999))
+        value = 0.9 - i * 0.85 / 9 + (x[0] - i - 0.5)**2
+        return np.array([value]) if array_value else value
+
+    minimize = SHGO.minimize
+    starts = []
+
+    def checked_minimize(self, x, ind=None):
+        # Check alignment after both value sorting and distance sorting.
+        assert_array_equal(x, ind.x_a)
+        starts.append(x.copy())
+        return minimize(self, x, ind=ind)
+
+    monkeypatch.setattr(SHGO, 'minimize', checked_minimize)
+    res = shgo(fun, [(0, 10)], n=64, sampling_method=sampling_method,
+               options={'local_iter': local_iter})
+
+    assert res.success
+    assert_allclose(res.x, [9.5], atol=1e-6)
+    assert_allclose(res.fun, 0.05, atol=1e-10)
+    if local_iter:
+        assert len(starts) == 1
+    else:
+        assert len(starts) > 3

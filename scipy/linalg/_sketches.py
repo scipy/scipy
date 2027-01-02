@@ -11,7 +11,7 @@ from scipy._lib._util import (check_random_state, rng_integers,
 __all__ = ['clarkson_woodruff_transform']
 
 
-def cwt_matrix(n_rows, n_columns, rng=None):
+def _cwt_matrix(n_rows, n_columns, dtype, rng=None):
     r"""
     Generate a matrix S which represents a Clarkson-Woodruff transform.
 
@@ -26,6 +26,8 @@ def cwt_matrix(n_rows, n_columns, rng=None):
         Number of rows of S
     n_columns : int
         Number of columns of S
+    dtype : dtype
+        The dtype of the array.
     rng : `numpy.random.Generator`, optional
         Pseudorandom number generator state. When `rng` is None, a new
         `numpy.random.Generator` is created using entropy from the
@@ -43,12 +45,12 @@ def cwt_matrix(n_rows, n_columns, rng=None):
     .. math:: \|SA\| = (1 \pm \epsilon)\|A\|
     Where the error epsilon is related to the size of S.
     """
-    # lazy import to prevent to prevent sparse dependency for whole module (gh-23420)
+    # lazy import to prevent sparse dependency for whole module (gh-23420)
     from scipy.sparse import csc_array
     rng = check_random_state(rng)
     rows = rng_integers(rng, 0, n_rows, n_columns)
     cols = np.arange(n_columns+1)
-    signs = rng.choice([1, -1], n_columns)
+    signs = rng.choice([1, -1], n_columns).astype(dtype)
     S = csc_array((signs, rows, cols), shape=(n_rows, n_columns))
     return S
 
@@ -116,14 +118,14 @@ def clarkson_woodruff_transform(input_matrix, sketch_size, rng=None):
     >>> from scipy import sparse
     >>> rng = np.random.default_rng()
     >>> *shape, density, sketch_n_rows = 15000, 100, 0.01, 200
-    >>> A = sparse.random_array(shape, density=density, format='csc')
-    >>> B = sparse.random_array(shape, density=density, format='csr')
-    >>> C = sparse.random_array(shape, density=density, format='coo')
+    >>> A = sparse.random_array(shape, density=density, format='csc', rng=rng)
+    >>> B = sparse.random_array(shape, density=density, format='csr', rng=rng)
+    >>> C = sparse.random_array(shape, density=density, format='coo', rng=rng)
     >>> D = rng.standard_normal(shape)
-    >>> SA = linalg.clarkson_woodruff_transform(A, sketch_n_rows) # fastest
-    >>> SB = linalg.clarkson_woodruff_transform(B, sketch_n_rows) # fast
-    >>> SC = linalg.clarkson_woodruff_transform(C, sketch_n_rows) # slower
-    >>> SD = linalg.clarkson_woodruff_transform(D, sketch_n_rows) # slowest
+    >>> SA = linalg.clarkson_woodruff_transform(A, sketch_n_rows, rng=rng) # fastest
+    >>> SB = linalg.clarkson_woodruff_transform(B, sketch_n_rows, rng=rng) # fast
+    >>> SC = linalg.clarkson_woodruff_transform(C, sketch_n_rows, rng=rng) # slower
+    >>> SD = linalg.clarkson_woodruff_transform(D, sketch_n_rows, rng=rng) # slowest
 
     That said, this method does perform well on dense inputs, just slower
     on a relative scale.
@@ -148,7 +150,7 @@ def clarkson_woodruff_transform(input_matrix, sketch_size, rng=None):
     Apply the transform to create a new matrix with 200 rows:
 
     >>> sketch_n_rows = 200
-    >>> sketch = linalg.clarkson_woodruff_transform(A, sketch_n_rows, seed=rng)
+    >>> sketch = linalg.clarkson_woodruff_transform(A, sketch_n_rows, rng=rng)
     >>> sketch.shape
     (200, 100)
 
@@ -166,7 +168,7 @@ def clarkson_woodruff_transform(input_matrix, sketch_size, rng=None):
     >>> b = rng.standard_normal(n_rows)
     >>> x = linalg.lstsq(A, b)[0]
     >>> Ab = np.hstack((A, b.reshape(-1, 1)))
-    >>> SAb = linalg.clarkson_woodruff_transform(Ab, sketch_n_rows, seed=rng)
+    >>> SAb = linalg.clarkson_woodruff_transform(Ab, sketch_n_rows, rng=rng)
     >>> SA, Sb = SAb[:, :-1], SAb[:, -1]
     >>> x_sketched = linalg.lstsq(SA, Sb)[0]
 
@@ -179,13 +181,15 @@ def clarkson_woodruff_transform(input_matrix, sketch_size, rng=None):
     166.58473879945151
 
     """
-    # lazy import to prevent to prevent sparse dependency for whole module (gh-23420)
+    # lazy import to prevent sparse dependency for whole module (gh-23420)
     from scipy.sparse import issparse
     if issparse(input_matrix) and input_matrix.ndim > 2:
         message = "Batch support for sparse arrays is not available."
         raise NotImplementedError(message)
 
-    S = cwt_matrix(sketch_size, input_matrix.shape[-2], rng=rng)
+    S = _cwt_matrix(
+        sketch_size, input_matrix.shape[-2], input_matrix.dtype, rng=rng
+    )
     if input_matrix.ndim <= 2:
         # transposes are cheap and ensure output class matches input_matrix
         return (input_matrix.T @ S.T).T

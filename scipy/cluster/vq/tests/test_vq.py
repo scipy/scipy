@@ -11,13 +11,13 @@ from pytest import raises as assert_raises
 
 from scipy.cluster.vq import ClusterError, kmeans, kmeans2, vq, whiten
 from scipy.cluster.vq._vq_impl import _py_vq, _krandinit, _vq
-from scipy.sparse._sputils import matrix
 
 from scipy._external import array_api_extra as xpx
 from scipy._lib._array_api import (
-    SCIPY_ARRAY_API, eager_warns, is_lazy_array, make_xp_test_case,
+    eager_warns, is_lazy_array, make_xp_test_case,
     xp_copy, xp_assert_close, xp_assert_equal
 )
+
 
 xfail_xp_backends = pytest.mark.xfail_xp_backends
 skip_xp_backends = pytest.mark.skip_xp_backends
@@ -127,17 +127,6 @@ class TestWhiten:
         else:
             assert_raises(ValueError, whiten, obs)
 
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_whiten_not_finite_matrix(self):
-        for bad_value in np.nan, np.inf, -np.inf:
-            obs = matrix([[0.98744510, bad_value],
-                          [0.62093317, 0.19406729],
-                          [0.87545741, 0.00735733],
-                          [0.85124403, 0.26499712],
-                          [0.45067590, 0.45464607]])
-            assert_raises(ValueError, whiten, obs)
-
 
 @make_xp_test_case(vq)
 class TestVq:
@@ -149,14 +138,6 @@ class TestVq:
         xp_assert_equal(label1, xp.asarray(LABEL1, dtype=xp.int64),
                         check_dtype=False)
 
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_py_vq_matrix(self):
-        initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
-        # label1.dtype varies between int32 and int64 over platforms
-        label1 = _py_vq(matrix(X), matrix(initc))[0]
-        assert_array_equal(label1, LABEL1)
-
     @pytest.mark.parametrize("dtype", ["float64", "int64"])
     def test_vq(self, dtype, xp):
         dtype = getattr(xp, dtype)
@@ -164,14 +145,6 @@ class TestVq:
         label1, _ = _vq.vq(X, initc)
         assert_array_equal(label1, LABEL1)
         _, _ = vq(xp.asarray(X, dtype=dtype), xp.asarray(initc, dtype=dtype))
-
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_vq_matrix(self):
-        initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
-        label1, _ = _vq.vq(matrix(X), matrix(initc))
-        assert_array_equal(label1, LABEL1)
-        _, _ = vq(matrix(X), matrix(initc))
 
     def test_vq_1d(self, xp):
         # Test special rank 1 vq algo, python implementation.
@@ -217,6 +190,33 @@ class TestVq:
         # codes1.dtype varies between int32 and int64 over platforms
         xp_assert_equal(codes1, xp.asarray(codes0, dtype=xp.int64), check_dtype=False)
 
+    # _vq uses different code for nfeat < 5 and nfeat >= 5; test both.
+    @pytest.mark.parametrize("nfeat", [2, 5])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test__vq_overflow_codes_in_range(self, nfeat, dtype):
+        # Regression test for gh-24216. Every distance overflows to INF.
+        big = np.sqrt(np.finfo(dtype).max) * dtype(10)
+        obs = np.full((100, nfeat), big, dtype=dtype)
+        code_book = np.stack([-obs[0], -2 * obs[0]])
+        # Free memory holding invalid codes, so uninitialized output reuses it.
+        garbage = [np.full(100, -1, dtype=np.int32) for _ in range(4)]
+        del garbage
+        codes, _ = _vq.vq(obs, code_book)
+        assert np.all((codes >= 0) & (codes < code_book.shape[0]))
+
+    @pytest.mark.parametrize("label", [-1, 2])
+    def test__update_cluster_means_label_out_of_range(self, label):
+        obs = np.ones((3, 2))
+        labels = np.asarray([0, label, 0], dtype=np.int32)
+        with pytest.raises(ValueError, match="out of range"):
+            _vq.update_cluster_means(obs, labels, 2)
+
+    def test__update_cluster_means_too_few_labels(self):
+        obs = np.ones((3, 2))
+        labels = np.zeros(2, dtype=np.int32)
+        with pytest.raises(ValueError, match="one entry per observation"):
+            _vq.update_cluster_means(obs, labels, 2)
+
     def test_vq_large_features(self, xp):
         X = np.random.rand(10, 5) * 1000000
         code_book = np.random.rand(2, 5) * 1000000
@@ -250,22 +250,15 @@ class TestKMeans:
         data[:x.shape[0]] = x
         data[x.shape[0]:] = y
 
-        # use `seed` to ensure backwards compatibility after SPEC7
-        kmeans(xp.asarray(data), 2, seed=1)
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            kmeans(xp.asarray(data), 2, seed=1)
 
     def test_kmeans_simple(self, xp):
         rng = np.random.default_rng(54321)
         initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
         code1 = kmeans(xp.asarray(X), xp.asarray(initc), iter=1, rng=rng)[0]
         xp_assert_close(code1, xp.asarray(CODET2))
-
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_kmeans_simple_matrix(self):
-        rng = np.random.default_rng(54321)
-        initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
-        code1 = kmeans(matrix(X), matrix(initc), iter=1, rng=rng)[0]
-        xp_assert_close(code1, CODET2)
 
     def test_kmeans_lost_cluster(self, xp):
         # This will cause kmeans to have a cluster with no points.
@@ -289,24 +282,11 @@ class TestKMeans:
     def test_kmeans2_simple(self, xp):
         rng = np.random.default_rng(12345678)
         initc = xp.asarray(np.concatenate([[X[0]], [X[1]], [X[2]]]))
-        arrays = [xp.asarray] if SCIPY_ARRAY_API else [np.asarray, matrix]
-        for tp in arrays:
-            code1 = kmeans2(tp(X), tp(initc), iter=1, rng=rng)[0]
-            code2 = kmeans2(tp(X), tp(initc), iter=2, rng=rng)[0]
+        code1 = kmeans2(xp.asarray(X), xp.asarray(initc), iter=1, rng=rng)[0]
+        code2 = kmeans2(xp.asarray(X), xp.asarray(initc), iter=2, rng=rng)[0]
 
-            xp_assert_close(code1, xp.asarray(CODET1))
-            xp_assert_close(code2, xp.asarray(CODET2))
-
-    @pytest.mark.skipif(SCIPY_ARRAY_API,
-                        reason='`np.matrix` unsupported in array API mode')
-    def test_kmeans2_simple_matrix(self):
-        rng = np.random.default_rng(12345678)
-        initc = np.concatenate([[X[0]], [X[1]], [X[2]]])
-        code1 = kmeans2(matrix(X), matrix(initc), iter=1, rng=rng)[0]
-        code2 = kmeans2(matrix(X), matrix(initc), iter=2, rng=rng)[0]
-
-        xp_assert_close(code1, CODET1)
-        xp_assert_close(code2, CODET2)
+        xp_assert_close(code1, xp.asarray(CODET1))
+        xp_assert_close(code2, xp.asarray(CODET2))
 
     def test_kmeans2_rank1(self, xp):
         data = xp.asarray(TESTDATA_2D)
@@ -315,8 +295,9 @@ class TestKMeans:
         initc = data1[:3]
         code = xp_copy(initc, xp=xp)
 
-        # use `seed` to ensure backwards compatibility after SPEC7
-        kmeans2(data1, code, iter=1, seed=1)[0]
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            kmeans2(data1, code, iter=1, seed=1)[0]
         kmeans2(data1, code, iter=2)[0]
 
     def test_kmeans2_rank1_2(self, xp):
@@ -402,6 +383,15 @@ class TestKMeans:
         _, dists = vq(wh, codebook, check_finite=False)
         xp_assert_close(distortion, xp.mean(dists, axis=-1), rtol=1e-12, atol=1e-12)
 
+    # NumPy warns when computing the change in distortion, inf - inf.
+    @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
+    def test_kmeans_inf_distortion(self, xp):
+        # gh-24216: squared distances overflow, so every distortion is inf.
+        obs = xp.asarray([[1.28e2, 3.2767e4, 8.388224e6,
+                           3.13740168e57, 1.12357916e164]], dtype=xp.float64)
+        book, _ = kmeans(obs, 1)
+        xp_assert_close(book, obs)
+
 
     def test_kmeans2_kpp_low_dim(self, xp):
         # Regression test for gh-11462
@@ -442,15 +432,61 @@ class TestKMeans:
         ]
 
         for seed in seed_list:
+            if (isinstance(seed, np.random.RandomState)
+                    and np.lib.NumpyVersion(np.__version__) < "2.2.0"):
+                # `default_rng` added support for `RandomState` in NP 2.2
+                continue
             seed1 = deepcopy(seed)
             seed2 = deepcopy(seed)
             data = xp.asarray(TESTDATA_2D)
             # test for kmeans
-            res1, _ = kmeans(data, 2, seed=seed1)
-            res2, _ = kmeans(data, 2, seed=seed2)
+            res1, _ = kmeans(data, 2, rng=seed1)
+            res2, _ = kmeans(data, 2, rng=seed2)
             xp_assert_close(res1, res2)  # should be same results
             # test for kmeans2
             for minit in ["random", "points", "++"]:
-                res1, _ = kmeans2(data, 2, minit=minit, seed=seed1)
-                res2, _ = kmeans2(data, 2, minit=minit, seed=seed2)
+                res1, _ = kmeans2(data, 2, minit=minit, rng=seed1)
+                res2, _ = kmeans2(data, 2, minit=minit, rng=seed2)
                 xp_assert_close(res1, res2)  # should be same results
+
+
+# SciPy's test configuration ignores this warning; make it an error here, or
+# the `no_warning` checks could not fail.
+@pytest.mark.filterwarnings("error:The NumPy global RNG was seeded:FutureWarning")
+class TestGlobalSeedWarning:
+    # When `np.random.seed` has been called in this process, and the caller
+    # does not provide an input `rng`, `kmeans` and `kmeans2` warn that the
+    # global seed will, in the future, have no effect. However, this is only
+    # true when the call to `kmeans` or `kmeans2` will _use_ a PRNG, which it
+    # does not when the caller gives initial centroids.
+
+    def setup_method(self):
+        rng = np.random.default_rng(0)
+        self.data = rng.random((20, 2))
+        # Three centroids taken from the data rows.
+        self.initial = self.data[:3].copy()
+        # Make sure seed is set so warnings will be triggered, when PRNG
+        # needed.
+        np.random.seed(1234)
+
+    def test_kmeans_initial_centroids_no_warning(self):
+        # Centroids specified, no PRNG, should not warn.
+        kmeans(self.data, self.initial)
+
+    def test_kmeans_number_of_clusters_warns(self):
+        with pytest.warns(FutureWarning, match='global RNG'):
+            kmeans(self.data, 3)
+
+    @pytest.mark.parametrize('minit', ['random', 'points', '++'])
+    def test_kmeans2_with_without_centroids(self, minit):
+        # Even with `minit != 'matrix'`, no warning with an array `k`.
+        kmeans2(self.data, self.initial, minit=minit)
+        # But a number of clusters uses the PRNG, so warns, whatever `minit`.
+        with pytest.warns(FutureWarning, match='global RNG'):
+            kmeans2(self.data, 3, minit=minit)
+
+    def test_kmeans2_single_centroid_1d_no_warning(self):
+        # For 1-D data, a single-element `k` with `minit='matrix'` is one
+        # starting centroid, not a number of clusters, so no PRNG is used.
+        centroids, _ = kmeans2(self.data[:, 0], np.array([0.5]), minit='matrix')
+        assert centroids.shape == (1,)

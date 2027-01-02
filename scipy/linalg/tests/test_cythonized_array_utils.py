@@ -1,6 +1,9 @@
 import numpy as np
+from scipy._lib._array_api import (
+    make_xp_pytest_param, tuple_aware_to_xp,
+    tuple_aware_xp_assert_close, is_numpy
+)
 from scipy.linalg import bandwidth, issymmetric, ishermitian
-from scipy.conftest import skip_xp_invalid_arg
 import pytest
 from pytest import raises
 from numpy.testing import assert_equal
@@ -14,7 +17,6 @@ BANDWIDTH_DTYPES = (
 )
 
 
-@skip_xp_invalid_arg
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_bandwidth_dtypes():
     n = 5
@@ -65,7 +67,6 @@ def test_bandwidth_square_inputs(T):
     assert_equal(hi, [0, 2, 0, 2, 2])
 
 
-@skip_xp_invalid_arg
 @pytest.mark.parametrize('T', BANDWIDTH_DTYPES)
 def test_bandwidth_rect_inputs(T):
     n, m = 10, 20
@@ -89,13 +90,43 @@ def test_bandwidth_rect_inputs(T):
     assert_equal(hi, [1, 1])
 
 
-@skip_xp_invalid_arg
+@pytest.mark.parametrize('T', BANDWIDTH_DTYPES)
+@pytest.mark.parametrize('order', ['C', 'F'])
+def test_bandwidth_rect_last_row(T, order):
+    # For wide arrays the last row also holds superdiagonal entries
+    A = np.zeros((3, 7), dtype=T, order=order)
+    A[2, 6] = 1
+    assert bandwidth(A) == (0, 4)
+    assert bandwidth(A.T) == (4, 0)
+    # non-contiguous view, A[2, 6] lands on (2, 3)
+    assert bandwidth(A[:, ::2]) == (0, 1)
+    lo, hi = bandwidth(np.stack([A, A]))
+    assert_equal(lo, [0, 0])
+    assert_equal(hi, [4, 4])
+
+
+@pytest.mark.parametrize('T', BANDWIDTH_DTYPES)
+def test_bandwidth_field_views(T):
+    # Fields of an aligned structured array have byte strides that need not be
+    # multiples of the itemsize (24 bytes for complex128). Compare with copies.
+    rng = np.random.default_rng(1234)
+    dt = np.dtype([('x', T), ('pad', np.float64)], align=True)
+    rec = np.zeros((4, 7, 9), dtype=dt)
+    rec['x'] = (rng.random(rec.shape) < 0.15).astype(T)
+    view = rec['x']
+    for x in (view, view[1], view[::2], view[1].T):
+        lo, hi = bandwidth(x)
+        lo_ref, hi_ref = bandwidth(np.ascontiguousarray(x))
+        assert_equal(lo, lo_ref)
+        assert_equal(hi, hi_ref)
+
+
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_issymetric_ishermitian_dtypes():
     n = 5
     for t in np.typecodes['All']:
         A = np.zeros([n, n], dtype=t)
-        if t in 'eUVOMm':
+        if t in 'eUVOMmS':
             raises(TypeError, issymmetric, A)
             raises(TypeError, ishermitian, A)
         elif t == 'G':  # No-op test. On win these pass on others fail.
@@ -159,3 +190,28 @@ def test_ishermitian_approximate_results():
     assert ishermitian(z, atol=1e-10, rtol=0.)
     assert ishermitian(z, atol=0., rtol=1e-12)
     assert ishermitian(z, atol=1e-13, rtol=1e-12)
+
+
+@pytest.mark.parametrize("func, a", [
+    make_xp_pytest_param(issymmetric, [[1., 2.], [2., 3.]]),
+    make_xp_pytest_param(issymmetric, [[1., 2.], [4., 3.]]),
+    make_xp_pytest_param(issymmetric, [[1., 2.j], [-2.j, 3.]]),
+    make_xp_pytest_param(ishermitian, [[1., 2.], [2., 3.]]),
+    make_xp_pytest_param(ishermitian, [[1., 2.], [4., 3.]]),
+    make_xp_pytest_param(ishermitian, [[1., 2.j], [-2.j, 3.]]),
+    make_xp_pytest_param(bandwidth, np.arange(12).reshape(3, 4)),
+    make_xp_pytest_param(bandwidth, np.empty((3, 0), dtype=np.int64)),
+])
+@pytest.mark.parametrize("batch_shape", [(), (2,), (0,)])
+def test_alternative_backends(func, a, batch_shape, xp):
+    a = np.asarray(a)
+    a = np.broadcast_to(a, batch_shape + a.shape).copy()
+
+    ref = func(a)
+    a = xp.asarray(a)
+    res = func(a)
+
+    ref = tuple_aware_to_xp(ref, xp)
+    tuple_aware_xp_assert_close(
+        res, ref, rtol=1e-15, check_0d=not is_numpy(xp)
+    )

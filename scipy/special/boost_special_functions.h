@@ -192,7 +192,7 @@ Real ibetac_wrap(Real a, Real b, Real x)
     }
 
     try {
-        y = boost::math::ibetac(a, b, x);
+        y = boost::math::ibetac(a, b, x, SpecialPolicy());
     } catch (const std::domain_error& e) {
         sf_error("betaincc", SF_ERROR_DOMAIN, NULL);
         y = NAN;

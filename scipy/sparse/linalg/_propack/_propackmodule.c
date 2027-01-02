@@ -570,7 +570,7 @@ propack_slansvd_irl(PyObject* Py_UNUSED(dummy), PyObject* args)
     }
 
     if (!PyCallable_Check(py_aprod)) {PyErr_SetString(PyExc_TypeError, "scipy.sparse.linalg: Callback argument must be a callable."); return NULL; }
-    dim = (CBLAS_INT)(shifts + neig);
+    dim = (CBLAS_INT)PyArray_DIM(V, 1);
     neig_propack = (CBLAS_INT)neig;
 
     propack_callback_t aprod_callback;
@@ -644,7 +644,7 @@ propack_dlansvd_irl(PyObject* Py_UNUSED(dummy), PyObject* args)
     }
 
     if (!PyCallable_Check(py_aprod)) {PyErr_SetString(PyExc_TypeError, "scipy.sparse.linalg: Callback argument must be a callable."); return NULL; }
-    dim = (CBLAS_INT)(shifts + neig);
+    dim = (CBLAS_INT)PyArray_DIM(V, 1);
     neig_propack = (CBLAS_INT)neig;
     propack_callback_t aprod_callback;
     aprod_callback.py_func = py_aprod;
@@ -718,7 +718,7 @@ propack_clansvd_irl(PyObject* Py_UNUSED(dummy), PyObject* args) {
     }
 
     if (!PyCallable_Check(py_aprod)) {PyErr_SetString(PyExc_TypeError, "scipy.sparse.linalg: Callback argument must be a callable."); return NULL; }
-    dim = (CBLAS_INT)(shifts + neig);
+    dim = (CBLAS_INT)PyArray_DIM(V, 1);
     neig_propack = (CBLAS_INT)neig;
     propack_callback_t aprod_callback;
     aprod_callback.py_func = py_aprod;
@@ -793,7 +793,7 @@ propack_zlansvd_irl(PyObject* Py_UNUSED(dummy), PyObject* args) {
     }
 
     if (!PyCallable_Check(py_aprod)) {PyErr_SetString(PyExc_TypeError, "scipy.sparse.linalg: Callback argument must be a callable."); return NULL; }
-    dim = (CBLAS_INT)(shifts + neig);
+    dim = (CBLAS_INT)PyArray_DIM(V, 1);
     neig_propack = (CBLAS_INT)neig;
     propack_callback_t aprod_callback;
     aprod_callback.py_func = py_aprod;
@@ -872,9 +872,7 @@ static int propack_exec(PyObject* module) {
 static PyModuleDef_Slot propack_slots[] = {
     {Py_mod_exec, propack_exec},
     {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
-#if PY_VERSION_HEX >= 0x030d00f0  // Python 3.13+
     {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-#endif
     {0, NULL},
     {0, NULL}
 };

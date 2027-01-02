@@ -3,10 +3,10 @@ import numpy as np
 from numpy import asarray_chkfinite, single, asarray, array
 from numpy.linalg import norm
 
-from scipy._lib._util import _apply_over_batch
+from scipy._lib._array_api import xp_capabilities
+from scipy._lib._util import _apply_over_batch, _SCIPY_FILE_PREFIXES
 from scipy._lib.deprecation import _NoValue
 
-import os
 import warnings
 
 # Local imports.
@@ -24,7 +24,10 @@ def _schur_signature(a, output='real', lwork=_NoValue, overwrite_a=False, sort=N
     return "(i,i)->(i,i),(i,i),()" if sort else "(i,i)->(i,i),(i,i)"
 
 
-@_apply_over_batch(('a', 2), signature=_schur_signature, zero_size_fill=0.0)
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
+@_apply_over_batch(
+    ('a', 2), signature=_schur_signature, zero_size_fill=0.0, as_numpy=True
+)
 def schur(a, output='real', lwork=_NoValue, overwrite_a=False, sort=None,
           check_finite=True):
     """
@@ -169,7 +172,7 @@ def schur(a, output='real', lwork=_NoValue, overwrite_a=False, sort=None,
             "scipy.linalg.schur: the `lwork` keyword is deprecated and no longer in use"
             " as of SciPy 2.0.0 and will be removed in SciPy 2.2.0",
             DeprecationWarning,
-            skip_file_prefixes=(os.path.dirname(__file__),)
+            skip_file_prefixes=_SCIPY_FILE_PREFIXES,
         )
 
     lwork = None
@@ -275,8 +278,9 @@ def _castCopy(type, *arrays):
         return cast_arrays
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 @_apply_over_batch(('T', 2), ('Z', 2),
-                   signature='(i,i),(i,i)->complex(i,i),complex(i,i)')
+                   signature='(i,i),(i,i)->complex(i,i),complex(i,i)', as_numpy=True)
 def rsf2csf(T, Z, check_finite=True):
     """
     Convert real Schur form to complex Schur form.

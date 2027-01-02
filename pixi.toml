@@ -8,11 +8,27 @@ platforms = [
   "osx-arm64",
   "win-64",
   "linux-aarch64",
-  { platform = "linux-64", cuda = "12.9" },
-  { platform = "linux-64", cuda = "13.0" },
+  { subdir = "linux-64", cuda = "12.9" },
+  { subdir = "linux-64", cuda = "13.0" },
 ]
 preview = ["pixi-build"]
-requires-pixi = ">=0.71.0"
+requires-pixi = ">=0.87.0"
+
+[workspace.build-variants]
+c_compiler = ["clang"]
+cxx_compiler = ["clangxx"]
+# NOTE: this is necessary for now to get all source packages in the ASAN env to use
+# the same version of clang
+c_compiler_version = ["22"]
+cxx_compiler_version = ["22"]
+python = ["3.13", "3.14", "3.15"]
+
+[workspace.target.win.build-variants]
+c_compiler = ["clang-cl"]
+cxx_compiler = ["clang-cl"]
+
+[workspace.target.win-arm64.build-variants]
+python = ["3.14", "3.15"]
 
 
 ### SciPy Package Definition ###
@@ -24,12 +40,8 @@ version = "*"
 [package.build.config]
 compilers = ["c", "cxx"]
 
-[workspace.target.win.build-variants]
-c_compiler = ["clang-cl"] 
-cxx_compiler = ["clang-cl"]
-
 [package.host-dependencies]
-uv = "*"
+python = "*"
 pkg-config = "*"
 ninja = "*"
 meson = "!=1.12.0"  # scipy/scipy#25904
@@ -120,7 +132,7 @@ features = ["run-deps", "test-deps", "gdb"]
 solve-group = "debug"
 
 [environments.lint]
-# tasks: lint, check-python-h, tach-check, tach-check-external
+# tasks: lint, test-lint-tools, check-python-h, tach-check, tach-check-external
 features = ["lint", "default-platforms"]
 
 [environments.typecheck]
@@ -235,9 +247,9 @@ solve-group = "mkl-ilp64"
 features = ["run-deps", "test-deps", "mkl", "mkl-cyilp64", "default-platforms"]
 solve-group = "mkl-ilp64"
 
-[environments.py312-system-libs-osx]
+[environments.py313-system-libs-linux-arm]
 # tasks: build-system-libs, test-system-libs
-features = ["build-deps", "build-deps-compilers", "run-deps", "test-deps", "py312", "scikit-sparse", "system-libs", "osx-platform"]
+features = ["build-deps", "build-deps-compilers", "run-deps", "test-deps", "py313", "scikit-sparse", "system-libs", "linux-arm-platform"]
 
 [environments.scipy-openblas32]
 # tasks: build-scipy-openblas32, test-scipy-openblas32
@@ -253,15 +265,20 @@ features = ["build-deps", "build-clang-23"]
 
 [environments.build-intel]
 # tasks: build-intel
-features = ["build-deps", "pythran-pypi", "intel", "build-intel", "py312"]
+features = ["build-deps", "pythran-pypi", "intel", "build-intel", "py313"]
 
 [environments.test-intel]
 # tasks: test-intel
-features = ["run-deps", "test-deps", "intel", "test-intel", "py312"]
+features = ["run-deps", "test-deps", "intel", "test-intel", "py313"]
 
 [environments.gha-update]
 # tasks: gha-update
 features = ["gha-update", "default-platforms"]
+no-default-feature = true
+
+[environments.asan]
+features = ["asan-build-deps", "run-deps", "test-deps", "asan"]
+solve-group = "asan"
 no-default-feature = true
 
 
@@ -271,8 +288,8 @@ no-default-feature = true
 # this feature can be included in any environment to exclude all other platforms
 platforms = ["linux-64", "osx-arm64", "win-64", "linux-aarch64"]
 
-[feature.osx-platform]
-platforms = ["osx-arm64"]
+[feature.linux-arm-platform]
+platforms = ["linux-aarch64"]
 
 
 ### Default dependencies (included in all environments by default) ###
@@ -280,7 +297,7 @@ platforms = ["osx-arm64"]
 [dependencies]
 spin = "*"
 # TODO: revert to `python`, pending https://github.com/google/brotli/issues/1241#issuecomment-4359720657
-python-gil = ">=3.12"
+python-gil = ">=3.13"
 
 
 ### Default run dependencies (for environments which run SciPy itself) ###
@@ -342,7 +359,7 @@ description = "Build SciPy (default settings)"
 ### Default testing ###
 
 [feature.test-deps.dependencies]
-pytest = "*"
+pytest = ">=9.0.3"
 hypothesis = "*"
 pytest-cov = "*"
 pytest-timeout = "*"
@@ -408,8 +425,6 @@ description = "Test SciPy with `fail-slow=1.0`"
 [feature.typecheck.dependencies]
 # type checkers
 pyrefly = "==1.1.1"
-# typing deps
-typing_extensions = "*"
 # stub deps
 types-cffi = "*"
 types-psutil = "*"
@@ -455,6 +470,9 @@ scipy-doctest = ">=2.2"
 linkify-it-py = "*"
 make = "*"
 
+[feature.docs.target.unix.dependencies]
+zip = "*"
+
 
 [feature.docs.tasks.docs]
 cmd = "spin docs --no-build"
@@ -491,14 +509,13 @@ description = "Launch IPython"
 [feature.ipython-cpu-task.tasks.ipython-cpu]
 cmd = "spin ipython --build-dir=build-cpu --no-build"
 depends-on = "build-cpu"
-env.SCIPY_ARRAY_API = "1"
 description = "Launch IPython (array-api-cpu env)"
 
 
 ### Jupyter ###
 
 [feature.jupyter.dependencies]
-jupyterlab = "*"
+jupyterlab = ">=4.6.4"
 ipykernel = "*"
 
 [feature.jupyter.tasks.jupyter]
@@ -512,10 +529,10 @@ description = "Launch JupyterLab with the local SciPy build"
 ### Benchmarking ###
 
 [feature.bench-common.dependencies]
-asv = "==0.6.5"
+asv = "==0.6.6"
+asv_runner = ">=0.3.1"
 cffi = "*"
-pyfftw = "*"
-pytest = "*"
+pytest = ">=9.0.3"
 psutil = "*"
 # peak_finding calls scipy.datasets.electrocardiogram() in setup(), so a missing
 # pooch is an asv failure rather than a skip
@@ -567,12 +584,24 @@ description = "Debug with gdb"
 ### Linting ###
 
 [feature.lint.dependencies]
+pytest = "*"
+lefthook = "*"
 actionlint-with-all = "*"
 ruff = "*"
 cython-lint = "*"
 packaging = "*"
 tach = "*"
 zizmor = "*"
+
+[feature.lint.tasks]
+pre-commit = {
+  cmd = "lefthook run pre-commit --all-files --force",
+  description = "Run all linters and formatters",
+}
+pre-commit-install = {
+  cmd = "lefthook install",
+  description = "Install pre-commit git hooks",
+}
 
 [feature.lint.tasks.lint]
 cmd = "spin lint"
@@ -582,6 +611,10 @@ description = "Run main lint checks"
 cmd = "python check_python_h_first.py"
 cwd = "tools/linting"
 description = "Check that `Python.h` is included before any stdlib headers"
+
+[feature.lint.tasks.test-lint-tools]
+cmd = "python -m pytest tools/linting/tests"
+description = "Run regression tests for lint tools"
 
 [feature.lint.tasks.tach-check]
 cmd = "tach check --exact"
@@ -689,7 +722,7 @@ description = "Check loaded shared libraries with MKL (ILP64, cython-blas ILP64)
 
 
 [feature.scipy-openblas32.pypi-dependencies]
-scipy-openblas32 = "==0.3.34.237.0"
+scipy-openblas32 = "==0.3.34.481.8"
 
 [feature.scipy-openblas32.tasks.build-scipy-openblas32]
 cmd = "spin build --build-dir=build-scipy-openblas32 --with-scipy-openblas=32"
@@ -701,7 +734,7 @@ depends-on = "build-scipy-openblas32"
 description = "Test SciPy with scipy-openblas32"
 
 [feature.scipy-openblas64.pypi-dependencies]
-scipy-openblas64 = "==0.3.34.237.0"
+scipy-openblas64 = "==0.3.34.481.8"
 
 [feature.scipy-openblas64.tasks.build-scipy-openblas64]
 cmd = "spin build --build-dir=build-scipy-openblas64 --with-scipy-openblas=64 -S-Duse-ilp64=true -S-Dblas-symbol-suffix=64_"
@@ -910,20 +943,21 @@ pythran = "*"
 
 
 [feature.scikit-sparse.dependencies]
-scikit-sparse = "*"
+scikit-sparse = ">=0.5.0"
 
 
 [feature.system-libs.dependencies]
 # Pinned to match versions in `meson.build`
 libboost-headers = "==1.92.0"
+libboost = "==1.92.0"
 qhull = "==2020.2"
 
 [feature.system-libs.activation.env]
-BOOST_INCLUDEDIR = "$PIXI_PROJECT_ROOT/.pixi/envs/py312-system-libs-osx/include/boost"
-BOOST_LIBRARYDIR = "$PIXI_PROJECT_ROOT/.pixi/envs/py312-system-libs-osx/lib"
+BOOST_INCLUDEDIR = "$PIXI_PROJECT_ROOT/.pixi/envs/py313-system-libs-linux-arm/include/boost"
+BOOST_LIBRARYDIR = "$PIXI_PROJECT_ROOT/.pixi/envs/py313-system-libs-linux-arm/lib"
 
 [feature.system-libs.tasks.build-system-libs]
-cmd = "spin build --build-dir=build-system-libs --use-system-libraries --setup-args=-Dblas=blas --setup-args=-Dlapack=lapack --setup-args=-Duse-g77-abi=true"
+cmd = "spin build --build-dir=build-system-libs --setup-args=-Duse-system-libraries=all --setup-args=-Dblas=blas --setup-args=-Dlapack=lapack --setup-args=-Duse-g77-abi=true"
 description = "Build SciPy with system libs (e.g. boost, qhull)"
 
 [feature.system-libs.tasks.test-system-libs]
@@ -932,10 +966,99 @@ depends-on = "build-system-libs"
 description = "Test SciPy with system libs"
 
 
+[feature.asan]
+platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
+
+[feature.asan.dependencies]
+spin = "*"
+
+python = {
+  flags = ["asan"],
+  git = "https://github.com/lucascolley/cpython",
+  subdirectory = "Tools/pixi-packages",
+  rev = "aa372d05e1e6ab3f1b16f4e13841b347f5b37e89",
+}
+
+numpy = {
+  flags = ["asan"],
+  git = "https://github.com/lucascolley/numpy",
+  subdirectory = "pixi-packages/asan",
+  rev = "553a4620011c9301d6d66185766fbf76921c564b",
+}
+
+gmpy2 = {
+  git = "https://github.com/gmpy2/gmpy2",
+  rev = "49b9de3b07421d621cd04e1a4c1acb1382940d77",
+  package = {
+    version = "2.3.1",
+    build = {
+      backend.name = "pixi-build-python",
+      config = {
+        compilers = ["c"],
+        ignore-pypi-mapping = false,
+      }
+    },
+    host-dependencies = {
+      gmp = "*",
+      mpfr = "*",
+      mpc = "*",
+      python = {
+        flags = ["asan"],
+        git = "https://github.com/lucascolley/cpython",
+        subdirectory = "Tools/pixi-packages",
+        # keep in sync with `dependencies.python.rev` above
+        rev = "aa372d05e1e6ab3f1b16f4e13841b347f5b37e89",
+      },
+    },
+  },
+}
+
+[feature.asan-build-deps.dependencies]
+clangxx = "22.*"
+ccache = "*"
+pkg-config = "*"
+ninja = "*"
+meson = "*"
+meson-python = "*"
+cython = "*"
+pythran = "*"
+pybind11 = "*"
+# needed at build-time as well as run-time
+numpy = "*"
+blas-devel = { version = "*", build = "*openblas" }
+
+
+[feature.asan.tasks.build-asan]
+# `use-pythran=false` needed with py316dev due to https://github.com/serge-sans-paille/gast/issues/110
+cmd = "spin build --asan --build-dir=build-asan --setup-args=-Duse-pythran=false --setup-args=-Dblas=blas --setup-args=-Dlapack=lapack --setup-args=-Duse-g77-abi=true"
+env = {
+  ASAN_OPTIONS = "detect_leaks=0:strict_init_order=true:use_sigaltstack=0",
+  LDFLAGS = "-shared-libsan $LDFLAGS",
+  CC = "clang",
+  CXX = "clang++",
+}
+description = "Build SciPy, NumPy, and CPython with address sanitizer"
+
+[feature.asan.tasks.test-asan]
+cmd = "spin test --no-build --build-dir=build-asan -m 'not fail_asan and not slow'"
+depends-on = "build-asan"
+env.ASAN_OPTIONS = "detect_leaks=0:symbolize=1:strict_init_order=true:allocator_may_return_null=1:use_sigaltstack=0:$ASAN_OPTIONS"
+env.PYTEST_ADDOPTS = "--capture=no $PYTEST_ADDOPTS"
+description = "Test SciPy with address sanitizer"
+
+[feature.asan.target.osx-arm64.tasks.test-asan]
+cmd = "spin test --no-build --build-dir=build-asan -m 'not fail_asan and not slow'"
+depends-on = "build-asan"
+# include `quarantine_size_mb=64` to avoid hang with large memory usage
+env.ASAN_OPTIONS = "quarantine_size_mb=64:detect_leaks=0:symbolize=1:strict_init_order=true:allocator_may_return_null=1:use_sigaltstack=0:$ASAN_OPTIONS"
+env.PYTEST_ADDOPTS = "--capture=no $PYTEST_ADDOPTS"
+description = "Test SciPy with address sanitizer"
+
+
 ### Alternative python versions ###
 
-[feature.py312.dependencies]
-python = "3.12.*"
+[feature.py313.dependencies]
+python = "3.13.*"
 
 
 [feature.py-freethreading.dependencies]

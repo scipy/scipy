@@ -82,7 +82,7 @@ cdef int function(double x[], double *f, double g[], void *state) except 1:
     fx, gx = (<object>py_state.py_function)(xcopy)
 
     try:
-        fx = _item_for_scalar_function(fx)
+        fx = _item_for_scalar_function(fx, xp=np)
     except (TypeError, ValueError) as e:
         raise ValueError(
             "The user-provided objective function "

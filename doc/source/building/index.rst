@@ -11,13 +11,7 @@ Building from source
 .. note::
 
     If you are building SciPy in order to contribute to SciPy,
-    please see instead `the contributor building guide <contributor.html>`__.
-
-.. toctree::
-    :hidden:
-    :maxdepth: 1
-
-    contributor
+    please see instead :ref:`building-contributor`.
 
 Building SciPy from source requires setting up system-level dependencies
 (compilers, BLAS/LAPACK libraries, etc.) first, and then invoking a build. The
@@ -67,7 +61,7 @@ Building SciPy itself
       conda env create -f environment.yml
 
       # Or, install only the required build dependencies (accurate at the time of writing):
-      conda install python numpy cython pythran pybind11 compilers openblas meson-python pkg-config
+      conda install "python>=3.13" "numpy>=2.1.3" cython pythran pybind11 compilers openblas meson-python pkg-config
 
       # To build the latest stable release:
       pip install scipy --no-build-isolation --no-binary scipy

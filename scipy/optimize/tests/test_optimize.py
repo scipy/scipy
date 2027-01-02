@@ -63,9 +63,10 @@ def test_check_grad():
 
     r = optimize.check_grad(expit, der_expit, x0)
     assert_almost_equal(r, 0)
-    # SPEC-007 leave one call with seed to check it still works
-    r = optimize.check_grad(expit, der_expit, x0,
-                            direction='random', seed=1234)
+    # use `seed` to check that DeprecationWarning is emitted
+    with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+        r = optimize.check_grad(expit, der_expit, x0,
+                                direction='random', seed=1234)
     assert_almost_equal(r, 0)
 
     r = optimize.check_grad(expit, der_expit, x0, epsilon=1e-6)
@@ -1819,6 +1820,13 @@ class TestLBFGSBBounds:
         assert res['success'], res['message']
         assert_allclose(res.x, self.solution, atol=1e-6)
 
+
+    def test_bounds_x0_different_len(self):
+        # Minimize with method='L-BFGS-B' with bounds
+        with pytest.raises(ValueError, match='length of x0*'):
+            optimize.fmin_l_bfgs_b(self.fun, [0],
+                                   bounds=self.bounds)
+
     @pytest.mark.parametrize('bounds', [
         ([(10, 1), (1, 10)]),
         ([(1, 10), (10, 1)]),
@@ -3218,10 +3226,13 @@ def test_minimize_does_not_mutate_bounds(method):
 def test_minimize_bounds_reusable_across_sizes():
     # consequence of the above: a dimension-agnostic `Bounds` was only usable once
     bounds = optimize.Bounds(0., np.inf)
-    optimize.minimize(optimize.rosen, [0.5, 0.5], method='trust-constr',
-                      bounds=bounds)
-    optimize.minimize(optimize.rosen, [0.5, 0.5, 0.5], method='trust-constr',
-                      bounds=bounds)
+    with warnings.catch_warnings():
+        # can be emitted near convergence, depending on the sparse solver/BLAS
+        warnings.filterwarnings("ignore", "delta_grad == 0.*", UserWarning)
+        optimize.minimize(optimize.rosen, [0.5, 0.5], method='trust-constr',
+                          bounds=bounds)
+        optimize.minimize(optimize.rosen, [0.5, 0.5, 0.5],
+                          method='trust-constr', bounds=bounds)
 
 
 @pytest.mark.parametrize('method', (
@@ -3596,8 +3607,10 @@ class TestAnnotations:
 
     def test_differential_evolution_annotations(self):
         bounds = [(-5, 5), (-5, 5)]
-        res = optimize.differential_evolution(rosen_annotated, bounds, seed=1,
-                                              callback=callable_annotated)
+        # use `seed` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            res = optimize.differential_evolution(rosen_annotated, bounds, seed=1,
+                                                  callback=callable_annotated)
         assert res.success, f"Unexpected error: {res.message}"
 
     def test_curve_fit_annotations(self):
@@ -3640,7 +3653,7 @@ class TestAnnotations:
                                       f_old: float,x_old: _DUMMY_TYPE) -> bool:
             return True
 
-        res = optimize.basinhopping(rosen_annotated, self.x0, niter=2, seed=1,
+        res = optimize.basinhopping(rosen_annotated, self.x0, niter=2, rng=1,
                                     accept_test=acceptable_test)
 
         assert res.success, f"Unexpected error: {res.message}"
@@ -3656,3 +3669,57 @@ def test_multiprocessing_too_many_open_files_23080():
             _minimize_bfgs(rosen, x0, workers=p.map)
         del p
         del pool_obj
+
+
+class TestGradientShape:
+    # The gradient must have as many elements as x0, see gh-27480.
+    methods = ['CG', 'BFGS', 'Newton-CG', 'L-BFGS-B', 'TNC', 'SLSQP', 'dogleg',
+               'trust-ncg', 'trust-krylov', 'trust-exact', 'trust-constr']
+    target = np.array([1.0, 2.0, 3.0, 4.0])
+
+    def minimize(self, method, reshape_grad, jac_is_true=False):
+        def fun(x):
+            return ((x - self.target)**2).sum()
+
+        def jac(x):
+            return reshape_grad(2*(x - self.target))
+
+        hess = None
+        if method in ('Newton-CG', 'dogleg') or method.startswith('trust-'):
+            def hess(x):
+                return 2*np.eye(4)
+
+        if jac_is_true:
+            return optimize.minimize(lambda x: (fun(x), jac(x)), np.zeros(4),
+                                     jac=True, hess=hess, method=method)
+        return optimize.minimize(fun, np.zeros(4), jac=jac, hess=hess, method=method)
+
+    @pytest.mark.parametrize('method', methods)
+    @pytest.mark.parametrize('jac_is_true', [False, True])
+    @pytest.mark.parametrize('reshape_grad', [
+        lambda g: g[:-1], lambda g: g[:1], lambda g: np.append(g, 0.0)
+    ])
+    def test_wrong_size(self, method, jac_is_true, reshape_grad):
+        with pytest.raises(ValueError, match="user-provided gradient"):
+            self.minimize(method, reshape_grad, jac_is_true)
+
+    @pytest.mark.parametrize('method', methods)
+    @pytest.mark.parametrize('reshape_grad', [
+        lambda g: g[np.newaxis, :],
+        lambda g: g[:, np.newaxis],
+        lambda g: np.asfortranarray(g.reshape(2, 2)),
+    ])
+    def test_same_size(self, method, reshape_grad):
+        res = self.minimize(method, reshape_grad)
+        assert res.success
+        assert_allclose(res.x, self.target, atol=1e-5)
+
+    @pytest.mark.parametrize('method', methods)
+    @pytest.mark.parametrize('convert_grad', [
+        lambda g: np.stack([g, g + 9.0], axis=1)[:, 0],  # strided view
+        lambda g: g.astype(np.float32),
+    ])
+    def test_layout_and_dtype(self, method, convert_grad):
+        res = self.minimize(method, convert_grad)
+        assert res.success
+        assert_allclose(res.x, self.target, atol=1e-5)

@@ -83,6 +83,9 @@ def nnls(A, b, *, maxiter=None):
     if n == 0:
         return (np.empty(0), np.linalg.norm(b))
 
+    if m == 0:
+        return (np.zeros(n), 0.0)
+
     if not maxiter:
         maxiter = 3*n
     x, rnorm, info = _nnls(A, b, maxiter)

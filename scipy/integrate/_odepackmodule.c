@@ -737,7 +737,8 @@ odepack_odeint(PyObject *dummy, PyObject *args, PyObject *kwdict)
 
     /* If full output make some useful output arrays */
     if (full_output) {
-        out_sz = ntimes-1;
+        // One entry per step between output times; none if t is empty.
+        out_sz = (ntimes > 0) ? ntimes - 1 : 0;
         ap_hu = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
         ap_tcur = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
         ap_tolsf = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
@@ -972,8 +973,11 @@ odepack_lsoda_step(PyObject *dummy, PyObject *args, PyObject *kwdict)
         goto fail;
     }
 
-    // Get y0 array
-    ap_y = (PyArrayObject *) PyArray_ContiguousFromObject(y0, NPY_DOUBLE, 0, 0);
+    // Get y0 array. LSODA writes the solution into it and it is returned, so
+    // always copy: `ode.integrate` passes the array returned by the previous
+    // call as y0, and that array must not change (gh-26794).
+    ap_y = (PyArrayObject *) PyArray_FROMANY(y0, NPY_DOUBLE, 0, 0,
+                                             NPY_ARRAY_ENSURECOPY | NPY_ARRAY_CARRAY);
     if (ap_y == NULL) {
         goto fail;
     }
@@ -1097,6 +1101,8 @@ odepack_lsoda_step(PyObject *dummy, PyObject *args, PyObject *kwdict)
     Py_DECREF(jac_extra_args);
     Py_DECREF(ap_rtol);
     Py_DECREF(ap_atol);
+    Py_DECREF(ap_rwork);
+    Py_DECREF(ap_iwork);
     Py_XDECREF(ap_state_doubles);
     Py_XDECREF(ap_state_ints);
 
@@ -1147,10 +1153,8 @@ static struct PyModuleDef_Slot odepacklib_module_slots[] = {
     {Py_mod_exec, odepacklib_module_exec},
     // signal that this module can be imported in isolated subinterpreters
     {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
-#if PY_VERSION_HEX >= 0x030d00f0  // Python 3.13+
     // signal that this module supports running without an active GIL
     {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-#endif
     {0, NULL},
 };
 

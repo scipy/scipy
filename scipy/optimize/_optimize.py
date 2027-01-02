@@ -519,31 +519,6 @@ def rosen_hess_prod(x, p):
     return Hp
 
 
-def _wrap_scalar_function(function, args):
-    # wraps a minimizer function to count number of evaluations
-    # and to easily provide an args kwd.
-    ncalls = [0]
-    if function is None:
-        return ncalls, None
-
-    def function_wrapper(x, *wrapper_args):
-        ncalls[0] += 1
-        # A copy of x is sent to the user function (gh13740)
-        fx = function(np.copy(x), *(wrapper_args + args))
-        # Ideally, we'd like to a have a true scalar returned from f(x). For
-        # backwards-compatibility, also allow np.array([1.3]), np.array([[1.3]]) etc.
-        if not np.isscalar(fx):
-            _dt = getattr(fx, "dtype", np.float64)
-            try:
-                fx = _dt.type(np.asarray(fx).item())
-            except (TypeError, ValueError) as e:
-                raise ValueError("The user-provided objective function "
-                                 "must return a scalar value.") from e
-        return fx
-
-    return ncalls, function_wrapper
-
-
 class _MaxFuncCallError(RuntimeError):
     pass
 
@@ -576,6 +551,7 @@ def _wrap_scalar_function_maxfun_validation(function, args, maxfun):
     return ncalls, function_wrapper
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None, maxfun=None,
          full_output=0, disp=1, retall=0, callback=None, initial_simplex=None):
     """
@@ -1051,7 +1027,11 @@ def approx_fprime(xk, f, epsilon=_epsilon, *args):
                              args=args, f0=f0)
 
 
-@_transition_to_rng("seed", position_num=6)
+def _check_grad_uses_global_rng(args):
+    return args['direction'] == 'random'
+
+
+@_transition_to_rng("seed", uses_global_rng=_check_grad_uses_global_rng)
 def check_grad(func, grad, x0, *args, epsilon=_epsilon, direction='all', rng=None):
     r"""Check the correctness of a gradient function by comparing it against a
     (forward) finite-difference approximation of the gradient.
@@ -1100,16 +1080,16 @@ def check_grad(func, grad, x0, *args, epsilon=_epsilon, direction='all', rng=Non
     Examples
     --------
     >>> import numpy as np
+    >>> rng = np.random.default_rng()
     >>> def func(x):
     ...     return x[0]**2 - 0.5 * x[1]**3
     >>> def grad(x):
     ...     return [2 * x[0], -1.5 * x[1]**2]
     >>> from scipy.optimize import check_grad
-    >>> check_grad(func, grad, [1.5, -1.5])
+    >>> check_grad(func, grad, [1.5, -1.5], rng=rng)
     2.9802322387695312e-08  # may vary
-    >>> rng = np.random.default_rng()
     >>> check_grad(func, grad, [1.5, -1.5],
-    ...             direction='random', seed=rng)
+    ...             direction='random', rng=rng)
     2.9802322387695312e-08
 
     """
@@ -1200,6 +1180,7 @@ def _line_search_wolfe12(f, fprime, xk, pk, gfk, old_fval, old_old_fval,
     return ret
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_bfgs(f, x0, fprime=None, args=(), gtol=1e-5, norm=np.inf,
               epsilon=_epsilon, maxiter=None, full_output=0, disp=1,
               retall=0, callback=None, xrtol=0, c1=1e-4, c2=0.9,
@@ -1535,6 +1516,7 @@ def _print_success_message_or_warn(warnflag, message, warntype=None):
         warnings.warn(message, warntype or OptimizeWarning, stacklevel=3)
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_cg(f, x0, fprime=None, args=(), gtol=1e-5, norm=np.inf,
             epsilon=_epsilon, maxiter=None, full_output=0, disp=1, retall=0,
             callback=None, c1=1e-4, c2=0.4):
@@ -1880,6 +1862,7 @@ def _minimize_cg(fun, x0, args=(), jac=None, callback=None,
     return result
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_ncg(f, x0, fprime, fhess_p=None, fhess=None, args=(), avextol=1e-5,
              epsilon=_epsilon, maxiter=None, full_output=0, disp=1, retall=0,
              callback=None, c1=1e-4, c2=0.9):
@@ -2194,6 +2177,7 @@ def _minimize_newtoncg(fun, x0, args=(), jac=None, hess=None, hessp=None,
         return terminate(0, msg)
 
 
+@xp_capabilities(out_of_scope=True)
 def fminbound(func, x1, x2, args=(), xtol=1e-5, maxfun=500,
               full_output=0, disp=1):
     """Bounded minimization for scalar functions.
@@ -2619,6 +2603,7 @@ class Brent:
             return self.xmin
 
 
+@xp_capabilities(out_of_scope=True)
 def brent(func, args=(), brack=None, tol=1.48e-8, full_output=0, maxiter=500):
     """
     Given a function of one variable and a possible bracket, return
@@ -2756,6 +2741,7 @@ def _minimize_scalar_brent(func, brack=None, args=(), xtol=1.48e-8,
                           success=success, message=message)
 
 
+@xp_capabilities(out_of_scope=True)
 def golden(func, args=(), brack=None, tol=_epsilon,
            full_output=0, maxiter=5000):
     """
@@ -2953,6 +2939,7 @@ def _minimize_scalar_golden(func, brack=None, args=(),
                           success=success, message=message)
 
 
+@xp_capabilities(out_of_scope=True)
 def bracket(func, xa=0.0, xb=1.0, args=(), grow_limit=110.0, maxiter=1000):
     """
     Bracket the minimum of a function.
@@ -3270,6 +3257,7 @@ def _linesearch_powell(func, p, xi, tol=1e-3,
             return res.fun, p + xi, xi
 
 
+@xp_capabilities(out_of_scope=True)
 def fmin_powell(func, x0, args=(), xtol=1e-4, ftol=1e-4, maxiter=None,
                 maxfun=None, full_output=0, disp=1, retall=0, callback=None,
                 direc=None):
@@ -3947,6 +3935,7 @@ class _Brute_Wrapper:
         return self.f(np.asarray(x).flatten(), *self.args)
 
 
+@xp_capabilities(out_of_scope=True)
 def show_options(solver=None, method=None, disp=True):
     """
     Show documentation for additional options of optimization solvers.

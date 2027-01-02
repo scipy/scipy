@@ -1,6 +1,9 @@
 from collections.abc import Iterable
 import numpy as np
 
+from scipy._lib._array_api import (
+    enter_numpy_sandwich, exit_numpy_sandwich, xp_capabilities,
+)
 from scipy._lib._util import _asarray_validated, _apply_over_batch
 from scipy.linalg._special_matrices import block_diag
 from scipy.linalg._misc import LinAlgError
@@ -9,6 +12,7 @@ from .lapack import _compute_lwork, get_lapack_funcs
 __all__ = ['cossin']
 
 
+@xp_capabilities(cpu_only=True, jax_jit=False, allow_dask_compute=True)
 def cossin(X, p=None, q=None, separate=False,
            swap_sign=False, compute_u=True, compute_vh=True):
     """
@@ -32,7 +36,7 @@ def cossin(X, p=None, q=None, separate=False,
     respectively, and ``C`` and ``S`` are ``(r, r)`` nonnegative diagonal
     matrices satisfying ``C^2 + S^2 = I`` where ``r = min(p, m-p, q, m-q)``.
 
-    Moreover, the rank of the identity matrices are ``min(p, q) - r``,
+    Moreover, the dimensions of the identity matrices are ``min(p, q) - r``,
     ``min(p, m - q) - r``, ``min(m - p, q) - r``, and ``min(m - p, m - q) - r``
     respectively.
 
@@ -62,7 +66,7 @@ def cossin(X, p=None, q=None, separate=False,
         matrix factors, i.e. ``(u1,u2)``, ``theta``, ``(v1h,v2h)`` instead of
         ``u``, ``cs``, ``vh``.
     swap_sign : bool, optional
-        if ``True``, the ``-S``, ``-I`` block will be the bottom left,
+        if ``True``, the ``-S``, ``-I`` blocks will be in the bottom left,
         otherwise (by default) they will be in the upper right block.
     compute_u : bool, optional
         if ``False``, ``u`` won't be computed and an empty array is returned.
@@ -81,7 +85,7 @@ def cossin(X, p=None, q=None, separate=False,
          If ``separate=True``, this contains the ``theta`` array containing the
          angles in radians.
     vh : ndarray
-        When ``compute_vh=True`, contains the block diagonal orthogonal/unitary
+        When ``compute_vh=True``, contains the block diagonal orthogonal/unitary
         matrix consisting of the blocks ``V1H`` (``q`` x ``q``) and ``V2H``
         (``m-q`` x ``m-q``) orthogonal/unitary matrices. If ``separate=True``,
         this contains the tuple of ``(V1H, V2H)``.
@@ -101,7 +105,7 @@ def cossin(X, p=None, q=None, separate=False,
     >>> np.allclose(x, u @ cs @ vdh)
     True
 
-    Same can be entered via subblocks without the need of ``p`` and ``q``. Also
+    The same can be entered via subblocks without the need for ``p`` and ``q``. Also
     let's skip the computation of ``u``
 
     >>> ue, cs, vdh = cossin((x[:2, :2], x[:2, 2:], x[2:, :2], x[2:, 2:]),
@@ -113,9 +117,10 @@ def cossin(X, p=None, q=None, separate=False,
 
     """
 
-    if p or q:
+    if p is not None or q is not None:
         p = 1 if p is None else int(p)
         q = 1 if q is None else int(q)
+        (X,), xp, device = enter_numpy_sandwich(X)
         X = _asarray_validated(X, check_finite=True)
         if not np.equal(*X.shape[-2:]):
             raise ValueError("Cosine Sine decomposition only supports square"
@@ -135,10 +140,18 @@ def cossin(X, p=None, q=None, separate=False,
         if len(X) != 4:
             raise ValueError("When p and q are None, exactly four arrays"
                              f" should be in X, got {len(X)}")
-        x11, x12, x21, x22 = (np.atleast_2d(x) for x in X)
+        blocks, xp, device = enter_numpy_sandwich(*X)
+        x11, x12, x21, x22 = (np.atleast_2d(x) for x in blocks)
 
-    return _cossin(x11, x12, x21, x22, separate=separate, swap_sign=swap_sign,
-                   compute_u=compute_u, compute_vh=compute_vh)
+    res = _cossin(x11, x12, x21, x22, separate=separate, swap_sign=swap_sign,
+                  compute_u=compute_u, compute_vh=compute_vh)
+    res = exit_numpy_sandwich(res, xp, device)
+
+    if separate:
+        u1, u2, theta, v1h, v2h = res
+        return (u1, u2), theta, (v1h, v2h)
+
+    return res
 
 
 @_apply_over_batch(('x11', 2), ('x12', 2), ('x21', 2), ('x22', 2), zero_size_fill=None)
@@ -190,7 +203,7 @@ def _cossin(x11, x12, x21, x22, separate, swap_sign, compute_u, compute_vh):
         raise LinAlgError(f"{method_name} did not converge: {info}")
 
     if separate:
-        return (u1, u2), theta, (v1h, v2h)
+        return u1, u2, theta, v1h, v2h
 
     U = block_diag(u1, u2)
     VDH = block_diag(v1h, v2h)

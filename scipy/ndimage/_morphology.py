@@ -2372,6 +2372,10 @@ def distance_transform_cdt(input, metric='chessboard', return_distances=True,
             metric = np.asarray(metric)
         except Exception as e:
             raise ValueError('invalid metric provided') from e
+        # A metric of another rank (e.g. 0-d) would pass the size check
+        # below and make the C code read out of bounds.
+        if metric.ndim != input.ndim:
+            raise ValueError('metric must have the same rank as input')
         for s in metric.shape:
             if s != 3:
                 raise ValueError('metric sizes must be equal to 3')

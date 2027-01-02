@@ -66,6 +66,17 @@ class TestDIRECT:
         assert res.nit <= self.maxiter
 
     @pytest.mark.parametrize("locally_biased", [True, False])
+    def test_objective_at_returned_point(self, locally_biased):
+        def objective(x):
+            return (x[0] - 3.5)**2
+
+        res = direct(objective, [(2., 5.)], f_min=0.,
+                     locally_biased=locally_biased)
+
+        assert res.success
+        assert res.fun == objective(res.x)
+
+    @pytest.mark.parametrize("locally_biased", [True, False])
     def test_direct_callback(self, locally_biased):
         # test that callback does not change the result
         res = direct(self.sphere, self.bounds_sphere,
@@ -330,3 +341,12 @@ class TestDIRECT:
         with pytest.raises(ValueError, match=error_msg):
             direct(self.styblinski_tang, self.bounds_stylinski_tang,
                    locally_biased=locally_biased)
+
+
+def test_direct_rejects_ineligible_rectangles():
+    def objective(x):
+        return (x[0] - 0.45)**2 + (x[1] - 0.6)**2
+
+    result = direct(objective, [(0, 1), (0, 1)], locally_biased=False, maxfun=100)
+    assert result.nfev <= 101
+    assert result.fun < 1e-6

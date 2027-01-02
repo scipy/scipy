@@ -12,6 +12,7 @@ from ._miobase import _get_matfile_version, docfiller
 from ._mio4 import MatFile4Reader, MatFile4Writer
 from ._mio5 import MatFile5Reader, MatFile5Writer
 from scipy._lib.deprecation import _NoValue
+from scipy._lib._array_api import xp_capabilities
 
 __all__ = ['loadmat', 'savemat', 'whosmat']
 
@@ -79,6 +80,7 @@ def mat_reader_factory(file_name, appendmat=True, **kwargs):
         raise TypeError(f'Did not recognize version {mjv}')
 
 
+@xp_capabilities(out_of_scope=True)
 def loadmat(file_name, mdict=None, appendmat=True, *, spmatrix=_NoValue, **kwargs):
     """
     Load MATLAB file.
@@ -261,23 +263,24 @@ def loadmat(file_name, mdict=None, appendmat=True, *, spmatrix=_NoValue, **kwarg
         """
 
     from scipy.sparse import issparse, coo_matrix, csc_matrix, coo_array, csc_array
-    for name, var in list(matfile_dict.items()):
-        if issparse(var):
-            if spmatrix is _NoValue:
-                prefixes = (os.path.dirname(__file__),)
-                warnings.warn(warn_msg, DeprecationWarning, skip_file_prefixes=prefixes)
-                spmatrix = True
-            elif spmatrix is True:
-                msg = """The value `spmatrix=True` will no longer be supported in v2.2.
+    if any(issparse(var) for var in matfile_dict.values()):
+        if spmatrix is _NoValue:
+            prefixes = (os.path.dirname(__file__),)
+            warnings.warn(warn_msg, DeprecationWarning, skip_file_prefixes=prefixes)
+            spmatrix = True
+        elif spmatrix is True:
+            msg = """The value `spmatrix=True` will no longer be supported in v2.2.
                  The spmatrix classes are deprecated and will be removed then.
                  The return value will always be a sparse array.
                  Unless you use * instead of @, ** for matrix power, or you depend
                  on 2D shapes from e.g. ``A.sum(axis=0)`` it may not matter to you.
                  See :ref:`Migration from spmatrix to sparray <migration_to_sparray>`.
                  """
-                prefixes = (os.path.dirname(__file__),)
-                warnings.warn(msg, DeprecationWarning, skip_file_prefixes=prefixes)
+            prefixes = (os.path.dirname(__file__),)
+            warnings.warn(msg, DeprecationWarning, skip_file_prefixes=prefixes)
 
+    for name, var in list(matfile_dict.items()):
+        if issparse(var):
             if spmatrix:
                 fmt_matrix = coo_matrix if var.format == "coo" else csc_matrix
             else:
@@ -292,6 +295,7 @@ def loadmat(file_name, mdict=None, appendmat=True, *, spmatrix=_NoValue, **kwarg
     return mdict
 
 
+@xp_capabilities(out_of_scope=True)
 def savemat(file_name, mdict,
             appendmat=True,
             format='5',
@@ -344,11 +348,14 @@ def savemat(file_name, mdict,
     'label': 'experiment'}
     >>> savemat("matlab_matrix.mat", mdic)
     """
+    if format not in ('4', '5'):
+        raise ValueError("Format should be '4' or '5'")
+    if format == '4' and long_field_names:
+        message = "Long field names are not available for version 4 files"
+        raise ValueError(message)
+
     with _open_file_context(file_name, appendmat, 'wb') as file_stream:
         if format == '4':
-            if long_field_names:
-                message = "Long field names are not available for version 4 files"
-                raise ValueError(message)
             MW = MatFile4Writer(file_stream, oned_as)
         elif format == '5':
             MW = MatFile5Writer(file_stream,
@@ -356,12 +363,11 @@ def savemat(file_name, mdict,
                                 unicode_strings=True,
                                 long_field_names=long_field_names,
                                 oned_as=oned_as)
-        else:
-            raise ValueError("Format should be '4' or '5'")
         MW.put_variables(mdict)
 
 
 @docfiller
+@xp_capabilities(out_of_scope=True)
 def whosmat(file_name, appendmat=True, **kwargs):
     """
     List variables inside a MATLAB file.
@@ -381,6 +387,8 @@ def whosmat(file_name, appendmat=True, **kwargs):
         Possible data classes are: int8, uint8, int16, uint16, int32, uint32,
         int64, uint64, single, double, cell, struct, object, char, sparse,
         function, opaque, logical, unknown.
+        MATLAB objects such as ``string`` or ``table`` are listed as opaque
+        with an empty shape, because their header does not store the shape.
 
     Notes
     -----

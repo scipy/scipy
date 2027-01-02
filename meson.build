@@ -2,7 +2,8 @@ project(
   'scipy',
   'c', 'cpp', 'cython',
   version: run_command(['tools/building/gitversion.py'], check: true).stdout().strip(),
-  license: 'BSD-3',
+  license: 'BSD-3-Clause',
+  license_files: ['LICENSE.txt'],
   meson_version: '>= 1.5.0',
   default_options: [
     'buildtype=debugoptimized',
@@ -21,8 +22,8 @@ meson.add_dist_script('tools/building/trim_sdist_content.py')
 py3 = import('python').find_installation(pure: false)
 py3_dep = py3.dependency()
 
-min_numpy_version = '2.0.0'  # keep in sync with pyproject.toml
-min_python_version = '3.12'   # keep in sync with pyproject.toml
+min_numpy_version = '2.1.3'  # keep in sync with pyproject.toml
+min_python_version = '3.13'   # keep in sync with pyproject.toml
 
 python_version = py3.language_version()
 if python_version.version_compare(f'<@min_python_version@')
@@ -60,8 +61,8 @@ elif cc.get_id() == 'msvc'
           'when building with MSVC')
   endif
 endif
-if not cy.version().version_compare('>=3.2.0')
-  error('SciPy requires Cython >= 3.2.0')
+if not cy.version().version_compare('>=3.3.0')
+  error('SciPy requires Cython >= 3.3.0')
 endif
 
 _global_c_args = cc.get_supported_arguments(
@@ -164,9 +165,6 @@ if not fs.exists('subprojects/array_api_compat/README.md')
 endif
 if not fs.exists('subprojects/array_api_extra/README.md')
   error('Missing the `array_api_extra` submodule! Run `git submodule update --init` to fix this.')
-endif
-if not fs.exists('subprojects/cobyqa/README.rst')
-  error('Missing the `cobyqa` submodule! Run `git submodule update --init` to fix this.')
 endif
 if not fs.exists('subprojects/unuran/README.md')
   error('Missing the `unuran` submodule! Run `git submodule update --init` to fix this.')

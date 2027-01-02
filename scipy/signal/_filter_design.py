@@ -10,7 +10,7 @@ from math import pi
 import numpy as np
 from numpy.polynomial.polynomial import polyval as npp_polyval
 
-from scipy import special, optimize, fft as sp_fft
+from scipy import special, optimize, linalg, fft as sp_fft
 from scipy.special import comb
 from scipy._lib import doccer
 from scipy._lib._util import float_factorial
@@ -21,6 +21,7 @@ import scipy._external.array_api_extra as xpx
 from scipy._lib._array_api import (
     array_namespace, xp_promote, xp_size, is_jax, xp_float_to_complex,
     xp_result_type, xp_device, xp_result_device, _xp_result_devices,
+    enter_numpy_sandwich, exit_numpy_sandwich,
 )
 from scipy._external.array_api_compat import numpy as np_compat
 
@@ -30,7 +31,7 @@ __all__ = ['findfreqs', 'freqs', 'freqz', 'tf2zpk', 'zpk2tf', 'normalize',
            'iirfilter', 'butter', 'cheby1', 'cheby2', 'ellip', 'bessel',
            'band_stop_obj', 'buttord', 'cheb1ord', 'cheb2ord', 'ellipord',
            'buttap', 'cheb1ap', 'cheb2ap', 'ellipap', 'besselap',
-           'BadCoefficients', 'freqs_zpk', 'freqz_zpk',
+           'BadCoefficients', 'freqs_zpk', 'freqz_zpk', 'invfreqz',
            'tf2sos', 'sos2tf', 'zpk2sos', 'sos2zpk', 'group_delay',
            'sosfreqz', 'freqz_sos', 'iirnotch', 'iirpeak', 'bilinear_zpk',
            'lp2lp_zpk', 'lp2hp_zpk', 'lp2bp_zpk', 'lp2bs_zpk',
@@ -403,6 +404,7 @@ def freqz(b, a=1, worN=512, whole=False, plot=None, fs=2*pi,
     --------
     freqz_zpk
     freqz_sos
+    invfreqz : Design a digital filter from its frequency response.
 
     Notes
     -----
@@ -699,6 +701,328 @@ def freqz_zpk(z, p, k, worN=512, whole=False, fs=2*pi):
     w = w*(fs/(2*pi))
 
     return w, h
+
+
+def _invfreqz_eqnerr(H, n_zeros, n_poles, W):
+    """FFT-based equation-error filter design on the uniform [0, pi]
+    inclusive frequency grid.  H holds len(H) samples of the desired
+    response from dc to Nyquist inclusive and W >= 0 the corresponding
+    weights (``|U|**2`` for an input spectrum U).  Returns (b, a) with
+    ``a[0] == 1``.
+
+    Reference: J. O. Smith, Introduction to Digital Filters, "FFT-Based
+    Equation-Error Method".
+    """
+    n_fft = 2 * (len(H) - 1)
+    # Correlation functions of the weighted filter input u and output
+    # y = h * u, as inverse real FFTs of the half spectra.
+    r_uu = sp_fft.irfft(W, n_fft)  # input autocorrelation
+    r_yu = sp_fft.irfft(H * W, n_fft)  # input-output cross-correlation
+    r_yy = sp_fft.irfft(np.abs(H)**2 * W, n_fft)  # output autocorrelation
+
+    # Block normal equations coupling the numerator and denominator.  The
+    # autocorrelations are even, so their Toeplitz blocks are symmetric;
+    # for n_poles == 0 the denominator blocks are empty and the system
+    # reduces to the FIR least-squares fit.
+    R_uu = linalg.toeplitz(r_uu[:n_zeros + 1])
+    R_yy = linalg.toeplitz(r_yy[:n_poles])
+    R_yu = linalg.toeplitz(np.roll(r_yu, 1)[:n_zeros + 1],
+                           r_yu[n_fft - n_poles:][::-1])
+    R = np.block([[R_uu, R_yu], [R_yu.T, R_yy]])
+    rhs = np.concatenate([r_yu[:n_zeros + 1], r_yy[1:n_poles + 1]])
+
+    # lstsq (SVD): the block system is singular or ill-conditioned when
+    # the orders exceed what H needs (near pole-zero cancellation, e.g.
+    # H = z**-d with d < n_zeros duplicates numerator columns exactly);
+    # SVD returns the minimum-norm solution where a plain solve would
+    # amplify noise or raise LinAlgError.
+    x, *_ = linalg.lstsq(R, rhs)
+
+    b = x[:n_zeros + 1]
+    a = np.concatenate([[1.0], -x[n_zeros + 1:]])
+    return b, a
+
+
+def _reflect_unstable_poles(a):
+    """Reflect any roots of the monic polynomial ``a`` lying outside the
+    unit circle to their conjugate reciprocals.  Returns the monic
+    reflected polynomial and the factor ``gain`` by which its magnitude
+    response was reduced: ``|A_stable(e^jw)| == |A(e^jw)| / gain`` for
+    all w (``gain == 1`` if ``a`` was already stable)."""
+    roots = np.roots(a)
+    unstable = np.abs(roots) > 1
+    if not unstable.any():
+        return a, 1.0
+    gain = np.prod(np.abs(roots[unstable]))
+    roots[unstable] = 1.0 / np.conj(roots[unstable])
+    # a is real with conjugate-symmetric roots, so the product is real.
+    return np.real(np.poly(roots)), gain
+
+
+def _invfreqz_smb(H, n_zeros, n_poles, W, maxiter, tol):
+    """Frequency-domain Steiglitz-McBride iteration: starting from the
+    equation-error design, re-solve with the weight divided by |A|**2 of
+    the previous iterate, until the relative change of both coefficient
+    vectors is below tol or maxiter refinements have been made.
+    Returns (b, a, converged)."""
+    w = np.linspace(0, pi, len(H))
+    b, a = _invfreqz_eqnerr(H, n_zeros, n_poles, W)
+    for _ in range(maxiter):
+        # Steiglitz-McBride prefilters input and output by 1/A of the
+        # previous iterate, i.e. weights the equation error by W/|A|**2:
+        # always from the original W (the prefilter is not cumulative),
+        # and with 1/A evaluated on the same inclusive [0, pi] grid as H
+        # (an integer worN would use freqz's endpoint-exclusive grid and
+        # bias every iteration).  Only |A| on the unit circle enters, so
+        # an iterate with unstable poles needs no special handling, unlike
+        # the original time-domain Steiglitz-McBride algorithm.
+        _, Ai = freqz(1.0, a, worN=w)
+        b_new, a_new = _invfreqz_eqnerr(H, n_zeros, n_poles,
+                                        W * np.abs(Ai)**2)
+        db = np.linalg.norm(b_new - b)
+        da = np.linalg.norm(a_new - a)
+        b, a = b_new, a_new
+        if (da <= tol * np.linalg.norm(a)
+                and db <= tol * np.linalg.norm(b)):
+            return b, a, True
+    return b, a, False
+
+
+def invfreqz(H, n_zeros, n_poles, *, U=None, w=None, fs=2*pi, maxiter=0,
+             tol=1e-8, stabilize=False):
+    r"""
+    Design a digital filter from its frequency response (inverse of freqz).
+
+    Find the coefficients ``(b, a)`` of a digital filter of numerator
+    order `n_zeros` and denominator order `n_poles` whose frequency
+    response best matches the desired response `H`, uniformly sampled
+    from dc to the Nyquist frequency inclusive.  The direct method
+    (``maxiter=0``) minimizes the *equation error* via FFT-derived normal
+    equations; ``maxiter > 0`` refines the fit toward the *output error*
+    solution with Steiglitz-McBride iterations.
+
+    Parameters
+    ----------
+    H : array_like
+        Desired complex frequency response, sampled on the uniform grid
+        ``np.linspace(0, np.pi, len(H))`` (dc to Nyquist inclusive, no
+        negative frequencies).  ``H[0]`` and ``H[-1]`` must be real, as
+        required of a real filter.  For FFT efficiency, ``len(H)`` is
+        ideally ``2**k + 1`` for some integer k.
+    n_zeros : int
+        Numerator order (number of zeros).
+    n_poles : int
+        Denominator order (number of poles).
+    U : array_like, optional
+        Input spectrum, same shape as `H`; the fit error at each
+        frequency is weighted by ``|U|**2``.  To weight the fit by a
+        non-negative function ``W(w)``, pass ``U=np.sqrt(W)``.  In
+        system-identification terms `U` is the input-signal spectrum and
+        ``H*U`` the output spectrum.  Default is uniform weighting.
+    w : array_like, optional
+        Frequencies of the `H` samples, in the same units as `fs`.  Must
+        equal ``np.linspace(0, fs/2, len(H))``; the argument exists so
+        that grid mistakes (e.g. frequencies in Hz with the default `fs`,
+        or a non-uniform grid) raise an error instead of returning a
+        wrong filter.  Unlike MATLAB's ``invfreqz``, arbitrary grids are
+        not supported (see Notes).
+    fs : float, optional
+        The sampling frequency of the digital system, used only to
+        interpret `w`.  Defaults to 2*pi radians/sample, so `w` is in
+        radians/sample.
+    maxiter : int, optional
+        Maximum number of Steiglitz-McBride refinement iterations
+        following the initial equation-error design.  The default 0
+        performs the direct equation-error design only.
+    tol : float, optional
+        Stopping tolerance for the iterative method: iteration stops
+        when the norms of the change of both `b` and `a` fall below
+        `tol` times the respective coefficient norms.
+    stabilize : bool, optional
+        If True, poles of the result lying outside the unit circle are
+        reflected to their conjugate reciprocals, which preserves the
+        magnitude response but alters the phase.  Default is False.
+
+    Returns
+    -------
+    b : ndarray
+        Numerator coefficients, length ``n_zeros + 1``.
+    a : ndarray
+        Denominator coefficients, length ``n_poles + 1``, with
+        ``a[0] == 1``.
+
+    Warns
+    -----
+    UserWarning
+        If ``maxiter > 0`` and the Steiglitz-McBride iteration does not
+        reach `tol` within `maxiter` iterations (the last iterate is
+        returned).
+
+    See Also
+    --------
+    freqz : Compute the frequency response of a digital filter.
+    firls : FIR filter design by least squares (linear phase).
+    minimum_phase : Convert a linear-phase FIR filter to minimum phase.
+
+    Notes
+    -----
+    The equation error at frequency :math:`\omega_k` is
+    :math:`A(e^{j\omega_k}) H(e^{j\omega_k}) - B(e^{j\omega_k})` (times
+    :math:`U(e^{j\omega_k})` when `U` is given): the response error
+    multiplied through by the denominator.  Minimizing its sum of
+    squares is linear in the coefficients [3]_, and on a uniform
+    frequency grid the normal equations assemble from filter-input and
+    filter-output correlation functions computed by inverse FFT, making
+    the method fast [1]_.  The equation-error weighting effectively
+    de-emphasizes frequencies where :math:`|A|` is small (near
+    resonances).  The Steiglitz-McBride iteration [2]_ (``maxiter > 0``)
+    compensates by re-solving with the previous denominator divided out,
+    so that at convergence the weighted equation error equals the
+    response error.  The filter it converges to is typically close to,
+    but in general not exactly, the least-squares fit of the response
+    error itself; the two coincide when `H` is exactly realizable at the
+    requested orders.
+
+    Because the correlations are computed by FFT, `H` must be sampled
+    uniformly from dc to Nyquist inclusive -- this is what `freqz`
+    returns for ``worN=n, include_nyquist=True``.  This differs from
+    MATLAB's ``invfreqz``, which accepts arbitrary grids at higher cost.
+    The number of frequencies bounds the size of the implied
+    time-domain aliasing of the correlations; a response with features
+    narrow relative to the grid spacing needs a denser grid to be fit
+    accurately.
+
+    The equation-error normal equations become singular or
+    ill-conditioned when the requested orders exceed what the target
+    needs, so that fits with (nearly) cancelling pole-zero pairs match
+    it (nearly) equally well -- e.g., a pure delay :math:`z^{-d}` with
+    ``d < n_zeros``, or a nearly constant `H`.  Allpass targets are not
+    special in this respect: an allpass response fit at its own order,
+    or a pure delay with ``d >= n_zeros``, is well conditioned.  The
+    solve is performed with an SVD-based least-squares routine, which
+    returns the minimum-norm solution in the singular case and keeps
+    the result usable when nearly singular, but coefficients should not
+    be trusted to full precision in that regime.
+
+    A least-squares fit may place poles outside the unit circle,
+    exactly matching an unstable (or maximum-phase) target response.
+    Pass ``stabilize=True`` to obtain a stable filter with the same
+    magnitude response, or convert `H` to minimum phase first.
+
+    .. versionadded:: 2.0.0
+
+    References
+    ----------
+    .. [1] J. O. Smith, "Introduction to Digital Filters with Audio
+           Applications", online book, "FFT-Based Equation-Error
+           Method".
+           https://ccrma.stanford.edu/~jos/filters/FFT_Based_Equation_Error_Method.html
+    .. [2] K. Steiglitz and L. E. McBride, "A technique for the
+           identification of linear systems", IEEE Trans. Automatic
+           Control, vol. AC-10, pp. 461-464, 1965.
+    .. [3] E. C. Levy, "Complex-curve fitting", IRE Trans. Automatic
+           Control, vol. AC-4, pp. 37-43, 1959.
+
+    Examples
+    --------
+    Recover a Butterworth filter exactly from its sampled response:
+
+    >>> import numpy as np
+    >>> from scipy import signal
+    >>> b_true, a_true = signal.butter(3, 0.25)
+    >>> w, H = signal.freqz(b_true, a_true, worN=65, include_nyquist=True)
+    >>> b, a = signal.invfreqz(H, 3, 3)
+    >>> np.allclose(b, b_true), np.allclose(a, a_true)
+    (True, True)
+
+    Fit a reduced-order model, and improve the fit with Steiglitz-McBride
+    iteration:
+
+    >>> b2, a2 = signal.invfreqz(H, 2, 2)
+    >>> b2i, a2i = signal.invfreqz(H, 2, 2, maxiter=30)
+    >>> _, H2 = signal.freqz(b2, a2, worN=65, include_nyquist=True)
+    >>> _, H2i = signal.freqz(b2i, a2i, worN=65, include_nyquist=True)
+    >>> np.linalg.norm(H - H2i) < np.linalg.norm(H - H2)
+    True
+
+    """
+    (H, U, w), xp, device = enter_numpy_sandwich(H, U, w)
+    H = np.atleast_1d(np.asarray(H))
+    n_zeros = operator.index(n_zeros)
+    n_poles = operator.index(n_poles)
+    maxiter = operator.index(maxiter)
+    if H.ndim != 1:
+        raise ValueError("H must be one-dimensional")
+    if n_zeros < 0 or n_poles < 0:
+        raise ValueError("n_zeros and n_poles must be non-negative")
+    if maxiter < 0:
+        raise ValueError("maxiter must be non-negative")
+    if not tol > 0:
+        raise ValueError("tol must be positive")
+    N = len(H)
+    if N < max(n_zeros + n_poles + 1, 2):
+        raise ValueError(
+            f"len(H) = {N} is too short for n_zeros + n_poles = "
+            f"{n_zeros + n_poles}; provide at least n_zeros + n_poles "
+            "+ 1 frequency samples (ideally 2**k + 1 for FFT "
+            "efficiency)")
+    if not np.all(np.isfinite(H)):
+        raise ValueError("H must be finite everywhere")
+    fs = _validate_fs(fs, allow_none=False)
+    if w is not None:
+        w = np.asarray(w)
+        if not np.issubdtype(w.dtype, np.floating):
+            w = w.astype(np.float64)
+        expected = np.linspace(0, fs / 2, N)
+        atol = 64 * np.finfo(w.dtype).eps * (fs / 2)
+        if w.shape != H.shape or not np.allclose(w, expected, rtol=0,
+                                                 atol=atol):
+            raise ValueError(
+                "w must be the uniform grid np.linspace(0, fs/2, len(H)) "
+                "(dc to Nyquist inclusive, in the units of fs).  Unlike "
+                "MATLAB's invfreqz, this FFT-based method requires "
+                "uniformly spaced frequencies; resample H onto the "
+                "uniform grid to use it.")
+    scale = np.max(np.abs(H))
+    if scale == 0:
+        raise ValueError("H must not be identically zero")
+    # Real filter design: dc and Nyquist samples must be (nearly) real.
+    if max(abs(H[0].imag), abs(H[-1].imag)) > 1e-6 * scale:
+        raise ValueError("H[0] (dc) and H[-1] (Nyquist) must be real for "
+                         "real filter design")
+    # The normal equations are not scale invariant (their blocks scale as
+    # 1, |H| and |H|**2), so fit the unit-peak response and rescale b.
+    H = H / scale
+    if U is None:
+        W = np.ones(N)
+    else:
+        U = np.atleast_1d(np.asarray(U))
+        if U.shape != H.shape:
+            raise ValueError("U must have the same shape as H")
+        if not np.all(np.isfinite(U)):
+            raise ValueError("U must be finite everywhere")
+        U_max = np.max(np.abs(U))
+        if U_max == 0:
+            raise ValueError("U must not be identically zero")
+        W = np.abs(U / U_max)**2
+
+    if maxiter == 0:
+        b, a = _invfreqz_eqnerr(H, n_zeros, n_poles, W)
+    else:
+        b, a, converged = _invfreqz_smb(H, n_zeros, n_poles, W, maxiter,
+                                        tol)
+        if not converged:
+            warnings.warn(
+                "invfreqz: Steiglitz-McBride iteration did not converge "
+                f"to tol={tol} within maxiter={maxiter} iterations; "
+                "returning the last iterate", stacklevel=2)
+    b = b * scale
+
+    if stabilize:
+        a, gain = _reflect_unstable_poles(a)
+        b = b / gain  # keeps |B/A| unchanged
+
+    return exit_numpy_sandwich((b, a), xp, device)
 
 
 def group_delay(system, w=512, whole=False, fs=2*pi):
@@ -4703,7 +5027,7 @@ def ellipord(wp, ws, gpass, gstop, analog=False, fs=None):
 
 
 def buttap(N, *, xp=None, device=None):
-    """Return (z,p,k) for analog prototype of Nth-order Butterworth filter.
+    r"""Return (z, p, k) for analog prototype of Nth-order Butterworth filter.
 
     The filter will have an angular (e.g., rad/s) cutoff frequency of 1.
 
@@ -4718,13 +5042,74 @@ def buttap(N, *, xp=None, device=None):
     z : ndarray[float64]
         Zeros of the transfer function. Is always an empty array.
     p : ndarray[complex128]
-        Poles of the transfer function.
+        Poles of the transfer function as an ``(N,)`` array.
     k : float
-        Gain of the transfer function.
+        Gain of the transfer function, which is always one.
+
+    Notes
+    -----
+    Here, a cutoff frequency of :math:`\omega_c = 1\,`\ rad/s and a gain of
+    :math:`k=1` are assumed. The transfer function can be expressed as [1]_
+
+    .. math::
+
+        H(s) = k \prod_{l=0}^{N-1} \frac{\omega_c}{s - p_l}
+                 \quad\text{with poles}\quad
+          p_l = -\omega_c\exp\!\left\{ j\pi\frac{2l+1-N}{2N} \right\} \,.
+
+    Hence, this function returns no zeros and `N` poles. Note that the poles are ordered
+    in a way so that the ``l``-th and ``(N-1-l)``-th pole are complex conjugates of each
+    other. Furthermore, if `N` is odd, then the ``(N//2)``-th pole is always :math:`-1`.
+
+    References
+    ----------
+    .. [1] "Butterworth filter", Wikipedia,
+           https://en.wikipedia.org/wiki/Butterworth_filter
 
     See Also
     --------
     butter : Filter design function using this prototype
+
+    Examples
+    --------
+    Compute the zeros, poles, and gain of a 2nd-order Butterworth analog
+    lowpass prototype with a cutoff frequency of 1 rad/s:
+
+    >>> from scipy.signal import buttap
+    >>> z, p, k = buttap(2)
+    >>> z
+    array([], dtype=float64)
+    >>> p
+    array([-0.70710678+0.70710678j, -0.70710678-0.70710678j])
+    >>> k
+    1.0
+
+    Bode plot of the frequency response of a 3rd-order prototype:
+
+    >>> import numpy as np
+    >>> import matplotlib.pyplot as plt
+    >>> from scipy.signal import freqs_zpk, buttap
+    ...
+    >>> z, p, k = buttap(3)
+    >>> f = np.geomspace(1e-1, 1e1, 200)
+    >>> _, h = freqs_zpk(z, p, k, worN=f)
+    >>> h_db, h_ph = 20 * np.log10(np.abs(h)), np.unwrap(np.angle(h))
+    ...
+    >>> _, (ax0, ax1) = plt.subplots(2, 1, sharex='all', constrained_layout=True,
+    ...                              figsize=(6, 4))
+    >>> ax0.set(title='3rd-order Butterworth prototype', ylabel='Magnitude in dB',
+    ...         yticks=[-60, -40, -20, 0])
+    >>> ax0.semilogx(f, h_db, 'C0', label='Magnitude')
+    >>> ax1.set(ylabel="Phase in radians", xlabel="Frequency in rad/s",
+    ...         yticks=np.pi*np.arange(-1.5, 0.5, 0.5), ylim=(-1.5*np.pi, 0),
+    ...         yticklabels=[r'-3$\pi$/2', r'-$\pi$', r'-$\pi$/2', '0'],
+    ...         xlim=(f[0], f[-1]))
+    >>> ax1.semilogx(f, h_ph, 'C1', label='Phase')
+    >>> for ax_ in (ax0, ax1):
+    ...     ax_.axvline(1.0, color='C5', ls='--', alpha=.5, label='Cutoff frequency')
+    ...     ax_.grid(True, which='both')
+    ...     ax_.legend()
+    >>> plt.show()
 
     """
     if xp is None:
@@ -4740,8 +5125,7 @@ def buttap(N, *, xp=None, device=None):
 
 
 def cheb1ap(N, rp, *, xp=None, device=None):
-    """
-    Return (z,p,k) for Nth-order Chebyshev type I analog lowpass filter.
+    r"""Return (z, p, k) for Nth-order Chebyshev type I analog lowpass filter.
 
     The returned filter prototype has `rp` decibels of ripple in the passband.
 
@@ -4753,7 +5137,8 @@ def cheb1ap(N, rp, *, xp=None, device=None):
     N : int
         The order of the filter
     rp : float
-        The ripple intensity
+        The passband ripple in dB. It constrains the passband gain to the
+        interval [-rp, 0] dB.
     %(xp_device_snippet)s
 
     Returns
@@ -4768,6 +5153,50 @@ def cheb1ap(N, rp, *, xp=None, device=None):
     See Also
     --------
     cheby1 : Filter design function using this prototype
+
+    Examples
+    --------
+    Compute the zeros, poles, and gain of a 3rd-order Chebyshev type I
+    analog lowpass prototype with 1 dB of passband ripple:
+
+    >>> from scipy.signal import cheb1ap
+    >>> z, p, k = cheb1ap(3, 1)
+    >>> z
+    array([], dtype=float64)
+    >>> p
+    array([-0.2470853 +0.96599867j, -0.4941706 +0.j        ,
+           -0.2470853 -0.96599867j])
+    >>> k
+    0.49130668209006784
+
+    Plot of the frequency response of a 3rd-order prototype with a passband ripple
+    of 5 dB:
+
+    >>> import numpy as np
+    >>> import matplotlib.pyplot as plt
+    >>> from scipy.signal import freqs_zpk, cheb1ap
+    ...
+    >>> z, p, k = cheb1ap(3, rp=5)
+    >>> f = np.geomspace(1e-1, 1e1, 200)
+    >>> _, h = freqs_zpk(z, p, k, worN=f)
+    >>> h_db, h_ph = 20 * np.log10(np.abs(h)), np.unwrap(np.angle(h))
+    ...
+    >>> _, (ax0, ax1) = plt.subplots(2, 1, sharex='all', constrained_layout=True,
+    ...                              figsize=(6, 4))
+    >>> ax0.set(title='3rd-order Chebyshev type I prototype', ylim=(-60, 3),
+    ...         ylabel='Magnitude in dB', yticks=[-60, -40, -20, 0])
+    >>> ax0.fill((0, 0, 1, 1), (0, -5, -5, 0), 'C3', alpha=.3, label="5 dB ripple band")
+    >>> ax0.semilogx(f, h_db, 'C0', label='Magnitude')
+    >>> ax1.set(ylabel="Phase in radians", xlabel="Frequency in rad/s",
+    ...         yticks=np.pi*np.arange(-1.5, 0.5, 0.5), ylim=(-1.5*np.pi, 0),
+    ...         yticklabels=[r'-3$\pi$/2', r'-$\pi$', r'-$\pi$/2', '0'],
+    ...         xlim=(f[0], f[-1]))
+    >>> ax1.semilogx(f, h_ph, 'C1', label='Phase')
+    >>> for ax_ in (ax0, ax1):
+    ...     ax_.axvline(1.0, color='C5', ls='--', alpha=.5, label='Cutoff frequency')
+    ...     ax_.grid(True, which='both')
+    ...     ax_.legend()
+    >>> plt.show()
 
     """
     if xp is None:
@@ -4800,8 +5229,7 @@ def cheb1ap(N, rp, *, xp=None, device=None):
 
 
 def cheb2ap(N, rs, *, xp=None, device=None):
-    """
-    Return (z,p,k) for Nth-order Chebyshev type II analog lowpass filter.
+    r"""Return (z,p,k) for Nth-order Chebyshev type II analog lowpass filter.
 
     The returned filter prototype has attenuation of at least ``rs`` decibels
     in the stopband.
@@ -4829,6 +5257,39 @@ def cheb2ap(N, rs, *, xp=None, device=None):
     See Also
     --------
     cheby2 : Filter design function using this prototype
+
+    Examples
+    --------
+    The following plot depicts the frequency response of a 3rd-order prototype with a
+    stopband attenuation of 40 dB:
+
+    >>> import numpy as np
+    >>> import matplotlib.pyplot as plt
+    >>> from scipy.signal import freqs_zpk, cheb2ap
+    ...
+    >>> z, p, k = cheb2ap(3, rs=40)
+    ...
+    >>> f = np.geomspace(1e-1, 1e1, 200)
+    >>> _, h = freqs_zpk(z, p, k, worN=f)
+    >>> h_db, h_ph = 20 * np.log10(np.abs(h)), np.unwrap(np.angle(h))
+    ...
+    >>> _, (ax0, ax1) = plt.subplots(2, 1, sharex='all', constrained_layout=True,
+    ...                              figsize=(6, 4))
+    >>> ax0.set(title='3rd-order Chebyshev type II prototype', ylim=(-60, 3),
+    ...         ylabel='Magnitude in dB', yticks=[-60, -40, -20, 0])
+    >>> ax0.fill((1, 1, 10, 10), (-40, -60, -60, -40), 'C4', alpha=.3,
+    ...          label="-40 dB stopband")
+    >>> ax0.semilogx(f, h_db, 'C0', label='Magnitude')
+    >>> ax1.set(ylabel="Phase in radians", xlabel="Frequency in rad/s",
+    ...         yticks=np.pi*np.arange(-1.5, 0.5, 0.5), ylim=(-1.5*np.pi, 0),
+    ...         yticklabels=[r'-3$\pi$/2', r'-$\pi$', r'-$\pi$/2', '0'],
+    ...         xlim=(f[0], f[-1]))
+    >>> ax1.semilogx(f, h_ph, 'C1', label='Phase')
+    >>> for ax_ in (ax0, ax1):
+    ...     ax_.axvline(1.0, color='C5', ls='--', alpha=.5, label='Cutoff frequency')
+    ...     ax_.grid(True, which='both')
+    ...     ax_.legend()
+    >>> plt.show()
 
     """
     if xp is None:
@@ -4996,7 +5457,7 @@ def _arc_jac_sc1(w, m):
 
 
 def ellipap(N, rp, rs, *, xp=None, device=None):
-    """Return (z,p,k) of Nth-order elliptic analog lowpass filter.
+    r"""Return (z,p,k) of Nth-order elliptic analog lowpass filter.
 
     The filter is a normalized prototype that has `rp` decibels of ripple
     in the passband and a stopband `rs` decibels down.
@@ -5035,6 +5496,39 @@ def ellipap(N, rp, rs, *, xp=None, device=None):
     .. [2] Orfanidis, "Lecture Notes on Elliptic Filter Design",
            https://www.ece.rutgers.edu/~orfanidi/ece521/notes.pdf
 
+    Examples
+    --------
+    The following plot depicts the response of a 3rd-order prototype with a passband
+    ripple of 5 dB and a stopband attenuation of 20 dB:
+
+    >>> import numpy as np
+    >>> import matplotlib.pyplot as plt
+    >>> from scipy.signal import freqs_zpk, ellipap
+    ...
+    >>> z, p, k = ellipap(3, rp=5, rs=20)
+    ...
+    >>> f = np.geomspace(1e-1, 1e1, 200)
+    >>> _, h = freqs_zpk(z, p, k, worN=f)
+    >>> h_db, h_ph = 20 * np.log10(np.abs(h)), np.unwrap(np.angle(h))
+    ...
+    >>> _, (ax0, ax1) = plt.subplots(2, 1, sharex='all', constrained_layout=True,
+    ...                              figsize=(6, 4))
+    >>> ax0.set(title='3rd-order elliptic filter prototype', ylim=(-60, 3),
+    ...         ylabel='Magnitude in dB', yticks=[-60, -40, -20, 0])
+    >>> ax0.fill((0, 0, 1, 1), (1, -5, -5, 1), 'C3', alpha=.3, label="5 dB ripple band")
+    >>> ax0.fill((1, 1, 10, 10), (-20, -60, -60, -20), 'C4', alpha=.3,
+    ...          label="-20 dB stopband")
+    >>> ax0.semilogx(f, h_db, 'C0', label='Magnitude')
+    >>> ax1.set(ylabel="Phase in radians", xlabel="Frequency in rad/s",
+    ...         yticks=np.pi*np.arange(-1.5, 0.5, 0.5), ylim=(-1.5*np.pi, 0),
+    ...         yticklabels=[r'-3$\pi$/2', r'-$\pi$', r'-$\pi$/2', '0'],
+    ...         xlim=(f[0], f[-1]))
+    >>> ax1.semilogx(f, h_ph, 'C1', label='Phase')
+    >>> for ax_ in (ax0, ax1):
+    ...     ax_.axvline(1.0, color='C5', ls='--', alpha=.5, label='Cutoff frequency')
+    ...     ax_.grid(True, which='both')
+    ...     ax_.legend()
+    >>> plt.show()
     """
     if xp is None:
         xp = np_compat
@@ -5153,7 +5647,7 @@ def _bessel_poly(n, reverse=False):
     Sequence is http://oeis.org/A001498, and output can be confirmed to
     match http://oeis.org/A001498/b001498.txt :
 
-    .. code_block:: python
+    .. code-block:: python
 
         from scipy.signal._filter_design import _bessel_poly
         i = 0
@@ -5312,8 +5806,7 @@ def _norm_factor(p, k):
 
 
 def besselap(N, norm='phase', *, xp=None, device=None):
-    """
-    Return (z,p,k) for analog prototype of an Nth-order Bessel filter.
+    r"""Return (z,p,k) for analog prototype of an Nth-order Bessel filter.
 
     Parameters
     ----------
@@ -5387,6 +5880,37 @@ def besselap(N, norm='phase', *, xp=None, device=None):
            Others", RaneNote 147, 1998,
            https://www.ranecommercial.com/legacy/note147.html
 
+    Examples
+    --------
+    The following plot depicts the responses of a 3rd-order prototype with various
+    frequency normalizations:
+
+    >>> import numpy as np
+    >>> import matplotlib.pyplot as plt
+    >>> from scipy.signal import freqs_zpk, besselap
+    ...
+    >>> f = np.geomspace(1e-1, 1e1, 200)
+    >>> _, (ax0, ax1) = plt.subplots(2, 1, sharex='all', constrained_layout=True,
+    ...                              figsize=(6, 4))
+    >>> ax0.set(title='3rd-order Bessel prototypes', ylim=(-60, 3),
+    ...         ylabel='Magnitude in dB', yticks=[-60, -40, -20, 0])
+    >>> ax1.set(xlabel="Frequency in rad/s", xlim=(f[0], f[-1]),
+    ...         ylabel="Phase in radians", ylim=(-1.5*np.pi, 0),
+    ...         yticks=np.pi*np.arange(-1.5, 0.5, 0.5),
+    ...         yticklabels=[r'-3$\pi$/2', r'-$\pi$', r'-$\pi$/2', '0'], )
+    ...
+    >>> for c_, nrm_ in enumerate(('delay', 'mag', 'phase')):
+    ...     z, p, k = besselap(3, norm=nrm_)
+    ...
+    ...     _, h = freqs_zpk(z, p, k, worN=f)
+    ...     h_db, h_ph = 20 * np.log10(np.abs(h)), np.unwrap(np.angle(h))
+    ...     ax0.semilogx(f, h_db, f'C{c_}', alpha=.7, label=f"norm='{nrm_}'")
+    ...     ax1.semilogx(f, h_ph, f'C{c_}', alpha=.7, label=f"norm='{nrm_}'")
+    >>> for ax_ in (ax0, ax1):
+    ...     ax_.axvline(1.0, color='C5', ls='--', alpha=.5, label='Cutoff frequency')
+    ...     ax_.grid(True, which='both')
+    ...     ax_.legend()
+    >>> plt.show()
     """
     if xp is None:
         xp = np_compat

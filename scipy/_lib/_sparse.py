@@ -1,10 +1,18 @@
 from abc import ABC
 
-__all__ = ["SparseABC", "issparse"]
+__all__ = ["SparseABC", "LinearOperatorABC", "issparse"]
 
 
 class SparseABC(ABC):
     pass
+
+
+class LinearOperatorABC(ABC):
+    """Recognize linear operators without importing `scipy.sparse.linalg`.
+
+    `LinearOperator` registers itself when its module is imported. Virtual
+    registration preserves its public class hierarchy and metaclass.
+    """
 
 
 def issparse(x):

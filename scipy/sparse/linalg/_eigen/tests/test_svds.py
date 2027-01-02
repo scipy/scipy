@@ -5,7 +5,6 @@ import numpy as np
 from numpy.testing import assert_allclose, assert_equal, assert_array_equal
 import pytest
 
-from scipy._lib._array_api import SCIPY_ARRAY_API
 from scipy.linalg import svd, null_space
 from scipy.sparse import csc_array, issparse, dia_array, random_array
 from scipy.sparse.linalg import LinearOperator, aslinearoperator
@@ -131,15 +130,14 @@ class SVDSCommonTests:
     # some of these IV tests could run only once, say with solver=None
 
     _A_empty_msg = "`A` must not be empty."
-    _A_dtype_msg = "`A` must be of numeric data type"
     _A_type_msg = "type not understood"
     _A_ndim_msg = "Only 2-D input"
     _A_validation_inputs = [
         (np.asarray([[]]), ValueError, _A_empty_msg),
         (
             np.array([['a', 'b'], ['c', 'd']], dtype='object'),
-            TypeError if SCIPY_ARRAY_API else ValueError,
-            "only boolean and numerical dtypes" if SCIPY_ARRAY_API else _A_dtype_msg
+            TypeError,
+            "only boolean and numerical dtypes"
         ),
         ("hi", TypeError, _A_type_msg),
         (np.asarray([[[1., 2.], [3., 4.]]]), ValueError, _A_ndim_msg)]
@@ -423,13 +421,23 @@ class SVDSCommonTests:
         _check_svds(A, k, *res1a)
 
     def test_svd_random_state(self):
-        # the legacy `random_state` argument should work for now,
+        # the legacy `random_state` argument should continue to work with `random_state`
+        # and `rng` keyword arguments,
         # even with NumPy <2.2.
         # Regression test for gh-25069
         rng = np.random.default_rng(0)
         A = rng.random((5, 5))
-        res = svds(A, 1, solver=self.solver, random_state=np.random.RandomState(0))
+        # use `random_state` to check that DeprecationWarning is emitted
+        with pytest.warns(DeprecationWarning, match='Use of keyword argument...'):
+            res = svds(A, 1, solver=self.solver, random_state=np.random.RandomState(0))
         _check_svds(A, 1, *res)
+
+        if np.lib.NumpyVersion(np.__version__) < "2.2.0":
+            # `default_rng` added support for `RandomState` in NP 2.2
+            return
+        res = svds(A, 1, solver=self.solver, rng=np.random.RandomState(0))
+        _check_svds(A, 1, *res)
+
 
     @pytest.mark.filterwarnings("ignore:Exited") # Ignore LOBPCG early exit
     def test_svd_rng_3(self):

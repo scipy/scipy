@@ -111,6 +111,10 @@ lbfgsb_setulb(PyObject *self, PyObject *args)
     {
         PYERR(lbfgsb_error, " Argument (u) must be a contiguous array of type float64.");
     }
+    if (!(PyArray_IS_C_CONTIGUOUS(ap_g)) || (PyArray_TYPE(ap_g) != NPY_FLOAT64))
+    {
+        PYERR(lbfgsb_error, " Argument (g) must be a contiguous array of type float64.");
+    }
     if (!(PyArray_IS_C_CONTIGUOUS(ap_wa)) || (PyArray_TYPE(ap_wa) != NPY_FLOAT64))
     {
         PYERR(lbfgsb_error, " Argument (wa) must be a contiguous array of type float64.");
@@ -144,6 +148,13 @@ lbfgsb_setulb(PyObject *self, PyObject *args)
         PYERR(lbfgsb_error, " Argument (ln_task) must be a contiguous array of type int32.");
     }
     n = PyArray_DIMS(ap_x)[0];
+
+    // setulb reads and writes n values of g. The Python code already converts the
+    // user's gradient, so this only guards direct calls.
+    if ((PyArray_NDIM(ap_g) != 1) || (PyArray_DIMS(ap_g)[0] != n))
+    {
+        PYERR(lbfgsb_error, " Argument (g) must be a 1D array with the same length as (x).");
+    }
 
     x = (double *)PyArray_DATA(ap_x);
     l = (double *)PyArray_DATA(ap_l);
@@ -193,10 +204,8 @@ static int module_exec(PyObject *module) {
 static struct PyModuleDef_Slot _lbfgsb_slots[] = {
     {Py_mod_exec, module_exec},
     {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
-#if PY_VERSION_HEX >= 0x030d00f0  // Python 3.13+
     // signal that this module supports running without an active GIL
     {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-#endif
     {0, NULL},
 };
 

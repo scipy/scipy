@@ -195,7 +195,9 @@ def huber(z, rho, cost_only):
 
 def soft_l1(z, rho, cost_only):
     t = 1 + z
-    rho[0] = 2 * (t**0.5 - 1)
+    # Equal to 2 * (t**0.5 - 1), but without the cancellation that makes
+    # it zero when z is small compared to the machine epsilon.
+    rho[0] = 2 * z / (t**0.5 + 1)
     if cost_only:
         return
     rho[1] = t**-0.5

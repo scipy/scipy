@@ -4,6 +4,7 @@
 #include <map>
 #include <mutex>
 
+#include "HighsExternalApi.h"
 #include "lp_data/HighsOptions.h"
 
 namespace py = pybind11;
@@ -67,6 +68,10 @@ private:
 };
 
 PYBIND11_MODULE(_highs_options, m, py::mod_gil_not_used()) {
+  // This module has its own statically linked copy of HiGHS. Disable extras
+  // here too, so option validation cannot load them via the library search path.
+  HighsExtras::initialize("", false);
+
   py::class_<HighsOptionsManager>(m, "HighsOptionsManager")
       .def(py::init<>())
       .def("get_option_type",

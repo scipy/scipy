@@ -22,6 +22,7 @@ from types import GenericAlias
 # SciPy imports.
 from scipy import linalg, special
 from scipy._lib._util import check_random_state
+from scipy._lib._array_api import xp_capabilities
 
 from numpy import (asarray, atleast_2d, reshape, zeros, newaxis, exp, pi,
                    sqrt, ravel, power, atleast_1d, squeeze, sum, transpose,
@@ -35,6 +36,7 @@ from ._multivariate import multivariate_normal
 __all__ = ['gaussian_kde']
 
 
+@xp_capabilities(np_only=True)
 class gaussian_kde:
     """Representation of a kernel-density estimate using Gaussian kernels.
 

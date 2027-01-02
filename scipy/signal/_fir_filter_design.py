@@ -645,17 +645,17 @@ def firwin2(numtaps, freq, gain, *, nfreqs=None, window='hamming',
     the value of 'numtaps` and `antisymmetric` flag.
     There are four possible combinations:
 
-       - odd  `numtaps`, `antisymmetric` is False, type I filter is produced
-       - even `numtaps`, `antisymmetric` is False, type II filter is produced
-       - odd  `numtaps`, `antisymmetric` is True, type III filter is produced
-       - even `numtaps`, `antisymmetric` is True, type IV filter is produced
+    - odd  `numtaps`, `antisymmetric` is False, type I filter is produced
+    - even `numtaps`, `antisymmetric` is False, type II filter is produced
+    - odd  `numtaps`, `antisymmetric` is True, type III filter is produced
+    - even `numtaps`, `antisymmetric` is True, type IV filter is produced
 
     Magnitude response of all but type I filters are subjects to following
     constraints:
 
-       - type II  -- zero at the Nyquist frequency
-       - type III -- zero at zero and Nyquist frequencies
-       - type IV  -- zero at zero frequency
+    - type II  -- zero at the Nyquist frequency
+    - type III -- zero at zero and Nyquist frequencies
+    - type IV  -- zero at zero frequency
 
     .. versionadded:: 0.9.0
 
@@ -1379,8 +1379,8 @@ def minimum_phase(h,
         w = (xp.arange(n_fft, dtype=xp.float64, device=xp_device(h))
              * (2 * xp.pi / n_fft * n_half))
         H = xp.real(fft(h, n_fft) * xp.exp(1j * w))
-        dp = max(H) - 1
-        ds = 0 - min(H)
+        dp = xp.max(H) - 1
+        ds = 0 - xp.min(H)
         S = 4. / (xp.sqrt(1+dp+ds) + xp.sqrt(1-dp+ds)) ** 2
         H += ds
         H *= S

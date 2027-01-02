@@ -4,11 +4,11 @@ import warnings
 from collections import namedtuple
 
 from scipy.special import roots_legendre
-from scipy.special import gammaln, logsumexp
+from scipy.special import logsumexp
 from scipy._lib._util import _rng_spawn
 from scipy._lib._array_api import (_asarray, array_namespace, xp_result_type, xp_copy,
                                    xp_capabilities, xp_promote, xp_swapaxes, is_numpy,
-                                   xp_size, xp_device,
+                                   xp_size, xp_device, xp_isscalar,
                                    is_lazy_array)
 import scipy._external.array_api_extra as xpx
 
@@ -962,7 +962,7 @@ _builtincoeffs = {
     }
 
 
-@xp_capabilities(np_only=True)
+@xp_capabilities(jax_jit=False, allow_dask_compute=True)
 def newton_cotes(rn, equal=0):
     r"""
     Return weights and error coefficient for Newton-Cotes integration.
@@ -982,8 +982,8 @@ def newton_cotes(rn, equal=0):
 
     Parameters
     ----------
-    rn : int
-        The integer order for equally-spaced data or the relative positions of
+    rn : int or array_like
+        The integer order for equally-spaced data, or the relative positions of
         the samples with the first sample at 0 and the last at N, where N+1 is
         the length of `rn`. N is the order of the Newton-Cotes integration.
     equal : int, optional
@@ -1028,57 +1028,58 @@ def newton_cotes(rn, equal=0):
     10   2.000000001   1.14677e-09
 
     """
-    try:
-        N = len(rn)-1
-        if equal:
-            rn = np.arange(N+1)
-        elif np.all(np.diff(rn) == 1):
-            equal = 1
-    except Exception:
+    xp = array_namespace(rn)
+
+#    if isinstance(rn, int):
+    if xp_isscalar(rn):
         N = rn
-        rn = np.arange(N+1)
+        rn = xp.arange(N + 1)  # skip device check
         equal = 1
+    else:
+        rn = xp.asarray(rn)
+        N = rn.shape[0] - 1
+        if equal:
+            rn = xp.arange(N + 1, device=xp_device(rn))
+        elif xp.all(xp.diff(rn) == 1):
+            equal = 1
 
     if equal and N in _builtincoeffs:
         na, da, vi, nb, db = _builtincoeffs[N]
-        an = na * np.array(vi, dtype=float) / da
-        return an, float(nb)/db
+        an = xp.asarray(vi, dtype=xp.float64, device=xp_device(rn))
+        an = na * an / da
+        return an, float(nb) / db
 
     if (rn[0] != 0) or (rn[-1] != N):
         raise ValueError("The sample positions must start at 0"
                          " and end at N")
-    yi = rn / float(N)
+    yi = xp.asarray(rn, dtype=xp.float64) / float(N)
     ti = 2 * yi - 1
-    nvec = np.arange(N+1)
-    C = ti ** nvec[:, np.newaxis]
-    Cinv = np.linalg.inv(C)
+    nvec = xp.arange(N + 1, dtype=xp.float64, device=xp_device(yi))
+    C = ti ** nvec[:, xp.newaxis]
+    Cinv = xp.linalg.inv(C)
     # improve precision of result
     for i in range(2):
-        Cinv = 2*Cinv - Cinv.dot(C).dot(Cinv)
-    vec = 2.0 / (nvec[::2]+1)
-    ai = Cinv[:, ::2].dot(vec) * (N / 2.)
+        Cinv = 2*Cinv - Cinv @ C @ Cinv
+    vec = 2.0 / (nvec[::2] + 1)
+    ai = Cinv[:, ::2] @ vec * (N / 2.)
 
     if (N % 2 == 0) and equal:
-        BN = N/(N+3.)
-        power = N+2
+        BN = N / (N + 3.)
+        power = N + 2
     else:
-        BN = N/(N+2.)
-        power = N+1
+        BN = N / (N + 2.)
+        power = N + 1
 
-    BN = BN - np.dot(yi**power, ai)
-    p1 = power+1
-    fac = power*math.log(N) - gammaln(p1)
+    BN = BN - (yi**power) @ ai
+    p1 = power + 1
+    fac = power*math.log(N) - math.lgamma(p1)
     fac = math.exp(fac)
-    return ai, BN*fac
+    return ai, BN * fac
 
 
 def _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp):
     # lazy import to avoid issues with partially-initialized submodule
-    if not hasattr(qmc_quad, 'qmc'):
-        from scipy import stats
-        qmc_quad.stats = stats
-    else:
-        stats = qmc_quad.stats
+    from scipy.stats import qmc
 
     if not callable(func):
         message = "`func` must be callable."
@@ -1134,8 +1135,8 @@ def _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp):
         raise TypeError(message)
 
     if qrng is None:
-        qrng = stats.qmc.Halton(dim)
-    elif not isinstance(qrng, stats.qmc.QMCEngine):
+        qrng = qmc.Halton(dim)
+    elif not isinstance(qrng, qmc.QMCEngine):
         message = "`qrng` must be an instance of scipy.stats.qmc.QMCEngine."
         raise TypeError(message)
 
@@ -1145,14 +1146,11 @@ def _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp):
                    "`qrng.random().shape[-1]` must equal `a.shape[0]`.")
         raise ValueError(message)
 
-    rng_seed = getattr(qrng, 'rng_seed', None)
-    rng = stats._qmc.check_random_state(rng_seed)
-
     if log not in {True, False}:
         message = "`log` must be boolean (`True` or `False`)."
         raise TypeError(message)
 
-    return (vfunc, a, b, n_points_int, n_estimates_int, qrng, rng, log, stats)
+    return vfunc, a, b, n_points_int, n_estimates_int, qrng, log
 
 
 QMCQuadResult = namedtuple('QMCQuadResult', ['integral', 'standard_error'])
@@ -1250,7 +1248,7 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
     >>> a = np.zeros(dim)
     >>> b = np.ones(dim)
     >>> rng = np.random.default_rng()
-    >>> qrng = stats.qmc.Halton(d=dim, seed=rng)
+    >>> qrng = stats.qmc.Halton(d=dim, rng=rng)
     >>> n_estimates = 8
     >>> res = qmc_quad(func, a, b, n_estimates=n_estimates, qrng=qrng)
     >>> res.integral, res.standard_error
@@ -1273,7 +1271,7 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
     """
     xp = array_namespace(a, b)
     args = _qmc_quad_iv(func, a, b, n_points, n_estimates, qrng, log, xp)
-    func, a, b, n_points, n_estimates, qrng, rng, log, stats = args
+    func, a, b, n_points, n_estimates, qrng, log = args
 
     def sum_product(integrands, dA, log=False):
         if log:
@@ -1342,7 +1340,13 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None,
         estimates = xpx.at(estimates)[i].set(sum_product(integrands, dA, log))
 
         # Get a new, independently-scrambled QRNG for next time
-        qrng = type(qrng)(seed=rngs[i], **qrng._init_quad)
+        # to preserve existing output, don't change to new argument until
+        # SPEC 7 deprecations expire (nominally SciPy 2.4)
+        with warnings.catch_warnings():
+            message = "Use of keyword argument `seed` is deprecated"
+            warnings.filterwarnings("ignore", message=message,
+                                    category=DeprecationWarning)
+            qrng = type(qrng)(seed=rngs[i], **qrng._init_quad)
 
     integral = mean(estimates, log)
     standard_error = sem(estimates, m=integral, log=log)

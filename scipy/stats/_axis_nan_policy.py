@@ -10,7 +10,8 @@ import numpy as np
 from functools import wraps
 from scipy._lib._array_api import xp_ravel
 from scipy._lib._docscrape import FunctionDoc, Parameter
-from scipy._lib._util import _contains_nan, AxisError, _get_nan
+from scipy._lib._util import (_contains_nan, AxisError, _get_nan,
+                              _SCIPY_FILE_PREFIXES)
 from scipy._lib._array_api import (array_namespace, is_numpy, xp_size, xp_copy,
                                    xp_promote, is_dask, is_jax, xp_capabilities,
                                    is_lazy_array, xp_device)
@@ -220,7 +221,8 @@ def _masked_arrays_2_sentinel_arrays(samples):
     message = ("Support for NumPy masked arrays is deprecated as of SciPy 2.0.0 "
                 "and will be removed in SciPy 2.4.0. See function documentation "
                 "for alternatives.")
-    warnings.warn(message, DeprecationWarning, stacklevel=4)
+    warnings.warn(message, DeprecationWarning,
+                  skip_file_prefixes=_SCIPY_FILE_PREFIXES)
     # Choose a sentinel value. We can't use `np.nan`, because sentinel (masked)
     # values are always omitted, but there are different nan policies.
     dtype = np.result_type(*samples)
@@ -276,7 +278,7 @@ def _check_empty_inputs(samples, axis, xp=None):
     # otherwise, the statistic and p-value will be either empty arrays or
     # arrays with NaNs. Produce the appropriate array and return it.
     output_shape = _broadcast_array_shapes_remove_axis(samples, axis)
-    NaN = _get_nan(*samples)
+    NaN = _get_nan(*samples, xp=xp)
     output = xp.full(output_shape, xp.nan, dtype=NaN.dtype, device=xp_device(NaN))
     return output
 
@@ -571,7 +573,7 @@ def _axis_nan_policy_factory(tuple_to_result, default_axis=0,
                            for sample, new_shape in zip(samples, new_shapes)]
             axis = -1  # work over the last axis
 
-            NaN = _get_nan(*samples) if samples else xp.nan
+            NaN = _get_nan(*samples, xp=xp) if samples else xp.nan
 
             # if axis is not needed, just handle nan_policy and return
             ndims = np.array([sample.ndim for sample in samples])  # NumPy OK for ndims

@@ -80,9 +80,9 @@ def lgmres(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=1000, M=None, callback=
     info : int
         Provides convergence information:
 
-            - 0  : successful exit
-            - >0 : convergence to tolerance not achieved, number of iterations
-            - <0 : illegal input or breakdown
+        - 0  : successful exit
+        - >0 : convergence to tolerance not achieved, number of iterations
+        - <0 : illegal input or breakdown
 
     Notes
     -----

@@ -1,13 +1,15 @@
 # Author: Robert T. McGibbon, December 2014
 #
 # cython: boundscheck=False, wraparound=False, cdivision=True
-from numpy import zeros, asarray, complex128, float64
+from numpy import zeros, asarray, complex64, complex128, float32, float64
 from numpy.linalg import LinAlgError
-from numpy cimport complex128_t, float64_t
+from numpy cimport complex64_t, complex128_t, float32_t, float64_t
 
 
 cdef fused dz:
+    float32_t
     float64_t
+    complex64_t
     complex128_t
 
 
@@ -17,8 +19,8 @@ def levinson(const dz[::1] a, const dz[::1] b):
     Parameters
     ----------
     a : array, dtype=double or complex128, shape=(2n-1,)
-        The first column of the matrix in reverse order (without the diagonal)
-        followed by the first (see below)
+        The first row of the matrix in reverse order (without the diagonal)
+        followed by the first column (see below)
     b : array, dtype=double  or complex128, shape=(n,)
         The right hand side vector. Both a and b must have the same type
         (double or complex128).
@@ -28,11 +30,11 @@ def levinson(const dz[::1] a, const dz[::1] b):
     For example, the 5x5 toeplitz matrix below should be represented as
     the linear array ``a`` on the right ::
 
-        [ a0    a1   a2  a3  a4 ]
-        [ a-1   a0   a1  a2  a3 ]
-        [ a-2  a-1   a0  a1  a2 ] -> [a-4  a-3  a-2  a-1  a0  a1  a2  a3  a4]
-        [ a-3  a-2  a-1  a0  a1 ]
-        [ a-4  a-3  a-2  a-1 a0 ]
+        [ a0  a-1  a-2  a-3  a-4 ]
+        [ a1   a0  a-1  a-2  a-3 ]
+        [ a2   a1   a0  a-1  a-2 ] -> [a-4  a-3  a-2  a-1  a0  a1  a2  a3  a4]
+        [ a3   a2   a1   a0  a-1 ]
+        [ a4   a3   a2   a1   a0 ]
 
     Returns
     -------
@@ -41,15 +43,19 @@ def levinson(const dz[::1] a, const dz[::1] b):
     reflection_coeff : array, shape=(n+1,)
         Toeplitz reflection coefficients. When a is symmetric Toeplitz and
         ``b`` is ``a[n:]``, as in the solution of autoregressive systems,
-        then ``reflection_coeff`` also correspond to the partial
+        then ``reflection_coeff`` also corresponds to the partial
         autocorrelation function.
     """
     # Adapted from toeplitz.f90 by Alan Miller, accessed at
     # http://jblevins.org/mirror/amiller/toeplitz.f90
     # Released under a Public domain declaration.
 
-    if dz is float64_t:
+    if dz is float32_t:
+        dtype = float32
+    elif dz is float64_t:
         dtype = float64
+    elif dz is complex64_t:
+        dtype = complex64
     else:
         dtype = complex128
 

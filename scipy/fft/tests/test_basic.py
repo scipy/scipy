@@ -537,8 +537,8 @@ def test_non_standard_params(func, xp):
     else:
         assert_raises(ValueError, func, x, workers=2)
 
-    # `plan` param is not tested since SciPy does not use it currently
-    # but should be tested if it comes into use
+    # `plan` param is not tested since SciPy does not use it; it is deprecated
+    # along with uarray backend support (see `test_backend.py`)
 
 
 @pytest.mark.parametrize("dtype", ['float32', 'float64'])
