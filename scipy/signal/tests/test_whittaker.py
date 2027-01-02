@@ -165,6 +165,8 @@ def test_polynomial_fit(calc_logdet, lamb):
              "Input array weights must be finite."),
             ([1, 2, np.nan], 1, 2, [1, 2, 3], ValueError,
              "Input array weights must be zero for all non-finite"),
+            ([1, 2, 3, 4], "reml", 2, [1, 1, 0, 0], ValueError,
+             "the number of non-zero weights must be at least order \\+ 1 = 3"),
         ])
 def test_whittaker_raises(signal, lamb, order, weights, err, msg):
     """Test that whittaker raises errors."""
@@ -379,6 +381,41 @@ def test_reml_criterion(order):
     assert_allclose(r1, r2, rtol=1e-11)
 
 
+@pytest.mark.parametrize("order", [1, 2, 3])
+def test_reml_criterion_zero_weights(order):
+    """Test the REML criterion with zero weights.
+
+    Observations with zero weight do not count as observations.
+    """
+    la = 1.2345
+    n = 12
+    rng = np.random.default_rng(1234)
+    y = np.sin(2*np.pi * np.linspace(0, 1, n)) + 0.1 * rng.standard_normal(n)
+    w = rng.uniform(0.5, 2, size=n)
+    w[[4, 5, 9]] = 0
+    n_obs = n - 3
+    D = np.diff(np.eye(n), n=order, axis=0)
+    M = D.T @ D
+
+    def test_reml(la):
+        A = np.diag(w) + la * M
+        x = np.linalg.solve(A, w * y)
+        resid = y - x
+        r2 = resid @ (w * resid) + la * x @ M @ x
+        return -0.5 * ((n_obs - order) * (1 + np.log(r2 / (n_obs - order)))
+                       - np.log(np.linalg.det(la * D @ D.T))
+                       + np.log(np.linalg.det(A)))
+
+    r1 = _reml(lamb=la, y=y, order=order, weights=w)
+    r2 = test_reml(la=la)
+    assert_allclose(r1, r2, rtol=1e-11)
+
+    # The REML criterion must be bounded for lamb -> 0, where it becomes flat.
+    r_small = [_reml(lamb=la, y=y, order=order, weights=w) for la in (1e-8, 1e-10)]
+    assert np.isfinite(r_small).all()
+    assert_allclose(r_small[0], r_small[1], rtol=1e-6)
+
+
 @pytest.mark.parametrize("weights", [None, "ones"])
 def test_whittaker_reml(weights):
     """Test that whittaker with REML criterion works."""
@@ -423,3 +460,33 @@ def test_whittaker_reml(weights):
     # Double weights should result in double lamb.
     wh2 = whittaker_henderson(y, lamb="reml", order=order, weights=2 * np.ones_like(y))
     assert wh2.lamb == pytest.approx(2 * wh.lamb, rel=1e-7)
+
+
+@pytest.mark.parametrize("order", [1, 2, 3])
+@pytest.mark.parametrize("where", ["left", "middle", "right"])
+def test_whittaker_reml_zero_weights(order, where):
+    """Test that whittaker with REML works with zero weights."""
+    rng = np.random.default_rng(42)
+    n = 100
+    y = np.sin(2*np.pi * np.linspace(0, 1, n)) + 0.3 * rng.standard_normal(n)
+    w = np.ones_like(y)
+    idx = {"left": slice(0, 10), "middle": slice(40, 50), "right": slice(90, n)}[where]
+    w[idx] = 0
+    y[idx] = np.nan  # value does not matter
+
+    wh = whittaker_henderson(y, lamb="reml", order=order, weights=w)
+    assert np.isfinite(wh.lamb)
+    assert wh.lamb > 0
+    assert np.isfinite(wh.x).all()
+    # The result is the WH smooth with the found penalty.
+    wh2 = whittaker_henderson(y, lamb=wh.lamb, order=order, weights=w)
+    assert_allclose(wh.x, wh2.x)
+
+    if where != "middle":
+        # Extrapolation is the same as smoothing only the observed part of the signal
+        # and extrapolating afterwards. In particular, the REML criteria of both only
+        # differ by a constant such that the same penalty is found.
+        obs = slice(10, n) if where == "left" else slice(0, 90)
+        wh_obs = whittaker_henderson(y[obs], lamb="reml", order=order)
+        assert wh.lamb == pytest.approx(wh_obs.lamb, rel=1e-4)
+        assert_allclose(wh.x[obs], wh_obs.x, rtol=1e-4, atol=1e-6)
