@@ -554,6 +554,15 @@ def test_linearoperator_deallocation():
     with assert_deallocated(lambda: arpack.IterOpInv(M_o, M_o, 0.3)):
         pass
 
+    # the same for the objects that hold the operators during eigs/eigsh
+    kw = dict(Minv_matvec=M_o.matvec, sigma=0.3, rng=np.random.default_rng(0))
+    with assert_deallocated(arpack._SymmetricArpackParams, 10, 2, 'd',
+                            M_o.matvec, mode=4, **kw):
+        pass
+    with assert_deallocated(arpack._UnsymmetricArpackParams, 10, 2, 'd',
+                            M_o.matvec, mode=3, M_matvec=M_o.matvec, **kw):
+        pass
+
 
 @pytest.mark.xfail(IS_WASM, reason="cannot start new thread in Pyodide/WASM")
 def test_parallel_threads(num_parallel_threads):
