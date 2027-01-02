@@ -4370,6 +4370,80 @@ class _TestMinMax:
                 mat.argmax(axis=None, explicit=True)
 
 
+def _assert_argminmax_matches_dense(sp, dense):
+    assert_equal(sp.argmin(), dense.argmin())
+    assert_equal(sp.argmax(), dense.argmax())
+    for axis in range(dense.ndim):
+        assert_array_equal(sp.argmin(axis=axis), dense.argmin(axis=axis))
+        assert_array_equal(sp.argmax(axis=axis), dense.argmax(axis=axis))
+
+
+class TestArgminmaxNaN:
+    @pytest.mark.parametrize("spcreator", [csr_array, csc_array, coo_array])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex128])
+    def test_nan_implicit_zeros(self, spcreator, dtype):
+        dense = np.array([[0.0, np.nan], [-3.0, 0.0]], dtype=dtype)
+        if np.issubdtype(dtype, np.complexfloating):
+            dense = np.array([[0.0, complex(1.0, np.nan)], [-3.0, 0.0]], dtype=dtype)
+        _assert_argminmax_matches_dense(spcreator(dense), dense)
+        # Control: without NaN, implicit zeros still take part in the reduction.
+        dense = np.array([[0.0, 2.0], [-3.0, 0.0]], dtype=dtype)
+        _assert_argminmax_matches_dense(spcreator(dense), dense)
+
+    @pytest.mark.parametrize("spcreator", [csr_array, coo_array])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex128])
+    def test_nan_1d(self, spcreator, dtype):
+        dense = np.array([0.0, np.nan, -3.0, 0.0], dtype=dtype)
+        if np.issubdtype(dtype, np.complexfloating):
+            dense = np.array([0.0, complex(1.0, np.nan), -3.0, 0.0], dtype=dtype)
+        _assert_argminmax_matches_dense(spcreator(dense), dense)
+
+    def test_nan_nd(self):
+        dense = np.zeros((2, 2, 2))
+        dense[0, 0, 1] = np.nan
+        dense[1, 1, 0] = -3.0
+        dense[1, 0, 1] = 2.0
+        _assert_argminmax_matches_dense(coo_array(dense), dense)
+
+    def test_nan_multiple_and_unsorted(self):
+        dense = np.array([[-1.0, 0.0, np.nan, 0.0], [0.0, np.nan, 0.0, np.nan]])
+        sp = csr_array(
+            (
+                np.array([np.nan, -1.0, np.nan, np.nan]),
+                np.array([2, 0, 1, 3]),
+                np.array([0, 2, 4]),
+            ),
+            shape=(2, 4),
+        )
+        _assert_argminmax_matches_dense(sp, dense)
+        dense = np.array([[0.0, np.nan, 0.0], [np.nan, 1.0, 0.0], [0.0, 0.0, np.nan]])
+        sp = csc_array(
+            (
+                np.array([np.nan, 1.0, np.nan, np.nan]),
+                np.array([1, 1, 0, 2]),
+                np.array([0, 1, 3, 4]),
+            ),
+            shape=(3, 3),
+        )
+        _assert_argminmax_matches_dense(sp, dense)
+        # Duplicate entries that sum to NaN still report the stored NaN index.
+        dense = np.array([[0.0, np.nan, 0.0, -1.0]])
+        sp = csr_array(
+            (np.array([np.nan, 2.0, -1.0]), np.array([1, 1, 3]), np.array([0, 3])),
+            shape=(1, 4),
+        )
+        _assert_argminmax_matches_dense(sp, dense)
+
+    @pytest.mark.parametrize("spcreator", [csr_array, csc_array, coo_array])
+    def test_nan_explicit(self, spcreator):
+        dense = np.array([[0.0, np.nan], [-3.0, 0.0]])
+        sp = spcreator(dense)
+        expected = np.array([1, 0])
+        for axis in (0, 1):
+            assert_array_equal(sp.argmin(axis=axis, explicit=True), expected)
+            assert_array_equal(sp.argmax(axis=axis, explicit=True), expected)
+
+
 class _TestGetNnzAxis:
     def test_getnnz_axis(self):
         dat = array([[0, 2],
