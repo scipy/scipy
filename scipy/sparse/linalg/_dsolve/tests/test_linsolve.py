@@ -172,15 +172,18 @@ class TestFactorized:
 
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     @pytest.mark.parametrize("func", ["factorized", "spsolve"])
-    def test_unsorted_indices(self, func):
+    @pytest.mark.parametrize("idx_dtype", [np.int32, np.int64])
+    def test_unsorted_indices(self, func, idx_dtype):
         # UMFPACK requires sorted indices; unsorted input must still work
-        unsorted_inds = np.array([2, 0, 1, 0])
+        unsorted_inds = np.array([2, 0, 1, 0], dtype=idx_dtype)
         data = np.array([10, 16, 5, 0.4])
-        indptr = np.array([0, 1, 2, 4])
+        indptr = np.array([0, 1, 2, 4], dtype=idx_dtype)
         A = csc_array((data, unsorted_inds, indptr), (3, 3))
         b = ones(3)
         expected = splu(A.copy()).solve(b)
 
+        assert A.indices.dtype == idx_dtype
+        assert A.indptr.dtype == idx_dtype
         assert not A.has_sorted_indices
         if func == "factorized":
             x = factorized(A, use_umfpack=True)(b)
@@ -188,9 +191,11 @@ class TestFactorized:
             x = spsolve(A, b, use_umfpack=True)
         assert_array_almost_equal(x, expected)
 
-    @pytest.mark.slow
+    @pytest.mark.xslow
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_bug_8278(self):
+        # The int32 failure path also needs substantial memory.
+        check_free_memory(8000)
         A, b = setup_bug_8278()
         A = A.tocsc()
         assert A.indices.dtype == np.int32
@@ -514,9 +519,11 @@ class TestLinsolve:
         x = self.spsolve(A_complex, b_complex)
         assert_(np.issubdtype(x.dtype, np.complexfloating))
 
-    @pytest.mark.slow
+    @pytest.mark.xslow
     @pytest.mark.skipif(not has_umfpack, reason="umfpack not available")
     def test_bug_8278(self):
+        # The int32 failure path also needs substantial memory.
+        check_free_memory(8000)
         A, b = setup_bug_8278()
         A = A.tocsc()
         assert A.indices.dtype == np.int32
