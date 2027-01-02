@@ -1571,6 +1571,23 @@ class TestRotate:
         b = ndimage.rotate(ndimage.rotate(a, 180), -180)
         xp_assert_equal(a, b)
 
+    @skip_xp_backends(np_only=True, reason="requires NumPy views and output identity")
+    @pytest.mark.parametrize("angle", [180, 30])
+    @pytest.mark.parametrize(
+        "order, prefilter", [(0, True), (1, True), (3, False), (3, True)]
+    )
+    @pytest.mark.parametrize("inplace", [True, False])
+    def test_rotate_overlapping_output(self, angle, order, prefilter, inplace, xp):
+        # gh-15231: the output can also overlap a later input plane.
+        data = xp.reshape(xp.arange(60, dtype=xp.float64), (3, 4, 5))
+        x = data[:-1]
+        output = x if inplace else data[1:]
+        kwargs = dict(axes=(1, 2), reshape=False, order=order, prefilter=prefilter)
+        expected = ndimage.rotate(x, angle, **kwargs)
+        result = ndimage.rotate(x, angle, output=output, **kwargs)
+        assert result is output
+        xp_assert_equal(result, expected)
+
     @xfail_xp_backends("cupy", reason="does not handle non-finite angles correctly")
     @pytest.mark.parametrize('angle', [np.nan, np.inf, -np.inf])
     @pytest.mark.parametrize('reshape', [True, False])
