@@ -2442,6 +2442,8 @@ def lmbda(v, x):
     if (v < 0):
         raise ValueError("argument must be > 0.")
     n = int(v)
+    if np.isnan(x):
+        return np.full(n + 1, nan), np.full(n + 1, nan)
     v0 = v - n
     if (n < 1):
         n1 = 1
