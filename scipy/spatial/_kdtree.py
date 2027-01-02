@@ -581,7 +581,7 @@ class KDTree(cKDTree):
         """Raise if the array type of `args` is not the one of the data."""
         if not (is_numpy(self._xp)
                 and all(is_numeric_scalar_or_ndarray(arg) for arg in args)):
-            array_namespace(self._xp.empty(0), *args)
+            array_namespace(self._xp.empty(0, device=self._device), *args)
 
     def _check_other(self, other):
         """Raise if the array type of the tree `other` is not the one of `self`."""
