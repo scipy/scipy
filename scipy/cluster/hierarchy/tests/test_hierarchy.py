@@ -31,6 +31,8 @@
 # WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+import tracemalloc
+
 import numpy as np
 from numpy.testing import assert_allclose, assert_equal, assert_array_equal, assert_
 import pytest
@@ -45,6 +47,7 @@ from scipy.cluster.hierarchy import (
     set_link_color_palette, cut_tree, optimal_leaf_ordering,
     complete, average, weighted, centroid, median)
 from scipy.cluster.hierarchy._hierarchy import Heap
+from scipy.cluster.hierarchy import _hierarchy_impl, _ward_obs
 from scipy.cluster.hierarchy._hierarchy_impl import (
     _order_cluster_tree, _hierarchy, _EUCLIDEAN_METHODS, _LINKAGE_METHODS
 )
@@ -117,6 +120,20 @@ class TestLinkage:
         y = pdist(X, metric="euclidean")
         Z = linkage(y, method)
         xp_assert_close(Z, xp.asarray(expectedZ), atol=1e-06)
+
+    def test_linkage_ward_observations(self, xp):
+        # Large enough not to use the distance matrix.
+        X = np.random.default_rng(1234).standard_normal((1000, 4))
+        expected = linkage(pdist(X), 'ward')
+        Z = linkage(xp.asarray(X), 'ward')
+        xp_assert_close(Z, xp.asarray(expected), rtol=1e-12)
+
+    @skip_xp_backends("jax.numpy", reason="Can't raise inside jax.pure_callback")
+    def test_linkage_ward_observations_non_finite(self, xp):
+        X = np.random.default_rng(1234).standard_normal((1000, 4))
+        X[7, 1] = np.nan
+        with pytest.raises(ValueError, match="finite"):
+            linkage(xp.asarray(X), 'ward')
 
     def test_compare_with_trivial(self, xp):
         rng = np.random.RandomState(0)
@@ -195,6 +212,349 @@ class TestLinkage:
         )
         observed = func(X)
         xp_assert_close(observed, expected)
+
+
+def _clusters(Z):
+    """The merges of Z as {frozenset of observations: height}."""
+    n = Z.shape[0] + 1
+    members = [frozenset([i]) for i in range(n)]
+    out = {}
+    for a, b, h, _ in Z:
+        c = members[int(a)] | members[int(b)]
+        members.append(c)
+        out[c] = h
+    return out
+
+
+def _check_greedy_ward(X, Z):
+    """Check that each merge of Z has the smallest cost at its step."""
+    n = X.shape[0]
+    centroids = list(X.astype(np.float64))
+    sizes = [1.0] * n
+    active = list(range(n))
+    for a, b, height, _ in Z:
+        a, b = int(a), int(b)
+        active_centroids = np.array([centroids[i] for i in active])
+        active_sizes = np.array([sizes[i] for i in active])
+        differences = active_centroids[:, None, :] - active_centroids[None, :, :]
+        costs = (2 * (differences**2).sum(-1) * np.outer(active_sizes, active_sizes)
+                 / np.add.outer(active_sizes, active_sizes))
+        np.fill_diagonal(costs, np.inf)
+        merge_cost = costs[active.index(a), active.index(b)]
+        assert merge_cost <= costs.min() * (1 + 1e-9) + 1e-300
+        assert_allclose(np.sqrt(merge_cost), height, rtol=1e-9)
+        # In this form, the mean of equal centroids is exact.
+        size = sizes[a] + sizes[b]
+        centroids.append(centroids[a]
+                         + sizes[b] / size * (centroids[b] - centroids[a]))
+        sizes.append(size)
+        active.remove(a)
+        active.remove(b)
+        active.append(len(centroids) - 1)
+
+
+def _assert_same_linkage(Z, expected):
+    assert_equal(Z[:, [0, 1, 3]], expected[:, [0, 1, 3]])
+    assert_allclose(Z[:, 2], expected[:, 2], rtol=1e-12)
+
+
+def _max_columns(n):
+    """The most columns for which `linkage` avoids the distance matrix."""
+    return max(d for d in range(1, n)
+               if _ward_obs.memory_bound(n, d) <= 8 * n * (n - 1))
+
+
+class TestWardObservations:
+    def check_same(self, X):
+        X = np.asarray(X)
+        expected = linkage(pdist(X.astype(np.float64)), 'ward')
+        _assert_same_linkage(linkage(X, 'ward'), expected)
+        _assert_same_linkage(_ward_obs.ward_linkage(X.astype(np.float64)), expected)
+
+    @pytest.mark.parametrize("n, d", [(2, 1), (3, 2), (4, 3), (17, 1), (300, 1),
+                                      (1000, 1), (1000, 2), (1500, 10),
+                                      (1000, 50), (1000, 150), (2000, 300)])
+    def test_random(self, n, d):
+        rng = np.random.default_rng(1234)
+        self.check_same(rng.standard_normal((n, d)))
+
+    def test_structured(self):
+        rng = np.random.default_rng(5678)
+        base = rng.standard_normal((100, 12))
+        self.check_same(np.repeat(base, 10, axis=0)
+                        + 1e-9 * rng.standard_normal((1000, 12)))
+        X = rng.standard_normal((1000, 10))
+        X[0] = 1e7
+        self.check_same(X)
+        # Growing gaps: one merge per round.
+        self.check_same(np.cumsum(1.001 ** np.arange(1000))[:, None])
+        self.check_same(rng.standard_normal((1000, 20))
+                        * 10.0 ** rng.uniform(-3, 3, 20))
+
+    def test_tight_groups(self):
+        # Large, tight groups far from the mean need `search_again`.
+        rng = np.random.default_rng(91)
+        centers = rng.standard_normal((2, 30))
+        centers /= np.linalg.norm(centers, axis=1, keepdims=True)
+        self.check_same(centers[rng.integers(0, 2, 1500)]
+                        + 1e-9 * rng.standard_normal((1500, 30)))
+        X = 1e-9 * rng.standard_normal((1500, 20))
+        far = rng.standard_normal((10, 20))
+        X[:10] = 1e3 * far / np.linalg.norm(far, axis=1, keepdims=True)
+        self.check_same(X)
+
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_families(self, seed):
+        # Sizes and data on which errors in the cached bounds change the tree.
+        rng = np.random.default_rng(seed)
+        centers = rng.standard_normal((12, 16))
+        for X in [centers[rng.integers(0, 12, 2500)]
+                  + 1e-3 * rng.standard_normal((2500, 16)),
+                  rng.standard_normal((2000, 8)) + 1e8,
+                  rng.random((3000, 5)),
+                  rng.standard_normal((2000, 20)) * 10.0 ** rng.uniform(-3, 3, 20),
+                  rng.standard_normal((2049, 7))]:
+            _assert_same_linkage(linkage(X, 'ward'), linkage(pdist(X), 'ward'))
+
+    def test_offset(self):
+        X = np.random.default_rng(1).standard_normal((1000, 8)) + 1e8
+        self.check_same(X)
+
+    def test_float32_and_strides(self):
+        X = np.random.default_rng(2).standard_normal((2000, 20))
+        self.check_same(X.astype(np.float32))
+        self.check_same(X[:, ::2])
+        self.check_same(X[::3])
+        self.check_same(np.asfortranarray(X))
+
+    def check_tree(self, Z, X):
+        # The order of the zero-height merges may differ.
+        expected = linkage(pdist(X), 'ward')
+        nzero = np.count_nonzero(expected[:, 2] == 0)
+        assert is_valid_linkage(Z) and is_monotonic(Z)
+        assert_equal(Z[:nzero, 2], 0)
+        assert Z[nzero, 2] > 0
+        a, b = _clusters(Z), _clusters(expected)
+        assert a.keys() == b.keys()
+        assert_allclose([a[c] for c in b], list(b.values()), rtol=1e-12)
+
+    def test_duplicates(self):
+        rng = np.random.default_rng(3)
+        X = rng.standard_normal((1500, 3))
+        X[::7] = X[1::7][:len(X[::7])]
+        X[10:20] = X[5]
+        self.check_tree(linkage(X, 'ward'), X)
+        self.check_tree(linkage(np.asfortranarray(X), 'ward'), X)
+        self.check_tree(_ward_obs.ward_linkage(X[:500]), X[:500])
+
+    def test_all_equal(self):
+        for n in (2, 100, 1000):
+            X = np.ones((n, 3))
+            expected = linkage(pdist(X), 'ward')
+            assert_equal(linkage(X, 'ward'), expected)
+            assert_equal(_ward_obs.ward_linkage(X), expected)
+        X = np.full((4, 3), 0.1)
+        _check_greedy_ward(X, _ward_obs.ward_linkage(X))
+
+    @pytest.mark.parametrize("kind", ["grid", "binary", "1-D"])
+    def test_ties(self, kind):
+        rng = np.random.default_rng(4)
+        if kind == "grid":
+            X = rng.integers(0, 10, (150, 2)).astype(float)
+        elif kind == "binary":
+            X = rng.integers(0, 2, (150, 8)).astype(float)
+        else:
+            X = np.arange(150, dtype=float)[:, None] % 37
+        Z = _ward_obs.ward_linkage(X)
+        assert is_valid_linkage(Z) and is_monotonic(Z)
+        _check_greedy_ward(X, Z)
+        Z = linkage(np.tile(X, (8, 1)), 'ward')
+        assert is_valid_linkage(Z) and is_monotonic(Z)
+
+    @pytest.mark.parametrize("kind", ["simplex", "signs", "mixed"])
+    def test_massive_ties(self, kind):
+        # Single merges invalidate most nearest neighbors: uses `chain`.
+        rng = np.random.default_rng(11)
+        E = np.eye(50)
+        if kind == "simplex":
+            X = np.repeat(E, 3, axis=0)
+        elif kind == "signs":
+            X = np.vstack([c * E for c in (1.0, -1.0, 2.0)])
+        else:
+            X = np.vstack([E, 5 + rng.standard_normal((100, 50))])
+        X = X[rng.permutation(len(X))]
+        Z = _ward_obs.ward_linkage(X)
+        assert is_valid_linkage(Z) and is_monotonic(Z)
+        _check_greedy_ward(X, Z)
+
+    def test_simplex(self):
+        X = np.repeat(np.eye(300), 4, axis=0)
+        Z = _ward_obs.ward_linkage(X)
+        assert is_valid_linkage(Z) and is_monotonic(Z)
+        assert_equal(Z[:900, 2], 0)
+        assert_allclose(Z[900:, 2], np.sqrt(8), rtol=1e-12)
+
+    def test_chain(self):
+        # Points at very different distances from the origin have hubs, which
+        # triggers `chain` without ties.
+        rng = np.random.default_rng(12)
+        self.check_same(rng.standard_normal((1500, 200))
+                        * rng.uniform(0.2, 2, (1500, 1)))
+        # One point is the nearest neighbor of all others.
+        X = rng.standard_normal((1500, 100))
+        X *= rng.uniform(1, 1.1, (1500, 1)) / np.linalg.norm(X, axis=1, keepdims=True)
+        X[0] = 0
+        self.check_same(X)
+
+    def test_tie_order_duplicates(self):
+        # Two pairs of duplicates, {1, 5} and {2, 3}, are equally far from 0.
+        # The one with the smaller largest index is merged with it.
+        X = np.array([0.0, -1.0, 1.0, 1.0, 100.0, -1.0])[:, None]
+        for Z in (_ward_obs.ward_linkage(X), linkage(pdist(X), 'ward')):
+            assert frozenset([0, 2, 3]) in _clusters(Z)
+
+    def test_tie_order(self):
+        # The first merge in each triple (-1, 0, 1) is a tie. As in nn_chain, the
+        # pair whose largest index is smallest is merged.
+        offsets = np.cumsum(np.random.default_rng(10).integers(10, 1000, 400))
+        X = np.repeat(offsets, 3) + np.tile([-1.0, 0.0, 1.0], 400)
+        clusters = _clusters(linkage(X[:, None], 'ward'))
+        for i in range(400):
+            assert frozenset([3 * i, 3 * i + 1]) in clusters
+
+    def test_tiny(self):
+        with pytest.raises(ValueError):
+            linkage(np.ones((1, 2)), 'ward')
+        self.check_same([[0.0, 1.0], [2.0, 0.5]])
+        self.check_same([[0.0], [1.0], [3.0]])
+        self.check_same([[0.0], [0.0], [3.0]])
+
+    @pytest.mark.skipif(np.intp(0).itemsize < 8, reason="needs 64-bit sizes")
+    def test_too_many_rows(self):
+        # Copying X would raise a MemoryError.
+        X = np.broadcast_to(0.0, (2**28, 2**20))
+        assert _ward_obs.ward_linkage(X) is None
+
+    @pytest.mark.parametrize("n", [50, 1500])
+    @pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+    def test_non_finite(self, n, value):
+        X = np.random.default_rng(5).standard_normal((n, 3))
+        X[7, 1] = value
+        with pytest.raises(ValueError, match="finite"):
+            linkage(X, 'ward')
+        with pytest.raises(ValueError, match="finite"):
+            _ward_obs.ward_linkage(X)
+
+    def test_extreme_scale(self):
+        X = np.random.default_rng(6).standard_normal((1000, 3))
+        self.check_same(X * 1e100)
+        assert _ward_obs.ward_linkage(X * 1e-200) is None
+        assert_equal(linkage(X * 1e-200, 'ward'),
+                     linkage(pdist(X * 1e-200), 'ward'))
+        assert _ward_obs.ward_linkage(X * 1e200) is None
+        with pytest.raises(ValueError, match="finite"):
+            linkage(X * 1e200, 'ward')
+
+    @pytest.mark.parametrize("value", [1e150, -1e307, np.finfo(float).max])
+    def test_huge_constant_column(self, value):
+        X = np.random.default_rng(13).standard_normal((1000, 4))
+        expected = linkage(pdist(X[:, 1:]), 'ward')
+        X[:, 0] = value
+        with np.errstate(all='raise'):
+            Z = linkage(X, 'ward')
+            assert _ward_obs.ward_linkage(X) is not None
+        _assert_same_linkage(Z, expected)
+
+    @pytest.mark.parametrize("gap", [2.0**-537, 2.0**-500, 2.0**-440, 1e-100])
+    def test_tiny_gap(self, gap):
+        # Heights must not underflow if the squared distances do not.
+        X = np.random.default_rng(14).standard_normal((1003, 3))
+        X[:3] = 0
+        X[1, 0] = gap
+        X[2, 1] = 2.0**60 * gap
+        self.check_same(X)
+        assert linkage(X, 'ward')[0, 2] == gap
+
+    def test_no_features(self):
+        X = np.empty((1000, 0))
+        assert_equal(linkage(X, 'ward'), linkage(pdist(X), 'ward'))
+
+    @pytest.mark.thread_unsafe(reason="tracemalloc is global")
+    @pytest.mark.parametrize("n, d", [(1000, 3), (1000, _max_columns(1000)),
+                                      (2000, _max_columns(2000))])
+    @pytest.mark.parametrize("order", ["C", "F"])
+    def test_memory(self, n, d, order):
+        # Tight groups use all of the work space.
+        rng = np.random.default_rng(15)
+        X = np.array(rng.standard_normal((10, d))[rng.integers(0, 10, n)]
+                     + 1e-9 * rng.standard_normal((n, d)), order=order)
+        was_tracing = tracemalloc.is_tracing()
+        if not was_tracing:
+            tracemalloc.start()
+        try:
+            tracemalloc.reset_peak()
+            before = tracemalloc.get_traced_memory()[0]
+            _ward_obs.ward_linkage(X)
+            peak = tracemalloc.get_traced_memory()[1] - before
+        finally:
+            if not was_tracing:
+                tracemalloc.stop()
+        # tracemalloc does not see BLAS memory.
+        bound = _ward_obs.memory_bound(n, d, include_blas=False)
+        assert 0.5 * bound < peak < bound + 2**16
+
+    @pytest.mark.parametrize("n, d", [(1000, 0), (1, 3), (0, 3), (1000, -1)])
+    def test_memory_bound_invalid(self, n, d):
+        with pytest.raises(ValueError, match="at least"):
+            _ward_obs.memory_bound(n, d)
+
+    def test_scale_limits(self):
+        # As documented in `linkage`.
+        x = np.linspace(-1, 1, 1000)[:, None]
+        for scale in (1e-120, 1e120):
+            assert _ward_obs.ward_linkage(x * scale) is not None
+        for scale in (1e-121, 1e121):
+            X = x * scale
+            assert _ward_obs.ward_linkage(X) is None
+            assert_equal(linkage(X, 'ward'), linkage(pdist(X), 'ward'))
+
+    @pytest.mark.thread_unsafe(reason="patches module attributes")
+    def test_dispatch(self, monkeypatch):
+        calls = []
+        max_columns = _max_columns(1000)
+        kernel = _ward_obs.ward_linkage
+
+        def spy(X):
+            calls.append(X.shape)
+            return kernel(X)
+
+        monkeypatch.setattr(_ward_obs, 'ward_linkage', spy)
+        X = np.random.default_rng(9).standard_normal((1000, max_columns + 1))
+        linkage(X[:999, :3], 'ward')
+        linkage(pdist(X[:, :3]), 'ward')
+        linkage(X[:, :3], 'average')
+        # Too many columns to save memory.
+        linkage(X, 'ward')
+        assert calls == []
+        ward(X[:, :3])
+        linkage(X[:, :max_columns], 'ward')
+        assert calls == [(1000, 3), (1000, max_columns)]
+        monkeypatch.setattr(_hierarchy_impl, '_use_ward_observations', lambda X: True)
+        linkage(X[:60, :3], 'ward', optimal_ordering=True)
+        assert calls == [(1000, 3), (1000, max_columns)]
+        linkage(X[:60, :3], 'ward')
+        assert calls == [(1000, 3), (1000, max_columns), (60, 3)]
+
+    @pytest.mark.thread_unsafe(reason="changes the BLAS thread pool")
+    def test_blas_threads(self):
+        threadpoolctl = pytest.importorskip("threadpoolctl")
+        # Span multiple BLAS blocks in the initial search and after merges.
+        X = np.random.default_rng(8).standard_normal((2700, 16))
+        with threadpoolctl.threadpool_limits(1, user_api='blas'):
+            Z1 = linkage(X, 'ward')
+        with threadpoolctl.threadpool_limits(8, user_api='blas'):
+            Z8 = linkage(X, 'ward')
+        assert_array_equal(Z1, Z8)
 
 
 @make_xp_test_case(inconsistent)

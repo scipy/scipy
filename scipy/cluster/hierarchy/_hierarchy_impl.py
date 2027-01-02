@@ -39,7 +39,7 @@ import warnings
 from collections import deque
 
 import numpy as np
-from . import _hierarchy, _optimal_leaf_ordering  # type:ignore[attr-defined]
+from . import _hierarchy, _optimal_leaf_ordering, _ward_obs  # type:ignore[attr-defined]
 import scipy.spatial.distance as distance
 from scipy._lib._array_api import (array_namespace, is_dask,
                                    is_lazy_array, xp_capabilities, xp_copy,
@@ -634,7 +634,9 @@ def ward(y):
 
     2. ``Z = ward(X)``
        Performs Ward's linkage on the observation matrix ``X`` using
-       Euclidean distance as the distance metric.
+       Euclidean distance as the distance metric. For large
+       inputs this usually avoids computing the distance matrix; see the
+       Notes of `linkage`.
 
     Parameters
     ----------
@@ -888,8 +890,23 @@ def linkage(y, method='single', metric='euclidean', optimal_ordering=False):
        complexity :math:`O(n^2)`.
        For other methods, a naive algorithm is implemented with :math:`O(n^3)`
        time complexity.
-       All algorithms use :math:`O(n^2)` memory.
+       These algorithms use :math:`O(n^2)` memory.
        Refer to [1]_ for details about the algorithms.
+
+       For method 'ward' with 1000 or more observation vectors, the distance
+       matrix is not computed if this saves memory and `optimal_ordering` is
+       False. Reciprocal nearest neighbors are then found from the cluster
+       centroids, in :math:`O(n^2)` time and with memory proportional to the
+       size of `y`. This applies to up to about 75 dimensions for 1000
+       observations, 330 for 2000, and nearly :math:`n/3` for large
+       :math:`n`, unless the centered data exceed about 1e120, or are all
+       below about 1e-120, in magnitude. Results agree with those from the
+       distance matrix up to rounding, but ties may be resolved differently.
+
+       .. versionchanged:: 2.1.0
+           Method 'ward' avoids computing the distance matrix in the cases
+           described above.
+
     2. Methods 'centroid', 'median', and 'ward' are correctly defined only if
        Euclidean pairwise metric is used. If `y` is passed as precomputed
        pairwise distances, then it is the user's responsibility to assure that
@@ -944,6 +961,8 @@ def linkage(y, method='single', metric='euclidean', optimal_ordering=False):
                           'matrix looks suspiciously like an uncondensed '
                           'distance matrix',
                           ClusterWarning, stacklevel=2)
+        if method == 'ward' and not optimal_ordering and _use_ward_observations(y):
+            return _ward_observations(y, xp)
         y = distance.pdist(y, metric)
     else:
         raise ValueError("`y` must be 1 or 2 dimensional.")
@@ -975,6 +994,42 @@ def linkage(y, method='single', metric='euclidean', optimal_ordering=False):
         return optimal_leaf_ordering(result, y)
     else:
         return result
+
+
+# For fewer observations the distance matrix is small and about as fast.
+_WARD_OBSERVATIONS_MIN_ROWS = 1000
+
+
+def _use_ward_observations(X):
+    """Whether to use `_ward_observations` for observation matrix X.
+
+    True if it needs less memory than the distance matrix and the copy that
+    `nn_chain` makes of it. Depends on the shape of X only, so that the memory
+    layout or the BLAS library cannot change how ties are resolved.
+    """
+    n, d = X.shape
+    return (isinstance(n, int) and isinstance(d, int)
+            and n >= _WARD_OBSERVATIONS_MIN_ROWS and d >= 1
+            and _ward_obs.memory_bound(n, d) <= 8 * n * (n - 1))
+
+
+def _ward_observations(X, xp):
+    """Ward's linkage of the rows of X without the distance matrix."""
+    n = X.shape[0]
+
+    def cy_ward(X):
+        Z = _ward_obs.ward_linkage(X)
+        if Z is None:
+            # Not applicable, e.g. because squared norms could overflow.
+            y = distance.pdist(X)
+            if not np.all(np.isfinite(y)):
+                raise ValueError("The condensed distance matrix must contain "
+                                 "only finite values.")
+            Z = _hierarchy.nn_chain(y, n, _LINKAGE_METHODS['ward'])
+        return Z
+
+    return xpx.lazy_apply(cy_ward, X, shape=(n - 1, 4), dtype=xp.float64,
+                          as_numpy=True, xp=xp)
 
 
 @xp_capabilities(out_of_scope=True)

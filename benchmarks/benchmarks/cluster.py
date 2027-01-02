@@ -11,25 +11,70 @@ with safe_import():
 
 class Linkage(XPBenchmark):
     method = ['single', 'complete', 'average', 'weighted', 'centroid', 'median', 'ward']
-    param_names = (*XPBenchmark.param_names, "size", "method")
+    param_names = (*XPBenchmark.param_names, "size", "columns", "method")
     if is_xslow():
         size = [100, 180, 325, 585, 1054, 1898, 3420, 6162, 11101, 20000]
     else:
         size = [2000]
-    params = (*XPBenchmark.params, size, method)
+    columns = [2, 10, 50]
+    params = (*XPBenchmark.params, size, columns, method)
 
-    def setup(self, backend, size, method):
+    def setup(self, backend, size, columns, method):
+        if columns != 2 and method != 'ward':
+            # Only 'ward' depends on the number of columns beyond `pdist`.
+            raise NotImplementedError("Skipping columns for this method")
         super().setup(backend, linkage, static_argnames="method")
 
         rng = np.random.default_rng(0)
-        y = self.xp.asarray(rng.standard_normal((size, 2)))
+        y = self.xp.asarray(rng.standard_normal((size, columns)))
         self.y = self.synchronize(y)
 
         if self.warmup:
             self.func(self.y, method=method)
 
-    def time_linkage(self, backend, size, method):
+    def time_linkage(self, backend, size, columns, method):
         self.func(self.y, method=method)
+
+    def peakmem_linkage(self, backend, size, columns, method):
+        self.func(self.y, method=method)
+
+
+class WardSlowCases(Benchmark):
+    # Data that take more work than random points. Many clusters share a nearest
+    # neighbor: because of equal distances, or in 'hub' because one point is close
+    # to all others. In 'gaps', points on a line with growing gaps, few clusters
+    # can be merged at a time. The shapes are such that no distance matrix is
+    # computed.
+    params = [['simplex', 'signs', 'one-hot', 'binary', 'grid', 'hub', 'gaps']]
+    param_names = ['kind']
+
+    def setup(self, kind):
+        rng = np.random.default_rng(0)
+        if kind == 'simplex':
+            X = np.repeat(np.eye(700), 5, axis=0)
+        elif kind == 'signs':
+            X = np.vstack([c * np.eye(400) for c in (1, -1, 2, -2, 3, -3)])
+        elif kind == 'one-hot':
+            X = np.hstack([np.eye(40)[rng.integers(0, 40, 2500)]
+                           for _ in range(3)])
+        elif kind == 'binary':
+            X = rng.integers(0, 2, (2500, 32)).astype(np.float64)
+        elif kind == 'hub':
+            X = rng.standard_normal((3000, 256))
+            X *= (rng.uniform(1, 1.1, (3000, 1))
+                  / np.linalg.norm(X, axis=1, keepdims=True))
+            X[0] = 0
+        elif kind == 'gaps':
+            X = np.cumsum(np.arange(1.0, 10_001.0))[:, np.newaxis]
+        else:
+            X = np.indices((50, 50)).reshape(2, -1).T.astype(np.float64)
+        self.X = X
+
+    def time_ward(self, kind):
+        linkage(self.X, method='ward')
+
+    def peakmem_ward(self, kind):
+        linkage(self.X, method='ward')
 
 
 class IsIsomorphic(XPBenchmark):
