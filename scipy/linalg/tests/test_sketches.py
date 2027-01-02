@@ -6,6 +6,7 @@ from numpy.testing import assert_, assert_equal
 
 from scipy.linalg import clarkson_woodruff_transform
 from scipy.linalg._sketches import _cwt_matrix
+from scipy.linalg.lapack import _ensure_dtype_cdsz
 from scipy.sparse import issparse, random_array
 from scipy.sparse.linalg import norm
 
@@ -113,3 +114,23 @@ class TestClarksonWoodruffTransform:
             if np.abs(true_norm - sketch_norm) > 0.5 * true_norm:
                 n_errors += 1
         assert_(n_errors == 0)
+
+    @pytest.mark.parametrize("dtype", [
+        np.bool_, np.int8, np.float16, np.float32,
+        np.float64, np.complex64, np.complex128
+    ])
+    @pytest.mark.parametrize("n", [2, 5])
+    def test_shape_dtype(self, dtype, n):
+        rng = np.random.default_rng(seed=2612250805)
+        sketch_size = 1
+
+        a = rng.normal(size=(n, n))
+        if np.isdtype(dtype, "complex floating"):
+            a = a + 1j * rng.normal(size=(n, n))
+        a = np.astype(a, dtype)
+        a_cast, = _ensure_dtype_cdsz(a)
+
+        s = clarkson_woodruff_transform(a, sketch_size, rng=rng)
+
+        assert s.shape == (sketch_size, n)
+        assert s.dtype == a_cast.dtype

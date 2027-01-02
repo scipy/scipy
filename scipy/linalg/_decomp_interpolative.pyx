@@ -681,7 +681,7 @@ def iddp_rid(A: LinearOperator, cnp.float64_t eps, *, rng):
 
 
 def iddp_rsvd(A: LinearOperator, cnp.float64_t eps, *, rng):
-    cdef int n = A.shape[1]
+    cdef int m = A.shape[0], n = A.shape[1]
     cdef int krank, j
     cdef cnp.ndarray[cnp.int64_t, mode='c', ndim=1] perms
     cdef cnp.ndarray[cnp.float64_t, ndim=2] proj
@@ -691,7 +691,7 @@ def iddp_rsvd(A: LinearOperator, cnp.float64_t eps, *, rng):
     krank, perms, proj = iddp_rid(A, eps, rng=rng)
     if krank > 0:
         # idd_getcols
-        col = cnp.PyArray_EMPTY(2, [n, krank], cnp.NPY_FLOAT64, 0)
+        col = cnp.PyArray_EMPTY(2, [m, krank], cnp.NPY_FLOAT64, 0)
         x = cnp.PyArray_ZEROS(1, [n], cnp.NPY_FLOAT64, 0)
 
         for j in range(krank):
@@ -1610,7 +1610,7 @@ def idzp_rid(A: LinearOperator, cnp.float64_t eps, *, rng):
 
 
 def idzp_rsvd(A: LinearOperator, cnp.float64_t eps, *, rng):
-    cdef int n = A.shape[1]
+    cdef int m = A.shape[0], n = A.shape[1]
     cdef int krank, j
     cdef cnp.ndarray[cnp.int64_t, mode='c', ndim=1] perms
     cdef cnp.ndarray[cnp.complex128_t, ndim=2] proj
@@ -1621,7 +1621,7 @@ def idzp_rsvd(A: LinearOperator, cnp.float64_t eps, *, rng):
 
     if krank > 0:
         # idd_getcols
-        col = cnp.PyArray_EMPTY(2, [n, krank], cnp.NPY_COMPLEX128, 0)
+        col = cnp.PyArray_EMPTY(2, [m, krank], cnp.NPY_COMPLEX128, 0)
         x = cnp.PyArray_ZEROS(1, [n], cnp.NPY_COMPLEX128, 0)
 
         for j in range(krank):
@@ -1925,14 +1925,14 @@ def idzr_rid(A: LinearOperator, int krank, *, rng):
 
 
 def idzr_rsvd(A: LinearOperator, int krank, *, rng):
-    cdef int n = A.shape[1], j
+    cdef int m = A.shape[0], n = A.shape[1], j
     cdef cnp.ndarray[cnp.int64_t, mode='c', ndim=1] perms
     cdef cnp.ndarray[cnp.complex128_t, ndim=2] proj
     cdef cnp.ndarray[cnp.complex128_t, mode='c', ndim=2] col
 
     perms, proj = idzr_rid(A, krank, rng=rng)
     # idd_getcols
-    col = cnp.PyArray_EMPTY(2, [n, krank], cnp.NPY_COMPLEX128, 0)
+    col = cnp.PyArray_EMPTY(2, [m, krank], cnp.NPY_COMPLEX128, 0)
     x = cnp.PyArray_ZEROS(1, [n], cnp.NPY_COMPLEX128, 0)
     for j in range(krank):
         x[perms[j]] = 1.

@@ -2404,19 +2404,24 @@ class TestLstsq:
                             atol=25 * _eps_cast(a.dtype),
                             err_msg=f"driver: {lapack_driver}")
 
-    def test_empty(self):
-        for a_shape, b_shape in (((0, 2), (0,)),
-                                 ((0, 4), (0, 2)),
-                                 ((4, 0), (4,)),
-                                 ((4, 0), (4, 2))):
-            b = np.ones(b_shape)
-            x, residues, rank, s = lstsq(np.zeros(a_shape), b)
-            assert_equal(x, np.zeros((a_shape[1],) + b_shape[1:]))
-            residues_should_be = (np.empty((0,)) if a_shape[1]
-                                  else np.linalg.norm(b, axis=0)**2)
-            assert_equal(residues, residues_should_be)
-            assert_(rank == 0, 'expected rank 0')
-            assert_equal(s, np.empty((0,)))
+    @pytest.mark.parametrize("batch_shape", [(), (2,)])
+    @pytest.mark.parametrize("ab_shape", [
+        [(0, 2), (0,)], [(0, 4), (0, 2)], [(4, 0), (4,)], [(4, 0), (4, 2)]
+    ])
+    def test_empty(self, batch_shape, ab_shape):
+        a_shape, b_shape = ab_shape
+        if batch_shape and len(b_shape) == 1:
+            b_shape = b_shape + (1,)
+        a = np.zeros(batch_shape + a_shape)
+        b = np.ones(batch_shape + b_shape)
+
+        x, residues, rank, s = lstsq(a, b)
+        assert_equal(x, np.zeros(batch_shape + (a_shape[1],) + b_shape[1:]))
+        residues_should_be = (np.empty(batch_shape + (0,)) if a_shape[1]
+                                else np.linalg.norm(b, axis=-len(b_shape))**2)
+        assert_equal(residues, residues_should_be)
+        assert_equal(rank, np.zeros(batch_shape, dtype=np.int64))
+        assert_equal(s, np.empty(batch_shape + (0,)))
 
     @pytest.mark.parametrize('dt_a', [int, float, np.float32, complex, np.complex64])
     @pytest.mark.parametrize('dt_b', [int, float, np.float32, complex, np.complex64])
@@ -2424,10 +2429,15 @@ class TestLstsq:
         a = np.empty((0, 0), dtype=dt_a)
         b = np.empty(0, dtype=dt_b)
         x, residues, rank, s = lstsq(a, b)
+        x_nonempty, residues_nonempty, rank_nonempty, s_nonempty = lstsq(
+            np.eye(2, dtype=dt_a), np.ones(2, dtype=dt_b)
+        )
 
         assert x.size == 0
-        dt_nonempty = lstsq(np.eye(2, dtype=dt_a), np.ones(2, dtype=dt_b))[0].dtype
-        assert x.dtype == dt_nonempty
+        assert x.dtype == x_nonempty.dtype
+        assert residues.dtype == residues_nonempty.dtype
+        assert rank.dtype == rank_nonempty.dtype
+        assert s.dtype == s_nonempty.dtype
 
 
     @pytest.mark.parametrize('driver', ['gelss', 'gelsy', 'gelsd'])

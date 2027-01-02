@@ -20,7 +20,9 @@ from ._decomp_svd import svd
 from ._decomp_schur import schur, rsf2csf
 from ._expm_frechet import expm_frechet, expm_cond
 from ._internal_matfuncs import recursive_schur_sqrtm, matrix_exponential
-from .lapack import _ensure_aligned_and_native, _ensure_dtype_cdsz
+from .lapack import (
+    _ensure_aligned_and_native, _ensure_dtype_cdsz, _normalize_lapack_dtype
+)
 from ._linalg_pythran import _funm_loops
 
 __all__ = ['expm', 'cosm', 'sinm', 'tanm', 'coshm', 'sinhm', 'tanhm', 'logm',
@@ -199,6 +201,7 @@ def logm(A):
 
     """
     A = np.asarray(A)  # squareness checked in `_logm`
+    A, _ = _normalize_lapack_dtype(A, False)
     # Avoid circular import ... this is OK, right?
     import scipy.linalg._matfuncs_inv_ssq
     F = scipy.linalg._matfuncs_inv_ssq._logm(A)
