@@ -243,6 +243,78 @@ case NPY_##_TYPE:                                    \
     *(_type *)_po = (_type)_t;                       \
     break
 
+/* A weighted sum of ones can round below 1 and truncate to False.
+   A mixed neighborhood can give the same sum, so check whether every
+   sample with nonzero weight is exactly 1. */
+static double
+linear_bool_value(PyArrayObject *input, npy_intp base, const npy_intp *offsets,
+                  const npy_intp *coord, npy_intp size, double **weights,
+                  npy_intp **mapped, char **grid, double cval)
+{
+    const npy_bool *data = (const npy_bool *)PyArray_DATA(input);
+    const int rank = PyArray_NDIM(input);
+    int all_true = 1;
+    double sum = 0.0;
+
+    /* A zero factor in 2-D leaves at most two contributing corners with
+       complementary weights. Multiply by 0 or 1 last so that even a fused
+       multiply-add uses the rounded product of the two weights. */
+    if (rank == 2 && !mapped && !grid) {
+        int i;
+        for (i = 0; i < 4; ++i) {
+            const npy_bool v = data[base + offsets[i]];
+            if (NPY_UNLIKELY(v > 1)) {
+                break;
+            }
+            const double weight = weights[0][i / 2] * weights[1][i % 2];
+            all_true &= v == 1;
+            sum += weight * v;
+        }
+        if (i == 4) {
+            return all_true ? 1.0 : sum;
+        }
+        /* Restart in the original product order for non-binary bytes. */
+        all_true = 1;
+        sum = 0.0;
+    }
+
+    for (npy_intp i = 0; i < size; ++i, coord += rank) {
+        double value;
+        int unit;
+        npy_intp offset = offsets[i];
+        int outside = 0;
+        if (NPY_UNLIKELY(grid || mapped)) {
+            offset = 0;
+            for (int k = 0; k < rank; ++k) {
+                if (grid && grid[k] && grid[k][coord[k]]) {
+                    outside = 1;
+                    break;
+                }
+                offset += mapped && mapped[k]
+                              ? mapped[k][coord[k]]
+                              : PyArray_STRIDE(input, k) * coord[k];
+            }
+        }
+        if (outside) {
+            value = cval;
+            unit = cval == 1.0;
+        } else {
+            const npy_bool v = data[base + offset];
+            value = v;
+            unit = v == 1;
+        }
+        for (int k = 0; k < rank; ++k) {
+            const double w = weights[k][coord[k]];
+            value *= w;
+            /* A zero weight on any axis removes this sample. */
+            unit |= w == 0.0;
+        }
+        all_true &= unit;
+        sum += value;
+    }
+    return all_true && sum < 1.0 ? 1.0 : sum;
+}
+
 int _get_spline_boundary_mode(int mode)
 {
     if ((mode == NI_EXTEND_CONSTANT) || (mode == NI_EXTEND_WRAP))
@@ -398,6 +470,8 @@ NI_GeometricTransform(PyArrayObject *input, int (*map)(npy_intp*, double*,
 
     spline_mode = _get_spline_boundary_mode(mode);
 
+    const int linear_bool = order == 1 && PyArray_TYPE(input) == NPY_BOOL &&
+                            PyArray_TYPE(output) == NPY_BOOL;
     size = PyArray_SIZE(output);
     for(kk = 0; kk < size; kk++) {
         double t = 0.0;
@@ -549,7 +623,14 @@ NI_GeometricTransform(PyArrayObject *input, int (*map)(npy_intp*, double*,
             }
         }
 
-        if (!constant) {
+        if (constant) {
+            t = cval;
+        } else if (NPY_UNLIKELY(linear_bool)) {
+            t = linear_bool_value(input, offset, foffsets, fcoordinates,
+                                  filter_size, splvals,
+                                  edge ? edge_offsets : NULL,
+                                  edge_grid_const, cval);
+        } else {
             npy_intp *ff = fcoordinates;
             const int type_num = PyArray_TYPE(input);
             t = 0.0;
@@ -619,8 +700,6 @@ NI_GeometricTransform(PyArrayObject *input, int (*map)(npy_intp*, double*,
                 t += coeff;
                 ff += irank;
             }
-        } else {
-            t = cval;
         }
         /* store output value: */
         switch (PyArray_TYPE(output)) {
@@ -928,6 +1007,42 @@ int NI_ZoomShift(PyArrayObject *input, PyArrayObject* zoom_ar,
         }
     }
     size = PyArray_SIZE(output);
+    const int linear_bool = order == 1 && PyArray_TYPE(input) == NPY_BOOL &&
+                            PyArray_TYPE(output) == NPY_BOOL;
+    if (NPY_UNLIKELY(linear_bool)) {
+        /* Gather one entry per axis from the precomputed tables. */
+        double *weights[NPY_MAXDIMS];
+        npy_intp *mapped[NPY_MAXDIMS];
+        char *grid[NPY_MAXDIMS];
+        for (kk = 0; kk < size; ++kk) {
+            int edge = 0, outside = 0;
+            npy_intp base = 0;
+            for (hh = 0; hh < rank; ++hh) {
+                const npy_intp j = io.coordinates[hh];
+                if (zeros && zeros[hh][j]) {
+                    break;
+                }
+                base += offsets[hh][j];
+                weights[hh] = splvals[hh][j];
+                if (edge_grid_const) {
+                    grid[hh] = edge_grid_const[hh][j];
+                    outside |= grid[hh] != NULL;
+                } else {
+                    mapped[hh] = edge_offsets[hh][j];
+                    edge |= mapped[hh] != NULL;
+                }
+            }
+            /* Constant fill can stop the lookup before all axes are set. */
+            const double t = hh < rank ? cval :
+                linear_bool_value(input, base, foffsets, fcoordinates,
+                                  filter_size, weights, edge ? mapped : NULL,
+                                  outside ? grid : NULL, cval);
+            *(npy_bool *)po = (npy_bool)t;
+            NI_ITERATOR_NEXT(io, po);
+        }
+        goto exit;
+    }
+
     for(kk = 0; kk < size; kk++) {
         double t = 0.0;
         npy_intp edge = 0, oo = 0, zero = 0;
