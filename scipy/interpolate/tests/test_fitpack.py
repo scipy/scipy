@@ -398,6 +398,63 @@ class TestBisplrep:
         bisplrep(data[:,0], data[:,1], data[:,2], kx=3, ky=3, s=0,
                  full_output=True)
 
+    @pytest.mark.parametrize(
+        "dtype",
+        [np.float32, np.dtype(np.float64).newbyteorder("S")],
+        ids=["float32", "non-native-float64"],
+    )
+    def test_coordinate_dtype_conversion(self, dtype):
+        x, y = (a.ravel() for a in np.mgrid[:6.0, :6.0])
+        z = x * y
+        x, y, z = [
+            np.asarray(array, dtype=dtype) for array in (x, y, z)
+        ]
+        w = np.ones(x.size, dtype=np.float64)
+
+        native = [
+            np.asarray(array, dtype=np.float64)
+            for array in (x, y, z)
+        ]
+
+        expected = bisplrep(
+            *native, w=w, kx=3, ky=3, s=0, full_output=True
+        )
+        actual = bisplrep(
+            x, y, z, w=w, kx=3, ky=3, s=0, full_output=True
+        )
+
+        assert actual[2] == expected[2]
+        xp_assert_close(actual[1], expected[1])
+        for actual_array, expected_array in zip(
+            actual[0][:3], expected[0][:3]
+        ):
+            xp_assert_close(actual_array, expected_array)
+
+    @pytest.mark.parametrize(
+        "dtype",
+        [np.float32, np.dtype(np.float64).newbyteorder("S")],
+        ids=["float32", "non-native-float64"],
+    )
+    def test_weight_dtype_conversion(self, dtype):
+        x, y = (a.ravel() for a in np.mgrid[:6.0, :6.0])
+        z = x * y
+        w = np.ones(x.size, dtype=dtype)
+        native_w = np.asarray(w, dtype=np.float64)
+
+        expected = bisplrep(
+            x, y, z, w=native_w, kx=3, ky=3, s=0, full_output=True
+        )
+        actual = bisplrep(
+            x, y, z, w=w, kx=3, ky=3, s=0, full_output=True
+        )
+
+        assert actual[2] == expected[2]
+        xp_assert_close(actual[1], expected[1])
+        for actual_array, expected_array in zip(
+            actual[0][:3], expected[0][:3]
+        ):
+            xp_assert_close(actual_array, expected_array)
+
     @pytest.mark.skipif(dfitpack_int != np.int64, reason="needs ilp64 fitpack")
     def test_ilp64_bisplrep(self):
         check_free_memory(28000)  # VM size, doesn't actually use the pages
