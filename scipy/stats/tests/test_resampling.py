@@ -2004,6 +2004,19 @@ class TestPermutationTest:
         # cor.test(x, y, alternative = "t", method = "spearman")  # 0.333333333
         # cor.test(x, y, alternative = "t", method = "kendall")  # 0.333333333
 
+    @pytest.mark.parametrize("y", [[0, 0, 2, 0, 1, 1], [0, 1, 1, 2, 0, 0]])
+    def test_zero_statistic_tolerance(self, y):
+        # gh-27238: the correlation is exactly zero, but roundoff makes
+        # the observed statistic and some null statistics differ by
+        # about 1e-16. A purely relative tolerance is far too small at
+        # zero, so those null statistics were not counted as equal to
+        # the observed statistic and the p-value came out below one.
+        x = [0, 0, 0, 1, 1, 1]
+        method = stats.PermutationMethod(n_resamples=np.inf)
+        res = stats.pearsonr(x, y, method=method)
+        assert_allclose(res.statistic, 0, atol=1e-15)
+        assert res.pvalue == 1.0
+
     def test_nan_statistic(self, xp):
         # Where the observed statistic is NaN, the p-value should be NaN
         # (Whether a single NaN in the permutation distribution should make the p-value
