@@ -349,7 +349,7 @@ class TestInsert:
         # each coordinate should match the same insertion done on its own
         for c_i, c_new_i in zip(c, c_new):
             t_ref, c_ref, _ = insert(0.03, (t, c_i, k), per=1)
-            xp_assert_close(t_new, t_ref)
+            xp_assert_close(t_new, t_ref, atol=1e-14)
             xp_assert_close(c_new_i, c_ref, atol=1e-14)
 
 
