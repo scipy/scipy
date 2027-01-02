@@ -95,6 +95,15 @@ cdef extern from "ckdtree_decl.h":
                        const np.float64_t eps,
                        vector[ordered_pair] *results) except + nogil
 
+    ctypedef struct query_pairs_stream_state:
+        pass
+    query_pairs_stream_state *query_pairs_stream_create(
+        const ckdtree *tree, double r, double p, double eps) except +
+    np.intp_t query_pairs_stream_fill(query_pairs_stream_state *state,
+                                    np.intp_t *out,
+                                    np.intp_t capacity) except +
+    void query_pairs_stream_destroy(query_pairs_stream_state *state)
+
     int count_neighbors_unweighted(const ckdtree *self,
                            const ckdtree *other,
                            np.intp_t     n_queries,
@@ -1186,6 +1195,47 @@ cdef class cKDTree:
             return results.ndarray()
         else:
             raise ValueError("Invalid output type")
+
+    def _query_pairs_stream(cKDTree self, double r, chunk_size=65536,
+                            double p=2., double eps=0.):
+        """Experimental private iterator for spatial pairs.
+
+        This prototype preserves no public API and must not be used while
+        mutating the tree. The caller may discard each independent chunk.
+        """
+        cdef np.intp_t capacity = operator.index(chunk_size)
+        cdef np.intp_t count
+        cdef np.ndarray chunk
+        cdef query_pairs_stream_state *state = NULL
+        cdef ckdtreenode *root = self.cself.ctree
+        cdef np.ndarray original_data = self.data
+        cdef np.ndarray original_indices = self.indices
+
+        if capacity <= 0:
+            raise ValueError("chunk_size must be positive")
+        if not np.isfinite(r) or r < 0:
+            raise ValueError("r must be finite and nonnegative")
+        if np.isnan(p) or p < 1:
+            raise ValueError("p must be at least one")
+        if not np.isfinite(eps) or eps < 0:
+            raise ValueError("eps must be finite and nonnegative")
+        if self.cself.n < 2:
+            return
+
+        try:
+            state = query_pairs_stream_create(self.cself, r, p, eps)
+            while True:
+                if (self.cself.ctree != root or self.data is not original_data
+                        or self.indices is not original_indices):
+                    raise RuntimeError("tree changed during streaming query")
+                chunk = np.empty((capacity, 2), dtype=np.intp)
+                count = query_pairs_stream_fill(
+                    state, <np.intp_t *>chunk.data, capacity)
+                if count == 0:
+                    break
+                yield chunk if count == capacity else chunk[:count].copy()
+        finally:
+            query_pairs_stream_destroy(state)
 
     def _build_weights(cKDTree self, object weights):
         """

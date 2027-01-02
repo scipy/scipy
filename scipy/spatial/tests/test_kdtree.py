@@ -1717,3 +1717,66 @@ def test_immutable(kdtree_type):
     for attr, attr_val in array_attrs.items():
         with pytest.raises(ValueError, match="destination is read-only"):
             getattr(T, attr)[:] = attr_val
+
+
+@pytest.mark.parametrize("leafsize", [1, 4, 32])
+@pytest.mark.parametrize("chunk_size", [1, 7, 128])
+@pytest.mark.parametrize("radius", [0., 0.2, 1., 3.])
+def test_query_pairs_stream_experimental(leafsize, chunk_size, radius):
+    rng = np.random.default_rng(754)
+    points = rng.random((40, 3))
+    points[0] = points[1]
+    tree = cKDTree(points, leafsize=leafsize)
+    chunks = list(tree._query_pairs_stream(radius, chunk_size))
+    pairs = [tuple(pair) for chunk in chunks for pair in chunk]
+    assert len(pairs) == len(set(pairs))
+    assert set(pairs) == tree.query_pairs(radius)
+    assert all(i < j for i, j in pairs)
+    assert all(0 < len(chunk) <= chunk_size for chunk in chunks)
+    assert all(chunk.dtype == np.intp for chunk in chunks)
+
+
+def test_query_pairs_stream_experimental_edges():
+    assert list(cKDTree(np.empty((0, 2)))._query_pairs_stream(1.)) == []
+    assert list(cKDTree(np.zeros((1, 2)))._query_pairs_stream(1.)) == []
+    tree = cKDTree(np.zeros((20, 2)), leafsize=30)
+    stream = tree._query_pairs_stream(0., 3)
+    first = next(stream)
+    snapshot = first.copy()
+    second = next(stream)
+    assert not np.shares_memory(first, second)
+    np.testing.assert_array_equal(first, snapshot)
+    stream.close()
+    with pytest.raises(ValueError):
+        list(tree._query_pairs_stream(1., 0))
+    with pytest.raises(ValueError):
+        list(tree._query_pairs_stream(1., p=0.5))
+    with pytest.raises(ValueError):
+        list(tree._query_pairs_stream(1., eps=-0.1))
+    with pytest.raises(ValueError):
+        list(tree._query_pairs_stream(1., p=np.nan))
+
+
+@pytest.mark.parametrize("p", [1., 2., 3.5, np.inf])
+@pytest.mark.parametrize("eps", [0., 0.1, 0.5])
+@pytest.mark.parametrize("boxsize", [None, 1., [1., 0., 1.]])
+@pytest.mark.parametrize("chunk_size", [1, 17])
+@pytest.mark.parametrize("radius", [0.15, 0.6])
+def test_query_pairs_stream_metrics(p, eps, boxsize, chunk_size, radius):
+    points = np.random.default_rng(754).random((60, 3))
+    tree = cKDTree(points, leafsize=4, boxsize=boxsize)
+    chunks = list(tree._query_pairs_stream(radius, chunk_size, p=p, eps=eps))
+    pairs = [tuple(pair) for chunk in chunks for pair in chunk]
+    assert len(pairs) == len(set(pairs))
+    assert set(pairs) == tree.query_pairs(radius, p=p, eps=eps)
+    assert all(i < j for i, j in pairs)
+    assert all(0 < len(chunk) <= chunk_size for chunk in chunks)
+
+
+def test_query_pairs_stream_detects_reinitialization():
+    tree = cKDTree(np.zeros((10, 2)))
+    stream = tree._query_pairs_stream(0., 3)
+    next(stream)
+    tree.__init__(np.zeros((5, 2)))
+    with pytest.raises(RuntimeError, match="tree changed"):
+        next(stream)

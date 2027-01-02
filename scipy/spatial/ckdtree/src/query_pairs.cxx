@@ -218,3 +218,170 @@ query_pairs(const ckdtree *self,
     return 0;
 }
 
+
+// Private experimental resumable traversal. Each frame owns the tracker
+// pushes made on entry. A leaf cursor
+// is retained across calls, so a single leaf pair can span many chunks.
+struct query_pairs_stream_state {
+    virtual ~query_pairs_stream_state() = default;
+    virtual ckdtree_intp_t fill(ckdtree_intp_t *out,
+                              ckdtree_intp_t capacity) = 0;
+};
+
+template <typename MinMaxDist>
+struct query_pairs_stream_impl final : query_pairs_stream_state {
+    struct Frame {
+        const ckdtreenode *a, *b;
+        int pushes;
+        bool bulk;
+        int stage = -1;
+        ckdtree_intp_t i = 0, j = 0;
+        Frame(const ckdtreenode *a, const ckdtreenode *b,
+              int pushes, bool bulk)
+            : a(a), b(b), pushes(pushes), bulk(bulk) {}
+    };
+
+    const ckdtree *tree;
+    RectRectDistanceTracker<MinMaxDist> tracker;
+    std::vector<Frame> frames;
+
+    query_pairs_stream_impl(const ckdtree *tree, double r, double p, double eps)
+        : tree(tree),
+          tracker(tree, Rectangle(tree->m, tree->raw_mins, tree->raw_maxes),
+                        Rectangle(tree->m, tree->raw_mins, tree->raw_maxes),
+                        p, eps, r)
+    {
+        frames.emplace_back(tree->ctree, tree->ctree, 0, false);
+    }
+
+    void pop_frame()
+    {
+        int pushes = frames.back().pushes;
+        frames.pop_back();
+        while (pushes-- > 0)
+            tracker.pop();
+    }
+
+    ckdtree_intp_t fill(ckdtree_intp_t *out, ckdtree_intp_t capacity) override
+    {
+        ckdtree_intp_t used = 0;
+        const auto *indices = tree->raw_indices;
+        const auto *data = tree->raw_data;
+        const auto m = tree->m;
+        while (used < capacity && !frames.empty()) {
+            Frame &f = frames.back();
+            const auto *a = f.a;
+            const auto *b = f.b;
+            const bool a_leaf = a->split_dim == -1;
+            const bool b_leaf = b->split_dim == -1;
+
+            if (f.stage == -1) {
+                if (!f.bulk && tracker.min_distance > tracker.upper_bound * tracker.epsfac) {
+                    pop_frame();
+                    continue;
+                }
+                f.bulk = f.bulk || tracker.max_distance < tracker.upper_bound / tracker.epsfac;
+                f.stage = 0;
+                if (a_leaf && b_leaf) {
+                    f.i = a->start_idx;
+                    f.j = a == b ? f.i + 1 : b->start_idx;
+                }
+            }
+
+            if (a_leaf && b_leaf) {
+                while (f.i < a->end_idx && used < capacity) {
+                    while (f.j < b->end_idx && used < capacity) {
+                        const auto x = indices[f.i];
+                        const auto y = indices[f.j++];
+                        if (f.bulk || MinMaxDist::point_point_p(
+                                tree, data + x*m, data + y*m, tracker.p, m,
+                                tracker.upper_bound) <= tracker.upper_bound / tracker.epsfac) {
+                            out[2*used] = x < y ? x : y;
+                            out[2*used + 1] = x < y ? y : x;
+                            ++used;
+                        }
+                    }
+                    if (f.j >= b->end_idx) {
+                        ++f.i;
+                        f.j = a == b ? f.i + 1 : b->start_idx;
+                    }
+                }
+                if (f.i >= a->end_idx)
+                    pop_frame();
+                continue;
+            }
+
+            // Follow the original checking traversal's child order. For
+            // identical nodes the mirrored (greater, less) pair is skipped.
+            const int n_children = (a_leaf || b_leaf) ? 2 : 4;
+            if (f.stage >= n_children) {
+                pop_frame();
+                continue;
+            }
+            const int child = f.stage++;
+            if (a == b && child == 2)
+                continue;
+            const bool bulk = f.bulk;
+            int pushes = 0;
+            const ckdtreenode *next_a = a, *next_b = b;
+            if (!a_leaf) {
+                const bool greater = b_leaf ? child == 1 : child >= 2;
+                next_a = greater ? a->greater : a->less;
+                if (!bulk) {
+                    if (greater)
+                        tracker.push_greater_of(1, a);
+                    else
+                        tracker.push_less_of(1, a);
+                    ++pushes;
+                }
+            }
+            if (!b_leaf) {
+                const bool greater = child % 2 == 1;
+                next_b = greater ? b->greater : b->less;
+                if (!bulk) {
+                    if (greater)
+                        tracker.push_greater_of(2, b);
+                    else
+                        tracker.push_less_of(2, b);
+                    ++pushes;
+                }
+            }
+            frames.emplace_back(next_a, next_b, pushes, bulk);
+        }
+        return used;
+    }
+};
+
+query_pairs_stream_state *
+query_pairs_stream_create(const ckdtree *tree, double r, double p, double eps)
+{
+    if (tree->raw_boxsize_data == NULL) {
+        if (p == 2.)
+            return new query_pairs_stream_impl<MinkowskiDistP2>(tree, r, p, eps);
+        if (p == 1.)
+            return new query_pairs_stream_impl<MinkowskiDistP1>(tree, r, p, eps);
+        if (std::isinf(p))
+            return new query_pairs_stream_impl<MinkowskiDistPinf>(tree, r, p, eps);
+        return new query_pairs_stream_impl<MinkowskiDistPp>(tree, r, p, eps);
+    }
+    if (p == 2.)
+        return new query_pairs_stream_impl<BoxMinkowskiDistP2>(tree, r, p, eps);
+    if (p == 1.)
+        return new query_pairs_stream_impl<BoxMinkowskiDistP1>(tree, r, p, eps);
+    if (std::isinf(p))
+        return new query_pairs_stream_impl<BoxMinkowskiDistPinf>(tree, r, p, eps);
+    return new query_pairs_stream_impl<BoxMinkowskiDistPp>(tree, r, p, eps);
+}
+
+ckdtree_intp_t
+query_pairs_stream_fill(query_pairs_stream_state *state,
+                        ckdtree_intp_t *out, ckdtree_intp_t capacity)
+{
+    return state->fill(out, capacity);
+}
+
+void
+query_pairs_stream_destroy(query_pairs_stream_state *state)
+{
+    delete state;
+}
