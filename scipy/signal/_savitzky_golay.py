@@ -343,6 +343,10 @@ def savgol_filter(x, window_length, polyorder, deriv=0, delta=1.0,
         'constant' | 0  0  0 | 1  2  3  4  5  6  7  8 | 0  0  0
         'wrap'     | 6  7  8 | 1  2  3  4  5  6  7  8 | 1  2  3
 
+    The filter is applied to the extended data, so the output values near the
+    edges are also results of the filter. In particular, with ``mode='constant'``
+    these output values are not set to `cval`.
+
     .. versionadded:: 0.14.0
 
     Examples
