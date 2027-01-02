@@ -428,7 +428,9 @@ class UnivariateSpline:
 
             sum((w[i] * (y[i]-spl(x[i])))**2, axis=0) <= s
 
-        However, because of numerical issues, the actual condition is::
+        If a single polynomial of degree `k` satisfies this condition, the
+        least-squares polynomial is returned. Otherwise, knots are added and the
+        spline is computed such that the sum is close to `s`::
 
             abs(sum((w[i] * (y[i]-spl(x[i])))**2, axis=0) - s) < 0.001 * s
 
