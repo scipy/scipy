@@ -150,7 +150,8 @@ void zlansvd(int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, CBLAS_IN
  * @param m        Number of rows of the implicit matrix A.
  * @param n        Number of columns of the implicit matrix A.
  * @param dim      Subspace dimension (typically p + neig).
- * @param p        Number of shifts (restart/augmentation parameter).
+ * @param p        Number of singular values to filter out at each restart.
+ *                 If negative, choose it at each restart; only for which = 0 (smallest).
  * @param neig     In/out: number of requested/converged singular values.
  * @param maxiter  Maximum number of iterations.
  * @param aprod    Matrix–vector callback: y := A*x or A^T*x depending on transa.
@@ -185,7 +186,8 @@ void slansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
  * @param m        Number of rows of the implicit matrix A.
  * @param n        Number of columns of the implicit matrix A.
  * @param dim      Subspace dimension (typically p + neig).
- * @param p        Number of shifts (restart/augmentation parameter).
+ * @param p        Number of singular values to filter out at each restart.
+ *                 If negative, choose it at each restart; only for which = 0 (smallest).
  * @param neig     In/out: number of requested/converged singular values.
  * @param maxiter  Maximum number of iterations.
  * @param aprod    Matrix–vector callback: y := A*x or A^T*x depending on transa.
@@ -220,7 +222,8 @@ void dlansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
  * @param m        Number of rows of the implicit matrix A.
  * @param n        Number of columns of the implicit matrix A.
  * @param dim      Subspace dimension (typically p + neig).
- * @param p        Number of shifts (restart/augmentation parameter).
+ * @param p        Number of singular values to filter out at each restart.
+ *                 If negative, choose it at each restart; only for which = 0 (smallest).
  * @param neig     In/out: number of requested/converged singular values.
  * @param maxiter  Maximum number of iterations.
  * @param aprod    Matrix–vector callback: y := A*x or A^H*x depending on transa.
@@ -258,7 +261,8 @@ void clansvd_irl(int which, int jobu, int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_
  * @param m        Number of rows of the implicit matrix A.
  * @param n        Number of columns of the implicit matrix A.
  * @param dim      Subspace dimension (typically p + neig).
- * @param p        Number of shifts (restart/augmentation parameter).
+ * @param p        Number of singular values to filter out at each restart.
+ *                 If negative, choose it at each restart; only for which = 0 (smallest).
  * @param neig     In/out: number of requested/converged singular values.
  * @param maxiter  Maximum number of iterations.
  * @param aprod    Matrix–vector callback: y := A*x or A^H*x depending on transa.

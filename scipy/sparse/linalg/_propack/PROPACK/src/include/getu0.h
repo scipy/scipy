@@ -23,6 +23,7 @@
  * @param U          Matrix of existing vectors (column-major, ldu x (j+1))
  * @param ldu        Leading dimension of U
  * @param aprod      Matrix-vector operation callback function
+ *                   (NULL uses the random vector itself and needs m == n)
  * @param dparm      Double parameters for aprod
  * @param iparm      Integer parameters for aprod
  * @param ierr       Error flag (0=success, -1=failure)
@@ -50,6 +51,7 @@ void sgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, f
  * @param U          Matrix of existing vectors (column-major, ldu x (j+1))
  * @param ldu        Leading dimension of U
  * @param aprod      Matrix-vector operation callback function
+ *                   (NULL uses the random vector itself and needs m == n)
  * @param dparm      Double parameters for aprod
  * @param iparm      Integer parameters for aprod
  * @param ierr       Error flag (0=success, -1=failure)
@@ -77,6 +79,7 @@ void dgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, d
  * @param U          Matrix of existing vectors (column-major, ldu x (j+1))
  * @param ldu        Leading dimension of U
  * @param aprod      Matrix-vector operation callback function
+ *                   (NULL uses the random vector itself and needs m == n)
  * @param cparm      Float complex parameters for aprod
  * @param iparm      Integer parameters for aprod
  * @param ierr       Error flag (0=success, -1=failure)
@@ -105,6 +108,7 @@ void cgetu0(int transa, CBLAS_INT m, CBLAS_INT n, CBLAS_INT j, CBLAS_INT ntry, P
  * @param U          Matrix of existing vectors (column-major, ldu x (j+1))
  * @param ldu        Leading dimension of U
  * @param aprod      Matrix-vector operation callback function
+ *                   (NULL uses the random vector itself and needs m == n)
  * @param zparm      Double complex parameters for aprod
  * @param iparm      Integer parameters for aprod
  * @param ierr       Error flag (0=success, -1=failure)

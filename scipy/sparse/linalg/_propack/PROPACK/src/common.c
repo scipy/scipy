@@ -54,64 +54,6 @@ float random_float(uint64_t* state) {
 // ==================================================================================
 
 
-void sbsvdstep(const int jobu, const int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, float sigma, float* D, float* E, float* U, CBLAS_INT ldu, float* V, CBLAS_INT ldv)
-{
-    CBLAS_INT int1 = 1;
-    float c, s, r;
-    // Perform an implicit LQ SVD sweep with shift sigma.
-    if (k < 2) { return; }
-
-    // Compute the initial rotation based on B*B^T - sigma^2
-    float x = D[0]*D[0] - sigma*sigma;
-    float y = E[0]*D[0];
-
-    // Chase the bulge down the lower bidiagonal with Givens rotations.
-    // Below "y" is the bulge and "x" is the element used to eliminate it.
-    for (CBLAS_INT i = 0; i < k-1; i++) {
-        if (i > 0)
-        {
-            BLAS_FUNC(slartg)(&x, &y, &c, &s, &E[i-1]);
-        } else {
-            BLAS_FUNC(slartg)(&x, &y, &c, &s, &r);
-        }
-        x = c*D[i] + s*E[i];
-        E[i] = -s*D[i] + c*E[i];
-        D[i] = x;
-        y = s*D[i+1];
-        D[i+1] = c*D[i+1];
-
-        if ((jobu) && (m > 0))
-        {
-            BLAS_FUNC(srot)(&m, &U[i*ldu], &int1, &U[(i+1)*ldu], &int1, &c, &s);
-        }
-
-        BLAS_FUNC(slartg)(&x, &y, &c, &s, &D[i]);
-        x = c*E[i] + s*D[i+1];
-        D[i+1] = -s*E[i] + c*D[i+1];
-        E[i] = x;
-        y = s*E[i+1];
-        E[i+1] = c*E[i+1];
-
-        if ((jobv) && (n > 0))
-        {
-            BLAS_FUNC(srot)(&n, &V[i*ldv], &int1, &V[(i+1)*ldv], &int1, &c, &s);
-        }
-    }
-
-    BLAS_FUNC(slartg)(&x, &y, &c, &s, &E[k-2]);
-    x = c*D[k-1] + s*E[k-1];
-    E[k-1] = -s*D[k-1] + c*E[k-1];
-    D[k-1] = x;
-
-    if ((jobu) && (m > 0))
-    {
-        BLAS_FUNC(srot)(&m, &U[(k-1)*ldu], &int1, &U[k*ldu], &int1, &c, &s);
-    }
-
-    return;
-}
-
-
 void sbdqr(const CBLAS_INT ignorelast, const CBLAS_INT jobq, const CBLAS_INT n, float* restrict D, float* restrict E,
            float* c1, float* c2, float* restrict Qt, CBLAS_INT ldq)
 {
@@ -344,64 +286,6 @@ void supdate_nu(
         }
         nu[j] = 1.0f;
     }
-}
-
-
-void dbsvdstep(const int jobu, const int jobv, CBLAS_INT m, CBLAS_INT n, CBLAS_INT k, double sigma, double* D, double* E, double* U, CBLAS_INT ldu, double* V, CBLAS_INT ldv)
-{
-    CBLAS_INT int1 = 1;
-    double c, s, r;
-    // Perform an implicit LQ SVD sweep with shift sigma.
-    if (k < 2) { return; }
-
-    // Compute the initial rotation based on B*B^T - sigma^2
-    double x = D[0]*D[0] - sigma*sigma;
-    double y = E[0]*D[0];
-
-    // Chase the bulge down the lower bidiagonal with Givens rotations.
-    // Below "y" is the bulge and "x" is the element used to eliminate it.
-    for (CBLAS_INT i = 0; i < k-1; i++) {
-        if (i > 0)
-        {
-            BLAS_FUNC(dlartg)(&x, &y, &c, &s, &E[i-1]);
-        } else {
-            BLAS_FUNC(dlartg)(&x, &y, &c, &s, &r);
-        }
-        x = c*D[i] + s*E[i];
-        E[i] = -s*D[i] + c*E[i];
-        D[i] = x;
-        y = s*D[i+1];
-        D[i+1] = c*D[i+1];
-
-        if ((jobu) && (m > 0))
-        {
-            BLAS_FUNC(drot)(&m, &U[i*ldu], &int1, &U[(i+1)*ldu], &int1, &c, &s);
-        }
-
-        BLAS_FUNC(dlartg)(&x, &y, &c, &s, &D[i]);
-        x = c*E[i] + s*D[i+1];
-        D[i+1] = -s*E[i] + c*D[i+1];
-        E[i] = x;
-        y = s*E[i+1];
-        E[i+1] = c*E[i+1];
-
-        if ((jobv) && (n > 0))
-        {
-            BLAS_FUNC(drot)(&n, &V[i*ldv], &int1, &V[(i+1)*ldv], &int1, &c, &s);
-        }
-    }
-
-    BLAS_FUNC(dlartg)(&x, &y, &c, &s, &E[k-2]);
-    x = c*D[k-1] + s*E[k-1];
-    E[k-1] = -s*D[k-1] + c*E[k-1];
-    D[k-1] = x;
-
-    if ((jobu) && (m > 0))
-    {
-        BLAS_FUNC(drot)(&m, &U[(k-1)*ldu], &int1, &U[k*ldu], &int1, &c, &s);
-    }
-
-    return;
 }
 
 

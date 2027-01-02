@@ -65,7 +65,7 @@ class _AProd:
 def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
           compute_u=True, compute_v=True, v0=None, full_output=False, tol=0,
           delta=None, eta=None, anorm=0, cgs=False, elr=True,
-          min_relgap=0.002, shifts=None, maxiter=None, rng=None):
+          shifts=None, maxiter=None, rng=None):
     """
     Compute the singular value decomposition of a linear operator using PROPACK
 
@@ -104,7 +104,9 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         If `True`, then return sigma_bound.  Default is `False`.
     delta : float, optional
         Level of orthogonality to maintain between Lanczos vectors.
-        Default is set based on machine precision.
+        Default is set based on machine precision.  In IRL mode, it applies
+        only until the first restart; full reorthogonalization is used after
+        that.
     eta : float, optional
         Orthogonality cutoff.  During reorthogonalization, vectors with
         component larger than `eta` along the Lanczos vector will be purged.
@@ -117,13 +119,12 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
     elr : bool, optional
         If `True` (default), then extended local orthogonality is enforced
         when obtaining singular vectors.
-    min_relgap : float, optional
-        The smallest relative gap allowed between any shift in IRL mode.
-        Default is ``0.001``.  Accessed only if ``irl_mode=True``.
     shifts : int, optional
-        Number of shifts per restart in IRL mode.  Default is determined
-        to satisfy ``k <= min(kmax-shifts, m, n)``.  Must be
-        >= 0, but choosing 0 might lead to performance degradation.
+        Number of singular values to filter out at each restart in IRL mode.
+        Must satisfy ``k <= min(kmax-shifts, m, n)`` and be >= 0, but a restart
+        makes no progress with 0.  The default for ``which='LM'`` is
+        ``kmax - k``.  The default for ``which='SM'`` is to choose the number
+        at each restart, from the current estimates of the singular values.
         Accessed only if ``irl_mode=True``.
     maxiter : int, optional
         Maximum number of restarts in IRL mode.  Default is ``1000``.
@@ -138,13 +139,14 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
     -------
     u : ndarray
         The `k` largest (``which="LM"``) or smallest (``which="SM"``) left
-        singular vectors, ``shape == (A.shape[0], 3)``, returned only if
+        singular vectors, ``shape == (A.shape[0], k)``, returned only if
         ``compute_u=True``.
     sigma : ndarray
-        The top `k` singular values, ``shape == (k,)``
+        The `k` largest (``which="LM"``) or smallest (``which="SM"``) singular
+        values, ``shape == (k,)``
     vt : ndarray
         The `k` largest (``which="LM"``) or smallest (``which="SM"``) right
-        singular vectors, ``shape == (3, A.shape[1])``, returned only if
+        singular vectors, ``shape == (k, A.shape[1])``, returned only if
         ``compute_v=True``.
     sigma_bound : ndarray
         the error bounds on the singular values sigma, returned only if
@@ -217,23 +219,23 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
     # process options for the fit
     if delta is None:
         delta = np.sqrt(np.finfo(typ).eps)
+        if irl_mode:
+            delta /= 5
     if eta is None:
         eta = np.finfo(typ).eps ** 0.75
 
     if irl_mode:
-        doption = np.array((delta, eta, anorm, min_relgap), dtype=typ.lower())
-
         # validate or find default shifts
         if shifts is None:
-            shifts = kmax - k
-        if k > min(kmax - shifts, m, n):
+            # -1 tells PROPACK to choose the number at each restart
+            shifts = -1 if which == 'SM' else kmax - k
+        elif k > min(kmax - shifts, m, n):
             raise ValueError('shifts must satisfy '
                              'k <= min(kmax-shifts, m, n)!')
         elif shifts < 0:
             raise ValueError('shifts must be >= 0!')
 
-    else:
-        doption = np.array((delta, eta, anorm), dtype=typ.lower())
+    doption = np.array((delta, eta, anorm), dtype=typ.lower())
 
     int_dtype = np.int64 if HAS_ILP64 else np.int32
     ioption = np.array((int(bool(cgs)), int(bool(elr))), dtype=int_dtype)
@@ -251,7 +253,9 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         lwork += max(3*kmax**2 + 4*kmax + 4, NB*max(m, n))
         liwork = 8*kmax
     else:
-        lwork = m + n + 9*kmax + 2*kmax**2 + 4 + max(m + n, 4*kmax + 4)
+        # Only a restart needs the additional `kmax**2`.
+        extra = kmax**2 + 11*kmax + 4 if irl_mode else 4*kmax + 4
+        lwork = m + n + 9*kmax + 2*kmax**2 + 4 + max(m + n, extra)
         liwork = 2*kmax + 2
     work = np.empty(lwork, dtype=typ.lower())
     iwork = np.empty(liwork, dtype=int_dtype)
@@ -294,9 +298,13 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         raise LinAlgError(
             f"An invariant subspace of dimension {info} was found.")
     elif info < 0:
+        limit = f"kmax={kmax} iterations"
+        if irl_mode:
+            limit += f" and {maxiter} restarts"
+        # `kmax` is `maxiter` in the public function, `svds`
         raise LinAlgError(
-            f"k={k} singular triplets did not converge within "
-            f"kmax={kmax} iterations")
+            f"k={k} singular triplets did not converge within {limit}. "
+            "In `svds`, try a larger `maxiter`, or `solver='arpack'`.")
 
     # info == 0: The K largest (or smallest) singular triplets were computed
     # successfully!

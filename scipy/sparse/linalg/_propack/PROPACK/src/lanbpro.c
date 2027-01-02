@@ -1,6 +1,14 @@
 #include <math.h>
 #include <float.h>
+#include <stddef.h>
 #include "lanbpro.h"
+
+/*
+ * Reference for the comments in this file:
+ *
+ * H. D. Simon (1984), "The Lanczos algorithm with partial reorthogonalization", Math. Comp.
+ *     42(165), 115-142.
+ */
 
 
 static inline CBLAS_INT int_min(const CBLAS_INT a, const CBLAS_INT b) { return a < b ? a : b; }
@@ -120,13 +128,12 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
     // Machine constants
     const float eps = FLT_EPSILON*0.5f;
     const float eps34 = powf(eps, 0.75f);
-    const float epsn = (float)int_max(m, n) * eps;
     const float epsn2 = sqrtf((float)int_max(m, n)) * eps;
 
     // Local variables
     CBLAS_INT i, j, inu, imu, is, iidx, j0;
     float s, mumax, numax, alpha, beta, a1, b1, amax, anormest;
-    int force_reorth, full_reorth;
+    int force_reorth, full_reorth, reorth_all = 0;
     CBLAS_INT ione = 1;
 
     // Set default parameters
@@ -315,10 +322,17 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             supdate_nu(&numax, &work[imu], &work[inu], j, &B[0], &B[ldb], anorm, epsn2);
         }
 
+        // The shorter the new vector, the larger its relative rounding error. If that exceeds
+        // delta, then correct all columns, because the estimates in nu are not reliable.
+        if ((j > 0) && (delta * alpha < anorm * eps)) { reorth_all = 1; }
+
         // Reorthogonalize if necessary
-        if ((full_reorth || numax > delta || force_reorth) && alpha != 0.0f)
+        if ((full_reorth || numax > delta || force_reorth || reorth_all) && alpha != 0.0f)
         {
-            if ((full_reorth) || (eta == 0.0f))
+            // Two vectors in a row are reorthogonalized, see Simon (1984), section 7. The second one
+            // (force_reorth) uses the same columns as the first. A short vector can lose orthogonality
+            // to other columns too, so use all columns if the estimate is too large again.
+            if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -333,16 +347,24 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             numax = eta;
 
             force_reorth = (force_reorth ? 0 : 1);
+            reorth_all = 0;
         }
 
-        // Check whether an invariant subspace was found
-        if ((alpha < anorm * epsn) && (j < *k - 1))
+        // Check whether an invariant subspace was found. This includes the last step, because
+        // normalizing a negligible vector would only leave rounding errors.
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0f;
 
             // Try to build an orthogonal subspace starting with a random vector
             sgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            if (alpha == 0.0f)
+            {
+                // No new vector in span(A^T), so take any vector orthogonal to V. It has a part in
+                // the null space of A, which PROPACK needs to find zero singular values.
+                sgetu0(1, n, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, NULL, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            }
 
             if (alpha == 0.0f)
             {
@@ -422,10 +444,14 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             supdate_mu(&mumax, &work[imu], &work[inu], j, &B[0], &B[ldb], anorm, epsn2);
         }
 
+        // As for alpha above
+        if (delta * beta < anorm * eps) { reorth_all = 1; }
+
         // Reorthogonalize u_{j+1} if necessary
-        if ((full_reorth || (mumax > delta) || force_reorth) && beta != 0.0f)
+        if ((full_reorth || (mumax > delta) || force_reorth || reorth_all) && beta != 0.0f)
         {
-            if ((full_reorth) || (eta == 0.0f))
+            // As for v_j above
+            if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -449,15 +475,22 @@ void slanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             sset_mu(j, &work[imu], &iwork[iidx], eps);
             mumax = eta;
             force_reorth = (force_reorth ? 0 : 1);
+            reorth_all = 0;
         }
 
-        // Check whether an invariant subspace was found
-        if ((beta < anorm * epsn) && (j < *k - 1))
+        // Check whether an invariant subspace was found. In the last step, a new vector exists
+        // only if U is not square yet.
+        if ((beta < anorm * epsn2) && ((j < *k - 1) || (j < m - 1)))
         {
             *rnorm = beta;
             beta = 0.0f;
             // Try to build an orthogonal subspace starting with a random vector
             sgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            if (beta == 0.0f)
+            {
+                // As for alpha above
+                sgetu0(0, m, m, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, NULL, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            }
 
             if (beta == 0.0f)
             {
@@ -508,13 +541,12 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
     // Machine constants
     const double eps = DBL_EPSILON*0.5;
     const double eps34 = pow(eps, 0.75);
-    const double epsn = (double)int_max(m, n) * eps;
     const double epsn2 = sqrt((double)int_max(m, n)) * eps;
 
     // Local variables
     CBLAS_INT i, j, inu, imu, is, iidx, j0;
     double s, mumax, numax, alpha, beta, a1, b1, amax, anormest;
-    int force_reorth, full_reorth;
+    int force_reorth, full_reorth, reorth_all = 0;
     CBLAS_INT ione = 1;
 
     // Set default parameters
@@ -702,10 +734,15 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             dupdate_nu(&numax, &work[imu], &work[inu], j, &B[0], &B[ldb], anorm, epsn2);
         }
 
+        // The shorter the new vector, the larger its relative rounding error. If that exceeds
+        // delta, then correct all columns, because the estimates in nu are not reliable.
+        if ((j > 0) && (delta * alpha < anorm * eps)) { reorth_all = 1; }
+
         // Reorthogonalize if necessary
-        if ((full_reorth || numax > delta || force_reorth) && alpha != 0.0)
+        if ((full_reorth || numax > delta || force_reorth || reorth_all) && alpha != 0.0)
         {
-            if ((full_reorth) || (eta == 0.0))
+            // See slanbpro for the last condition
+            if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -719,16 +756,24 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             numax = eta;
 
             force_reorth = (force_reorth ? 0 : 1);
+            reorth_all = 0;
         }
 
-        // Check whether an invariant subspace was found
-        if ((alpha < anorm * epsn) && (j < *k - 1))
+        // Check whether an invariant subspace was found. This includes the last step, because
+        // normalizing a negligible vector would only leave rounding errors.
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0;
 
             // Try to build an orthogonal subspace starting with a random vector
             dgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            if (alpha == 0.0)
+            {
+                // No new vector in span(A^T), so take any vector orthogonal to V. It has a part in
+                // the null space of A, which PROPACK needs to find zero singular values.
+                dgetu0(1, n, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, NULL, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            }
 
             if (alpha == 0.0)
             {
@@ -808,10 +853,14 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             dupdate_mu(&mumax, &work[imu], &work[inu], j, &B[0], &B[ldb], anorm, epsn2);
         }
 
+        // As for alpha above
+        if (delta * beta < anorm * eps) { reorth_all = 1; }
+
         // Reorthogonalize u_{j+1} if necessary
-        if ((full_reorth || (mumax > delta) || force_reorth) && (beta != 0.0))
+        if ((full_reorth || (mumax > delta) || force_reorth || reorth_all) && (beta != 0.0))
         {
-            if ((full_reorth) || (eta == 0.0))
+            // As for v_j above
+            if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -836,15 +885,22 @@ void dlanbpro(CBLAS_INT m, CBLAS_INT n, CBLAS_INT k0, CBLAS_INT* k, PROPACK_apro
             mumax = eta;
 
             force_reorth = (force_reorth ? 0 : 1);
+            reorth_all = 0;
         }
 
-        // Check whether an invariant subspace was found
-        if ((beta < anorm * epsn) && (j < *k - 1))
+        // Check whether an invariant subspace was found. In the last step, a new vector exists
+        // only if U is not square yet.
+        if ((beta < anorm * epsn2) && ((j < *k - 1) || (j < m - 1)))
         {
             *rnorm = beta;
             beta = 0.0;
             // Try to build an orthogonal subspace starting with a random vector
             dgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            if (beta == 0.0)
+            {
+                // As for alpha above
+                dgetu0(0, m, m, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, NULL, dparm, iparm, ierr, cgs, &anormest, &work[is], rng_state);
+            }
 
             if (beta == 0.0)
             {
@@ -896,14 +952,13 @@ void clanbpro(
     // Machine constants
     const float eps = FLT_EPSILON*0.5;
     const float eps34 = powf(eps, 0.75f);
-    const float epsn = (float)int_max(m, n) * eps;
     const float epsn2 = sqrtf((float)int_max(m, n)) * eps;
 
     // Local variables
     CBLAS_INT i, j, inu, imu, is, iidx, j0;
     float mumax, numax, alpha, beta, a1, b1, amax, anormest, nrm;
     PROPACK_CPLXF_TYPE s;
-    int force_reorth, full_reorth;
+    int force_reorth, full_reorth, reorth_all = 0;
     CBLAS_INT ione = 1;
 
     // Set default parameters
@@ -1089,10 +1144,15 @@ void clanbpro(
             supdate_nu(&numax, &swork[imu], &swork[inu], j, &B[0], &B[ldb], anorm, epsn2);
         }
 
+        // The shorter the new vector, the larger its relative rounding error. If that exceeds
+        // delta, then correct all columns, because the estimates in nu are not reliable.
+        if ((j > 0) && (delta * alpha < anorm * eps)) { reorth_all = 1; }
+
         // Reorthogonalize if necessary
-        if ((full_reorth || (numax > delta) || force_reorth) && alpha != 0.0f)
+        if ((full_reorth || (numax > delta) || force_reorth || reorth_all) && alpha != 0.0f)
         {
-            if ((full_reorth) || (eta == 0.0f))
+            // See slanbpro for the last condition
+            if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -1107,16 +1167,24 @@ void clanbpro(
             numax = eta;
 
             force_reorth = (force_reorth ? 0 : 1);
+            reorth_all = 0;
         }
 
-        // Check whether an invariant subspace was found
-        if ((alpha < anorm * epsn) && (j < *k - 1))
+        // Check whether an invariant subspace was found. This includes the last step, because
+        // normalizing a negligible vector would only leave rounding errors.
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0f;
 
             // Try to build an orthogonal subspace starting with a random vector
             cgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
+            if (alpha == 0.0f)
+            {
+                // No new vector in span(A^T), so take any vector orthogonal to V. It has a part in
+                // the null space of A, which PROPACK needs to find zero singular values.
+                cgetu0(1, n, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, NULL, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
+            }
 
             if (alpha == 0.0f)
             {
@@ -1192,10 +1260,14 @@ void clanbpro(
             supdate_mu(&mumax, &swork[imu], &swork[inu], j, &B[0], &B[ldb], anorm, epsn2);
         }
 
+        // As for alpha above
+        if (delta * beta < anorm * eps) { reorth_all = 1; }
+
         // Reorthogonalize u_{j+1} if necessary
-        if ((full_reorth || mumax > delta || force_reorth) && beta != 0.0f)
+        if ((full_reorth || mumax > delta || force_reorth || reorth_all) && beta != 0.0f)
         {
-            if ((full_reorth) || (eta == 0.0f))
+            // As for v_j above
+            if ((full_reorth) || (reorth_all) || (eta == 0.0f) || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -1220,16 +1292,23 @@ void clanbpro(
             mumax = eta;
 
             force_reorth = (force_reorth ? 0 : 1);
+            reorth_all = 0;
         }
 
-        // Check whether an invariant subspace was found
-        if ((beta < anorm * epsn) && (j < *k - 1))
+        // Check whether an invariant subspace was found. In the last step, a new vector exists
+        // only if U is not square yet.
+        if ((beta < anorm * epsn2) && ((j < *k - 1) || (j < m - 1)))
         {
             *rnorm = beta;
             beta = 0.0f;
 
             // Try to build an orthogonal subspace starting with a random vector
             cgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
+            if (beta == 0.0f)
+            {
+                // As for alpha above
+                cgetu0(0, m, m, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, NULL, cparm, iparm, ierr, cgs, &anormest, &cwork[is], rng_state);
+            }
 
             if (beta == 0.0f)
             {
@@ -1281,14 +1360,13 @@ void zlanbpro(
     // Machine constants
     const double eps = DBL_EPSILON*0.5;
     const double eps34 = pow(eps, 0.75);
-    const double epsn = (double)int_max(m, n) * eps;
     const double epsn2 = sqrt((double)int_max(m, n)) * eps;
 
     // Local variables
     CBLAS_INT i, j, inu, imu, is, iidx, j0;
     double mumax, numax, alpha, beta, a1, b1, amax, anormest, nrm;
     PROPACK_CPLX_TYPE s;
-    int force_reorth, full_reorth;
+    int force_reorth, full_reorth, reorth_all = 0;
     CBLAS_INT ione = 1;
 
     // Set default parameters
@@ -1474,10 +1552,15 @@ void zlanbpro(
             dupdate_nu(&numax, &dwork[imu], &dwork[inu], j, &B[0], &B[ldb], anorm, epsn2);
         }
 
+        // The shorter the new vector, the larger its relative rounding error. If that exceeds
+        // delta, then correct all columns, because the estimates in nu are not reliable.
+        if ((j > 0) && (delta * alpha < anorm * eps)) { reorth_all = 1; }
+
         // Reorthogonalize if necessary
-        if ((full_reorth || numax > delta || force_reorth) && alpha != 0.0)
+        if ((full_reorth || numax > delta || force_reorth || reorth_all) && alpha != 0.0)
         {
-            if ((full_reorth) || (eta == 0.0))
+            // See slanbpro for the last condition
+            if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (numax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j - 1;
@@ -1492,16 +1575,24 @@ void zlanbpro(
             numax = eta;
 
             force_reorth = (force_reorth ? 0 : 1);
+            reorth_all = 0;
         }
 
-        // Check whether an invariant subspace was found
-        if ((alpha < anorm * epsn) && (j < *k - 1))
+        // Check whether an invariant subspace was found. This includes the last step, because
+        // normalizing a negligible vector would only leave rounding errors.
+        if (alpha < anorm * epsn2)
         {
             *rnorm = alpha;
             alpha = 0.0;
 
             // Try to build an orthogonal subspace starting with a random vector
             zgetu0(1, m, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
+            if (alpha == 0.0)
+            {
+                // No new vector in span(A^T), so take any vector orthogonal to V. It has a part in
+                // the null space of A, which PROPACK needs to find zero singular values.
+                zgetu0(1, n, n, j - 1, 3, &V[j * ldv], &alpha, V, ldv, NULL, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
+            }
 
             if (alpha == 0.0)
             {
@@ -1577,10 +1668,14 @@ void zlanbpro(
             dupdate_mu(&mumax, &dwork[imu], &dwork[inu], j, &B[0], &B[ldb], anorm, epsn2);
         }
 
+        // As for alpha above
+        if (delta * beta < anorm * eps) { reorth_all = 1; }
+
         // Reorthogonalize u_{j+1} if necessary
-        if ((full_reorth || (mumax > delta) || force_reorth) && (beta != 0.0))
+        if ((full_reorth || (mumax > delta) || force_reorth || reorth_all) && (beta != 0.0))
         {
-            if ((full_reorth) || (eta == 0.0))
+            // As for v_j above
+            if ((full_reorth) || (reorth_all) || (eta == 0.0) || (force_reorth && (mumax > delta)))
             {
                 iwork[iidx] = 0;
                 iwork[iidx + 1] = j;
@@ -1605,16 +1700,23 @@ void zlanbpro(
             mumax = eta;
 
             force_reorth = (force_reorth ? 0 : 1);
+            reorth_all = 0;
         }
 
-        // Check whether an invariant subspace was found
-        if ((beta < anorm * epsn) && (j < *k - 1))
+        // Check whether an invariant subspace was found. In the last step, a new vector exists
+        // only if U is not square yet.
+        if ((beta < anorm * epsn2) && ((j < *k - 1) || (j < m - 1)))
         {
             *rnorm = beta;
             beta = 0.0;
 
             // Try to build an orthogonal subspace starting with a random vector
             zgetu0(0, m, n, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, aprod, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
+            if (beta == 0.0)
+            {
+                // As for alpha above
+                zgetu0(0, m, m, j, 3, &U[(j + 1) * ldu], &beta, U, ldu, NULL, zparm, iparm, ierr, cgs, &anormest, &zwork[is], rng_state);
+            }
 
             if (beta == 0.0)
             {
