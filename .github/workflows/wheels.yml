@@ -1,7 +1,7 @@
 # Workflow to build and test wheels.
-# To work on the wheel building infrastructure on a fork, comment out:
-#
-# if: github.repository == 'scipy/scipy'
+# To test a single job on a fork, comment out that job's `needs:` and `if:`
+# lines. Add your branch to `on.push.branches`, or open a PR within your fork
+# targeting `main` or a `maintenance/**` branch.
 #
 # All files related to wheel building are located
 # at tools/wheels/
@@ -35,18 +35,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  get_commit_message:
+  plan:
     name: Get commit message
+    if: github.repository == 'scipy/scipy'
     uses: ./.github/workflows/commit_message.yml
 
 
   build_wheels:
     name: BLD > ${{ matrix.python }}-${{ matrix.buildplat[1] }}-${{ matrix.buildplat[2] }}-${{ matrix.buildplat[3] }}
-    needs: get_commit_message
+    needs: plan
     runs-on: ${{ matrix.buildplat[0] }}
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    if: needs.plan.outputs.mode != 'skip'
     strategy:
       # Ensure that a wheel builder finishes even if another fails
       fail-fast: false

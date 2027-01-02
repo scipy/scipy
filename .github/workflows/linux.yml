@@ -22,18 +22,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  get_commit_message:
+  plan:
     name: Get commit message
+    if: github.repository == 'scipy/scipy'
     uses: ./.github/workflows/commit_message.yml
 
   test_meson:
     name: dev deps (py3.15), fast, spin
-    needs: get_commit_message
-    # If using act to run CI locally the github object does not exist and
-    # the usual skipping should not be enforced
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: >-
+      needs.plan.outputs.mode != 'skip'
       && !contains(github.ref, 'maintenance/')
       && !contains(github.base_ref, 'maintenance/')
     runs-on: ubuntu-24.04
@@ -120,10 +118,8 @@ jobs:
   #################################################################################
   test_venv_install:
     name: Install into venv & typecheck, cluster only, pyAny/npAny
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -199,10 +195,8 @@ jobs:
   test_editable_install:
     # Editable installs hit corner cases that regular installs don't, e.g., gh-25892
     name: Editable install, fast, py3.13/npAny, spin
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -291,10 +285,8 @@ jobs:
   python_debug:
     # also uses the vcs->sdist->wheel route.
     name: Python-debug & sdist+wheel, fast, py3.14/npAny, pip+pytest
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-26.04 # provides python3.14-dbg
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -332,10 +324,8 @@ jobs:
   gcc10:
     # Purpose is to examine builds with oldest-supported gcc and test with pydata/sparse.
     name: Oldest GCC & pydata/sparse, full, py3.13/npMin, pip+pytest
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -398,10 +388,8 @@ jobs:
   prerelease_deps_coverage_64bit_blas:
     # TODO: re-enable ILP64 build.
     name: Prerelease deps & coverage report, full, py3.12/npMin & py3.13/npPre, Boost.Math develop, spin, SCIPY_TESTED_BACKENDS=all
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -465,10 +453,8 @@ jobs:
   #################################################################################
   test_system_libs:
     name: Conda & umfpack/scikit-sparse, fast, py3.13/npAny, spin
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -501,10 +487,8 @@ jobs:
   #################################################################################
   linux_32bit:
     name: 32-bit, fast, py3.13/npMin, spin
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-latest
     # I tried running directly in a container:, using the image: and options:
     # entries. Unfortunately at this time options: does not seem to listen to
@@ -544,10 +528,8 @@ jobs:
     # Also builds with `-Duse-simd=false` to test the scalar fallbacks of the
     # runtime-dispatched SIMD kernels.
     name: non-default Python interpreter, fast, py3.13/npAny, pip+pytest
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -613,10 +595,8 @@ jobs:
     # (i.e., we're using it as a binary). This isn't a normal setup, but it's
     # sometimes being used that way - see gh-20535 and gh-24406
     name: build with global meson
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -679,16 +659,14 @@ jobs:
   #################################################################################
   free-threaded:
     name: free-threaded${{ matrix.parallel == '1' && ' (pytest-run-parallel)' || '' }}
-    needs: get_commit_message
+    needs: plan
     strategy:
       matrix:
         parallel: ["0", "1"]
       fail-fast: false
 
     runs-on: ubuntu-latest
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    if: needs.plan.outputs.mode != 'skip'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -728,10 +706,8 @@ jobs:
     # Purpose is to check for warnings in builds with latest clang.
     # We do not run the test suite here.
     name: Clang-23 aarch build-only (-Werror)
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -753,10 +729,8 @@ jobs:
     # We want to check for test timing only in a single job, on Linux, running the
     # fast test suite. This is that job. See gh-20806 for previous issues
     # after running this job on Windows and in multiple jobs.
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

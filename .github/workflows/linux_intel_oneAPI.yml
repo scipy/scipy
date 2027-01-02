@@ -25,18 +25,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  get_commit_message:
+  plan:
     name: Get commit message
+    if: github.repository == 'scipy/scipy'
     uses: ./.github/workflows/commit_message.yml
 
   icx_icpx_ifx_mkl:
     name: test
-    needs: get_commit_message
-    # Ensure (a) this doesn't run on forks by default, and
-    #        (b) it does run with Act locally (`github` doesn't exist there)
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-24.04
 
     steps:

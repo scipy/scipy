@@ -51,16 +51,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  get_commit_message:
+  plan:
     name: Get commit message
+    if: github.repository == 'scipy/scipy'
     uses: ./.github/workflows/commit_message.yml
 
   pytorch_gpu:
     name: PyTorch, JAX, CuPy GPU
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: "cirun-scipy-onprem-gpu--${{ github.run_id }}"
     steps:
       - name: Checkout scipy repo

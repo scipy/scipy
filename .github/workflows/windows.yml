@@ -17,18 +17,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  get_commit_message:
+  plan:
     name: Get commit message
+    if: github.repository == 'scipy/scipy'
     uses: ./.github/workflows/commit_message.yml
 
   fast_spin:
     name: fast, pyAny/npAny, spin
-    needs: get_commit_message
-    # Ensure (a) this doesn't run on forks by default, and
-    #        (b) it does run with Act locally (`github` doesn't exist there)
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: windows-2025
     steps:
       - name: Checkout
@@ -57,10 +54,8 @@ jobs:
   #############################################################################
   full_spin_min_numpy:
     name: full, py3.13/npMin, spin
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: windows-2025
     steps:
       - name: Checkout
@@ -100,10 +95,8 @@ jobs:
   fast_spin_arm64:
     name: fast, py3.13/npAny, spin (Win-ARM64), no pythran
     runs-on: windows-11-arm
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1 &&
-      (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

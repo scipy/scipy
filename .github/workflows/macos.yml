@@ -22,16 +22,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  get_commit_message:
+  plan:
     name: Get commit message
+    if: github.repository == 'scipy/scipy'
     uses: ./.github/workflows/commit_message.yml
 
   test_accelerate:
     name: Accelerate, full, py3.14/npAny, spin
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: macos-15
     strategy:
       matrix:
@@ -57,10 +56,8 @@ jobs:
   clang_ASAN:
     name: Test under AddressSanitizer
     runs-on: macos-15
-    needs: get_commit_message
-    if: >
-      needs.get_commit_message.outputs.message == 1
-      && (github.repository == 'scipy/scipy' || github.repository == '')
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
