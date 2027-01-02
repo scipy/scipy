@@ -843,73 +843,69 @@ def _dispatch(f):
     return wrapped
 
 
-def _cdf2_input_validation(f):
-    # Wrapper that does the job of `_set_invalid_nan` when `cdf` or `logcdf`
-    # is called with two quantile arguments.
-    # Let's keep it simple; no special cases for speed right now.
-    # The strategy is a bit different than for 1-arg `cdf` (and other methods
-    # covered by `_set_invalid_nan`). For 1-arg `cdf`, elements of `x` that
-    # are outside (or at the edge of) the support get replaced by `nan`,
-    # and then the results get replaced by the appropriate value (0 or 1).
-    # We *could* do something similar, dispatching to `_cdf1` in these
-    # cases. That would be a bit more robust, but it would also be quite
-    # a bit more complex, since we'd have to do different things when
-    # `x` and `y` are both out of bounds, when just `x` is out of bounds,
-    # when just `y` is out of bounds, and when both are out of bounds.
-    # I'm not going to do that right now. Instead, simply replace values
-    # outside the support by those at the edge of the support. Here, we also
-    # omit some of the optimizations that make `_set_invalid_nan` faster for
-    # simple arguments (e.g. float64 scalars).
+def _cdf2_input_validation_helper(self, func_name, f, x, y, support):
+    """Validate two-bound CDF inputs using the supplied support."""
+    xp = self._xp
+    low, high = support
 
+    x, y, low, high = xp.broadcast_arrays(x, y, low, high)
+    dtype = xp.result_type(x.dtype, y.dtype, self._dtype)
+
+    # Copy to avoid modifying input arrays.
+    x, y = xp.astype(x, dtype, copy=True), xp.astype(y, dtype, copy=True)
+
+    # Sort bounds and clip them to the supplied support.
+    i_swap = y < x
+    x[i_swap], y[i_swap] = y[i_swap], x[i_swap]
+
+    i = x < low
+    x[i] = low[i]
+    i = y < low
+    y[i] = low[i]
+    i = x > high
+    x[i] = high[i]
+    i = y > high
+    y[i] = high[i]
+
+    res = f(x, y)
+
+    # Clip probabilities to [0, 1].
+    if func_name in {"_cdf2", "_ccdf2"}:
+        res = xp.clip(res, 0., 1.)
+    else:
+        res = xp.where(xp.real(res) > 0, 0., res)
+
+    # Restore the result for reversed input bounds.
+    res = xp.asarray(res)
+    if func_name == "_cdf2":
+        res[i_swap] *= -1.
+    elif func_name == "_ccdf2":
+        res[i_swap] *= -1
+        res[i_swap] += 2.
+    elif func_name == "_logcdf2":
+        res = xp.asarray(res + 0j) if xp.any(i_swap) else res
+        res[i_swap] = res[i_swap] + xp.pi*1j
+    else:
+        two = xp.asarray(2, dtype=res.dtype, device=xp_device(res))
+        res[i_swap] = xp.real(
+            _logexpxmexpy(xp.log(two), res[i_swap], xp=xp)
+        )
+
+    return res[()]
+
+
+def _cdf2_input_validation(f):
+    # Wrapper for two-bound CDF and CCDF input validation.
     @functools.wraps(f)
     def wrapped(self, x, y, *args, **kwargs):
-        xp = self._xp
-        func_name = f.__name__
-
-        low, high = self.support()
-        x, y, low, high = xp.broadcast_arrays(x, y, low, high)
-        dtype = xp.result_type(x.dtype, y.dtype, self._dtype)
-        # yes, copy to avoid modifying input arrays
-        x, y = xp.astype(x, dtype, copy=True), xp.astype(y, dtype, copy=True)
-
-        # Swap arguments to ensure that x < y, and replace
-        # out-of domain arguments with domain endpoints. We'll
-        # transform the result later.
-        i_swap = y < x
-        x[i_swap], y[i_swap] = y[i_swap], x[i_swap]
-        i = x < low
-        x[i] = low[i]
-        i = y < low
-        y[i] = low[i]
-        i = x > high
-        x[i] = high[i]
-        i = y > high
-        y[i] = high[i]
-
-        res = f(self, x, y, *args, **kwargs)
-
-        # Clipping probability to [0, 1]
-        if func_name in {'_cdf2', '_ccdf2'}:
-            res = xp.clip(res, 0., 1.)
-        else:
-            res = xp.where(xp.real(res) > 0, 0., res)
-
-        # Transform the result to account for swapped argument order
-        res = xp.asarray(res)
-        if func_name == '_cdf2':
-            res[i_swap] *= -1.
-        elif func_name == '_ccdf2':
-            res[i_swap] *= -1
-            res[i_swap] += 2.
-        elif func_name == '_logcdf2':
-            res = xp.asarray(res + 0j) if xp.any(i_swap) else res
-            res[i_swap] = res[i_swap] + xp.pi*1j
-        else:
-            # res[i_swap] is always positive and less than 1, so it's
-            # safe to ensure that the result is real
-            two = xp.asarray(2, dtype=res.dtype, device=xp_device(res))
-            res[i_swap] = xp.real(_logexpxmexpy(xp.log(two), res[i_swap], xp=xp))
-        return res[()]
+        return _cdf2_input_validation_helper(
+            self,
+            f.__name__,
+            lambda x, y: f(self, x, y, *args, **kwargs),
+            x,
+            y,
+            self.support(),
+        )
 
     return wrapped
 

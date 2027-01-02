@@ -1403,6 +1403,83 @@ class TestLocScale:
             #                 dist0.sample(x_result_shape, rng=rng0) * scale + loc)
             # Should also try to test fit, plot?
 
+    def test_two_bound_cdf_rounding(self, xp):
+        loc = float(2**52)
+        next_loc = np.nextafter(loc, np.inf)
+
+        base = Uniform(a=0.0, b=1.0, xp=xp)
+        cases = [
+            (0.25, loc, next_loc),
+            (0.75, loc, next_loc),
+            (1.25, loc, loc + 2),
+            (-0.25, loc - 1, loc),
+            (-0.75, loc - 1, loc),
+            (-1.25, loc - 2, loc),
+        ]
+
+        for scale, lower, upper in cases:
+            dist = base * scale + loc
+
+            xp_assert_close(dist.cdf(lower, upper), 1.0)
+            xp_assert_close(dist.logcdf(lower, upper), 0j)
+            xp_assert_close(dist.ccdf(lower, upper), 0.0)
+            xp_assert_close(dist.logccdf(lower, upper), -xp.inf)
+
+            # Reversing the bounds preserves signed-interval behavior.
+            xp_assert_close(dist.cdf(upper, lower), -1.0)
+            xp_assert_close(dist.logcdf(upper, lower), 1j * xp.pi)
+            xp_assert_close(dist.ccdf(upper, lower), 2.0)
+            xp_assert_close(dist.logccdf(upper, lower), xp.log(2.0))
+
+
+    def test_two_bound_cdf_updated_parameters(self, xp):
+        loc = float(2**52)
+        next_loc = np.nextafter(loc, np.inf)
+
+        base = Uniform(a=0.0, b=1.0, xp=xp)
+        dist = base * 0.75 + loc
+
+        # The transformed distribution owns the current parameter values.
+        # Its underlying distribution object is not updated by this call.
+        dist._update_parameters(b=2.0)
+
+        xp_assert_close(dist.cdf(loc, next_loc), 2/3)
+        xp_assert_close(dist.logcdf(loc, next_loc), xp.log(2/3) + 0j)
+        xp_assert_close(dist.ccdf(loc, next_loc), 1/3)
+        xp_assert_close(dist.logccdf(loc, next_loc), xp.log(1/3))
+
+    def test_two_bound_cdf_zero_scale(self, xp):
+        loc = float(2**52)
+        next_loc = np.nextafter(loc, np.inf)
+        base = Uniform(a=0.0, b=1.0, xp=xp)
+
+        # Preserve the original behavior for a scalar zero scale.
+        dist = base * 0.0 + loc
+        with np.errstate(divide="ignore", invalid="ignore"):
+            for method in ("cdf", "logcdf", "ccdf", "logccdf"):
+                result = getattr(dist, method)(loc - 1, loc + 1)
+                assert xp.all(xp.isnan(result))
+
+        # A zero-scale element must not affect valid elements in an array.
+        scales = xp.asarray([0.25, 0.0])
+        dist = base * scales + loc
+        lower = xp.asarray([loc, loc - 1])
+        upper = xp.asarray([next_loc, loc + 1])
+
+        expected = {
+            "cdf": 1.0,
+            "logcdf": 0j,
+            "ccdf": 0.0,
+            "logccdf": -xp.inf,
+        }
+
+        with np.errstate(divide="ignore", invalid="ignore"):
+            for method, value in expected.items():
+                result = getattr(dist, method)(lower, upper)
+                xp_assert_close(result[0], value)
+                assert xp.isnan(result[1])
+
+
 @make_xp_test_case(TransformedDistribution)
 class TestReciprocal:
     @pytest.mark.fail_slow(10)
