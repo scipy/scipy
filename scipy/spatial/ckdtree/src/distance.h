@@ -200,11 +200,25 @@ struct BoxDist1D {
     wrap_position(const double x, const double boxsize)
     {
         if (boxsize <= 0) return x;
-        const double r = std::floor(x / boxsize);
-        double x1 = x - r * boxsize;
-        /* ensure result is within the box. */
-        while(x1 >= boxsize) x1 -= boxsize;
-        while(x1 < 0) x1 += boxsize;
+        /* Use fmod (a single hardware operation) to reduce x into
+         * (-boxsize, boxsize), then shift non-negative.  The previous
+         * implementation computed r = floor(x / boxsize) and then
+         * x1 = x - r * boxsize, "correcting" any residual drift with
+         * `while` loops intended to run at most once or twice for
+         * floating point rounding.  When boxsize is many orders of
+         * magnitude smaller than x (e.g. x ~ 1e5, boxsize ~ 1e-300,
+         * both being otherwise ordinary finite double values a caller
+         * can pass), floor(x / boxsize) is itself astronomically large
+         * and catastrophically imprecise, so x - r * boxsize can land
+         * far outside [0, boxsize) -- not by a rounding-error's worth,
+         * but by a similarly astronomical amount. The correction loops
+         * then have to run that same astronomical number of times,
+         * which in practice never finishes (observed: a single such
+         * query call computed to require on the order of 1e296 seconds
+         * to return). fmod has no such failure mode: it reduces x in
+         * O(1) regardless of the magnitude of x / boxsize. */
+        double x1 = std::fmod(x, boxsize);
+        if (x1 < 0) x1 += boxsize;
         return x1;
     }
 
