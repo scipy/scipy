@@ -87,20 +87,26 @@ ode_function_thunk(int *n, double *t, double *y, double *ydot)
     if (!current_odepack_callback || !current_odepack_callback->ode_function) { *n = -1; return; }
     npy_intp dims[1] = {*n};
 
-    PyObject *capsule = PyCapsule_New((void*)y, NULL, NULL);
-    if (!capsule) { *n = -1; return; }
+    PyObject *py_y;
+    if (*n == 0) {
+        py_y = PyArray_SimpleNew(1, dims, NPY_FLOAT64);
+        if (!py_y) { *n = -1; return; }
+    } else {
+        PyObject *capsule = PyCapsule_New((void*)y, NULL, NULL);
+        if (!capsule) { *n = -1; return; }
 
-    PyObject* py_y = PyArray_SimpleNewFromData(1, dims, NPY_FLOAT64, (void*)y);
-    if (!py_y) {
-        Py_DECREF(capsule);
-        *n = -1;
-        return;
-    }
+        py_y = PyArray_SimpleNewFromData(1, dims, NPY_FLOAT64, (void*)y);
+        if (!py_y) {
+            Py_DECREF(capsule);
+            *n = -1;
+            return;
+        }
 
-    if (PyArray_SetBaseObject((PyArrayObject*)py_y, capsule) < 0) {
-        Py_DECREF(py_y);
-        *n = -1;
-        return;
+        if (PyArray_SetBaseObject((PyArrayObject*)py_y, capsule) < 0) {
+            Py_DECREF(py_y);
+            *n = -1;
+            return;
+        }
     }
 
     PyObject *args_tuple;
@@ -195,8 +201,10 @@ ode_function_thunk(int *n, double *t, double *y, double *ydot)
     }
 
     // Copy result to output array - use memcpy for efficiency
-    double *result_data = (double*)PyArray_DATA(result_array);
-    memcpy(ydot, result_data, (*n) * sizeof(double));
+    if (*n > 0) {
+        double *result_data = (double*)PyArray_DATA(result_array);
+        memcpy(ydot, result_data, (*n) * sizeof(double));
+    }
 
     Py_DECREF(result_array);
     Py_DECREF(result);
@@ -739,15 +747,15 @@ odepack_odeint(PyObject *dummy, PyObject *args, PyObject *kwdict)
     if (full_output) {
         // One entry per step between output times; none if t is empty.
         out_sz = (ntimes > 0) ? ntimes - 1 : 0;
-        ap_hu = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
-        ap_tcur = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
-        ap_tolsf = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
-        ap_tsw = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_DOUBLE);
-        ap_nst = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_INT);
-        ap_nfe = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_INT);
-        ap_nje = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_INT);
-        ap_nqu = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_INT);
-        ap_mused = (PyArrayObject *) PyArray_SimpleNew(1, &out_sz, NPY_INT);
+        ap_hu = (PyArrayObject *) PyArray_ZEROS(1, &out_sz, NPY_DOUBLE, 0);
+        ap_tcur = (PyArrayObject *) PyArray_ZEROS(1, &out_sz, NPY_DOUBLE, 0);
+        ap_tolsf = (PyArrayObject *) PyArray_ZEROS(1, &out_sz, NPY_DOUBLE, 0);
+        ap_tsw = (PyArrayObject *) PyArray_ZEROS(1, &out_sz, NPY_DOUBLE, 0);
+        ap_nst = (PyArrayObject *) PyArray_ZEROS(1, &out_sz, NPY_INT, 0);
+        ap_nfe = (PyArrayObject *) PyArray_ZEROS(1, &out_sz, NPY_INT, 0);
+        ap_nje = (PyArrayObject *) PyArray_ZEROS(1, &out_sz, NPY_INT, 0);
+        ap_nqu = (PyArrayObject *) PyArray_ZEROS(1, &out_sz, NPY_INT, 0);
+        ap_mused = (PyArrayObject *) PyArray_ZEROS(1, &out_sz, NPY_INT, 0);
         if (ap_hu == NULL || ap_tcur == NULL || ap_tolsf == NULL ||
                 ap_tsw == NULL || ap_nst == NULL || ap_nfe == NULL ||
                 ap_nje == NULL || ap_nqu == NULL || ap_mused == NULL) {
@@ -765,6 +773,27 @@ odepack_odeint(PyObject *dummy, PyObject *args, PyObject *kwdict)
     lsoda_common_struct_t S = {0};
 
     activate_odepack_callback(&callback);
+
+    if (neq == 0 && k < ntimes) {
+        // LSODA requires neq >= 1, so validate func once and return an
+        // empty (ntimes, 0) result without calling LSODA.
+        int n = 0;
+        ode_function_thunk(&n, &t, NULL, NULL);
+        if (PyErr_Occurred()) { goto fail; }
+        if (n < 0) {
+            PYERR(odepack_error, "Error evaluating ODE function.");
+        }
+        istate = 2;
+        if (full_output) {
+            imxer = -1;
+            for (; k < ntimes; k++) {
+                *((double *)PyArray_DATA(ap_tcur) + (k - 1)) = tout[k];
+                *((int *)PyArray_DATA(ap_nfe) + (k - 1)) = 1;
+            }
+        } else {
+            k = ntimes;
+        }
+    }
 
     while ((k < ntimes) && (istate > 0))
     {

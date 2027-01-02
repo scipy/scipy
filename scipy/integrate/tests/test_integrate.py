@@ -10,10 +10,10 @@ from numpy import (arange, zeros, array, dot, sqrt, cos, sin, eye, pi, exp,
 
 from numpy.testing import (
     assert_, assert_array_almost_equal,
-    assert_allclose, assert_array_equal, assert_equal)
+    assert_allclose, assert_array_equal, assert_equal, assert_no_warnings)
 import pytest
 from pytest import raises as assert_raises
-from scipy.integrate import odeint, ode, complex_ode
+from scipy.integrate import odeint, ode, complex_ode, _odepack
 from scipy.linalg import expm
 
 
@@ -740,6 +740,58 @@ def test_odeint_empty_t_full_output():
     assert_equal(y, np.empty((0, 1)))
     for key in ['hu', 'tcur', 'tolsf', 'tsw', 'nst', 'nfe', 'nje', 'nqu', 'mused']:
         assert info[key].shape == (0,)
+
+
+def test_odeint_empty_y0():
+    # Regression test for gh-13276: odeint with an empty initial state y0
+    # called LSODA with neq=0, emitting an error warning or crashing.
+    t = np.linspace(0, 1, 5)
+    y = assert_no_warnings(odeint, lambda y, t: -y, [], t)
+    assert y.shape == (5, 0)
+    assert y.dtype == np.float64
+
+    y, info = assert_no_warnings(
+        odeint, lambda y, t: -y, [], t, full_output=True
+    )
+    assert y.shape == (5, 0)
+    assert info['message'] == 'Integration successful.'
+    assert_array_equal(info['tcur'], t[1:])
+    assert_array_equal(info['nfe'], np.ones(4, dtype=info['nfe'].dtype))
+    assert info['imxer'] == -1
+    for key in ['hu', 'tolsf', 'tsw', 'nst', 'nje', 'nqu', 'mused']:
+        assert_array_equal(info[key], np.zeros(4, dtype=info[key].dtype))
+
+    # Decreasing t, args, tfirst, and length-0 tolerance arrays.
+    seen = []
+    def rhs_tfirst(ti, yi, scale):
+        seen.append((ti, yi.shape, scale))
+        return scale * yi
+
+    y_rev = assert_no_warnings(
+        odeint, rhs_tfirst, [], [1.0, 0.5, 0.0], args=(2.0,),
+        tfirst=True, rtol=[], atol=[],
+    )
+    assert y_rev.shape == (3, 0)
+    assert seen == [(1.0, (0,), 2.0)]
+
+    # Empty, single-point, and repeated t with empty y0.
+    for t_case in [[], [0.0], [0.0, 0.0]]:
+        y_triv, info_triv = assert_no_warnings(
+            odeint, lambda y, t: -y, [], t_case, full_output=True
+        )
+        assert y_triv.shape == (len(t_case), 0)
+        assert info_triv['message'] == 'Nothing was done; the integration time was 0.'
+        expected_len = max(len(t_case) - 1, 0)
+        for key in ['hu', 'tcur', 'tolsf', 'tsw', 'nst', 'nfe', 'nje', 'nqu', 'mused']:
+            assert_array_equal(
+                info_triv[key], np.zeros(expected_len, dtype=info_triv[key].dtype)
+            )
+
+    # Error handling is preserved for empty y0.
+    assert_raises(RuntimeError, odeint, lambda y, t: [1.0], [], [0.0, 1.0])
+    assert_raises(ZeroDivisionError, odeint, lambda y, t: 1.0 / 0, [], [0.0, 1.0])
+    assert_raises(ValueError, odeint, lambda y, t: -y, [], [0.0, 2.0, 1.0])
+    assert_raises(_odepack.error, odeint, lambda y, t: -y, [], [0.0, 1.0], rtol=[1e-6])
 
 
 def test_odeint_banded_jacobian():
