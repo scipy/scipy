@@ -668,6 +668,25 @@ def reconstruct_skel_matrix(A, k, idx):
     -------
     :class:`numpy.ndarray`
         Skeleton matrix.
+
+    Examples
+    --------
+    Construct an `n`-by-`n` Hilbert matrix and compute its
+    interpolative decomposition (ID).
+
+    >>> import scipy.linalg.interpolative as sli
+    >>> from scipy.linalg import hilbert
+    >>> n = 100
+    >>> A = hilbert(n)
+    >>> eps = 1e-3
+    >>> k, idx, proj = sli.interp_decomp(A, eps, rand=False)
+
+    Reconstruct the skeleton matrix `B` using the rank `k`
+    and the column indices `idx`.
+
+    >>> B = sli.reconstruct_skel_matrix(A, k, idx)
+    >>> B.shape
+    (100, 5)
     """
     (A, k, idx), xp, device = enter_numpy_sandwich(A, k, idx, sparse_ok=True)
     return exit_numpy_sandwich(A[:, idx[:k]], xp, device)
