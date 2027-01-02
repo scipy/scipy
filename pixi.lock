@@ -12202,7 +12202,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/linux-aarch64/ld_impl_linux-aarch64-2.46.1-bootstrap_h5389653_3.conda
       - conda: https://prefix.dev/conda-forge/linux-aarch64/libamd-3.3.3-h913f464_7100102.conda
       - conda: https://prefix.dev/conda-forge/linux-aarch64/libblas-3.11.0-12_haddc8a3_openblas.conda
-      - conda: https://prefix.dev/conda-forge/linux-aarch64/libboost-1.92.0-h7954323_5.conda
+      - conda: https://prefix.dev/conda-forge/linux-aarch64/libboost-1.93.0-h7954323_1.conda
       - conda: https://prefix.dev/conda-forge/linux-aarch64/libbtf-2.3.2-h6ed72c6_7100102.conda
       - conda: https://prefix.dev/conda-forge/linux-aarch64/libcamd-3.3.3-h6ed72c6_7100102.conda
       - conda: https://prefix.dev/conda-forge/linux-aarch64/libcblas-3.11.0-12_hd72aa62_openblas.conda
@@ -12272,7 +12272,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/noarch/iniconfig-2.3.1-pyhd8ed1ab_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/kernel-headers_linux-aarch64-4.18.0-h05a177a_9.conda
       - conda: https://prefix.dev/conda-forge/noarch/lazy-importer-0.1.0-pyh5ded981_0.conda
-      - conda: https://prefix.dev/conda-forge/noarch/libboost-headers-1.92.0-h707e725_5.conda
+      - conda: https://prefix.dev/conda-forge/noarch/libboost-headers-1.93.0-h707e725_1.conda
       - conda: https://prefix.dev/conda-forge/noarch/libgcc-devel_linux-aarch64-15.3.0-h6e7e4e0_110.conda
       - conda: https://prefix.dev/conda-forge/noarch/libstdcxx-devel_linux-aarch64-15.3.0-h0e8df58_110.conda
       - conda: https://prefix.dev/conda-forge/noarch/meson-1.13.1-pyh5ded981_0.conda
@@ -30338,14 +30338,14 @@ packages:
     - libblas >=3.11.0,<4.0a0
   size: 18024
   timestamp: 1786058936290
-- conda: https://prefix.dev/conda-forge/linux-aarch64/libboost-1.92.0-h7954323_5.conda
-  sha256: 8c11bca8b59c0dee5926faead52177dd8693d74ccc43fbba76c371fd3079d301
-  md5: 75118c0e51cf6d6a88abb795e37ad278
+- conda: https://prefix.dev/conda-forge/linux-aarch64/libboost-1.93.0-h7954323_1.conda
+  sha256: 565273184f29008bd7caf09d6fe4f662d6995e9f9148eba9a30d3af4e39001c6
+  md5: df339054cd2319f62586d0de9d803409
   depends:
   - bzip2 >=1.0.8,<2.0a0
   - icu >=79.1,<80.0a0
   - libgcc >=15
-  - liblzma >=5.8.3,<6.0a0
+  - liblzma >=5.8.5,<6.0a0
   - libstdcxx >=15
   - libzlib >=1.3.2,<2.0a0
   - zstd >=1.6.0,<1.7.0a0
@@ -30353,8 +30353,8 @@ packages:
   - boost-cpp <0.0a0
   license: BSL-1.0
   run_exports: {}
-  size: 3449966
-  timestamp: 1795792645180
+  size: 3387579
+  timestamp: 1797893922996
 - conda: https://prefix.dev/conda-forge/linux-aarch64/libbrotlicommon-1.2.1-h384ecca_0.conda
   sha256: f3c8ad64c1b59d78fbdd6e1cb027644e1f5e2506446520c30ad4d4b37b6e4da7
   md5: ed3b0bdb33464758469d5ccba1096c16
@@ -38810,17 +38810,17 @@ packages:
   run_exports: {}
   size: 27814
   timestamp: 1797358257259
-- conda: https://prefix.dev/conda-forge/noarch/libboost-headers-1.92.0-h707e725_5.conda
-  sha256: 10d9949b0c904098656c121f7f2469be1bbcb1642c7438619918bd393609db9e
-  md5: 105c5364206a23c6861d5007be4d11e9
+- conda: https://prefix.dev/conda-forge/noarch/libboost-headers-1.93.0-h707e725_1.conda
+  sha256: 414f8d668c17f72bbf2afcac4b7a0392417d9a5795902630f2f263b7deb3bdf9
+  md5: ef09e032f72601244339d28b878606c7
   depends:
   - __unix
   constrains:
   - boost-cpp <0.0a0
   license: BSL-1.0
   run_exports: {}
-  size: 15295798
-  timestamp: 1795792444697
+  size: 16022127
+  timestamp: 1797893931948
 - conda: https://prefix.dev/conda-forge/noarch/libcxx-headers-21.1.7-h707e725_0.conda
   sha256: 04cb0e488ab6be30e1db3218787d25f2d09f55ca798dc3878b69e3d162902dd9
   md5: dfa19db0a0d180e3c8a2a73c764d565c
