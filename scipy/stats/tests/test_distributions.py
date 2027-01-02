@@ -8711,6 +8711,29 @@ class TestStudentizedRange:
         assert_allclose(p, 0, atol=1e-10)
         assert p >= 0
 
+    @pytest.mark.parametrize('df', [2, 120, np.inf])
+    def test_sf_two_groups(self, df):
+        q = np.array([0.1, 5., 15., 30.])
+        expected = 2 * stats.t.sf(q / np.sqrt(2), df)
+        assert_allclose(stats.studentized_range.sf(q, 2, df), expected, rtol=1e-12)
+
+    @pytest.mark.parametrize('q, df', [(5, 20), (15, 120), (200, 300),
+                                       (15, 99999), (15, np.inf), (1000, 1)])
+    def test_sf_three_groups(self, q, df):
+        # gh-27382: 1 - cdf loses precision in the right tail. For three
+        # standard normals the centered sample is isotropic in a plane.
+        # By symmetry, the range is sqrt(2)*R*cos(theta), where R is
+        # Rayleigh and theta is uniform on [0, pi/6]. Average the Rayleigh
+        # tail over the independent chi-square denominator, then the angle.
+        def integrand(theta):
+            t = q**2 / (4 * np.cos(theta)**2)
+            if np.isinf(df):
+                return np.exp(-t)
+            return np.exp(-df/2 * np.log1p(2*t/df))
+
+        expected = 6/np.pi * quad(integrand, 0, np.pi/6, epsabs=0, epsrel=1e-12)[0]
+        assert_allclose(stats.studentized_range.sf(q, 3, df), expected, rtol=1e-9)
+
 
 class TestTukeyLambda:
 

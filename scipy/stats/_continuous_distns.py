@@ -12413,9 +12413,9 @@ class studentized_range_gen(rv_continuous):
     `studentized_range` takes ``k`` for :math:`k` and ``df`` for :math:`\nu`
     as shape parameters.
 
-    When :math:`\nu` exceeds 100,000, an asymptotic approximation (infinite
+    When :math:`\nu` is at least 100,000, an asymptotic approximation (infinite
     degrees of freedom) is used to compute the cumulative distribution
-    function [4]_ and probability distribution function.
+    function [4]_, survival function, and probability density function.
 
     %(after_notes)s
 
@@ -12580,6 +12580,51 @@ class studentized_range_gen(rv_continuous):
         ufunc = np.frompyfunc(_single_cdf, 3, 1)
 
         # clip p-values to ensure they are in [0, 1].
+        return np.clip(np.asarray(ufunc(x, k, df), dtype=np.float64)[()], 0, 1)
+
+    def _sf(self, x, k, df):
+        llc = LowLevelCallable.from_cython(_stats, '_studentized_range_sf')
+        # Use relative error even for probabilities as small as 1e-300.
+        opts = dict(epsabs=1e-310, epsrel=1e-10)
+
+        def _single_sf(q, k, df):
+            if df >= 100000:  # Same asymptotic approximation as in _cdf.
+                df = np.inf
+            if k == 2:
+                # The range of two normals is sqrt(2) times a half-normal.
+                return 2 * sc.stdtr(df, -q / np.sqrt(2))
+
+            # Center on a typical minimum, or near -r/2 where the product
+            # phi(z) * Phi(-z-r) concentrates for large r.
+            z_min = sc.ndtri(1/k)
+
+            def range_sf(r):
+                if r == 0:
+                    return 1.
+                args = (r, k, min(z_min, -r/2))
+                return integrate.quad(llc, -np.inf, np.inf, args=args, **opts)[0]
+
+            if np.isinf(df):
+                return range_sf(q)
+
+            # Average the normal range SF at q*s over s = sqrt(chi2(df)/df).
+            # In log(s), the density is proportional to s**df * exp(-df*s**2/2).
+            # The tail contributes a factor exp(-(q*s)**2/4), so center the
+            # quadrature at the mode of the product and scale for large df.
+            scale = np.sqrt(df)
+            shift = -np.log(np.hypot(1, q / np.sqrt(2 * df)))
+            log_const = (_stats._studentized_range_cdf_logconst(1, df)
+                         - df/2 - np.log(scale))
+
+            def integrand(t):
+                y = shift + t / scale
+                weight = np.exp(log_const + df * (y - np.expm1(2*y)/2))
+                return weight * range_sf(q * np.exp(y)) if weight else 0.
+
+            with np.errstate(over='ignore'):
+                return integrate.quad(integrand, -np.inf, np.inf, **opts)[0]
+
+        ufunc = np.frompyfunc(_single_sf, 3, 1)
         return np.clip(np.asarray(ufunc(x, k, df), dtype=np.float64)[()], 0, 1)
 
 

@@ -1887,12 +1887,16 @@ class TestTukeyHSD:
             r = stats.tukey_hsd([23, 7, 3], [3, 4], [9, 4])
             r.confidence_interval(cl)
 
-    def test_2_args_ttest(self):
-        # that with 2 treatments the `pvalue` is equal to that of `ttest_ind`
-        res_tukey = stats.tukey_hsd(*self.data_diff_size[:2])
-        res_ttest = stats.ttest_ind(*self.data_diff_size[:2])
-        assert_allclose(res_ttest.pvalue, res_tukey.pvalue[0, 1])
-        assert_allclose(res_ttest.pvalue, res_tukey.pvalue[1, 0])
+    @pytest.mark.parametrize("shift", [0, 1000])
+    def test_2_args_ttest(self, shift):
+        # With two treatments the p-value agrees with that of ttest_ind,
+        # even for widely separated samples (gh-27382).
+        a, b = self.data_diff_size[:2]
+        b = np.asarray(b) + shift
+        res_tukey = stats.tukey_hsd(a, b)
+        res_ttest = stats.ttest_ind(a, b)
+        assert_allclose(res_tukey.pvalue[0, 1], res_ttest.pvalue, rtol=1e-12)
+        assert_allclose(res_tukey.pvalue[1, 0], res_ttest.pvalue, rtol=1e-12)
 
 
 class TestGamesHowell:
