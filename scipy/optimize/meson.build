@@ -136,6 +136,7 @@ _cython_tree += fs.copyfile('__init__.pxd')
 opt_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, cython_blas_pxd, cython_optimize_pxd, _dummy_init_optimize])
 
 py3.extension_module('_bglu_dense',

@@ -400,7 +400,7 @@ py3.install_sources(
 _cython_tree = [fs.copyfile('__init__.py')]
 
 cython_args = [
-  '-3', '--fast-fail',
+  '-3', '--fast-fail', '-M',
   '-Xfreethreading_compatible=True',
   '--shared=scipy._cyutility',
   '--output-file', '@OUTPUT@',
@@ -429,12 +429,14 @@ cython_shared_module = py3.extension_module('_cyutility',
 cython_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, cython_shared_module]
 )
 
 cython_gen_cpp = generator(cython,
   arguments : cython_cplus_args,
   output : '@BASENAME@.cpp',
+  depfile : '@BASENAME@.cpp.dep',
   depends : [_cython_tree, cython_shared_module]
 )
 

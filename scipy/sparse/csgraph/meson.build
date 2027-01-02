@@ -15,6 +15,7 @@ pyx_files_for_cpp = [
 cython_gen_csgraph_for_c = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, _parameters_pxi],
 )
 
@@ -32,6 +33,7 @@ endforeach
 cython_gen_csgraph_for_cpp = generator(cython,
   arguments : cython_cplus_args,
   output : '@BASENAME@.cpp',
+  depfile : '@BASENAME@.cpp.dep',
   depends : [_cython_tree, _parameters_pxi],
 )
 

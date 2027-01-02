@@ -7,6 +7,7 @@ _stats_pxd = [
 stats_special_cython_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [
     _cython_tree,
     _ufuncs_pxi_pxd_sources,

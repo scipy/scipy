@@ -9,6 +9,7 @@ _lib_pxd = [
 lib_cython_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, _lib_pxd])
 
 ccallback_dep = declare_dependency(include_directories: ['..', 'src'])

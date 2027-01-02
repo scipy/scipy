@@ -3,9 +3,9 @@ name: Skip tag checker
 on:
   workflow_call:
     outputs:
-      message:
-        description: "Skip tag checker"
-        value: ${{ jobs.check_skip_tags.outputs.message }}
+      mode:
+        description: CI mode (full or skip)
+        value: ${{ jobs.check_skip_tags.outputs.message == '0' && 'skip' || 'full' }}
 
 permissions:
    contents: read

@@ -185,7 +185,7 @@ depends_on = ["scipy.stats"]
 
 [[modules]]
 path = "scipy.conftest"
-depends_on = ["scipy._lib", "scipy.integrate"]
+depends_on = ["scipy._lib"]
 
 [[modules]]
 path = "scipy.special._precompute"

@@ -8,6 +8,7 @@ _spatial_pxd = [
 spt_cython_gen = generator(cython,
   arguments : cython_args,
   output : '@BASENAME@.c',
+  depfile : '@BASENAME@.c.dep',
   depends : [_cython_tree, _spatial_pxd, _lib_pxd, cython_lapack_pxd])
 
 py3.extension_module('_qhull',
