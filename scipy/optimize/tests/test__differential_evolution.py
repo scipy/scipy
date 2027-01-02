@@ -1760,14 +1760,19 @@ class TestDifferentialEvolutionSolver:
         with assert_deallocated(DifferentialEvolutionSolver, rosen, [(0, 10)]*2):
             pass
 
-    def test_bounds_constraint_with_polish(self):
+    @pytest.mark.parametrize("constraints", [
+        Bounds([0.5, 0.5], [1.5, 1.5]),
+        Bounds(0.5, 1.5),
+        (Bounds([0.5, 0.5], [1.5, 1.5]), LinearConstraint([[1, 1]], 1.2, 4)),
+    ])
+    def test_bounds_constraint_with_polish(self, constraints):
         # gh-27425 item 19
-        res = differential_evolution(
-            lambda x: np.sum(x**2),
-            bounds=[(-2, 2), (-2, 2)],
-            constraints=Bounds([-0.5, -0.5], [0.5, 0.5]),
-            polish=True,
-            seed=0,
-        )
-        assert res.success
-        assert_allclose(res.x, [0.0, 0.0], atol=1e-6)
+        def f(x):
+            return (x[0] - 1)**2 + x[1]**2
+
+        # limit `maxiter` so that the polishing does most of the work
+        res = differential_evolution(f, self.bounds, constraints=constraints,
+                                     polish=True, maxiter=1, rng=1234)
+        # the unconstrained minimum, [1, 0], is excluded by the `Bounds`
+        assert_allclose(res.x, [1, 0.5], atol=2e-3)
+        assert res.maxcv == 0
