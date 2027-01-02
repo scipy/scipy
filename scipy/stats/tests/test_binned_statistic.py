@@ -600,3 +600,10 @@ class TestBinnedStatistic:
         np.testing.assert_allclose(res[0], ref[0])
         np.testing.assert_allclose(res[1], ref[1])
         np.testing.assert_allclose(res[2], ref[2])
+
+    def test_dd_min_nan_gh27532(self):
+        # gh-27532: statistic='min' should propagate NaNs like np.min and 'max'
+        stat, _, _ = binned_statistic_dd(
+            [[0.5], [0.5]], [np.nan, 1.0], statistic="min", bins=1
+        )
+        assert np.isnan(stat[0])
