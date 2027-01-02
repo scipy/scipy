@@ -447,6 +447,39 @@ class TestIsIsomorphic:
         b = xp.asarray([1, 1, 1])
         assert not is_isomorphic(a, b)
 
+    @pytest.mark.parametrize(
+        "a, b",
+        [
+            ([0, 1, 2, 3], [0, 1, 0, 1]),
+            ([0, 1, 2, 3] * 2, [0, 1, 0, 3] * 2),
+        ],
+    )
+    def test_nonadjacent_clusters_merged(self, a, b, xp):
+        a = xp.asarray(a)
+        b = xp.asarray(b)
+        assert not is_isomorphic(a, b)
+        assert not is_isomorphic(b, a)
+
+    @pytest.mark.parametrize(
+        "a, b",
+        [
+            ([0, 0], [True, True]),
+            ([0, 1, 0], [True, False, True]),
+            ([0, 1, 0, 1], [True, False, True, False]),
+            ([1, 0, 2, 1, 2], [1j, 1 + 1j, 2j, 1j, 2j]),
+        ],
+    )
+    def test_mixed_labels(self, a, b, xp):
+        b = xp.asarray(b)
+        assert is_isomorphic(xp.asarray(a), b)
+        assert not is_isomorphic(xp.arange(len(a)), b)
+
+    def test_complex_signed_zero(self, xp):
+        # Some backends sort signed zeros separately for larger arrays.
+        b = xp.asarray([complex(0, -0.0), complex(1, -0.0), 0j, 1 + 0j] * 1024)
+        a = xp.arange(b.shape[0]) % 2
+        assert is_isomorphic(a, b)
+
     def is_isomorphic_randperm(self, nobs, nclusters, noniso=False, nerrors=0, *, xp):
         rng = np.random.default_rng()
         for _ in range(3):
