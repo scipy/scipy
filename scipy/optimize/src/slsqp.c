@@ -78,6 +78,9 @@ __slsqp_body(
     if (S->mode == 1) { goto MODE1; }
 
 MODE0:
+    // The workspace is only large enough for at most n equality constraints.
+    if (S->meq > S->n) { S->mode = 2; return; }
+
     // We always use inexact line search, since exact search is broken in the
     // original Fortran code.
     S->exact = 0; // (S->acc < 0.0 ? 1 : 0);
