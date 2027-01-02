@@ -1,6 +1,5 @@
 import os
 import functools
-import operator
 from scipy._external.packaging_version import version
 
 import numpy as np
@@ -174,9 +173,9 @@ class FuncData:
 
     def check(self, data=None, dtype=None, dtypes=None):
         """Check the special function against the data."""
-        __tracebackhide__ = operator.methodcaller(
-            'errisinstance', AssertionError
-        )
+        # avoid operator.methodcaller (python/cpython#156762, pyodide/pyodide#6599)
+        def __tracebackhide__(excinfo):
+            return excinfo.errisinstance(AssertionError)
 
         if self.knownfailure:
             pytest.xfail(reason=self.knownfailure)
