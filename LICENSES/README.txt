@@ -121,6 +121,8 @@ fast_float (MIT)                  scipy/io/_fast_matrix_market/fast_matrix_marke
 ryu (BSL-1.0)                     scipy/io/_fast_matrix_market/fast_matrix_market/
                                     dependencies/ryu/LICENSE-Boost
 DIRECT (MIT)                      scipy/optimize/_direct/COPYING
+NLopt C-DIRECT (MIT)              LICENSES/LICENSE_NLopt_C-DIRECT.txt
+                                    Notice also appears in scipy/optimize/src/direct.cpp
 TNC (MIT)                         scipy/optimize/tnc/LICENSE
 ndimage (BSD-3-Clause)            scipy/ndimage/LICENSE.txt
 ARNAUD / ARPACK (BSD-3-Clause)    scipy/sparse/linalg/_eigen/arpack/arnaud/LICENSE
