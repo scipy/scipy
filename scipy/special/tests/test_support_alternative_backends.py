@@ -226,7 +226,7 @@ def _get_args(xp, nfo, dtypes, shapes, positive_only):
     ]
 
     if is_dask(xp):
-        # We're using map_blocks to dispatch the function to Dask.
+        # We're using blockwise to dispatch the function to Dask.
         # This is the correct thing to do IF all tested functions are elementwise;
         # otherwise the output would change depending on chunking.
         # Try to trigger bugs related to having multiple chunks.
@@ -237,8 +237,11 @@ def _get_args(xp, nfo, dtypes, shapes, positive_only):
 
 @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning:dask")
 @pytest.mark.filterwarnings("ignore:overflow encountered:RuntimeWarning")
+@pytest.mark.filterwarnings("ignore:Increasing number of chunks")  # dask
 @pytest.mark.parametrize('shapes', [[(0,)]*4, [tuple()]*4, [(10,)]*4,
-                                    [(10,), (11, 1), (12, 1, 1), (13, 1, 1, 1)]])
+                                    [(10,), (11, 1), (12, 1, 1), (13, 1, 1, 1)],
+                                    # gh-25343: highest ndim first, single chunk
+                                    [(4, 1, 1, 1), (3, 1, 1), (2, 1), (5,)]])
 @pytest.mark.parametrize('base_dtype', ['float32', 'float64', 'intp'])
 @pytest.mark.parametrize(
     'func,nfo', [
@@ -576,7 +579,6 @@ def test_non_ufunc_kwargs(xp, func, nfo, n_positional):
     xp_assert_close(res, xp.asarray(ref))
 
 
-@pytest.mark.xfail_xp_backends("dask.array", reason="scipy/scipy#25343")
 @make_xp_test_case(special.chdtr)
 def test_chdtr_gh21311(xp):
     # the edge case behavior of generic chdtr was not right; see gh-21311
