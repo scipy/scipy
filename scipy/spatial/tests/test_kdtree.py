@@ -1171,6 +1171,33 @@ def test_kdtree_box_lower_bounds(kdtree_type):
     data = np.linspace(-1, 1, 10)
     assert_raises(ValueError, kdtree_type, data, leafsize=1, boxsize=1.0)
 
+def test_kdtree_box_small_boxsize_does_not_hang(kdtree_type):
+    # Regression test: wrap_position() in ckdtree/src/distance.h used to
+    # reduce a coordinate into [0, boxsize) via
+    #     r = floor(x / boxsize); x1 = x - r * boxsize
+    # followed by `while` loops meant to correct at most a rounding-error's
+    # worth of residual drift. When boxsize is many orders of magnitude
+    # smaller than x (both ordinary, finite, user-supplied values -- no
+    # malformed input needed), floor(x / boxsize) is itself astronomically
+    # large and imprecise, so x1 can land far outside [0, boxsize) by a
+    # similarly astronomical amount, and the correction loops then have to
+    # run that same astronomical number of times. In practice this query
+    # never returned. The fix reduces x with a single fmod() call, which is
+    # O(1) regardless of the magnitude of x / boxsize, so this test should
+    # complete essentially instantly on a fixed tree.
+    data = np.array([[0.0]])
+    boxsize = 1e-10
+    kdtree = kdtree_type(data, leafsize=1, boxsize=boxsize)
+
+    query = np.array([[123456789.5]])
+    dd, ii = kdtree.query(query, k=1)
+
+    # The periodic distance between any two points in a 1-d periodic box
+    # can never exceed half the box size.
+    assert np.isfinite(dd).all()
+    assert (dd <= boxsize / 2.0 + 1e-15).all()
+    assert (ii == 0).all()
+
 def simulate_periodic_box(kdtree, data, k, boxsize, p):
     dd = []
     ii = []
