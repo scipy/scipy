@@ -1476,6 +1476,108 @@ def test_reduction_none_indices(xp):
     assert right_best is None
 
 
+def _reduce_reference(p, left, right):
+    """Brute force reduction of numpy quaternions.
+
+    The last leading axis of `p` holds the rotations to reduce, preceding axes of `p`
+    are batch axes. `left` and `right` are 2D groups of shape (n_group, 4). Returns
+    reduced quaternions and best indices, both with shape (*batch, n).
+    """
+    batch = np.broadcast_shapes(p.shape[:-2], left.shape[:-2], right.shape[:-2])
+    p = np.broadcast_to(p, batch + p.shape[-2:])
+    left = np.broadcast_to(left, batch + left.shape[-2:])
+    right = np.broadcast_to(right, batch + right.shape[-2:])
+    reduced = np.empty(p.shape)
+    left_best = np.empty(p.shape[:-1], dtype=int)
+    right_best = np.empty(p.shape[:-1], dtype=int)
+    for b in np.ndindex(*batch):
+        lq = Rotation.from_quat(left[b][:, None, :])
+        rq = Rotation.from_quat(right[b][None, :, :])
+        for n in range(p.shape[-2]):
+            pq = Rotation.from_quat(p[b][n])
+            scalars = np.abs((lq * pq * rq).as_quat()[..., 3])
+            i, k = np.unravel_index(np.argmax(scalars), scalars.shape)
+            left_best[b + (n,)] = i
+            right_best[b + (n,)] = k
+            red = Rotation.from_quat(left[b][i]) * pq * Rotation.from_quat(right[b][k])
+            reduced[b + (n,)] = red.as_quat(canonical=True)
+    return reduced, left_best, right_best
+
+
+@make_xp_test_case((Rotation, "reduce"), (Rotation, "from_quat"))
+@pytest.mark.parametrize("p_shape", [(), (2,), (3, 2)])
+@pytest.mark.parametrize("left_shape", [None, (), (2,)])
+@pytest.mark.parametrize("right_shape", [None, (), (2,)])
+def test_reduction_nd(xp, p_shape, left_shape, right_shape):
+    # `left` and `right` are a single rotation or a 1-D group. The result and the
+    # indices have the shape of `self`.
+    dtype = xpx.default_dtype(xp)
+    atol = 1e-12 if dtype == xp.float64 else 1e-5
+    rng = np.random.default_rng(1235813)
+
+    def make(shape):
+        if shape is None:
+            return None, None
+        quat = Rotation.from_quat(rng.normal(size=(*shape, 4))).as_quat()
+        return Rotation.from_quat(xp.asarray(quat, dtype=dtype)), quat
+
+    p, p_quat = make(p_shape)
+    left, left_quat = make(left_shape)
+    right, right_quat = make(right_shape)
+
+    reduced, left_best, right_best = p.reduce(left, right, return_indices=True)
+
+    # Single rotations are groups with one element, a single `self` is one rotation
+    # to reduce
+    def group(quat):
+        if quat is None:
+            return np.asarray([[0.0, 0.0, 0.0, 1.0]])
+        return quat[None, :] if quat.ndim == 1 else quat
+
+    p_ref = p_quat[None, :] if p_quat.ndim == 1 else p_quat
+    expected, left_ref, right_ref = _reduce_reference(
+        p_ref, group(left_quat), group(right_quat)
+    )
+    if p_quat.ndim == 1:
+        expected = expected[..., 0, :]
+    assert reduced.shape == p_shape
+    xp_assert_close(
+        reduced.as_quat(canonical=True),
+        xp.asarray(expected, dtype=dtype),
+        atol=atol,
+    )
+    if p_quat.ndim == 1:
+        left_ref, right_ref = left_ref[0], right_ref[0]
+
+    def expected_indices(ref, best):
+        # NumPy returns a scalar for a single rotation
+        if p_quat.ndim == 1 and is_numpy(xp):
+            return ref
+        return xp.asarray(ref, dtype=best.dtype)
+
+    if left_shape is not None:
+        assert left_best.shape == p_shape
+        xp_assert_equal(left_best, expected_indices(left_ref, left_best))
+    else:
+        assert left_best is None
+    if right_shape is not None:
+        assert right_best.shape == p_shape
+        xp_assert_equal(right_best, expected_indices(right_ref, right_best))
+    else:
+        assert right_best is None
+
+
+@make_xp_test_case((Rotation, "reduce"), (Rotation, "from_quat"))
+@pytest.mark.parametrize("which", ["left", "right"])
+@pytest.mark.parametrize("group_shape", [(2, 2), (3, 2, 2), (1, 1)])
+def test_reduction_group_ndim_raises(xp, which, group_shape):
+    dtype = xpx.default_dtype(xp)
+    p = Rotation.from_quat(xp.ones((2, 4), dtype=dtype))
+    group = Rotation.from_quat(xp.ones((*group_shape, 4), dtype=dtype))
+    with pytest.raises(ValueError, match=f"`{which}` must be a single Rotation or"):
+        p.reduce(**{which: group})
+
+
 @make_xp_test_case((Rotation, "reduce"), (Rotation, "inv"), (Rotation, "magnitude"))
 def test_reduction_scalar_calculation(xp):
     dtype = xpx.default_dtype(xp)
