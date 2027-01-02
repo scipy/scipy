@@ -5124,7 +5124,8 @@ def _fisher_exact_rxc(table, alternative, method):
                    'instance of `PermutationMethod` or `MonteCarloMethod`.')
         raise ValueError(message)
 
-    return SignificanceResult(np.clip(res.statistic, None, 1.0), res.pvalue)
+    return SignificanceResult(np.clip(np.exp(res.statistic), None, 1.0),
+                              res.pvalue)
 
 
 def _fisher_exact_permutation_method(table, method):
@@ -5138,7 +5139,7 @@ def _fisher_exact_permutation_method(table, method):
     def statistic(x):
         # crosstab the resample and compute the statistic
         table = stats.contingency.crosstab(x, y)[1]
-        return X.pmf(table)
+        return X.logpmf(table)
 
     # tables with *smaller* probability mass are considered to be more extreme
     return stats.permutation_test((x,), statistic, permutation_type='pairings',
@@ -5172,7 +5173,7 @@ def _fisher_exact_monte_carlo_method(table, method):
     # how it will pass the table(s), so we don't need to use `axis` explicitly.
     def statistic(table, axis):
         shape_ = (-1,) + shape if table.size > totsum else shape
-        return X.pmf(table.reshape(shape_))
+        return X.logpmf(table.reshape(shape_))
 
     # tables with *smaller* probability mass are considered to be more extreme
     return stats.monte_carlo_test(table.ravel(), rvs, statistic,

@@ -1003,6 +1003,31 @@ class TestFisherExact:
         assert_allclose(res.pvalue, ref.pvalue, atol=0.0025)
         assert_equal(res.statistic, ref_stat)
 
+    def test_resampling_rxc_tied_tables(self, monkeypatch):
+        observed = np.array([[1, 3, 26], [5, 24, 1], [24, 3, 3]])
+        candidate = np.array([[0, 24, 6], [4, 3, 23], [26, 3, 1]])
+
+        X = stats.random_table(observed.sum(axis=1),
+                               observed.sum(axis=0))
+        controlled = np.stack([candidate, observed] * 10)
+
+        def fixed_rvs(size=None, random_state=None):
+            return controlled[:size]
+
+        monkeypatch.setattr(X, "rvs", fixed_rvs)
+        monkeypatch.setattr(
+            stats._stats_py.stats, "random_table",
+            lambda *args, **kwargs: X
+        )
+
+        method = stats.MonteCarloMethod(
+            n_resamples=20, batch=20, rng=np.random.default_rng(0)
+        )
+        res = stats.fisher_exact(observed, method=method)
+
+        assert_allclose(res.statistic, X.pmf(observed))
+        assert_equal(res.pvalue, 1.0)
+
     @pytest.mark.fail_slow(10)
     @pytest.mark.slow()
     def test_resampling_rxc(self):
