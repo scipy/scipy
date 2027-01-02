@@ -1,8 +1,43 @@
+cimport cython
 cimport scipy.special._ufuncs_cxx
 cimport scipy.special._ellip_harm_2
+from ._lapack cimport CBLAS_INT, CBLAS_INT_MAX, dsterf
 import scipy.special._special_ufuncs
 import scipy.special._gufuncs
 import numpy as np
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+def _eigvalsh_tridiagonal(np.ndarray diagonal not None,
+                         double[::1] off_diagonal not None):
+    """Return all eigenvalues, overwriting float64 tridiagonal scratch arrays."""
+    cdef double[::1] d = diagonal
+    cdef Py_ssize_t size = d.shape[0]
+    cdef CBLAS_INT n, info
+
+    if size == 0:
+        raise ValueError("diagonal must not be empty")
+    if off_diagonal.shape[0] != size - 1:
+        raise ValueError("off_diagonal must have length len(diagonal) - 1")
+    if size > CBLAS_INT_MAX:
+        raise ValueError("diagonal is too large for the LAPACK integer type")
+    if not np.isfinite(diagonal).all() or not np.isfinite(off_diagonal).all():
+        raise ValueError("array must not contain infs or NaNs")
+    if size == 1:
+        return diagonal
+
+    n = <CBLAS_INT>size
+    with nogil:
+        dsterf(&n, &d[0], &off_diagonal[0], &info)
+    if info < 0:
+        raise ValueError(f"DSTERF: argument {-info} had an illegal value")
+    if info > 0:
+        raise np.linalg.LinAlgError(
+            f"DSTERF did not converge: {info} off-diagonal elements "
+            "did not converge to zero"
+        )
+    return diagonal
 
 
 _sf_error_code_map = {

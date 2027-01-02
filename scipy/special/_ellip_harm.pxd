@@ -35,7 +35,7 @@ from . cimport sf_error
 from libc.math cimport sqrt, fabs, pow, NAN
 from libc.stdlib cimport malloc, free
 
-from scipy.linalg.cython_lapack cimport blas_int, dstevr
+from ._lapack cimport CBLAS_INT as blas_int, dstevr
 
 
 @cython.wraparound(False)

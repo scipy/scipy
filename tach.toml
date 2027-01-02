@@ -136,7 +136,7 @@ depends_on = ["scipy._lib", "scipy.constants", "scipy.interpolate", "scipy.linal
 
 [[modules]]
 path = "scipy.special"
-depends_on = ["scipy._lib", "scipy.linalg", "scipy._external"]
+depends_on = ["scipy._lib", "scipy._external"]
 
 [[modules]]
 path = "scipy.stats"

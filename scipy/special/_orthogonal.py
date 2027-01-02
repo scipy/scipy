@@ -211,13 +211,12 @@ def _gen_roots_and_weights(n, mu0, an_func, bn_func, f, df, symmetrize, mu):
     mu ( = h_0 )        is the integral of the weight over the orthogonal
                         interval
     """
-    # lazy import to prevent to prevent linalg dependency for whole module (gh-23420)
-    from scipy import linalg
     k = np.arange(n, dtype='d')
-    c = np.zeros((2, n))
-    c[0,1:] = bn_func(k[1:])
-    c[1,:] = an_func(k)
-    x = linalg.eigvals_banded(c, overwrite_a_band=True)
+    diagonal = np.empty(n, dtype='d')
+    off_diagonal = np.empty(n - 1, dtype='d')
+    off_diagonal[:] = bn_func(k[1:])
+    diagonal[:] = an_func(k)
+    x = _ufuncs._eigvalsh_tridiagonal(diagonal, off_diagonal)
 
     # improve roots by one application of Newton's method
     y = f(n, x)
