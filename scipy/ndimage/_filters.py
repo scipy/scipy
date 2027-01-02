@@ -1203,6 +1203,21 @@ def generic_gradient_magnitude(input, derivative, output=None,
     generic_gradient_magnitude : ndarray
         Filtered array. Has the same shape as `input`.
 
+    Examples
+    --------
+    The gradient magnitude is large where the input values change sharply
+    and zero where they stay the same.
+
+    >>> import numpy as np
+    >>> from scipy import ndimage
+    >>> x = np.array([[0, 0, 0, 1, 1],
+    ...               [0, 0, 0, 1, 1],
+    ...               [0, 0, 0, 1, 1]], dtype=float)
+    >>> ndimage.generic_gradient_magnitude(x, ndimage.sobel)
+    array([[0., 0., 4., 4., 0.],
+           [0., 0., 4., 4., 0.],
+           [0., 0., 4., 4., 0.]])
+
     """
     if extra_keywords is None:
         extra_keywords = {}
