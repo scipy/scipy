@@ -24,8 +24,6 @@ py3.install_sources([
     'data/little_endian.mat',
     'data/logical_sparse.mat',
     'data/malformed1.mat',
-    'data/malformed_mdtype_char.mat',
-    'data/malformed_mdtype_numeric.mat',
     'data/miuint32_for_miint32.mat',
     'data/miutf8_array_name.mat',
     'data/nasty_duplicate_fieldnames.mat',
