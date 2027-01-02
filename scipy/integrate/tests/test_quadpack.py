@@ -230,6 +230,21 @@ class TestQuad:
         assert_quad(quad(lambda x: np.exp(slope * x), a, b, weight='cos', wvar=0),
                     expected)
 
+    @pytest.mark.parametrize('weight', ['cos', 'sin'])
+    def test_fourier_partial_sum(self, weight):
+        # Three equal partial sums lead to early convergence in dqelg.
+        # At the cycle limit, use the actual partial sum, not a table entry.
+        w = 0.01
+        value, err, info, message, _ = quad(
+            lambda x: math.exp(-x), 0, np.inf, weight=weight, wvar=w,
+            limlst=3, full_output=True
+        )
+        assert message
+        assert info['lst'] == 3
+        assert not info['ierlst'][:3].any()
+        expected = (1 if weight == 'cos' else w) / (1 + w*w)
+        assert_quad((value, err), expected)
+
     def test_algebraic_log_weight(self):
         # 6) Algebraic-logarithmic weight.
         def myfunc(x, a):

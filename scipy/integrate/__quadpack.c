@@ -2231,7 +2231,11 @@ LINE20:
         if (*lst == limlst) { *ier = 1; }
 
         // Perform new extrapolation.
+        // On early convergence dqelg may leave its overflow sentinel or
+        // an extrapolant in the newest slot. Preserve the direct sum.
+        double direct = psum[numrl2];
         dqelg(&numrl2, psum, &reseps, &abseps, res3la, &nres);
+        psum[numrl2] = direct;
 
         // Test whether extrapolated result is influenced by roundouff.
         ktmin += 1;
