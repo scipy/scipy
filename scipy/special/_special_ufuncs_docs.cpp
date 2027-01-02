@@ -11139,6 +11139,18 @@ const char *keip_doc = R"(
     .. [dlmf] NIST, Digital Library of Mathematical Functions,
         https://dlmf.nist.gov/10#PT5
 
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from scipy.special import keip
+
+    Evaluate ``keip`` at a single point and for an array of values:
+
+    >>> keip(2.0)
+    np.float64(0.21980790991960555)
+    >>> keip(np.array([0.5, 0.1, 3.0]))
+    array([0.33320379, 0.14597481, 0.09204305])
+
     )";
 
 const char *kelvin_doc = R"(

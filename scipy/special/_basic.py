@@ -2823,6 +2823,21 @@ def keip_zeros(nt):
            Functions", John Wiley and Sons, 1996.
            https://people.sc.fsu.edu/~jburkardt/f77_src/special_functions/special_functions.html
 
+
+    Examples
+    --------
+    >>> from scipy.special import keip, keip_zeros
+
+    Compute the first three zeros of ``keip``:
+
+    >>> zeros = keip_zeros(3)
+    >>> zeros
+    array([ 4.93181194,  9.40405458, 13.85826916])
+
+    Verify that ``keip`` evaluates to near zero at these points:
+
+    >>> keip(zeros)
+    array([ 1.85393887e-15, -2.16856860e-13, -2.46307567e-21])
     """
     if not isscalar(nt) or (floor(nt) != nt) or (nt <= 0):
         raise ValueError("nt must be positive integer scalar.")
