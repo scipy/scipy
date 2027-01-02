@@ -88,7 +88,8 @@ def _qsimvtv(m, nu, sigma, a, b, rng):
     # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
     # Initialization
-    sn = max(1, math.sqrt(nu)); ch, az, bz = _chlrps(sigma, a/sn, b/sn)
+    # The original has `sn = max(1, sqrt(nu))`, which is incorrect for 0 < nu < 1.
+    sn = math.sqrt(nu) if nu > 0 else 1; ch, az, bz = _chlrps(sigma, a/sn, b/sn)
     n = len(sigma); N = 10; P = math.ceil(m/N); on = np.ones(P); p = 0; e = 0
     ps = np.sqrt(_primes(5*n*math.log(n+4)/4)); q = ps[:, np.newaxis]  # Richtmyer gens.
 

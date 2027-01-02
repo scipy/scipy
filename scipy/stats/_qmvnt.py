@@ -347,10 +347,16 @@ def _qmvt(m, nu, covar, low, high, rng, lattice='cbc', n_batches=10):
     n_samples : int
         The number of samples actually used.
     """
-    sn = max(1.0, np.sqrt(nu))
+    if np.isinf(nu):
+        # Multivariate normal, for which `_qmvt_inner` uses `nu == 0`.
+        nu = 0.0
+    sn = np.sqrt(nu) if nu > 0 else 1.0
     low = np.asarray(low, dtype=np.float64)
     high = np.asarray(high, dtype=np.float64)
     cho, lo, hi = _permuted_cholesky(covar, low / sn, high / sn)
+    if not cho.flags.c_contiguous:
+        # qmvt_inner expects contiguous buffers
+        cho = cho.copy()
     n = cho.shape[0]
     q, n_qmc_samples = _cbc_lattice(n, max(m // n_batches, 1))
     rndm = rng.random(size=(n_batches, n))
@@ -457,8 +463,9 @@ def _permuted_cholesky(covar, low, high, tol=1e-10):
             new_lo[k] /= ck
             new_hi[k] /= ck
         else:
+            # Row `k` and all rows after it have no variance left. `y[k]` stays 0:
+            # it would only ever be multiplied by this zero column.
             cho[k:, k] = 0.0
-            y[k] = (new_lo[k] + new_hi[k]) / 2
     return cho, new_lo, new_hi
 
 

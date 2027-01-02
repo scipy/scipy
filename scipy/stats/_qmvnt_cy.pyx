@@ -91,6 +91,8 @@ def _qmvn_inner(double[::1] q,
 
 
 #pythran export _qmvt_inner(float[], float[:, :], int, int, float[:, :], float[], float[], float)  # noqa: E501
+@cython.boundscheck(False)
+@cython.cdivision(True)
 def _qmvt_inner(double[::1] q,
                 double[:, ::1] rndm,
                 int n_qmc_samples,
@@ -104,8 +106,9 @@ def _qmvt_inner(double[::1] q,
         double prob = 0.0
         double error_var = 0.0
         double scrtch, qq, rr, z_k, c_k, d_k, lois_k, hiis_k
+        double x_k, lo_i, hi_i
         int n = cho.shape[0]
-        int i, j, k
+        int i, j, k, ip
 
         double[::1] y = np.zeros(n_qmc_samples)
         double[::1] c = np.ones(n_qmc_samples)
@@ -126,27 +129,52 @@ def _qmvt_inner(double[::1] q,
         z = q[0]*i_samples + rndm[j, 0]
         z -= z.astype(int)
         x = abs(2*z - 1)
-        r = np.sqrt(2 * gammaincinv(nu / 2, x)) if nu > 0 else np.ones_like(x)
+        if nu > 0:
+            # Keep the radius positive and finite, so that `lo * r` and `hi * r`
+            # are never `inf * 0`. `gammaincinv` underflows to 0 for a sizable
+            # fraction of `x` when `nu` is small.
+            r = np.clip(np.sqrt(2 * gammaincinv(nu / 2, x)), 1e-150, 1e300)
+        else:
+            r = np.ones_like(x)
 
         for i in range(0, n):
-            qq = q[i]
-            rr = rndm[j, i]
-            for k in range(n_qmc_samples):
-                # Pseudorandomly-shifted lattice coordinate.
-                z_k = qq * (k + 1) + rr
-                z_k = modf(z_k, &scrtch)   # remainder(z, 1.0)
-                # Tent periodization transform.
-                x_k = abs(2 * z_k - 1)
+            # `_permuted_cholesky` scales the diagonal to 1, or sets column `i` to
+            # exactly 0 if row `i` is a linear combination of the previous rows.
+            # A zero column contributes nothing to `s`, so there is no `y` to draw.
+            if i > 0 and cho[i - 1, i - 1] != 0.0:
+                qq = q[i]
+                rr = rndm[j, i]
+                for k in range(n_qmc_samples):
+                    # Pseudorandomly-shifted lattice coordinate.
+                    z_k = qq * (k + 1) + rr
+                    z_k = modf(z_k, &scrtch)   # remainder(z, 1.0)
+                    # Tent periodization transform.
+                    x_k = abs(2 * z_k - 1)
 
-                if i > 0:
                     y[k] = phinv(c[k] + x_k*dc[k])
+
+                    # work around inf - inf = nan and 0 * inf = nan
+                    if y[k] == INFINITY:
+                        y[k] = 1e100
+                    elif y[k] == -INFINITY:
+                        y[k] = -1e100
 
                     # s[i:, :] += cho[i:, i - 1][:, np.newaxis] * y
                     for ip in range(i, n):
                         s[ip, k] += cho[ip, i - 1] * y[k]
 
+            lo_i, hi_i = lo[i], hi[i]
+
+            if cho[i, i] == 0.0:
+                # No variance is left: given the previous rows, this coordinate
+                # equals `s`, so it is either inside the (closed) bounds or not.
+                for k in range(n_qmc_samples):
+                    if not (lo_i * r[k] <= s[i, k] <= hi_i * r[k]):
+                        pv[k] = 0.0
+                continue
+
             for k in range(n_qmc_samples):
-                lois_k = lo[i] * r[k] - s[i, k]
+                lois_k = lo_i * r[k] - s[i, k]
                 if lois_k < -9:
                     c_k = 0.0
                 elif lois_k < 9:
@@ -154,7 +182,7 @@ def _qmvt_inner(double[::1] q,
                 else:
                     c_k = 1.0
 
-                hiis_k = hi[i] * r[k] - s[i, k]
+                hiis_k = hi_i * r[k] - s[i, k]
                 if hiis_k < -9:
                     d_k = 0.0
                 elif hiis_k < 9:

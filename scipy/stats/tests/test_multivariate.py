@@ -3,6 +3,7 @@ Test functions for multivariate normal, t, and related distributions.
 
 """
 import pickle
+import warnings
 from dataclasses import dataclass
 
 from numpy.testing import (assert_allclose, assert_almost_equal,
@@ -3803,13 +3804,12 @@ class TestMultivariateT:
     @pytest.mark.parametrize("dim", [2, 3, 5, 10])
     @pytest.mark.parametrize("seed", [3363958638, 7891119608, 3887698049,
                                       5013150848, 1495033423, 6170824608])
-    @pytest.mark.parametrize("singular", [False, True])
-    def test_cdf_against_qsimvtv(self, dim, seed, singular):
-        if singular and seed != 3363958638:
-            pytest.skip('Agreement with qsimvtv is not great in singular case')
+    def test_cdf_against_qsimvtv(self, dim, seed):
+        # `_qsimvtv` does not support singular `shape`; for that case, see
+        # `test_cdf_singular_against_monte_carlo`.
         rng = np.random.default_rng(seed)
         w = 10**rng.uniform(-2, 2, size=dim)
-        cov = _random_covariance(dim, w, rng, singular)
+        cov = _random_covariance(dim, w, rng)
         mean = rng.random(dim)
         a = -rng.random(dim)
         b = rng.random(dim)
@@ -3913,6 +3913,197 @@ class TestMultivariateT:
         res = stats.multivariate_t(shape=A).cdf([0] * dim, random_state=rng)
         ref = 1 / (dim + 1)
         assert_allclose(res, ref, rtol=5e-5)
+
+    # Tests of singular `shape` were added for gh-27377. When `shape` is singular,
+    # part of the integrand is an indicator function, so QMC converges more slowly
+    # than in the positive definite case, and tolerances are looser.
+
+    @pytest.mark.parametrize("df", [0.01, 0.5, 5, np.inf])
+    @pytest.mark.parametrize("one_sided", [False, True])
+    def test_cdf_singular_rank1(self, df, one_sided):
+        # X = loc + c * T, where T follows the univariate t distribution, so the
+        # bounds on X are equivalent to a single interval for T.
+        c = np.array([1.0, -2.0, 0.5])
+        loc = np.array([0.3, -0.7, 2.0])
+        upper = loc + np.array([0.9, 1.0, 0.6])
+        lower = np.full(3, -np.inf) if one_sided else loc - [0.8, 3.0, 0.2]
+        res = stats.multivariate_t.cdf(
+            upper, loc, np.outer(c, c), df, lower_limit=lower,
+            allow_singular=True, maxpts=50000,
+            random_state=np.random.default_rng(27377))
+        limits = np.sort([(lower - loc) / c, (upper - loc) / c], axis=0)
+        ref = np.diff(stats.t.cdf([limits[0].max(), limits[1].min()], df))[0]
+        assert_allclose(res, ref, atol=1e-3)
+
+    @pytest.mark.parametrize("df", [0.5, 5])
+    @pytest.mark.parametrize("idx", [[0, 1, 1], [0, 1, 0, 1], [1, 0, 0, 0, 1]])
+    def test_cdf_singular_repeated_components(self, df, idx):
+        # Repeating a component of X does not change the distribution. Only the
+        # tightest bounds matter, so loosen those of the last component.
+        shape = np.array([[1.0, -0.6], [-0.6, 2.0]])
+        lower, upper = np.array([-1.5, -0.8]), np.array([0.4, 1.1])
+        lower_idx, upper_idx = lower[idx], upper[idx]
+        lower_idx[-1] -= 0.5
+        upper_idx[-1] += 0.5
+        res = stats.multivariate_t.cdf(
+            upper_idx, shape=shape[np.ix_(idx, idx)], df=df,
+            lower_limit=lower_idx, allow_singular=True, maxpts=50000,
+            random_state=np.random.default_rng(27377))
+        ref = stats.multivariate_t.cdf(
+            upper, shape=shape, df=df, lower_limit=lower, maxpts=50000,
+            random_state=np.random.default_rng(27377))
+        assert_allclose(res, ref, atol=1e-3)
+
+    @pytest.mark.parametrize("k, q, df", [(3, 3.649, 16), (4, 3.2, 5)])
+    def test_cdf_singular_against_studentized_range(self, k, q, df):
+        # The k*(k - 1)/2 pairwise differences between k means have a shape
+        # matrix of rank k - 1 (Tukey's HSD test).
+        i, j = np.triu_indices(k, 1)
+        A = (np.eye(k)[i] - np.eye(k)[j]) / np.sqrt(2)
+        x = np.full(len(A), q / np.sqrt(2))
+        res = stats.multivariate_t.cdf(
+            x, shape=A @ A.T, df=df, lower_limit=-x, allow_singular=True,
+            maxpts=50000, random_state=np.random.default_rng(27377))
+        ref = stats.studentized_range.cdf(q, k, df)
+        assert_allclose(res, ref, atol=2e-3)
+
+    @pytest.mark.parametrize("dim, rank", [(3, 1), (3, 2), (5, 2), (6, 4)])
+    @pytest.mark.parametrize("df", [0.7, 4])
+    def test_cdf_singular_against_monte_carlo(self, dim, rank, df):
+        rng = np.random.default_rng(8713694201)
+        A = rng.normal(size=(dim, rank))
+        loc = rng.normal(size=dim)
+        lower, upper = loc - rng.uniform(1, 4, dim), loc + rng.uniform(0.5, 3, dim)
+        res = stats.multivariate_t.cdf(
+            upper, loc, A @ A.T, df, lower_limit=lower, allow_singular=True,
+            maxpts=50000, random_state=rng)
+        n = 200000
+        z = rng.normal(size=(n, rank)) / np.sqrt(rng.chisquare(df, (n, 1)) / df)
+        x = loc + z @ A.T
+        ref = np.mean(np.all((lower <= x) & (x <= upper), axis=-1))
+        assert 0.05 < ref < 0.95
+        assert_allclose(res, ref, atol=5 * np.sqrt(ref * (1 - ref) / n) + 1e-3)
+
+    @pytest.mark.parametrize("df", [0.001, 7, np.inf])
+    @pytest.mark.parametrize("dim", [1, 2, 4])
+    def test_cdf_zero_shape(self, df, dim):
+        # Point mass at `loc`; the bounds are inclusive.
+        loc = np.arange(1.0, dim + 1)
+        e0 = np.eye(dim)[0]
+
+        def cdf(x, lower_limit=None):
+            return stats.multivariate_t.cdf(
+                np.atleast_2d(x), loc, np.zeros((dim, dim)), df,
+                lower_limit=lower_limit, allow_singular=True)
+
+        assert_equal(cdf(loc), 1)
+        assert_equal(cdf(loc, loc), 1)
+        assert_equal(cdf(loc + 1, loc - 1), 1)
+        assert_equal(cdf(np.full(dim, np.inf)), 1)
+        assert_equal(cdf(loc - 1e-10*e0), 0)
+        assert_equal(cdf(loc + 1, loc + 1e-10*e0), 0)
+
+    @pytest.mark.parametrize("df", [0.5, 5])
+    def test_cdf_zero_variance_component(self, df):
+        # The components of a multivariate t are dependent even if `shape` is
+        # diagonal, so the reference is the distribution without the constant
+        # component rather than a product of univariate CDFs.
+        shape = np.diag([1.0, 0.0, 2.0])
+        ref = stats.multivariate_t.cdf(
+            [0.5, -0.3], shape=np.diag([1.0, 2.0]), df=df, maxpts=50000,
+            random_state=np.random.default_rng(27377))
+
+        def cdf(x1, lower1=-np.inf):
+            return stats.multivariate_t.cdf(
+                [0.5, x1, -0.3], shape=shape, df=df, allow_singular=True,
+                lower_limit=[-np.inf, lower1, -np.inf], maxpts=50000,
+                random_state=np.random.default_rng(27377))
+
+        assert_allclose([cdf(0.2), cdf(0.0), cdf(0.0, 0.0)], ref, atol=1e-4)
+        assert_equal([cdf(-0.2), cdf(1.0, 0.1)], [0, 0])
+
+    def test_cdf_singular_infinite_limits(self):
+        # Infinite limits on a redundant component used to emit a RuntimeWarning.
+        ref = stats.t.cdf(1.0, 5)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            for shape in np.ones((3, 3)), np.diag([1.0, 0.0, 0.0]):
+                res = stats.multivariate_t.cdf(
+                    [1.0, np.inf, np.inf], shape=shape, df=5, allow_singular=True,
+                    maxpts=50000, random_state=np.random.default_rng(27377))
+                assert_allclose(res, ref, atol=1e-4)
+
+    def test_cdf_allow_singular_positive_definite(self):
+        # `allow_singular` must not affect the result if `shape` is not singular.
+        shape = scipy.linalg.toeplitz([1.0, 0.5, 0.0, -0.2])
+        x = [[0.5, -0.25, 1.0, 0.0], [-5.0, 0.2, 0.2, 5.0]]
+        res, ref = (stats.multivariate_t.cdf(
+            x, shape=shape, df=7, allow_singular=allow_singular,
+            random_state=np.random.default_rng(27377))
+            for allow_singular in (True, False))
+        assert np.all(ref > 0)
+        assert_equal(res, ref)
+
+    @pytest.mark.parametrize("df", [0.001, 0.01, 0.1, 0.5, 1])
+    def test_cdf_small_df(self, df):
+        # Limits were not scaled by sqrt(df) for df < 1, and the CDF could be
+        # negative for very small df.
+        x = np.array([-2.0, 0.7, 30.0])
+        res = stats.multivariate_t.cdf(
+            x, df=df, maxpts=20000, random_state=np.random.default_rng(27377))
+        assert_allclose(res, stats.t.cdf(x, df), atol=1e-4)
+
+    @pytest.mark.parametrize("df, ref", [(0.1, 0.3099442), (0.5, 0.3188625)])
+    def test_cdf_small_df_bivariate(self, df, ref):
+        # def f(p):
+        #     s = np.sqrt(stats.chi2.ppf(p, df) / df)
+        #     return stats.multivariate_normal(cov=shape).cdf(x * s)
+        # ref = quad(f, 0, 1, limit=60, epsabs=1e-8)[0]
+        x, shape = np.array([0.7, -0.3]), np.array([[1.0, 0.4], [0.4, 1.0]])
+        res = stats.multivariate_t.cdf(
+            x, shape=shape, df=df, maxpts=20000,
+            random_state=np.random.default_rng(27377))
+        assert_allclose(res, ref, atol=1e-4)
+
+    def test_cdf_infinite_df(self):
+        # The CDF was 0 for `df=np.inf` unless the distribution was frozen.
+        x, loc = np.array([0.5, 0.0]), np.array([0.2, -0.4])
+        shape = np.array([[1.5, 0.3], [0.3, 0.8]])
+        res = stats.multivariate_t.cdf(
+            x, loc, shape, df=np.inf, maxpts=20000,
+            random_state=np.random.default_rng(27377))
+        assert_allclose(res, stats.multivariate_normal.cdf(x, loc, shape), atol=1e-4)
+        assert_allclose(res, stats.multivariate_t(loc, shape, np.inf).cdf(x),
+                        atol=1e-4)
+
+    def test_cdf_fortran_ordered_shape(self):
+        # `shape` in Fortran order used to raise a ValueError.
+        shape = np.array([[2.0, 0.3], [0.3, 1.0]])
+        res, ref = (stats.multivariate_t.cdf(
+            [0.1, 0.2], shape=np.array(shape, order=order), df=5,
+            random_state=np.random.default_rng(27377)) for order in "FC")
+        assert_equal(res, ref)
+
+    @pytest.mark.parametrize("nu", [0.0, 5.0])
+    def test_qmvt_inner_node_at_zero(self, nu):
+        # The only QMC node is 0 in both dimensions, which corresponds with a radius
+        # of 0 (if nu > 0) and a normal variate of -inf. Neither may produce NaNs.
+        from scipy.stats._qmvnt_cy import _qmvt_inner
+        q, rndm = np.array([0.25, 0.25]), np.array([[0.25, 0.25]])
+        lo, hi = np.full(2, -np.inf), np.zeros(2)
+        res = _qmvt_inner(q, rndm, 1, 1, np.eye(2), lo, hi, nu)[0]
+        assert_equal(res, 0.25)
+
+    def test_permuted_cholesky_singular(self):
+        # `_qmvt_inner` relies on singular rows having exactly zero diagonal.
+        from scipy.stats._qmvnt import _permuted_cholesky
+        rng = np.random.default_rng(27377)
+        for dim, rank in [(2, 0), (2, 1), (4, 2), (7, 3), (7, 7)]:
+            A = rng.normal(size=(dim, rank))
+            upper = rng.normal(size=dim)
+            cho, _, _ = _permuted_cholesky(A @ A.T, upper - 1, upper)
+            assert_allclose(np.diag(cho)[:rank], 1, rtol=1e-15)
+            assert_equal(np.tril(cho)[:, rank:], 0)
 
     def test_entropy_inf_df(self):
         cov = np.eye(3, 3)
