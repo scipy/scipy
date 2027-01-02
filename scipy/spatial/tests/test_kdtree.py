@@ -1809,6 +1809,10 @@ class TestKDTreeArrayAPI:
             xp.asarray(ref_a.count_neighbors(ref_b, r, cumulative=False,
                                              weights=(wa, wb))))
         xp_assert_close(
+            ta.count_neighbors(tb, 0.5, weights=(xp.asarray(wa), xp.asarray(wb))),
+            xp.asarray(ref_a.count_neighbors(ref_b, 0.5, weights=(wa, wb)),
+                       dtype=xp.float64), check_0d=False)
+        xp_assert_close(
             ta.count_neighbors(tb, xp.asarray(r), weights=(None, xp.asarray(wb))),
             xp.asarray(ref_a.count_neighbors(ref_b, r, weights=(None, wb))))
         xp_assert_close(
@@ -1838,7 +1842,7 @@ class TestKDTreeArrayAPI:
         ref = KDTree(self.points())
         assert tree.leafsize == ref.leafsize
         assert tree.size == ref.size
-        xp_assert_equal(tree.indices, xp.asarray(ref.indices))
+        xp_assert_equal(tree.indices, xp.asarray(ref.indices.copy()))
         visit_tree(0, tree, self.points())
 
     @pytest.mark.skip_xp_backends("numpy", reason="the data is read-only for NumPy")

@@ -602,7 +602,8 @@ class KDTree(cKDTree):
         device = xp_result_device(*args)
         if device is None:
             device = self._device
-        return self._xp.asarray(res, device=device)
+        # `res` can be a Python scalar, `np.asarray` keeps it in double precision.
+        return self._xp.asarray(np.asarray(res), device=device)
 
     def query(self, x, k=1, eps=0.0, p=2.0, distance_upper_bound=np.inf,
               workers=1):
@@ -1076,7 +1077,7 @@ class KDTree(cKDTree):
         if is_numpy(self._xp):
             return super().count_neighbors(other, r, p, weights, cumulative)
         # Copy: the base class needs writable weights, and JAX arrays are read-only.
-        arrays = tuple(None if w is None else np.array(w) for w in arrays)
+        arrays = tuple(None if w is None else np.asarray(w).copy() for w in arrays)
         res = super().count_neighbors(
             other, np.asarray(r), p,
             arrays if isinstance(weights, tuple) else arrays[0], cumulative)
