@@ -550,7 +550,6 @@ class SHGO:
         # Process constraint dict sequence:
         self.constraints = constraints
         if constraints is not None:
-            self.min_cons = constraints
             self.g_cons = []
             self.g_args = []
 
@@ -584,25 +583,14 @@ class SHGO:
                                  'options': {},
                                  'callback': self.callback
                                  }
+        if constraints is not None:
+            self.minimizer_kwargs['constraints'] = constraints
         if minimizer_kwargs is not None:
             # Overwrite with supplied values
             self.minimizer_kwargs.update(minimizer_kwargs)
 
         else:
             self.minimizer_kwargs['options'] = {'ftol': 1e-12}
-
-        if (
-            self.minimizer_kwargs['method'].lower() in ('slsqp', 'cobyla',
-                                                        'cobyqa',
-                                                        'trust-constr')
-            and (
-                minimizer_kwargs is not None and
-                'constraints' not in minimizer_kwargs and
-                constraints is not None
-            ) or
-            (self.g_cons is not None)
-        ):
-            self.minimizer_kwargs['constraints'] = self.min_cons
 
         # Process options dict
         if options is not None:
