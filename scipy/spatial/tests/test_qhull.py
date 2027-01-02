@@ -16,8 +16,30 @@ import itertools
 import threading
 import pickle
 
+
 def sorted_tuple(x):
     return tuple(sorted(x))
+
+
+def _pickle_roundtrip(obj):
+    return pickle.loads(pickle.dumps(obj))
+
+
+def _assert_qhull_results_equal(actual, expected):
+    attributes = (
+        "points", "simplices", "neighbors", "equations", "coplanar", "good",
+        "vertices", "ridge_points", "ridge_vertices", "regions", "point_region",
+        "transform",
+    )
+    for attribute in attributes:
+        if hasattr(actual, attribute):
+            assert_equal(getattr(actual, attribute), getattr(expected, attribute))
+
+    for attribute in ("volume", "area"):
+        if hasattr(actual, attribute):
+            assert_allclose(
+                getattr(actual, attribute), getattr(expected, attribute)
+            )
 
 
 def assert_unordered_tuple_list_equal(a, b, tpl=tuple):
@@ -168,6 +190,201 @@ class Test_Qhull:
             [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2],[2, 0], [2, 1], [2, 2]]
         )
         Voronoi(points)
+
+
+class TestQhullSerialization:
+    @pytest.mark.parametrize(
+        "class_obj, furthest_site",
+        [
+            (qhull.ConvexHull, False),
+            (qhull.Delaunay, False),
+            (qhull.Delaunay, True),
+            (qhull.Voronoi, False),
+            (qhull.Voronoi, True),
+        ],
+        ids=["convex-hull", "delaunay", "furthest-delaunay",
+             "voronoi", "furthest-voronoi"],
+    )
+    @pytest.mark.parametrize("incremental", [False, True])
+    @pytest.mark.parametrize("copier", [copy.deepcopy, _pickle_roundtrip],
+                             ids=["deepcopy", "pickle"])
+    def test_copy_and_pickle(self, class_obj, furthest_site, incremental, copier):
+        rng = np.random.default_rng(12345)
+        points = rng.random((12, 2))
+        extra_points = np.array([[1.2, 0.3], [0.4, 1.1]])
+        options = "QJ Qc"
+        kwargs = {"incremental": incremental, "qhull_options": options}
+        if class_obj is not qhull.ConvexHull:
+            kwargs["furthest_site"] = furthest_site
+
+        obj = class_obj(points[:6], **kwargs)
+        obj.user_data = {"values": [1, 2]}
+        restored = None
+        reference = None
+        try:
+            if incremental:
+                obj.add_points(points[6:])
+
+            restored = copier(obj)
+            _assert_qhull_results_equal(restored, obj)
+            assert not np.shares_memory(obj.points, restored.points)
+            assert restored.user_data == obj.user_data
+            assert restored.user_data is not obj.user_data
+
+            if incremental:
+                assert restored._qhull is not obj._qhull
+                assert {b"QJ", b"Qc"} <= set(restored._qhull.options.split())
+
+                reference = class_obj(
+                    points[:6], incremental=True, qhull_options=options,
+                    **({"furthest_site": furthest_site}
+                       if class_obj is not qhull.ConvexHull else {}),
+                )
+                reference.add_points(points[6:])
+                reference.add_points(extra_points)
+
+                obj.close()
+                with pytest.raises(RuntimeError, match="incremental mode"):
+                    obj.add_points(extra_points)
+
+                restored.add_points(extra_points)
+                _assert_qhull_results_equal(restored, reference)
+        finally:
+            obj.close()
+            assert obj._qhull is None
+            if restored is not None:
+                restored.close()
+                assert restored._qhull is None
+                restored.close()
+            if reference is not None:
+                reference.close()
+
+    @pytest.mark.parametrize(
+        "class_obj", [qhull.ConvexHull, qhull.Delaunay, qhull.Voronoi],
+        ids=["convex-hull", "delaunay", "voronoi"],
+    )
+    @pytest.mark.parametrize("copier", [copy.deepcopy, _pickle_roundtrip],
+                             ids=["deepcopy", "pickle"])
+    def test_closed_objects(self, class_obj, copier):
+        points = np.random.default_rng(12345).random((8, 2))
+        obj = class_obj(points, incremental=True, qhull_options="QJ Qc")
+        obj.close()
+
+        restored = copier(obj)
+        try:
+            assert restored._qhull is None
+            _assert_qhull_results_equal(restored, obj)
+            with pytest.raises(RuntimeError, match="incremental mode"):
+                restored.add_points([[1.2, 0.3]])
+        finally:
+            restored.close()
+
+    @pytest.mark.parametrize(
+        "class_obj", [qhull.ConvexHull, qhull.Delaunay, qhull.Voronoi],
+        ids=["convex-hull", "delaunay", "voronoi"],
+    )
+    @pytest.mark.parametrize("copier", [copy.deepcopy, _pickle_roundtrip],
+                             ids=["deepcopy", "pickle"])
+    def test_incremental_roundtrip_before_add_points(self, class_obj, copier):
+        rng = np.random.default_rng(12345)
+        points = rng.random((8, 2))
+        options = "QJ Qc"
+
+        obj = class_obj(points[:5], incremental=True, qhull_options=options)
+        restored = None
+        reference = None
+        try:
+            restored = copier(obj)
+            point_arrays, _ = restored._qhull.get_serialization_state()
+            assert np.shares_memory(restored.points, point_arrays[0])
+            restored.add_points(points[5:])
+
+            reference = class_obj(
+                points[:5], incremental=True, qhull_options=options
+            )
+            reference.add_points(points[5:])
+            _assert_qhull_results_equal(restored, reference)
+        finally:
+            obj.close()
+            if restored is not None:
+                restored.close()
+            if reference is not None:
+                reference.close()
+
+    @pytest.mark.parametrize(
+        "class_obj", [qhull.ConvexHull, qhull.Delaunay, qhull.Voronoi],
+        ids=["convex-hull", "delaunay", "voronoi"],
+    )
+    @pytest.mark.parametrize("copier", [copy.deepcopy, _pickle_roundtrip],
+                             ids=["deepcopy", "pickle"])
+    def test_incremental_multiple_batches_are_independent(self, class_obj,
+                                                          copier):
+        rng = np.random.default_rng(12345)
+        points = rng.random((12, 2))
+        extra_original = np.array([[1.2, 0.3], [0.4, 1.1]])
+        extra_copy = np.array([[1.4, 0.8], [0.8, 1.3]])
+        options = "QJ Qc"
+
+        obj = class_obj(points[:4], incremental=True, qhull_options=options)
+        restored = None
+        original_reference = None
+        copy_reference = None
+        try:
+            obj.add_points(points[4:8])
+            obj.add_points(points[8:])
+            restored = copier(obj)
+            assert restored._qhull is not obj._qhull
+            assert not np.shares_memory(obj.points, restored.points)
+
+            obj.add_points(extra_original)
+            restored.add_points(extra_copy)
+
+            original_reference = class_obj(
+                points[:4], incremental=True, qhull_options=options
+            )
+            original_reference.add_points(points[4:8])
+            original_reference.add_points(points[8:])
+            original_reference.add_points(extra_original)
+
+            copy_reference = class_obj(
+                points[:4], incremental=True, qhull_options=options
+            )
+            copy_reference.add_points(points[4:8])
+            copy_reference.add_points(points[8:])
+            copy_reference.add_points(extra_copy)
+
+            _assert_qhull_results_equal(obj, original_reference)
+            _assert_qhull_results_equal(restored, copy_reference)
+        finally:
+            obj.close()
+            if restored is not None:
+                restored.close()
+            if original_reference is not None:
+                original_reference.close()
+            if copy_reference is not None:
+                copy_reference.close()
+
+    @pytest.mark.parametrize("seed_option", ["QR-1", "QR0"])
+    def test_pickle_preserves_time_based_qhull_seed(self, seed_option):
+        points = np.random.default_rng(12345).random((12, 2))
+        obj = qhull.Voronoi(
+            points[:6], incremental=True,
+            qhull_options=f"QJ {seed_option}"
+        )
+        try:
+            obj.add_points(points[6:])
+            _, options = obj._qhull.get_serialization_state()
+            options = options.split()
+            assert b"QR-1" not in options
+            assert b"QR0" not in options
+            assert any(option.startswith(b"QR") for option in options)
+            restored = _pickle_roundtrip(obj)
+            try:
+                _assert_qhull_results_equal(restored, obj)
+            finally:
+                restored.close()
+        finally:
+            obj.close()
 
 
 class TestUtilities:

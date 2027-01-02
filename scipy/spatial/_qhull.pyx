@@ -31,6 +31,7 @@ from libc.stdio cimport FILE
 
 from scipy.linalg.cython_lapack cimport blas_int, dgetrf, dgetrs, dgecon
 from scipy._lib._array_api import xp_capabilities
+from scipy._lib._util import get_pickle_state, set_pickle_state
 
 np.import_array()
 
@@ -122,6 +123,7 @@ cdef extern from "<libqhull_r/libqhull_r.h>":
         boolT hasTriangulation
         boolT hasAreaVolume
         int normal_size
+        int ROTATErandom
         char *qhull_command
         facetT *facet_list
         facetT *facet_tail
@@ -430,6 +432,28 @@ cdef class _Qhull:
             return np.concatenate(
                 [x[:,:self.ndim] for x in self._point_arrays],
                 axis=0)
+
+    @cython.final
+    def get_serialization_state(self):
+        cdef Py_ssize_t i
+        cdef bytes option
+        cdef list options
+        cdef list point_arrays
+
+        self.acquire_lock()
+        try:
+            self.check_active()
+
+            point_arrays = [x[:, :self.ndim] for x in self._point_arrays]
+            options = self.options.split()
+            # Resolve time-based random seeds so replay uses the same seed.
+            for i, option in enumerate(options):
+                if option in (b"QR-1", b"QR0"):
+                    options[i] = b"QR%d" % self._qh[0].ROTATErandom
+
+            return point_arrays, b" ".join(options)
+        finally:
+            self.release_lock()
 
     @cython.final
     def add_points(self, points, interior_point=None):
@@ -1682,6 +1706,21 @@ class _QhullUser:
         self._qhull.add_points(points, interior_point)
         self._update(self._qhull)
 
+    def __reduce_ex__(self, protocol):
+        qhull = self._qhull
+        if qhull is None or not isinstance(
+                self, (Delaunay, ConvexHull, Voronoi)):
+            return object.__reduce_ex__(self, protocol)
+
+        point_arrays, options = qhull.get_serialization_state()
+        # Rebuild `_points` from the retained Qhull inputs during restoration.
+        state = get_pickle_state(
+            self, exclude=("_qhull", "_lazy_lock", "_points")
+        )
+        return (_restore_qhull_user,
+                (type(self), point_arrays, options,
+                 getattr(self, "furthest_site", False), state))
+
 
 @xp_capabilities(np_only=True)
 class Delaunay(_QhullUser):
@@ -2738,6 +2777,25 @@ class Voronoi(_QhullUser):
 
 
 _copy_docstr(Voronoi.add_points, _QhullUser._add_points)
+
+
+def _restore_qhull_user(cls, point_arrays, options, furthest_site, state):
+    kwargs = {
+        "incremental": True,
+        "qhull_options": options.decode("latin1"),
+    }
+    if issubclass(cls, (Delaunay, Voronoi)):
+        kwargs["furthest_site"] = furthest_site
+
+    obj = cls(point_arrays[0], **kwargs)
+    for points in point_arrays[1:]:
+        obj.add_points(points)
+
+    set_pickle_state(obj, state)
+    # Preserve the alias between points and Qhull's retained input array.
+    obj._points = obj._qhull.get_points()
+    return obj
+
 
 #------------------------------------------------------------------------------
 # Halfspace Intersection
