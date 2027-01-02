@@ -73,6 +73,26 @@ class TestBartHann:
                         xp.asarray([0, 0.27, 0.73, 1.0, 0.73, 0.27], dtype=xp.float64),
                         rtol=1e-15, atol=1e-15)
 
+    def test_properties(self, xp, device):
+            zero = xp.asarray(0.0, dtype=xp.float64, device=device)
+            half = xp.asarray(0.5, dtype=xp.float64, device=device)
+            one = xp.asarray(1.0, dtype=xp.float64, device=device)
+    
+            for M in (2, 3, 5, 9, 17, 64, 65):
+                w = windows.barthann(M, sym=True, xp=xp, device=device)
+                xp_assert_close(w[0], zero, atol=1e-15, check_0d=False)
+                xp_assert_close(w[-1], zero, atol=1e-15, check_0d=False)
+                xp_assert_close(w, xp.flip(w), rtol=1e-15, atol=1e-15)
+                if M % 2 == 1:
+                    xp_assert_close(w[M // 2], one, atol=1e-15, check_0d=False)
+                if (M - 1) % 4 == 0:
+                    q = (M - 1) // 4
+                    xp_assert_close(w[q], half, atol=1e-15, check_0d=False)
+                    xp_assert_close(w[3 * q], half, atol=1e-15, check_0d=False)
+                if M % 2 == 0:
+                    wp = windows.barthann(M, sym=False, xp=xp, device=device)
+                    xp_assert_close(xp.mean(wp), half, atol=1e-15, check_0d=False)
+
 
 @make_xp_test_case(windows.bartlett)
 class TestBartlett:
@@ -225,6 +245,27 @@ class TestBohman:
                         xp.asarray([0, 0.1089977810442293, 0.6089977810442293, 1.0,
                                     0.6089977810442295, 0.1089977810442293],
                                     dtype=xp.float64))
+
+    def test_properties(self, xp, device):
+            zero = xp.asarray(0.0, dtype=xp.float64, device=device)
+            one = xp.asarray(1.0, dtype=xp.float64, device=device)
+            inv_pi = xp.asarray(1.0 / math.pi, dtype=xp.float64, device=device)
+    
+            for M in (2, 3, 5, 9, 17, 64, 65):
+                w = windows.bohman(M, sym=True, xp=xp, device=device)
+                xp_assert_equal(w[0], zero, check_0d=False)
+                xp_assert_equal(w[-1], zero, check_0d=False)
+                xp_assert_close(w, xp.flip(w), rtol=1e-15, atol=1e-15)
+                if M % 2 == 1:
+                    xp_assert_close(w[M // 2], one, atol=1e-15, check_0d=False)
+                if (M - 1) % 4 == 0:
+                    q = (M - 1) // 4
+                    xp_assert_close(w[q], inv_pi, atol=1e-15, check_0d=False)
+                    xp_assert_close(w[3 * q], inv_pi, atol=1e-15, check_0d=False)
+    
+            wp = windows.bohman(1024, sym=False, xp=xp, device=device)
+            expected_gain = xp.asarray(4.0 / (math.pi ** 2), dtype=xp.float64, device=device)
+            xp_assert_close(xp.mean(wp), expected_gain, rtol=1e-6, check_0d=False)
 
 
 @make_xp_test_case(windows.boxcar)
