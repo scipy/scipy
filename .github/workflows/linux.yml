@@ -391,7 +391,7 @@ jobs:
           # can't be in source directory
           pushd $RUNNER_TEMP
           export PYTHONOPTIMIZE=2
-          python -m pytest --pyargs scipy -n4 --durations=10
+          python -m pytest --pyargs scipy -v -n4 --durations=10
           popd
 
   #################################################################################
