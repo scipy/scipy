@@ -3,6 +3,7 @@
 
 import itertools
 import platform
+import re
 import sys
 import pytest
 import numpy as np
@@ -16,7 +17,8 @@ from scipy.linalg import (eigh, toeplitz, cho_factor, cho_solve, null_space,
 from scipy.sparse import dia_array, eye_array, csr_array
 from scipy.sparse.linalg import eigsh, LinearOperator
 from scipy.sparse.linalg._eigen.lobpcg import lobpcg
-from scipy.sparse.linalg._eigen.lobpcg.lobpcg import _b_orthonormalize
+from scipy.sparse.linalg._eigen.lobpcg.lobpcg import (_b_orthonormalize,
+                                                      _add_product_inplace)
 from scipy.sparse.linalg._special_sparse_arrays import (Sakurai,
                                                         MikotaPair)
 
@@ -75,7 +77,6 @@ def test_ElasticRod(n):
 @pytest.mark.parametrize("m", [1, 2, 10])
 @pytest.mark.filterwarnings("ignore:Casting complex values to real")
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
-@pytest.mark.filterwarnings("ignore:An ill-conditioned matrix")
 @pytest.mark.parametrize("Vdtype", INEXACTDTYPES)
 @pytest.mark.parametrize("Bdtype", ALLDTYPES)
 @pytest.mark.parametrize("BVdtype", INEXACTDTYPES)
@@ -106,7 +107,7 @@ def test_b_orthonormalize(n, m, Vdtype, Bdtype, BVdtype):
                        np.finfo(BVdtype).eps,
                        np.finfo(np.float64).eps)
 
-    Xo, BXo, _ = _b_orthonormalize(lambda v: B @ v, X, BX)
+    Xo, BXo, *_ = _b_orthonormalize(lambda v: B @ v, X, BX)
     if check_inplace:
         # Check in-place
         assert_equal(X, Xo)
@@ -120,7 +121,7 @@ def test_b_orthonormalize(n, m, Vdtype, Bdtype, BVdtype):
                     atol=atol, rtol=atol)
     # Repeat without BX in outputs
     X = np.copy(Xcopy)
-    Xo1, BXo1, _ = _b_orthonormalize(lambda v: B @ v, X)
+    Xo1, BXo1, *_ = _b_orthonormalize(lambda v: B @ v, X)
     assert_allclose(Xo, Xo1, atol=atol, rtol=atol)
     assert_allclose(BXo, BXo1, atol=atol, rtol=atol)
     if check_inplace:
@@ -136,9 +137,9 @@ def test_b_orthonormalize(n, m, Vdtype, Bdtype, BVdtype):
     X = X.astype(Vdtype)
     BX = B @ X
     BX = BX.astype(BVdtype)
-    # Check scaling-invariance of Cholesky-based orthonormalization
-    # XXX: internally, _b_orthonormalize tries to invert an ill-conditioned matrix
-    Xo1, BXo1, _ = _b_orthonormalize(lambda v: B @ v, X, BX)
+    # Check scaling-invariance of Cholesky-based orthonormalization, and that
+    # it does not warn of an ill-conditioned matrix, gh-27325
+    Xo1, BXo1, *_ = _b_orthonormalize(lambda v: B @ v, X, BX)
     # The output should be the same, up the signs of the columns
     Xo1 =  sign_align(Xo1, Xo)
     assert_allclose(Xo, Xo1, atol=atol, rtol=atol)
@@ -779,29 +780,402 @@ def test_restartControl(m, restartControl, seed):
 
 
 @pytest.mark.parametrize("seed", [5, 7, 19, 63, 80, 81])
-def test_ritz_values_past_convergence(seed, monkeypatch):
+def test_ritz_values_past_convergence(seed, capsys):
     """Check that the Ritz values stay above the smallest eigenvalue when
     the iterations continue past convergence, gh-27268.
     """
-    n, m = 60, 3
+    n, m, maxiter = 60, 3, 120
     A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
     smallest = 2 - 2 * np.cos(np.pi / (n + 1))
     c = cho_factor(A)
-    module = sys.modules[lobpcg.__module__]
-    eigh_orig = module.eigh
-    ritz = []
-
-    def recording_eigh(a, b=None, **kwargs):
-        w, v = eigh_orig(a, b, **kwargs)
-        ritz.append(w.min())
-        return w, v
-
-    monkeypatch.setattr(module, "eigh", recording_eigh)
     X = np.random.default_rng(seed).standard_normal((n, m))
-    with pytest.warns(UserWarning, match="Exited"):
-        lobpcg(A, X, M=lambda r: cho_solve(c, r), tol=1e-300, maxiter=120,
-               largest=False)
-    assert min(ritz) > smallest - 1e-8
+    with np.printoptions(precision=17), pytest.warns(UserWarning):
+        lobpcg(A, X, M=lambda r: cho_solve(c, r), tol=1e-300, maxiter=maxiter,
+               largest=False, verbosityLevel=1)
+    # The returned history ends with the best iterate, but the Ritz values of
+    # all steps are printed.
+    printed = re.findall(r"eigenvalue\(s\):\n\[([^]]*)\]",
+                         capsys.readouterr().out)
+    ritz = np.array([values.split() for values in printed], dtype=float)
+    assert len(ritz) > maxiter
+    assert ritz.min() > smallest - 1e-8
+
+
+@pytest.mark.parametrize("seed", [52, 81])
+def test_ritz_values_float32(seed):
+    """Check that in float32 the Ritz values up to the returned iterate stay
+    near or above the smallest eigenvalue of a positive definite matrix,
+    that the iterations do not stop early, and that the returned eigenvalues
+    are accurate, gh-27325.
+    """
+    n, m = 50, 3
+    sakurai = Sakurai(n)
+    A = sakurai.tosparse().toarray().astype(np.float32)
+    exact = np.sort(sakurai.eigenvalues(m))
+    X = np.random.default_rng(seed).standard_normal((n, m)).astype(np.float32)
+    with pytest.warns(UserWarning, match="Exited") as record:
+        eigvals, _, history = lobpcg(A, X, tol=1e-9, maxiter=1999,
+                                     largest=False, retLambdaHistory=True)
+    assert not any("Failed" in str(w.message) for w in record)
+    assert np.min(history) > exact[0] / 2
+    assert_allclose(np.sort(eigvals), exact, rtol=1e-2)
+
+
+@pytest.mark.parametrize("m", [2, 3, 4])
+def test_laplacian_coordinate_start(m):
+    """Check that lobpcg goes on when it runs out of space. From the first
+    m coordinate vectors, the residuals of the 1-D Laplacian are all
+    multiples of the next coordinate vector, so not of full rank, and the
+    iterates gain one coordinate vector per step.
+    """
+    n = 100
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    exact = 2 - 2 * np.cos(np.pi * np.arange(1, m + 1) / (n + 1))
+    eigvals, _ = lobpcg(A, np.eye(n, m), tol=1e-6, maxiter=1000,
+                        largest=False)
+    assert_allclose(np.sort(eigvals), exact, rtol=1e-6)
+
+
+@pytest.mark.parametrize("eps, m, d, start", [(1e-4, 4, 5, "cluster"),
+                                              (1e-4, 4, 6, "cluster"),
+                                              (1e-6, 3, 5, "cluster"),
+                                              (1e-6, 4, 6, "generic")])
+def test_perturbed_projector(eps, m, d, start):
+    """Check that lobpcg goes on, and returns accurate eigenvalues, when it
+    runs out of space on an orthogonal projector with its spectrum spread
+    by eps: d eigenvalues in (0, eps] and n - d in (1, 1 + eps]. Once the
+    m iterates lie in the invariant subspace of the d smallest, so do the
+    residuals, orthogonal to the iterates: they span at most d - m < m
+    directions. From the "cluster" start, in that subspace, this holds at
+    the first step; from the "generic" start, a few steps later.
+    """
+    n = 100
+    i = np.arange(1, n + 1)
+    # The orthogonal matrix of the discrete sine transform DST-I.
+    V = np.sqrt(2 / (n + 1)) * np.sin(np.pi * np.outer(i, i) / (n + 1))
+    lam = np.concatenate([eps * np.arange(1, d + 1) / d,
+                          1 + eps * np.arange(1, n - d + 1) / (n - d)])
+    A = (V * lam) @ V.T
+    A = (A + A.T) / 2
+    if start == "cluster":
+        X = V[:, :d] @ np.sin(np.outer(np.arange(1, d + 1),
+                                       np.arange(1, m + 1)) + 3)
+    else:
+        X = np.sin(np.outer(i, np.arange(1, m + 1)) + 3)
+    eigvals, _ = lobpcg(A, X, tol=1e-10, maxiter=100, largest=False)
+    assert_allclose(np.sort(eigvals), lam[:m], rtol=1e-6)
+
+
+@pytest.mark.parametrize("generalized", [False, True])
+@pytest.mark.parametrize("eps, m, d, start", [(1e-4, 4, 5, "cluster"),
+                                              (1e-6, 4, 6, "generic")])
+def test_perturbed_projector_constraints(eps, m, d, start, generalized):
+    """Check that lobpcg goes on, and returns accurate eigenvalues, when it
+    runs out of space with constraints `Y`, as in test_perturbed_projector,
+    with or without ``B = 2 I``. `Y` holds two eigenvectors of the cluster
+    near 1, so the m smallest eigenvalues stay; the residuals and directions
+    that lobpcg keeps when they are numerically dependent are then projected
+    onto the B-orthogonal complement of `Y` again, gh-27325.
+    """
+    n = 100
+    i = np.arange(1, n + 1)
+    V = np.sqrt(2 / (n + 1)) * np.sin(np.pi * np.outer(i, i) / (n + 1))
+    lam = np.concatenate([eps * np.arange(1, d + 1) / d,
+                          1 + eps * np.arange(1, n - d + 1) / (n - d)])
+    A = (V * lam) @ V.T
+    A = (A + A.T) / 2
+    if start == "cluster":
+        X = V[:, :d] @ np.sin(np.outer(np.arange(1, d + 1),
+                                       np.arange(1, m + 1)) + 3)
+    else:
+        X = np.sin(np.outer(i, np.arange(1, m + 1)) + 3)
+    Y = V[:, d:d + 2]
+    B = 2 * np.eye(n) if generalized else None
+    eigvals, vecs = lobpcg(A, X, B=B, Y=Y, tol=1e-10, maxiter=100,
+                           largest=False)
+    scale = 2 if generalized else 1
+    assert_allclose(np.sort(eigvals), lam[:m] / scale, rtol=1e-6)
+    assert_allclose(Y.T @ (vecs if B is None else B @ vecs), 0, atol=1e-12)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.filterwarnings("ignore:eigh failed")
+@pytest.mark.parametrize("dtype, n, m, gap, maxiter, shift", [
+    (np.float32, 50, 4, 1e5, 200, 1), (np.float32, 50, 4, 1e5, 200, 2),
+    (np.float32, 50, 4, 1e5, 200, 3), (np.float64, 100, 2, 5e7, 300, 6),
+    (np.float64, 100, 2, 5e7, 300, 14), (np.float64, 100, 2, 5e7, 300, 29),
+    (np.float64, 100, 2, 5e7, 300, 49), (np.float64, 100, 2, 5e7, 300, 54)])
+def test_large_norm_past_convergence(dtype, n, m, gap, maxiter, shift):
+    """Check that the eigenvectors of a matrix of a large norm are not lost
+    when the iterations go on past convergence with dependent residuals, as
+    the Gram matrices become explicit whatever the norm, gh-27325.
+    """
+    d = 1e8 * np.r_[np.arange(1, m + 1), gap + np.arange(n - m)]
+    X = np.sin(np.outer(np.arange(1, n + 1), np.arange(1, m + 1)) + shift)
+    _, eigvecs = lobpcg(diag(d).astype(dtype), X.astype(dtype), tol=1e-30,
+                        maxiter=maxiter, largest=False)
+    # They are the first m coordinate vectors.
+    assert_allclose(eigvecs[m:], 0, atol=1e-3)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("scale", [2.0**-33, 1.0, 2.0**33])
+@pytest.mark.parametrize("shift", [1, 2, 3])
+def test_attainable_accuracy_of_scaled_matrix(scale, shift):
+    """Check that the attainable accuracy does not depend on the scaling of A,
+    which requires that the switch to explicit Gram matrices does not, gh-27325.
+    """
+    n, m = 100, 3
+    # A finite-difference matrix of the 1-D biharmonic operator, and its inverse.
+    A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+    A = scale * (A @ A)
+    X = np.sin(np.outer(np.arange(1, n + 1), np.arange(1, m + 1)) + shift)
+    eigvals, eigvecs = lobpcg(A, X, M=np.linalg.inv(A), tol=1e-300, maxiter=40,
+                              largest=False)
+    assert_allclose(A @ eigvecs, eigvecs * eigvals,
+                    atol=1e-14 * np.linalg.norm(A, 2))
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("shift", [1, 2, 3])
+def test_nearly_dependent_initial_approximations(shift):
+    """Check that nearly dependent initial approximations, which are not
+    accurately B-orthonormalized, do not limit the attainable accuracy, as
+    the Gram matrices become explicit, gh-27325.
+    """
+    n, m = 100, 4
+    d = np.arange(1.0, n + 1)
+    X = np.sin(np.outer(np.arange(1, n + 1), np.arange(1, m + 1)) + shift)
+    X[:, 1:] = X[:, :1] + 1e-6 * X[:, 1:]
+    eigvals, eigvecs = lobpcg(diag(d), X, M=diag(1 / (d + 1)), tol=1e-300,
+                              maxiter=60, largest=False)
+    assert_allclose(eigvals, d[:m], rtol=1e-13)
+    assert_allclose(eigvecs[m:], 0, atol=1e-13)
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+def test_converged_vectors_iterate_again():
+    """Check that the residual norms meet the tolerance for double
+    eigenvalues. The Rayleigh-Ritz method rotates the two vectors in an
+    eigenspace arbitrarily, so that a converged one can change places with one
+    still iterated, and must iterate again, gh-27325.
+    """
+    n, m, tol = 100, 2, 5e-11
+    d = np.repeat(np.arange(1.0, n // 2 + 1), 2)
+    for shift in range(1, 11):
+        X = np.sin(np.outer(np.arange(1, n + 1), np.arange(1, m + 1)) + shift)
+        eigvals, eigvecs = lobpcg(diag(d), X, tol=tol, maxiter=400,
+                                  largest=False)
+        # The returned iterate has the smallest mean residual norm, and the
+        # last Rayleigh-Ritz step rotates its vectors, hence 2 * tol.
+        residuals = d[:, np.newaxis] * eigvecs - eigvecs * eigvals
+        assert np.linalg.norm(residuals, axis=0).max() < 2 * tol
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+def test_dependent_residuals_after_jump():
+    """Check that dependent residuals are recomputed also after a jump of the
+    residual norms, which recomputes only A X and B X, gh-27325.
+    """
+    # A errs in its products with the residuals of one step, along a
+    # coordinate vector orthogonal to all iterates. That leaves the iterates
+    # as they are, but makes the residuals of the next step, computed from the
+    # updated A X, large and dependent.
+    n, m, maxiter = 40, 3, 6
+    d = np.arange(1.0, n + 1)
+    X = np.random.default_rng(0).standard_normal((n, m))
+    X[-1] = 0
+    calls = []
+
+    def A(x):
+        calls.append(None)
+        y = d[:, np.newaxis] * x
+        if len(calls) == maxiter + 1:
+            y[-1] += 1e8
+        return y
+
+    history = lobpcg(diag(d), X, tol=1e-300, maxiter=maxiter, largest=False,
+                     restartControl=2, retResidualNormsHistory=True)[2]
+    with pytest.warns(UserWarning, match="recomputing A X and B X"):
+        _, _, history_jump = lobpcg(
+            A, X, tol=1e-300, maxiter=maxiter, largest=False, restartControl=2,
+            verbosityLevel=1, retResidualNormsHistory=True)
+    # The norms of the residuals of the last step are recomputed as well.
+    assert_allclose(history_jump[maxiter], history[maxiter], rtol=1e-6)
+
+
+def test_best_iterate_after_recomputed_residuals():
+    """Check that the residual norms recomputed after dependent residuals can
+    make an iterate the best one, which lobpcg returns, gh-27325.
+    """
+    # A errs in its products with the residuals of the last two steps, along
+    # a coordinate vector orthogonal to all iterates. That leaves the iterates
+    # as they are, but makes the residuals of the next step, computed from the
+    # updated A X, large and dependent, until A X is recomputed.
+    n, m, maxiter = 40, 3, 6
+    d = np.arange(1, n + 1, dtype=np.float32)
+    X = np.random.default_rng(0).standard_normal((n, m)).astype(np.float32)
+    X[-1] = 0
+    calls = []
+
+    def A(x):
+        calls.append(None)
+        y = d[:, np.newaxis] * x
+        if len(calls) in (maxiter + 1, maxiter + 3):
+            y[-1] += 1e5
+        return y
+
+    with pytest.warns(UserWarning) as record:
+        _, _, history = lobpcg(A, X, tol=1e-9, maxiter=maxiter, largest=False,
+                               verbosityLevel=1, retResidualNormsHistory=True)
+    assert any("recomputing A X and B X" in str(w.message) for w in record)
+    # The history ends with the norms of the best iterate, here that of the
+    # last step, and with the final ones.
+    assert len(history) == maxiter + 2
+    assert np.mean(history[-1]) < np.mean(history[-3])
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("generalized, peak", [(False, 8), (True, 11)])
+def test_memory_monitor(generalized, peak, capsys):
+    """Check that with verbosityLevel > 1 every multivector and small block
+    allocated is reported released, apart from the returned eigenvectors,
+    that at most `peak` named multivectors are referenced at once, and that
+    a lower verbosityLevel reports nothing, gh-27362.
+    """
+    n, m = 100, 3
+    A = diag(np.arange(1.0, n + 1))
+    B = 2 * np.eye(n) if generalized else None
+    X = np.random.default_rng(0).standard_normal((n, m))
+    lobpcg(A, X, B=B, largest=False, maxiter=8, verbosityLevel=2)
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    allocated = sum(": + " in s for s in lines)
+    released = sum(": - " in s for s in lines)
+    assert lines[-1].endswith("still referenced at return: blockVectorX")
+    assert allocated == released + 1
+    assert max(int(s.split("active: ")[1].split()[0])
+               for s in lines[:-1]) <= peak
+    lobpcg(A, X, B=B, largest=False, maxiter=8, verbosityLevel=1)
+    assert "lobpcg memory" not in capsys.readouterr().out
+
+
+@pytest.mark.filterwarnings("ignore:Exited")
+@pytest.mark.parametrize("generalized", [False, True])
+def test_memory_monitor_constraints(generalized, capsys):
+    """As test_memory_monitor, with constraints `Y` and from an invariant
+    subspace, so that P is reduced: A Y, used only for that, is released
+    before the postprocessing, and only the eigenvectors are referenced at
+    return, gh-27362.
+    """
+    n, m, d = 100, 4, 7
+    A = diag(np.r_[np.arange(1.0, d + 1), np.arange(101.0, 101 + n - d)])
+    B = 2 * np.eye(n) if generalized else None
+    X = np.zeros((n, m))
+    X[:d] = np.sin(np.outer(np.arange(1, d + 1), np.arange(1, m + 1)) + 3)
+    with pytest.warns(UserWarning):
+        lobpcg(A, X, B=B, Y=np.eye(n)[:, -2:], largest=False, tol=1e-300,
+               maxiter=8, verbosityLevel=2)
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    released = [s for s in lines if ": - blockVectorAY" in s]
+    assert len(released) == 1 and "postprocessing" not in released[0]
+    assert lines[-1].endswith("still referenced at return: blockVectorX")
+    assert sum(": + " in s for s in lines) == sum(": - " in s for s in lines) + 1
+
+
+def test_rayleigh_ritz_eigh_failure(capsys):
+    """Check that if eigh fails in a step with P, the step is repeated without
+    P, for which the Gram blocks of [X R], released before eigh, are computed
+    again, and that eigh writes the eigenvectors over gramA, gh-27362.
+    """
+    n, m = 100, 3
+    a = np.arange(1.0, n + 1)
+    # B has one small negative eigenvalue, so that the Gram matrix of [X R P]
+    # is indefinite in the first step with P, while that of [X R] is not.
+    b = np.linspace(1.0, 2.0, n)
+    b[-1] = -0.1
+    X = np.random.default_rng(3).standard_normal((n, m))
+    with pytest.warns(UserWarning) as record:
+        eigvals, _ = lobpcg(diag(a), X, B=diag(b), tol=1e-8, maxiter=200,
+                            largest=False, verbosityLevel=2)
+    messages = [str(w.message) for w in record]
+    assert any("eigh failed at iteration 1 " in s for s in messages)
+    # With verbosityLevel=2, rounding in the Gram matrices can exceed 10*eps.
+    assert all("eigh failed at iteration 1 " in s or "is not Hermitian" in s
+               for s in messages), messages
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    for i, times in (1, 2), (2, 1):
+        assert sum(f"iteration {i}: + gramXAR " in s for s in lines) == times
+    # Eigenvectors in a new array, not in that of gramA, would be reported.
+    size = f"(block {3 * m} x {3 * m})"
+    assert any(f"+ gramA {size}" in s for s in lines)
+    assert not any(f"+ eigBlockVector {size}" in s for s in lines)
+    assert_allclose(eigvals, (a / b)[:m], rtol=1e-7)
+
+
+@pytest.mark.parametrize("drifted, generalized, scale", [
+    ("A", False, 1.0), ("A", True, 1.0), ("B", True, 1.0),
+    ("A", False, 1e-160),  # the squares of the entries of P^H A P underflow
+])
+def test_restart_on_drift(drifted, generalized, scale, capsys):
+    """Check that a drifted A P or B P restarts every step with P without P.
+    The warning names the drift rather than a failure of eigh, which is not
+    called, and does not point to lobpcg.py. The other Gram blocks of P are
+    not made, and only the eigenvectors are referenced at return, gh-27362.
+    """
+    n, m, maxiter = 100, 3, 8
+    # With a slightly non-Hermitian operator, P^H A P or P^H B P is not
+    # Hermitian, as if A P or B P had drifted.
+    skew = 1e-4 * (np.eye(n, k=1) - np.eye(n, k=-1))
+    A = scale * (diag(np.arange(1.0, n + 1)) + (skew if drifted == "A" else 0))
+    B = 2 * np.eye(n) + (skew if drifted == "B" else 0) if generalized else None
+    X = np.random.default_rng(0).standard_normal((n, m))
+    with pytest.warns(UserWarning) as record:
+        lobpcg(A, X, B=B, tol=1e-300, maxiter=maxiter, largest=False,
+               verbosityLevel=2)
+    messages = [str(w.message) for w in record]
+    drift = ("A P drifted from A times P" if drifted == "A"
+             else "B times the block vector drifted from its update")
+    # Every step but the first has P, and drifts.
+    assert sum(drift in s for s in messages) == maxiter
+    assert not any("eigh failed" in s for s in messages)
+    assert not any(w.filename == lobpcg.__code__.co_filename for w in record)
+    lines = [s for s in capsys.readouterr().out.splitlines()
+             if s.startswith("lobpcg memory")]
+    assert not any(" gramXAP " in s or " gramRAP " in s for s in lines)
+    assert lines[-1].endswith("still referenced at return: blockVectorX")
+    assert sum(": + " in s for s in lines) == sum(": - " in s for s in lines) + 1
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64,
+                                   np.complex64, np.complex128])
+@pytest.mark.parametrize("orders", ["CFC", "CCF", "FFF", "FCC"])
+def test_add_product_inplace(dtype, orders):
+    """Check that `_add_product_inplace` adds ``A @ B`` to `C` and returns
+    `C`, for C- and F-ordered arrays, and with mixed dtypes, gh-27362.
+    """
+    rng = np.random.default_rng(0)
+
+    def random(shape, order, dt=dtype):
+        a = rng.standard_normal(shape)
+        if np.dtype(dt).kind == "c":
+            a = a + 1j * rng.standard_normal(shape)
+        return np.asarray(a, dtype=dt, order=order)
+
+    tol = 1e-12 if np.finfo(dtype).bits == 64 else 1e-5
+    C, A, B = (random((40, 5), orders[0]), random((40, 3), orders[1]),
+               random((3, 5), orders[2]))
+    expected = C + A @ B
+    assert _add_product_inplace(C, A, B) is C
+    assert_allclose(C, expected, rtol=tol, atol=tol)
+    # With A of another dtype, C += A @ B.
+    C = random((40, 5), orders[0], np.complex128)
+    A = random((40, 3), orders[1])
+    expected = C + A @ B
+    assert _add_product_inplace(C, A, B) is C
+    assert_allclose(C, expected, rtol=tol, atol=tol)
 
 
 @pytest.mark.parametrize("verbosityLevel", [0, 1])
