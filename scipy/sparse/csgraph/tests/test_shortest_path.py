@@ -427,6 +427,14 @@ def test_overwrite():
 
 
 @pytest.mark.parametrize('method', methods)
+def test_fortran_order(method):
+    # gh-27524
+    G = np.asfortranarray(directed_G)
+    SP = shortest_path(G, method=method)
+    assert_array_almost_equal(SP, directed_SP)
+
+
+@pytest.mark.parametrize('method', methods)
 def test_buffer(method):
     # Smoke test that sparse matrices with read-only buffers (e.g., those from
     # joblib workers) do not cause::
