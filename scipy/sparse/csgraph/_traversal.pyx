@@ -36,16 +36,17 @@ def connected_components(csgraph, directed=True, connection='weak',
     directed : bool, optional
         If True (default), then operate on a directed graph: only
         move from point i to point j along paths csgraph[i, j].
-        If False, then find the shortest path on an undirected graph: the
-        algorithm can progress from point i to j along csgraph[i, j] or
-        csgraph[j, i].
+        If False, then operate on an undirected graph: the algorithm can
+        progress from point i to j along csgraph[i, j] or csgraph[j, i].
     connection : str, optional
         ['weak'|'strong'].  For directed graphs, the type of connection to
         use.  Nodes i and j are strongly connected if a path exists both
         from i to j and from j to i. A directed graph is weakly connected
         if replacing all of its directed edges with undirected edges produces
-        a connected (undirected) graph. If directed == False, this keyword
-        is not referenced.
+        a connected (undirected) graph. If ``directed == False``, this keyword
+        has no effect on the result (though it is still validated to be
+        ``'weak'`` or ``'strong'``); setting ``connection='weak'`` is
+        equivalent to ``directed=False``.
     return_labels : bool, optional
         If True (default), then return the labels for each of the connected
         components.
@@ -143,9 +144,8 @@ def breadth_first_tree(csgraph, i_start, directed=True):
     directed : bool, optional
         If True (default), then operate on a directed graph: only
         move from point i to point j along paths csgraph[i, j].
-        If False, then find the shortest path on an undirected graph: the
-        algorithm can progress from point i to j along csgraph[i, j] or
-        csgraph[j, i].
+        If False, then operate on an undirected graph: the algorithm can
+        progress from point i to j along csgraph[i, j] or csgraph[j, i].
 
     Returns
     -------
@@ -219,9 +219,8 @@ def depth_first_tree(csgraph, i_start, directed=True):
     directed : bool, optional
         If True (default), then operate on a directed graph: only
         move from point i to point j along paths csgraph[i, j].
-        If False, then find the shortest path on an undirected graph: the
-        algorithm can progress from point i to j along csgraph[i, j] or
-        csgraph[j, i].
+        If False, then operate on an undirected graph: the algorithm can
+        progress from point i to j along csgraph[i, j] or csgraph[j, i].
 
     Returns
     -------
@@ -299,9 +298,8 @@ cpdef breadth_first_order(csgraph, i_start,
     directed : bool, optional
         If True (default), then operate on a directed graph: only
         move from point i to point j along paths csgraph[i, j].
-        If False, then find the shortest path on an undirected graph: the
-        algorithm can progress from point i to j along csgraph[i, j] or
-        csgraph[j, i].
+        If False, then operate on an undirected graph: the algorithm can
+        progress from point i to j along csgraph[i, j] or csgraph[j, i].
     return_predecessors : bool, optional
         If True (default), then return the predecessor array (see below).
 
@@ -510,9 +508,8 @@ cpdef depth_first_order(csgraph, i_start,
     directed : bool, optional
         If True (default), then operate on a directed graph: only
         move from point i to point j along paths csgraph[i, j].
-        If False, then find the shortest path on an undirected graph: the
-        algorithm can progress from point i to j along csgraph[i, j] or
-        csgraph[j, i].
+        If False, then operate on an undirected graph: the algorithm can
+        progress from point i to j along csgraph[i, j] or csgraph[j, i].
     return_predecessors : bool, optional
         If True (default), then return the predecessor array (see below).
 
