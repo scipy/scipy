@@ -1142,6 +1142,8 @@ class TestOAConvolve:
         a = xp.asarray(a)
         b = xp.asarray(b)
 
+        if mode == 'same' and is_cupy(xp):
+            pytest.xfail("cupy same-mode bug, see cupy/cupy#10292")
         monkeypatch.setattr(signal._signaltools, 'fftconvolve',
                             fftconvolve_err)
         out = oaconvolve(a, b, mode=mode)
@@ -1163,6 +1165,8 @@ class TestOAConvolve:
         ax_a[axes] = shape_a_0
         ax_b[axes] = shape_b_0
 
+        if mode == 'same' and is_cupy(xp):
+            pytest.xfail("cupy same-mode bug, see cupy/cupy#10292")
         a = np.random.rand(*ax_a)
         b = np.random.rand(*ax_b)
         if is_complex:
@@ -1192,6 +1196,8 @@ class TestOAConvolve:
             a = a + 1j*np.random.rand(shape_a_0, shape_a_1)
             b = b + 1j*np.random.rand(shape_b_0, shape_b_1)
 
+        if mode == 'same' and is_cupy(xp):
+            pytest.xfail("cupy same-mode bug, see cupy/cupy#10292")
         expected = xp.asarray(fftconvolve(a, b, mode=mode))
         a = xp.asarray(a)
         b = xp.asarray(b)
@@ -1220,6 +1226,8 @@ class TestOAConvolve:
         ax_a[axes[1]] = shape_a_1
         ax_b[axes[1]] = shape_b_1
 
+        if mode == 'same' and is_cupy(xp):
+            pytest.xfail("cupy same-mode bug, see cupy/cupy#10292")
         a = np.random.rand(*ax_a)
         b = np.random.rand(*ax_b)
         if is_complex:
@@ -1321,6 +1329,31 @@ class TestAllFreqConvolves:
         with assert_raises(ValueError,
                            match="all axes must be unique"):
             convapproach([1], [2], axes=[0, 0])
+
+    def test_same_mode_preserves_broadcast_dimensions(self, convapproach, xp):
+        if is_cupy(xp):
+            pytest.xfail("cupy same-mode bug, see cupy/cupy#10292")
+        # gh-21876: in 'same' mode the output has the shape of the first
+        # input along the convolved axes, while broadcast dimensions not
+        # involved in the convolution must be taken from the full result.
+        a = xp.reshape(xp.arange(100), (1, 100))
+        b = xp.reshape(xp.arange(70), (7, 10))
+        res = convapproach(a, b, axes=1, mode='same')
+        xp_assert_equal(res.shape, (7, 100))
+        for i in range(7):
+            ref = convapproach(a[0], b[i], mode='same')
+            xp_assert_close(res[i], ref)
+
+        # along a convolved axis the output keeps the size of the first
+        # input even when it is 1; a size-1 axis not involved in the
+        # convolution is broadcast
+        xp_assert_equal(convapproach(xp.arange(1), xp.arange(50),
+                                     mode='same').shape, (1,))
+        xp_assert_equal(convapproach(xp.arange(50), xp.arange(1),
+                                     mode='same').shape, (50,))
+        xp_assert_equal(convapproach(xp.ones((1, 1)), xp.ones((5, 7)),
+                                     mode='same').shape, (1, 1))
+
 
 
 @skip_xp_backends(np_only=True, reason="assertions may differ on backends")
