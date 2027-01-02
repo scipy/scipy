@@ -1547,6 +1547,11 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None,
     tol : float
         Relative accuracy for eigenvalues (stopping criterion).
         The default value of 0 implies machine precision.
+        Convergence is tested per Ritz value, so when the wanted eigenvalues
+        form a tight cluster, a loose `tol` may be satisfied before all
+        cluster members have emerged in the Krylov subspace. In that case
+        a larger `ncv` or a smaller `tol` may be needed to recover the
+        full set of wanted eigenvalues.
     return_eigenvectors : bool
         Return eigenvectors (True) in addition to eigenvalues.
         This value determines the order in which eigenvalues are sorted.
