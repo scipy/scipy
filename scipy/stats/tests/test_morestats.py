@@ -3326,6 +3326,16 @@ class TestYeojohnsonNormmax(NormmaxTest):
         maxlog = stats.yeojohnson_normmax(self.x)
         assert_allclose(maxlog, 1.876393, rtol=1e-6)
 
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test_brack_omit_nan(self, dtype):
+        x = np.array([-3, 0, np.nan, 0.1, 0.4, 2, np.nan, 8], dtype=dtype)
+        valid = x[~np.isnan(x)]
+        brack = (-2, 2)
+        ref = optimize.brent(lambda lmb: -stats.yeojohnson_llf(lmb, valid),
+                             brack=brack)
+        res = stats.yeojohnson_normmax(x, brack=brack, nan_policy='omit')
+        assert_allclose(res, ref, rtol=1e-7)
+
     def test_darwin_example(self):
         # test from original paper "A new family of power transformations to
         # improve normality or symmetry" by Yeo and Johnson.

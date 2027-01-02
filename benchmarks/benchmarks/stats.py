@@ -131,6 +131,20 @@ class BrunnerMunzel(Benchmark):
                             distribution=distribution, nan_policy=nan_policy)
 
 
+class YeoJohnsonNormmax(Benchmark):
+    params = ([100, 1000, 40000], ['mixed', 'positive'])
+    param_names = ['n', 'distribution']
+
+    def setup(self, n, distribution):
+        rng = np.random.default_rng(195)
+        self.x = rng.standard_normal(n)
+        if distribution == 'positive':
+            self.x = np.abs(self.x)
+
+    def time_normmax(self, n, distribution):
+        stats.yeojohnson_normmax(self.x)
+
+
 class InferentialStats(Benchmark):
     def setup(self):
         rng = np.random.default_rng(0x13d756fadb635ae7f5a8d39bbfb0c931)
