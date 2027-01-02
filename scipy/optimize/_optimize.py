@@ -1150,6 +1150,7 @@ def _line_search_wolfe12(f, fprime, xk, pk, gfk, old_fval, old_old_fval,
     """
 
     extra_condition = kwargs.pop('extra_condition', None)
+    approx_wolfe = kwargs.pop('approx_wolfe', False)
 
     ret = line_search_wolfe1(f, fprime, xk, pk, gfk,
                              old_fval, old_old_fval,
@@ -1160,6 +1161,13 @@ def _line_search_wolfe12(f, fprime, xk, pk, gfk, old_fval, old_old_fval,
         if not extra_condition(ret[0], xp1, ret[3], ret[5]):
             # Reject step if extra_condition fails
             ret = (None,)
+
+    if ret[0] is None and approx_wolfe and extra_condition is None:
+        # The function values are too noisy to verify the Wolfe conditions.
+        # Check if the unit step satisfies the approximate Wolfe conditions.
+        ret = _unit_step_approx_wolfe(f, fprime, xk, pk, gfk, old_fval,
+                                      c1=kwargs.get('c1', 1e-4),
+                                      c2=kwargs.get('c2', 0.9))
 
     if ret[0] is None:
         # line search failed: try different one.
@@ -1178,6 +1186,75 @@ def _line_search_wolfe12(f, fprime, xk, pk, gfk, old_fval, old_old_fval,
         raise _LineSearchError()
 
     return ret
+
+
+def _unit_step_approx_wolfe(f, fprime, xk, pk, gfk, old_fval, c1=1e-4, c2=0.9):
+    """
+    Check if the unit step ``xk + pk`` satisfies the approximate Wolfe
+    conditions of Hager & Zhang.
+
+    Close to a minimum, the change of the objective function may be of the
+    order of the floating point resolution of the function value itself.
+    The sufficient decrease (Armijo) condition is then dominated by rounding
+    errors and a line search based on it fails, even though the gradient can
+    still be evaluated with a high relative accuracy.
+    With ``phi(alpha) = f(xk + alpha * pk)``, Hager & Zhang [1]_ therefore
+    propose to accept a step if the function value did not change by more
+    than its rounding error, their Eq. (4.2), which reads here ::
+
+        |phi(alpha) - phi(0)| <= eps * |phi(0)|
+
+    and if the approximate Wolfe conditions, their Eq. (4.1), are fulfilled ::
+
+        c2 * phi'(0) <= phi'(alpha) <= (2 * c1 - 1) * phi'(0)
+
+    The upper bound is the sufficient decrease condition for a quadratic
+    interpolant of ``phi``, expressed via derivatives only, and rejects steps
+    that are too long. The lower bound is the usual curvature condition and
+    rejects steps that are too short, in particular steps that do not change
+    ``xk`` at all, i.e. ``xk + pk == xk``.
+
+    This function only checks the step length ``alpha = 1``. It is therefore
+    meant for (quasi-)Newton search directions `pk`.
+
+    Returns
+    -------
+    Same as `line_search_wolfe1`, with ``alpha = 1`` if the unit step is
+    accepted and ``alpha = None`` otherwise.
+
+    References
+    ----------
+    .. [1] Hager, W. W., & Zhang, H. (2005). "A New Conjugate Gradient Method
+           with Guaranteed Descent and an Efficient Line Search." SIAM Journal
+           on Optimization, 16(1), 170-192. :doi:`10.1137/030601880`
+    """
+    fc = gc = 0
+    if gfk is None:
+        gfk = fprime(xk)
+        gc += 1
+    derphi0 = np.dot(gfk, pk)
+    if not derphi0 < 0:
+        # Not a descent direction.
+        return None, fc, gc, None, old_fval, None
+
+    xkp1 = xk + pk
+    fval = f(xkp1)
+    fc += 1
+    # The rounding error of the function value depends on its precision.
+    # The factor 16 allows for a few units of rounding error.
+    fval_dtype = np.asarray(fval).dtype
+    if not np.issubdtype(fval_dtype, np.floating):
+        fval_dtype = np.float64
+    eps = 16 * np.finfo(fval_dtype).eps
+    if not abs(fval - old_fval) <= eps * abs(old_fval):
+        return None, fc, gc, None, old_fval, None
+
+    gfkp1 = fprime(xkp1)
+    gc += 1
+    derphi1 = np.dot(gfkp1, pk)
+    if c2 * derphi0 <= derphi1 <= (2 * c1 - 1) * derphi0:
+        return 1.0, fc, gc, fval, old_fval, gfkp1
+    return None, fc, gc, None, old_fval, None
 
 
 @xp_capabilities(out_of_scope=True)
@@ -2021,6 +2098,20 @@ def _minimize_newtoncg(fun, x0, args=(), jac=None, hess=None, hessp=None,
     Notes
     -----
     Parameters `c1` and `c2` must satisfy ``0 < c1 < c2 < 1``.
+
+    If the line search fails to find a step length that satisfies the strong
+    Wolfe conditions and the Newton step changes the function value only by
+    the order of machine precision, then the Newton step is accepted if it
+    satisfies the approximate Wolfe conditions of Hager and Zhang [1]_. With
+    ``phi(alpha) = fun(xk + alpha * pk)`` for the current iterate ``xk`` and
+    the Newton step ``pk``, they read
+    ``c2 * phi'(0) <= phi'(1) <= (2 * c1 - 1) * phi'(0)``.
+
+    References
+    ----------
+    .. [1] Hager, W. W., & Zhang, H. (2005). "A New Conjugate Gradient Method
+           with Guaranteed Descent and an Efficient Line Search." SIAM Journal
+           on Optimization, 16(1), 170-192. :doi:`10.1137/030601880`
     """
     _check_unknown_options(unknown_options)
     if jac is None:
@@ -2153,7 +2244,8 @@ def _minimize_newtoncg(fun, x0, args=(), jac=None, hess=None, hessp=None,
         try:
             alphak, fc, gc, old_fval, old_old_fval, gfkp1 = \
                      _line_search_wolfe12(f, fprime, xk, pk, gfk,
-                                          old_fval, old_old_fval, c1=c1, c2=c2)
+                                          old_fval, old_old_fval, c1=c1, c2=c2,
+                                          approx_wolfe=True)
         except _LineSearchError:
             # Line search failed to find a better solution.
             msg = "Warning: " + _status_message['pr_loss']
