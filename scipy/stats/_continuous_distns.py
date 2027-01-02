@@ -1335,7 +1335,7 @@ class burr12_gen(rv_continuous):
         return -sc.expm1(self._logsf(x, c, d))
 
     def _logcdf(self, x, c, d):
-        return sc.log1p(-(1 + x**c)**(-d))
+        return scu._log1mexp(self._logsf(x, c, d))
 
     def _sf(self, x, c, d):
         return np.exp(self._logsf(x, c, d))

@@ -95,7 +95,7 @@ fails_cmplx = {'argus', 'beta', 'betaprime', 'burr', 'cauchy', 'chi', 'chi2',
                'skewnorm', 't', 'truncpareto', 'truncweibull_min',
                'tukeylambda', 'vonmises', 'vonmises_line',
                'rv_histogram_instance', 'truncnorm', 'studentized_range',
-               'johnsonsb', 'halflogistic', 'rel_breitwigner'}
+               'johnsonsb', 'halflogistic', 'rel_breitwigner', 'burr12'}
 
 # Slow test_method_with_lists
 slow_with_lists = {'studentized_range'}
