@@ -11,7 +11,7 @@ from numpy import (pi, asarray, floor, isscalar, sqrt,
                    sin, place, issubdtype, extract, inexact, nan, zeros)
 
 from scipy._lib._array_api import (
-    array_namespace, xp_capabilities, xp_device, xp_result_device
+    array_namespace, xp_capabilities, xp_device, xp_result_device, xp_result_type
 )
 
 from ._ufuncs import _stirling2_inexact
@@ -828,7 +828,10 @@ def _bessel_diff_formula(v, z, n, L, phase):
     # For K, you can pull out the exp((v-k)*pi*i) into the caller
     xp = array_namespace(v, z)
     device = xp_result_device(v, z)
-    v, z = xp.asarray(v, device=device), xp.asarray(z, device=device)
+    v = xp.asarray(v, device=device)
+    # Pass `z` as is, so that a Python scalar does not upcast a float32 `v`
+    dtype = xp_result_type(v, z, force_floating=True, xp=xp)
+    z = xp.asarray(z, dtype=dtype, device=device)
     p = 1.0
     s = L(v-n, z)
     for i in range(1, n+1):
