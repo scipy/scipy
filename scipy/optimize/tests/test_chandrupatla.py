@@ -38,7 +38,7 @@ def _vectorize(xp):
 # These tests were originally written for the private `optimize._chandrupatla`
 # interfaces, but now we want the tests to check the behavior of the public
 # `optimize.elementwise` interfaces. Therefore, rather than importing
-# `_chandrupatla`/`_chandrupatla_minimize` from `_chandrupatla.py`, we import
+# the private root-finding and minimization kernels, we import
 # `find_root`/`find_minimum` from `optimize.elementwise` and wrap those
 # functions to conform to the private interface. This may look a little strange,
 # since it effectively just inverts the interface transformation done within the

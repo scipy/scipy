@@ -101,6 +101,7 @@ python_sources = [
   '_disjoint_set.py',
   '_docscrape.py',
   '_elementwise_iterative_method.py',
+  '_elementwise_root.py',
   '_gcutils.py',
   '_public_api.py',
   '_sparse.py',

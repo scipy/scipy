@@ -1,5 +1,6 @@
-from scipy.optimize._bracket import _bracket_root, _bracket_minimum
-from scipy.optimize._chandrupatla import _chandrupatla, _chandrupatla_minimize
+from scipy.optimize._bracket import _bracket_minimum
+from scipy.optimize._chandrupatla import _chandrupatla_minimize
+from scipy._lib._elementwise_root import _bracket_root, _chandrupatla
 from scipy._lib._util import _RichResult
 from scipy._lib._array_api import xp_capabilities
 
