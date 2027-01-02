@@ -32,6 +32,7 @@ import operator
 import warnings
 from collections import namedtuple
 from collections.abc import Sequence
+from functools import wraps
 import os
 
 import numpy as np
@@ -8198,8 +8199,9 @@ def _parse_kstest_args(data1, data2, args, N):
         cdf = data2
         data2 = None
 
+    data1 = rvsfunc(*args, size=N) if rvsfunc else data1
     xp = array_namespace(data1, data2, *args)
-    data1 = xp.sort(rvsfunc(*args, size=N) if rvsfunc else data1)
+    data1 = xp.sort(data1)
     return data1, data2, cdf
 
 
@@ -8208,11 +8210,36 @@ def _kstest_n_samples(kwargs):
     return 1 if (isinstance(cdf, str) or callable(cdf)) else 2
 
 
+def _kstest_dispatch(func):
+    # Resolve string/callable `rvs` to a numeric sample before
+    # _axis_nan_policy_factory calls array_namespace(), preserving support
+    # for axis, nan_policy, and keepdims without modifying the shared decorator.
+    @wraps(func)
+    def wrapper(*args, **kwds):
+        if not kwds.get('_no_deco', False):
+            rvs = args[0] if args else kwds.get('rvs')
+            if isinstance(rvs, str) or callable(rvs):
+                rvs_args = args[2] if len(args) > 2 else kwds.get('args', ())
+                n = args[3] if len(args) > 3 else kwds.get('N', 20)
+                if isinstance(rvs, str):
+                    rvsfunc = getattr(distributions, rvs).rvs
+                else:
+                    rvsfunc = rvs
+                sample = rvsfunc(*rvs_args, size=n)
+                if args:
+                    args = (sample, *args[1:])
+                else:
+                    kwds['rvs'] = sample
+        return func(*args, **kwds)
+    return wrapper
+
+
 @xp_capabilities(skip_backends=[('dask.array', 'no rankdata')],
                  jax_jit=False, cpu_only=True,  # see ks_1samp/ks_2samp
                  marray=True,
                  extra_note="String arguments are compatible only "
                             "with the NumPy backend.")
+@_kstest_dispatch
 @_axis_nan_policy_factory(_tuple_to_KstestResult, n_samples=_kstest_n_samples,
                           n_outputs=4, result_to_tuple=_KstestResult_to_tuple)
 @_rename_parameter("mode", "method")
