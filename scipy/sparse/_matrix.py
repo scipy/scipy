@@ -6,6 +6,7 @@ from ._sputils import isintlike
 
 
 def _matrix_power(A, power):
+    """Exposed as `sparse.linalg.matrix_power`, and used in __pow__"""
     M, N = A.shape
     if M != N:
         raise TypeError('sparse matrix is not square')
