@@ -253,7 +253,9 @@ def _svdp(A, k, which='LM', irl_mode=True, kmax=None,
         lwork += max(3*kmax**2 + 4*kmax + 4, NB*max(m, n))
         liwork = 8*kmax
     else:
-        lwork = m + n + 9*kmax + 2*kmax**2 + 4 + max(m + n, kmax**2 + 11*kmax + 4)
+        # Only a restart needs the additional `kmax**2`.
+        extra = kmax**2 + 11*kmax + 4 if irl_mode else 4*kmax + 4
+        lwork = m + n + 9*kmax + 2*kmax**2 + 4 + max(m + n, extra)
         liwork = 2*kmax + 2
     work = np.empty(lwork, dtype=typ.lower())
     iwork = np.empty(liwork, dtype=int_dtype)
