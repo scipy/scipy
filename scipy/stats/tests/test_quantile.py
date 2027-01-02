@@ -366,6 +366,46 @@ class TestQuantile:
         xp_assert_close(res, ref)
         xp_assert_equal(x, x0)  # no input mutation
 
+    def test_weights_axis_none_gh27307(self, xp):
+        rng = np.random.default_rng(123456789)
+        x = xp.asarray(rng.random(size=(3, 4)))
+        w = xp.asarray(rng.random(size=(3, 4)))
+        for p, expected_shape in [(0.5, ()), ([0.25, 0.75], (1, 2))]:
+            p_xp = xp.asarray(p)
+            res = stats.quantile(x, p_xp, axis=None, weights=w)
+            ref = stats.quantile(xp.reshape(x, (-1,)), p_xp,
+                                 weights=xp.reshape(w, (-1,)))
+            xp_assert_close(res, xp.reshape(ref, expected_shape))
+
+        w_1d = xp.asarray(rng.random(size=(4,)))
+        res = stats.quantile(x, 0.5, axis=None, weights=w_1d, keepdims=True)
+        w_bcast = xp.broadcast_to(w_1d, x.shape)
+        ref = stats.quantile(xp.reshape(x, (-1,)), 0.5,
+                             weights=xp.reshape(w_bcast, (-1,)))
+        xp_assert_close(res, xp.reshape(ref, (1, 1)))
+
+    @pytest.mark.filterwarnings("ignore:torch.searchsorted:UserWarning")
+    @pytest.mark.parametrize('method',
+        ['inverted_cdf', 'averaged_inverted_cdf', 'closest_observation', 'hazen',
+         'interpolated_inverted_cdf', 'linear', 'median_unbiased', 'normal_unbiased',
+         'weibull'])
+    def test_all_zero_weights_gh27307(self, method, xp):
+        x = xp.asarray([1.0, 2.0, 3.0])
+        w = xp.asarray([0.0, 0.0, 0.0])
+        for nan_policy in ['propagate', 'omit']:
+            res = stats.quantile(x, 0.5, weights=w, method=method,
+                                 nan_policy=nan_policy)
+            xp_assert_equal(res, xp.asarray(xp.nan)[()])
+
+        x2 = xp.asarray([[1.0, 2.0], [3.0, 4.0]])
+        w2 = xp.asarray([[0.0, 0.0], [1.0, 1.0]])
+        res2 = stats.quantile(x2, 0.5, weights=w2, method=method, axis=-1)
+        ref2 = xp.stack([
+            xp.asarray(xp.nan, dtype=x2.dtype),
+            stats.quantile(x2[1, :], 0.5, method=method),
+        ])
+        xp_assert_close(res2, ref2)
+
     @pytest.mark.filterwarnings("ignore:torch.searchsorted:UserWarning")
     @pytest.mark.parametrize('method',
         ['inverted_cdf', 'averaged_inverted_cdf', 'closest_observation', 'hazen',
