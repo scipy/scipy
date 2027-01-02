@@ -1055,11 +1055,14 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False,
         cost = 2 * res.cost  # res.cost is half sum of squares!
         popt = res.x
 
-        # Do Moore-Penrose inverse discarding zero singular values.
-        _, s, VT = svd(res.jac, full_matrices=False)
+        # Do Moore-Penrose inverse discarding zero singular values. Scale the
+        # columns first, so that the units of the parameters do not matter.
+        scale = np.linalg.norm(res.jac, axis=0)
+        scale[scale == 0] = 1
+        _, s, VT = svd(res.jac / scale, full_matrices=False)
         threshold = np.finfo(float).eps * max(res.jac.shape) * s[0]
         s = s[s > threshold]
-        VT = VT[:s.size]
+        VT = VT[:s.size] / scale
         pcov = np.dot(VT.T / s**2, VT)
 
     warn_cov = False
