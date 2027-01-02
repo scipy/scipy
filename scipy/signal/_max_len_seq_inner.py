@@ -13,8 +13,8 @@ def _max_len_seq_inner(taps, state, nbits, length, seq):
     n_taps = taps.shape[0]
     idx = 0
     for i in range(length):
-        feedback = state[idx]
-        seq[i] = feedback
+        feedback = 0
+        seq[i] = state[idx]
         for ti in range(n_taps):
             feedback ^= state[(taps[ti] + idx) % nbits]
         state[idx] = feedback
