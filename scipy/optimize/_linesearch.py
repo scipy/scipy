@@ -172,6 +172,8 @@ def scalar_search_wolfe1(phi, derphi, phi0=None, old_phi0=None, derphi0=None,
     else:
         alpha1 = 1.0
 
+    # DCSRCH rejects an initial step above the maximum.
+    alpha1 = min(alpha1, amax)
     maxiter = 100
 
     dcsrch = DCSRCH(phi, derphi, c1, c2, xtol, amin, amax)
