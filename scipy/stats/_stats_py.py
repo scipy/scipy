@@ -2909,17 +2909,63 @@ def zmap(scores, compare, axis=0, ddof=0, nan_policy='propagate'):
             warnings.simplefilter('ignore', SmallSampleWarning)
 
         mn = _xp_mean(compare, axis=axis, keepdims=True, nan_policy=nan_policy)
-        std = _xp_var(compare, axis=axis, correction=ddof,
-                      keepdims=True, nan_policy=nan_policy)**0.5
+        compare_demean = _demean(compare, mn, axis, xp=xp)
+        where = (ma.where if isinstance(compare, ma.MaskedArray)
+                 else xp.where)
+        if xp_size(compare_demean) > 0:
+            abs_demean = xp.abs(compare_demean)
+            if nan_policy == 'omit':
+                abs_demean = where(xp.isnan(abs_demean),
+                                   xp.zeros_like(abs_demean), abs_demean)
+            scale = xp.max(abs_demean, axis=axis, keepdims=True)
+            if isinstance(scale, ma.MaskedArray):
+                scale = scale.filled(1.0)
+            finfo = xp.finfo(scale.dtype)
+            hi = finfo.max**0.25
+            lo = finfo.smallest_normal**0.25
+            need_scale = (((scale > hi) | ((scale > 0) & (scale < lo)))
+                          & xp.isfinite(scale))
+            scale_safe = xp.where(need_scale, scale, xp.ones_like(scale))
+            compare_scaled = where(need_scale,
+                                   compare_demean / scale_safe, compare)
+        else:
+            scale_safe = xp.ones_like(xp.abs(mn))
+            compare_scaled = compare
+        scaled_std = _xp_var(compare_scaled, axis=axis, correction=ddof,
+                             keepdims=True, nan_policy=nan_policy)**0.5
 
     with np.errstate(invalid='ignore', divide='ignore'):
-        z = _demean(scores, mn, axis, xp=xp, precision_warning=False) / std
+        scores_demean = _demean(scores, mn, axis, xp=xp,
+                                precision_warning=False)
+        finfo = xp.finfo(scale_safe.dtype)
+        ones = xp.ones_like(scale_safe)
+        scaled_std_abs = xp.abs(scaled_std.filled(1.0)
+                                if isinstance(scaled_std, ma.MaskedArray)
+                                else scaled_std)
+        safe_s = xp.where(xp.isfinite(scaled_std_abs) & (scaled_std_abs > 1),
+                          scaled_std_abs, ones)
+        can_mul = scale_safe <= finfo.max / safe_s
+        std = xp.where(can_mul, scale_safe, ones) * scaled_std
+        std_abs = xp.abs(std.filled(1.0) if isinstance(std, ma.MaskedArray)
+                         else std)
+        use_std = (~(xp.isfinite(scaled_std_abs) & (scaled_std_abs > 0))
+                   | (can_mul & (std_abs >= finfo.smallest_normal)))
+        d1 = where(use_std, std, scale_safe)
+        d2 = where(use_std, ones, scaled_std)
+        z = scores_demean / d1
+        if is_jax(xp):
+            # Prevent XLA AlgebraicSimplifier under jax.jit from fusing
+            # (scores_demean / d1) / d2 into scores_demean / (d1 * d2).
+            import jax
+            z = jax.lax.optimization_barrier(z)
+        z = z / d2
 
     # If we know that scores and compare are identical, we can infer that
     # some slices should have NaNs.
     if like_zscore:
         eps = xp.finfo(z.dtype).eps
-        zero = std <= xp.abs(eps * mn)
+        with np.errstate(invalid='ignore', divide='ignore', over='ignore'):
+            zero = scaled_std <= xp.abs(eps * (mn / scale_safe))
         zero = xp.broadcast_to(zero, z.shape)
         zero = xp.asarray(zero.data) if is_marray(xp) else zero
         if isinstance(z, np.ma.MaskedArray):

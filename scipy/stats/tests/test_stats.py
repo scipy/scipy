@@ -3031,6 +3031,44 @@ class TestZmap:
         ref = xp.asarray([1.+0.j, 2.+0.j, 3.+0.j, 4.+0.j])
         xp_assert_close(res, ref)
 
+    @pytest.mark.parametrize('scale', [1e-160, 1e160])
+    @pytest.mark.parametrize('ddof', [0, 1])
+    def test_scale_invariance_gh27490(self, xp, scale, ddof):
+        x = xp.asarray([1.0, 2.0, 3.0, 5.0, 9.0, 14.0], dtype=xp.float64)
+        y = xp.asarray([2.0, 4.0, 6.0, 8.0], dtype=xp.float64)
+        ref = stats.zscore(x, ddof=ddof)
+        res = stats.zscore(x * scale, ddof=ddof)
+        xp_assert_close(res, ref)
+        ref_map = stats.zmap(y, x, ddof=ddof)
+        res_map = stats.zmap(y * scale, x * scale, ddof=ddof)
+        xp_assert_close(res_map, ref_map)
+
+    @pytest.mark.parametrize('scale', [1e-160, 1e160])
+    def test_scale_invariance_masked_gh27490(self, scale):
+        x = np.ma.masked_array([1.0, 2.0, 3.0, 5.0, 9.0, 14.0, 1e20],
+                               mask=[0, 0, 0, 0, 0, 0, 1])
+        ref = stats.zscore(x)
+        res = stats.zscore(x * scale)
+        assert isinstance(res, np.ma.MaskedArray)
+        assert_equal(res.mask, ref.mask)
+        assert_allclose(res.compressed(), ref.compressed())
+
+    def test_zmap_extreme_scale_ratio_gh27496(self, xp):
+        # Regression test: avoid intermediate overflow in scores_demean / scale
+        # when scores and compare differ by >300 orders of magnitude.
+        scores = xp.asarray([2e148], dtype=xp.float64)
+        compare = xp.asarray([-1e-160, 1e-160], dtype=xp.float64)
+        res = stats.zmap(scores, compare, ddof=1)
+        ref = xp.asarray([2e148 / (2**0.5 * 1e-160)], dtype=xp.float64)
+        xp_assert_close(res, ref)
+
+        # Also verify the two-step fallback when scale * scaled_std overflows.
+        scores_big = xp.asarray([1.5e308], dtype=xp.float64)
+        compare_big = xp.asarray([-1.5e308, 1.5e308], dtype=xp.float64)
+        res_big = stats.zmap(scores_big, compare_big, ddof=1)
+        ref_big = xp.asarray([1.0 / 2**0.5], dtype=xp.float64)
+        xp_assert_close(res_big, ref_big)
+
 
 @make_xp_test_case(stats.zscore)
 class TestZscore:
